@@ -56,6 +56,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 |--------|-----------|
 | 🤖 **AI Orchestration** | Single / Plan-Execute / Supervisor agent modes; real LLM integration (OpenAI, Anthropic, Ollama) with rule-based fallback |
 | 🔧 **MCP Tool Registry** | Built-in asset/vulnerability/fact management tools + external MCP server federation; worker pool; output caps; per-role allowlists |
+| 🔌 **MCP Client Wiring** | `kestrel mcp` install / uninstall / list / print writes the stdio server into Claude Code / Claude Desktop / Cursor configs — idempotent, non-destructive, `doctor`-checked |
 | ✋ **Human-in-the-Loop** | DB-backed approval queue; agents block on `require_approval` mode until operator decides |
 | 🔐 **RBAC & Auth** | JWT HS256, bcrypt cost=12, forced password change, session revocation, 4 built-in system roles |
 | 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path; test-object registry records stateful objects created on a target and their teardown status |
@@ -492,6 +493,19 @@ curl -X PATCH "/api/projects/<projectId>/test-objects/<objectId>" -d '{"status":
 ### 23. Safe Context Compaction
 A long run has to compact its history or it will not fit. Kestrel does it without breaking the conversation: the retained trail is split into atomic rounds so an `assistant(tool_calls)` message and its matching `role=tool` results are kept or dropped **together**, and an orphaned tool result is never replayed on its own — the usual cause of a provider `400` after a summarization pass. It also strips bulky binary multimodal parts (inline images, audio, video, files) from the retained recent trail, which is re-sent on every later turn, replacing them with a short text placeholder so a base64 image is not re-billed for the rest of the run. Text, reasoning content and tool-call pairing survive intact.
 
+### 24. One-Command MCP Client Wiring (`kestrel mcp`)
+Point a coding agent at Kestrel's tools without hand-editing JSON. `kestrel mcp install` writes the standalone stdio server (`kestrel-mcp-stdio`) into the config of Claude Code (project `.mcp.json`), Claude Desktop or Cursor, and `uninstall` removes it. The edit is idempotent, preserves every key and sibling server it does not own, refuses to overwrite a divergent entry without `-force`, writes atomically, and reports machine-readable errors under `-json-errors`. `kestrel doctor` shows whether any known client is wired.
+```bash
+# Wire the default client (Claude Code, project-scoped .mcp.json)
+./kestrel mcp install
+
+# Target a specific client, or an arbitrary config file, and print the entry only
+./kestrel mcp install -client cursor
+./kestrel mcp print -path ./my-client-config.json
+./kestrel mcp list -mcp-json
+./kestrel mcp uninstall -client claude-desktop
+```
+
 ---
 
 ## Architecture
@@ -499,6 +513,7 @@ A long run has to compact its history or it will not fit. Kestrel does it withou
 ```
 Kestrel/
 ├── cmd/server/             Entry point (consent gate, config, graceful shutdown)
+├── cmd/mcp-stdio/          Standalone stdio MCP server for editor/agent clients
 ├── internal/
 │   ├── agent/              ReAct loop — LLM-driven or rule-based fallback
 │   ├── agentfinalizer/     Post-run cleanup and summary emission
@@ -515,6 +530,7 @@ Kestrel/
 │   ├── llm/                Multi-provider LLM client (OpenAI, Anthropic, Ollama, stub)
 │   ├── logger/             Structured zap logger with diagnostic file support
 │   ├── mcp/                Tool registry + built-in management tools + external federation
+│   ├── mcpinstall/         MCP client config wiring (Claude Code/Desktop, Cursor)
 │   ├── middleware/         Auth, audit context, security headers, rate-limit
 │   ├── monitor/            Run monitor, telemetry, task progress tracking
 │   ├── multiagent/         Plan-Execute / Supervisor orchestration via Eino ADK; provider-failure classification

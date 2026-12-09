@@ -56,6 +56,8 @@ func main() {
 	isDiffSubcommand := false
 	isFindingStatusSubcommand := false
 	isVerifySubcommand := false
+	isMCPSubcommand := false
+	var mcpActionArg string
 	var verifyArgVulnID string
 	// Pre-scan for -json-errors so usage errors raised before flag.Parse can be
 	// reported in machine-readable form too.
@@ -100,6 +102,14 @@ func main() {
 			isInitSubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
 				initArgName = os.Args[2]
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
+		case "mcp":
+			isMCPSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				mcpActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
 				os.Args = append(os.Args[:1], os.Args[3:]...)
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
@@ -306,6 +316,12 @@ func main() {
 	var verifyRecipeFlag = flag.String("verify-recipe", "", "Optional JSON verification recipe file (url, exploit_payload, benign_payload, success_signature, delay_payload, oob_payload, oob_token)")
 	var strictLLM = flag.Bool("strict", false, "Strict LLM mode: disable silent degradation (no cross-model failover, no empty-response auto-continue, stream errors are fatal)")
 	var jsonErrors = flag.Bool("json-errors", false, "Emit command failures as a single JSON object on stderr with a stable machine-readable error code")
+	var mcpClientFlag = flag.String("client", "claude-code", "MCP client to wire (claude-code, claude-desktop, cursor)")
+	var mcpNameFlag = flag.String("name", "kestrel", "MCP server name to write into the client config")
+	var mcpCommandFlag = flag.String("command", "", "Command the client should launch for the MCP server (default kestrel-mcp-stdio)")
+	var mcpPathFlag = flag.String("path", "", "Explicit client config file path (overrides -client resolution)")
+	var mcpForceFlag = flag.Bool("force", false, "Overwrite an existing MCP server entry that differs")
+	var mcpJSONFlag = flag.Bool("mcp-json", false, "Emit the mcp command result as JSON")
 	flag.Parse()
 
 	// fail reports a command error (text or JSON per -json-errors) and exits.
@@ -365,6 +381,25 @@ func main() {
 	if *strictLLM {
 		cfg.MultiAgent.EinoMiddleware.StrictLLM = true
 		fmt.Fprintln(os.Stderr, "Strict LLM mode enabled: model failover, empty-response auto-continue, and partial-result degradation are disabled.")
+	}
+
+	// `mcp`: wire (or unwire) this Kestrel instance into a client's MCP config.
+	// Runs before JWT-secret setup so a read-only listing has no side effects.
+	if isMCPSubcommand {
+		opts := mcpCommandOptions{
+			Action:     mcpActionArg,
+			ClientID:   *mcpClientFlag,
+			ServerName: *mcpNameFlag,
+			Command:    *mcpCommandFlag,
+			Path:       *mcpPathFlag,
+			Force:      *mcpForceFlag,
+			ConfigPath: cp,
+			JSON:       *mcpJSONFlag,
+		}
+		if err := runMCPCommand(os.Stdout, opts); err != nil {
+			fail(err, clierr.CodeUsage, 2, "MCP")
+		}
+		return
 	}
 
 	// ensure persistent jwt_secret is configured with 0600 file permissions

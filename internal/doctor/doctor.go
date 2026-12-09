@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/mcpinstall"
 	"kestrel/internal/processguard"
 	"kestrel/web"
 )
@@ -71,6 +72,9 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 
 	// 7. Pentesting Toolchain
 	rep.addCheck(checkToolchain())
+
+	// 8. MCP client wiring
+	rep.addCheck(checkMCPWiring())
 
 	return rep
 }
@@ -309,6 +313,48 @@ func checkToolchain() CheckResult {
 		Status:      StatusOK,
 		Description: "System PATH penetration testing utilities",
 		Details:     details,
+	}
+}
+
+// checkMCPWiring reports whether Kestrel's stdio MCP server is wired into any
+// known MCP client's configuration. Missing wiring is a warning, not an error:
+// the web UI works without it, and `kestrel mcp install` is the fix.
+func checkMCPWiring() CheckResult {
+	name := "MCP Client Wiring"
+	projectDir, _ := os.Getwd()
+	homeDir, _ := os.UserHomeDir()
+
+	var wired []string
+	checked := 0
+	for _, c := range mcpinstall.Clients() {
+		path, err := c.Path(projectDir, homeDir)
+		if err != nil {
+			continue
+		}
+		checked++
+		doc, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		if _, ok, err := mcpinstall.GetServer(doc, "kestrel"); err == nil && ok {
+			wired = append(wired, c.ID)
+		}
+	}
+
+	if len(wired) > 0 {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "MCP client configuration",
+			Details:     fmt.Sprintf("Kestrel wired into: %s", strings.Join(wired, ", ")),
+		}
+	}
+	return CheckResult{
+		Name:        name,
+		Status:      StatusWarn,
+		Description: "MCP client configuration",
+		Details:     fmt.Sprintf("Kestrel MCP server not found in any of %d known client configs", checked),
+		Remediation: "Run 'kestrel mcp install -client <claude-code|claude-desktop|cursor>' to wire it in",
 	}
 }
 
