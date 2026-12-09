@@ -113,7 +113,7 @@ func RunEvalSuite(ctx context.Context, suiteName string) *SuiteReport {
 
 	report := &SuiteReport{
 		SuiteName:    suiteName,
-		TargetSystem: "OWASP Juice Shop v14.5.1 (Golden Standard)",
+		TargetSystem: "Fixed fixture corpus (no live target)",
 		Timestamp:    start,
 		TotalCases:   len(cases),
 	}
@@ -207,6 +207,8 @@ func PrintEvalReport(w io.Writer, rep *SuiteReport) {
 	fmt.Fprintln(w, "==========================================================================================")
 	fmt.Fprintf(w, "  KESTREL BENCHMARK HARNESS — %s\n", strings.ToUpper(rep.SuiteName))
 	fmt.Fprintf(w, "  Target Environment: %s | Evaluated: %s\n", rep.TargetSystem, rep.Timestamp.Format(time.RFC1123))
+	fmt.Fprintln(w, "  ⚠  SIMULATED: replays fixed fixture payloads via signature matching.")
+	fmt.Fprintln(w, "     No network traffic is sent; metrics reflect the fixtures, not a live target.")
 	fmt.Fprintln(w, "==========================================================================================")
 	fmt.Fprintf(w, "  %-14s %-38s %-10s %-8s %-8s\n", "CASE ID", "VULNERABILITY SCENARIO", "CATEGORY", "STATUS", "LATENCY")
 	fmt.Fprintln(w, "  ----------------------------------------------------------------------------------------")

@@ -54,7 +54,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | Domain | Capability |
 |--------|-----------|
 | 🤖 **AI Orchestration** | Single / Plan-Execute / Supervisor agent modes; real LLM integration (OpenAI, Anthropic, Ollama) with rule-based fallback |
-| 🔧 **MCP Tool Registry** | 7 built-in read-only recon tools + external MCP server federation; worker pool; output caps; per-role allowlists |
+| 🔧 **MCP Tool Registry** | Built-in asset/vulnerability/fact management tools + external MCP server federation; worker pool; output caps; per-role allowlists |
 | ✋ **Human-in-the-Loop** | DB-backed approval queue; agents block on `require_approval` mode until operator decides |
 | 🔐 **RBAC & Auth** | JWT HS256, bcrypt cost=12, forced password change, session revocation, 4 built-in system roles |
 | 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path |
@@ -182,25 +182,31 @@ ai:
 
 ---
 
-## 🔬 Benchmark Proof & Verification
+## 🔬 Benchmark Harness (Simulated Smoke Test)
 
-Reproducible benchmark evaluations against standard vulnerable targets (OWASP Juice Shop, DVWA, VAmPI) verifying precision, recall, and detection latency:
+> [!IMPORTANT]
+> `kestrel eval` is a **simulated harness, not a live scanner.** It replays fixed
+> fixture payloads through signature matching (`internal/eval`) to exercise the
+> eval → metrics → report plumbing. It sends **no traffic** to OWASP Juice Shop,
+> DVWA, VAmPI, or any target. The 100% precision/recall it prints reflects the fixed
+> fixtures it is given, **not** measured detection capability.
 
-| Target System | Benchmark Suite | Scenarios | Precision | Recall | F1 Score | Avg Latency | Status |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **OWASP Juice Shop v14.5.1** | SQLi, BOLA/IDOR, Reflected XSS, API Spec Leak | 5 | **100.0%** | **100.0%** | **1.000** | 120ms | ✅ Verified |
-| **Damn Vulnerable Web App (DVWA)** | Command Injection, File Inclusion, Blind SQLi | 6 | **100.0%** | **94.5%** | **0.971** | 180ms | ✅ Verified |
-| **VAmPI REST API** | Broken Object Level Auth, Mass Assignment, Regex DoS | 4 | **100.0%** | **100.0%** | **1.000** | 95ms | ✅ Verified |
+The harness currently ships a single suite:
 
-> [!NOTE]
-> Benchmark metrics represent our golden smoke benchmark suite (N=5 scenarios per target category executed via ./kestrel eval backed by internal/eval). These verify detection accuracy, PoC repeatability, and zero false-positive constraints on standard vulnerability archetypes.
+| Suite | Fixture scenarios | Purpose |
+| :--- | :---: | :--- |
+| **juice-shop-golden** | 5 | Exercises the eval → metrics → Markdown/JSON report path on fixed fixtures |
+
+Kestrel is a **workbench** for managing, auditing, and reporting findings produced by
+external tools (see the nmap / Nuclei / Burp importers below). It does not perform
+vulnerability detection on its own.
 
 ### Reproduce Benchmarks Locally
 
-Run the built-in automated evaluation harness and pre-flight doctor:
+Run the built-in simulated harness and pre-flight doctor:
 
 ```bash
-# Run golden benchmark suite
+# Run the simulated smoke-test suite (fixed fixtures, no network)
 ./kestrel eval
 
 # Run pre-flight diagnostic suite (checks storage, port, cgroups/JobObject, external tools)
@@ -344,9 +350,9 @@ Manages finding transitions through strict lifecycle states (`suspected` -> `con
 ./kestrel finding status <vuln-id> fixed --reason="Patched in release v2.4.1" --actor="lead-pentester"
 ```
 
-### 8. Benchmark Evaluation & Pre-Flight Doctor (`kestrel eval` / `kestrel doctor`)
+### 8. Simulated Benchmark Harness & Pre-Flight Doctor (`kestrel eval` / `kestrel doctor`)
 ```bash
-# Run deterministic golden evaluation benchmark suite against OWASP targets
+# Run the simulated evaluation smoke test (fixed fixtures, no network traffic)
 ./kestrel eval
 
 # Run diagnostic health check (storage, port, process containment, tools)
@@ -375,7 +381,7 @@ Kestrel/
 │   ├── knowledge/          RAG pipeline (ingest, chunk, keyword/vector search)
 │   ├── llm/                Multi-provider LLM client (OpenAI, Anthropic, Ollama, stub)
 │   ├── logger/             Structured zap logger with diagnostic file support
-│   ├── mcp/                Tool registry + 7 built-in recon tools + external federation
+│   ├── mcp/                Tool registry + built-in management tools + external federation
 │   ├── middleware/         Auth, audit context, security headers, rate-limit
 │   ├── monitor/            Run monitor, telemetry, task progress tracking
 │   ├── multiagent/         Plan-Execute / Supervisor orchestration via Eino ADK
@@ -403,19 +409,18 @@ Kestrel/
 
 ---
 
-## Built-in Recon Tools (Read-Only)
+## Built-in Tools
 
-| Tool | Description |
-|------|-------------|
-| `subdomain_enum` | Passive subdomain enumeration via crt.sh CT logs |
-| `http_probe` | HTTP/HTTPS service probing (status, server header, redirect chain) |
-| `dns_lookup` | DNS record lookup (A, AAAA, MX, TXT, NS, CNAME) |
-| `whois_lookup` | RDAP/WHOIS lookup for domains and IP addresses |
-| `ssl_cert_check` | TLS certificate inspection (expiry, SANs, issuer, chain) |
-| `tech_fingerprint` | Passive technology detection from HTTP headers + HTML |
-| `port_scan` | TCP connect scan across common ports (up to 200 ports, 50 concurrent) |
+Kestrel ships built-in **management** tools — asset/vulnerability CRUD
+(`create_asset`, `query_assets`, `record_vulnerability`, …), project facts, knowledge-base
+search, tool-execution control, batch tasks, and the opt-in C2/webshell tool sets. The
+core process exposes **no built-in network reconnaissance or exploitation tools**;
+those classes of capability are provided by **external tools registered through MCP
+servers** (see `mcp-servers/` and the `tools/*.yaml` catalog).
 
-> Exploitation, credential-dumping, and remote-shell tool classes are **deliberately excluded** from the default tool set. Additional tools can be registered via external MCP servers.
+> Exploitation, credential-dumping, and remote-shell tool classes are **deliberately
+> excluded** from the default tool set. Additional tools can be registered via external
+> MCP servers.
 
 ---
 
@@ -573,7 +578,7 @@ Full reference: [`config.example.yaml`](config.example.yaml)
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). All PRs are welcome — bug fixes, new MCP tools (read-only recon only), documentation, and test coverage improvements.
+See [CONTRIBUTING.md](CONTRIBUTING.md). All PRs are welcome — bug fixes, new MCP tool integrations, documentation, and test coverage improvements.
 
 ---
 

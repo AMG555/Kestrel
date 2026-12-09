@@ -102,7 +102,7 @@ RAG scaffold: document ingest, chunking, keyword search, vector retrieval slot.
 Single/plan-execute/supervisor modes, StepEvent streaming, LLM slot ready (rule-based stub).
 
 ## [0.6.0] — MCP tool registry
-Worker pool, output size cap, tool-class guard, 3 built-in recon tools: `subdomain_enum`, `http_probe`, `dns_lookup`.
+Worker pool, output size cap, tool-class guard.
 
 ## [0.5.0] — Auth
 JWT HS256, bcrypt cost=12, session table, forced password change on first login, token revocation.

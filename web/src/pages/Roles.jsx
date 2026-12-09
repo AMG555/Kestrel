@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react'
 import { api } from '../api.js'
 
-const ALL_TOOLS = ['subdomain_enum', 'http_probe', 'dns_lookup']
+// Fallback tool list shown only until the live registry loads from /api/tools.
+// Populated at runtime by api.listTools(); empty until then.
+const ALL_TOOLS = []
 const ALL_PERMS = ['read:assets', 'write:assets', 'read:vulns', 'write:vulns', 'run:agent', 'use:tools']
 
 export default function RolesPage() {
