@@ -130,6 +130,30 @@ finding_reliability:
 - Only a model matched by a rule is annotated; an unrecognised or unrecorded model is left alone, so no noise is produced.
 - Custom `rules` replace the built-in table and are matched case-insensitively as substrings, first match wins.
 
+## Cost estimate
+
+Kestrel already records token usage per run, model and orchestration (including every sub-agent). Supplying per-million-token rates turns that usage into a monetary estimate.
+
+```yaml
+pricing:
+  enabled: true
+  currency: USD
+  rates:
+    - model: gpt-4o-mini        # case-insensitive substring match, first match wins
+      input_per_mtok: 0.15
+      output_per_mtok: 0.60
+      cached_input_per_mtok: 0.075
+    - model: gpt-4o
+      input_per_mtok: 2.50
+      output_per_mtok: 10.00
+      cached_input_per_mtok: 1.25
+```
+
+- `kestrel cost` prints a per-model estimate and total; `kestrel cost -project <id>` or `kestrel cost -conversation <id>` scopes it to one engagement or one run. `-cost-json` emits the same as JSON.
+- Cached prompt tokens are billed at the cached rate and the remainder at the input rate, so a prompt is never double-billed; if no cached rate is set, cached tokens fall back to the input rate rather than being billed at zero.
+- A model with no matching rate is reported as **unpriced** and excluded from the total — never guessed. An estimate therefore never silently under- or over-states spend. Failed runs are still counted, because usage is recorded independently of run success.
+- The token-usage API (`GET /api/conversations/token-usage` and `/api/conversations/:id/token-usage`) carries a `cost` block with the same estimate.
+
 ## Recommended Values
 
 | Field | Conservative | Aggressive | Decide by |

@@ -7,11 +7,20 @@ import (
 	"time"
 
 	"kestrel/internal/database"
+	"kestrel/internal/pricing"
 	"kestrel/internal/security"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
+
+// tokenUsageStatsResponse is the token-usage payload with an optional cost
+// estimate appended. Cost is composed here rather than stored on the database
+// stats type so the data layer stays pricing-agnostic.
+type tokenUsageStatsResponse struct {
+	*database.ModelTokenUsageStats
+	Cost *pricing.Estimate `json:"cost,omitempty"`
+}
 
 // GetTokenUsageStats returns model token usage aggregates for dashboard views.
 func (h *ConversationHandler) GetTokenUsageStats(c *gin.Context) {
@@ -25,7 +34,7 @@ func (h *ConversationHandler) GetTokenUsageStats(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, stats)
+	c.JSON(http.StatusOK, tokenUsageStatsResponse{ModelTokenUsageStats: stats, Cost: h.estimateCost(filter)})
 }
 
 // GetConversationTokenUsageStats returns token usage scoped to one conversation.
@@ -41,7 +50,35 @@ func (h *ConversationHandler) GetConversationTokenUsageStats(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, stats)
+	c.JSON(http.StatusOK, tokenUsageStatsResponse{ModelTokenUsageStats: stats, Cost: h.estimateCost(filter)})
+}
+
+// estimateCost prices the run's recorded usage. It returns nil when pricing is
+// disabled or the usage cannot be read, so a cost failure never breaks the
+// token statistics themselves. Unpriced models are reported, not guessed.
+func (h *ConversationHandler) estimateCost(filter database.ModelTokenUsageFilter) *pricing.Estimate {
+	if !h.pricing.Enabled {
+		return nil
+	}
+	totals, err := h.db.ModelTokenUsageByModelTotals(filter)
+	if err != nil {
+		h.logger.Warn("failed to load per-model usage for cost estimate", zap.Error(err))
+		return nil
+	}
+	if len(totals) == 0 {
+		return nil
+	}
+	rows := make([]pricing.Row, 0, len(totals))
+	for _, t := range totals {
+		rows = append(rows, pricing.Row{
+			Model:            t.Key,
+			PromptTokens:     t.PromptTokens,
+			CompletionTokens: t.CompletionTokens,
+			CachedTokens:     t.CachedTokens,
+		})
+	}
+	est := h.pricing.Estimate(rows)
+	return &est
 }
 
 func tokenUsageFilterFromQuery(c *gin.Context) database.ModelTokenUsageFilter {

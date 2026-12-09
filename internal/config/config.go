@@ -54,6 +54,11 @@ type Config struct {
 	// agent's own confidence; it records both, so a reader can tell a finding
 	// inferred by a cheap model from one a strong model stood behind.
 	FindingReliability FindingReliabilityConfig `yaml:"finding_reliability,omitempty" json:"finding_reliability,omitempty"`
+	// Pricing lets Kestrel estimate the monetary cost of a run from the token
+	// usage it already records. Rates are operator-supplied and matched by model
+	// id; a model with no matching rate is reported as unpriced rather than
+	// guessed at, so an estimate never silently under- or over-states spend.
+	Pricing PricingConfig `yaml:"pricing,omitempty" json:"pricing,omitempty"`
 }
 
 type EnsureLocalConfigResult struct {
@@ -599,6 +604,36 @@ type FindingReliabilityConfig struct {
 
 // EnabledEffective returns whether reliability annotation is on (default true).
 func (c FindingReliabilityConfig) EnabledEffective() bool {
+	if c.Enabled == nil {
+		return true
+	}
+	return *c.Enabled
+}
+
+// ModelRate is one pricing entry: per-million-token rates for a model, matched
+// by a case-insensitive substring of the model id (first match wins, so put the
+// more specific patterns first). CachedInputPerMTok applies to prompt tokens the
+// provider reports as cache hits; when zero, cached tokens fall back to the
+// regular input rate so a partial table never bills them at zero.
+type ModelRate struct {
+	ModelPattern       string  `yaml:"model" json:"model"`
+	InputPerMTok       float64 `yaml:"input_per_mtok" json:"input_per_mtok"`
+	OutputPerMTok      float64 `yaml:"output_per_mtok" json:"output_per_mtok"`
+	CachedInputPerMTok float64 `yaml:"cached_input_per_mtok,omitempty" json:"cached_input_per_mtok,omitempty"`
+}
+
+// PricingConfig turns the token usage Kestrel already records into a cost
+// estimate. It is opt-in in the sense that an empty rate table prices nothing;
+// models without a matching rate are reported as unpriced, never guessed.
+type PricingConfig struct {
+	Enabled  *bool       `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	Currency string      `yaml:"currency,omitempty" json:"currency,omitempty"` // ISO code; defaults to USD
+	Rates    []ModelRate `yaml:"rates,omitempty" json:"rates,omitempty"`
+}
+
+// EnabledEffective returns whether cost estimation is on (default true; an
+// empty rate table still yields no cost, so this only gates the annotation).
+func (c PricingConfig) EnabledEffective() bool {
 	if c.Enabled == nil {
 		return true
 	}

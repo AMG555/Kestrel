@@ -115,6 +115,53 @@ func TestFindingReliabilityConfig(t *testing.T) {
 	}
 }
 
+// TestPricingConfig covers the cost-estimate switch and the YAML shape of a rate
+// entry, so a mis-typed key is caught at load time rather than silently ignored.
+func TestPricingConfig(t *testing.T) {
+	var c PricingConfig
+	if !c.EnabledEffective() {
+		t.Fatal("pricing should default to enabled")
+	}
+	tFalse := false
+	c.Enabled = &tFalse
+	if c.EnabledEffective() {
+		t.Fatal("explicit enabled=false must be honoured")
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	initial := strings.Join([]string{
+		"server:",
+		"  host: 127.0.0.1",
+		"  port: 8080",
+		"pricing:",
+		"  currency: EUR",
+		"  rates:",
+		"    - model: gpt-4o",
+		"      input_per_mtok: 2.5",
+		"      output_per_mtok: 10",
+		"      cached_input_per_mtok: 1.25",
+		"",
+	}, "\n")
+	if err := os.WriteFile(path, []byte(initial), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Pricing.Currency != "EUR" {
+		t.Fatalf("currency = %q, want EUR", cfg.Pricing.Currency)
+	}
+	if len(cfg.Pricing.Rates) != 1 {
+		t.Fatalf("rates = %d, want 1", len(cfg.Pricing.Rates))
+	}
+	r := cfg.Pricing.Rates[0]
+	if r.ModelPattern != "gpt-4o" || r.InputPerMTok != 2.5 || r.OutputPerMTok != 10 || r.CachedInputPerMTok != 1.25 {
+		t.Fatalf("rate = %#v", r)
+	}
+}
+
 func TestLoadIgnoresLegacyAuthPasswordField(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

@@ -74,6 +74,56 @@ func TestModelTokenUsageBackfillIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestModelTokenUsageByModelTotals verifies the cost input query groups by model
+// across conversations and is not clipped by the display limit applied to the
+// ByModel breakdown.
+func TestModelTokenUsageByModelTotals(t *testing.T) {
+	db := newModelTokenUsageTestDB(t)
+	add := func(convTitle, model string, prompt, completion, cached int64) {
+		t.Helper()
+		conv, err := db.CreateConversation(convTitle, ConversationCreateMeta{})
+		if err != nil {
+			t.Fatalf("CreateConversation: %v", err)
+		}
+		msg, err := db.AddMessage(conv.ID, "assistant", "done", nil)
+		if err != nil {
+			t.Fatalf("AddMessage: %v", err)
+		}
+		if err := db.AddProcessDetail(msg.ID, conv.ID, modelTokenUsageEventType, "usage", map[string]interface{}{
+			"source":           "eino",
+			"model":            model,
+			"modelCalls":       1,
+			"promptTokens":     prompt,
+			"completionTokens": completion,
+			"cachedTokens":     cached,
+		}); err != nil {
+			t.Fatalf("AddProcessDetail: %v", err)
+		}
+	}
+	add("run-1", "gpt-x", 100, 10, 20)
+	add("run-2", "gpt-x", 200, 30, 40)
+	add("run-3", "gpt-y", 50, 5, 0)
+
+	totals, err := db.ModelTokenUsageByModelTotals(ModelTokenUsageFilter{})
+	if err != nil {
+		t.Fatalf("ModelTokenUsageByModelTotals: %v", err)
+	}
+	byModel := map[string]ModelTokenUsageBreakdown{}
+	for _, row := range totals {
+		byModel[row.Key] = row
+	}
+	x, ok := byModel["gpt-x"]
+	if !ok {
+		t.Fatalf("gpt-x missing from totals: %#v", totals)
+	}
+	if x.PromptTokens != 300 || x.CompletionTokens != 40 || x.CachedTokens != 60 {
+		t.Fatalf("gpt-x totals = %#v, want prompt=300 completion=40 cached=60", x)
+	}
+	if _, ok := byModel["gpt-y"]; !ok {
+		t.Fatalf("gpt-y missing from totals: %#v", totals)
+	}
+}
+
 func newModelTokenUsageTestDB(t *testing.T) *DB {
 	t.Helper()
 	db, err := NewDB(filepath.Join(t.TempDir(), "usage.db"), zap.NewNop())

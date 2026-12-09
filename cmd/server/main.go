@@ -20,6 +20,7 @@ import (
 	"kestrel/internal/logger"
 	"kestrel/internal/modeltier"
 	"kestrel/internal/preflight"
+	"kestrel/internal/pricing"
 	"kestrel/internal/processguard"
 	"kestrel/internal/publication"
 	"kestrel/internal/report"
@@ -58,6 +59,7 @@ func main() {
 	isFindingStatusSubcommand := false
 	isVerifySubcommand := false
 	isMCPSubcommand := false
+	isCostSubcommand := false
 	var mcpActionArg string
 	var verifyArgVulnID string
 	var evalSuiteArg string
@@ -96,6 +98,9 @@ func main() {
 			os.Args = append(os.Args[:1], os.Args[2:]...)
 		case "demo":
 			isDemoSubcommand = true
+			os.Args = append(os.Args[:1], os.Args[2:]...)
+		case "cost":
+			isCostSubcommand = true
 			os.Args = append(os.Args[:1], os.Args[2:]...)
 		case "eval":
 			isEvalSubcommand = true
@@ -330,6 +335,8 @@ func main() {
 	var mcpPathFlag = flag.String("path", "", "Explicit client config file path (overrides -client resolution)")
 	var mcpForceFlag = flag.Bool("force", false, "Overwrite an existing MCP server entry that differs")
 	var mcpJSONFlag = flag.Bool("mcp-json", false, "Emit the mcp command result as JSON")
+	var costConversationFlag = flag.String("conversation", "", "Conversation/run ID to estimate cost for (with the `cost` subcommand)")
+	var costJSONFlag = flag.Bool("cost-json", false, "Emit the cost estimate as JSON")
 	flag.Parse()
 
 	// fail reports a command error (text or JSON per -json-errors) and exits.
@@ -467,6 +474,18 @@ func main() {
 		}
 		if failed > 0 {
 			fail(fmt.Errorf("%d eval case(s) failed", failed), clierr.CodeRuntime, 1, "Eval")
+		}
+		return
+	}
+
+	if isCostSubcommand {
+		projectID := strings.TrimSpace(*projectFlag)
+		conversationID := strings.TrimSpace(*costConversationFlag)
+		if projectID != "" && conversationID != "" {
+			fail(errors.New("use only one of -project or -conversation"), clierr.CodeUsage, 2, "Cost")
+		}
+		if err := runCost(cfg, projectID, conversationID, *costJSONFlag); err != nil {
+			fail(err, clierr.CodeDatabase, 1, "Cost estimate failed")
 		}
 		return
 	}
@@ -1217,6 +1236,89 @@ type retestExitError struct {
 
 func (e *retestExitError) Error() string {
 	return fmt.Sprintf("retest completed with exit code %d", e.exitCode)
+}
+
+func runCost(cfg *config.Config, projectID, conversationID string, asJSON bool) error {
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		dbPath = "data/conversations.db"
+	}
+	if dir := filepath.Dir(dbPath); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("failed to create database directory: %w", err)
+		}
+	}
+	db, err := database.NewDB(dbPath, zap.NewNop())
+	if err != nil {
+		return fmt.Errorf("failed to open database: %w", err)
+	}
+	defer db.Close()
+
+	filter := database.ModelTokenUsageFilter{
+		ProjectID:      strings.TrimSpace(projectID),
+		ConversationID: strings.TrimSpace(conversationID),
+		Access:         database.RBACListAccess{Scope: database.RBACScopeAll},
+	}
+	totals, err := db.ModelTokenUsageByModelTotals(filter)
+	if err != nil {
+		return fmt.Errorf("failed to read recorded usage: %w", err)
+	}
+	if len(totals) == 0 {
+		fmt.Fprintln(os.Stderr, "No recorded model usage for the selected scope.")
+		return nil
+	}
+
+	rows := make([]pricing.Row, 0, len(totals))
+	for _, t := range totals {
+		rows = append(rows, pricing.Row{
+			Model:            t.Key,
+			PromptTokens:     t.PromptTokens,
+			CompletionTokens: t.CompletionTokens,
+			CachedTokens:     t.CachedTokens,
+		})
+	}
+	table := pricing.FromConfig(cfg.Pricing)
+	est := table.Estimate(rows)
+
+	if asJSON {
+		out, err := json.MarshalIndent(est, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(out))
+		return nil
+	}
+
+	tokensByModel := make(map[string]database.ModelTokenUsageBreakdown, len(totals))
+	for _, t := range totals {
+		tokensByModel[t.Key] = t
+	}
+
+	scope := "all recorded usage"
+	switch {
+	case conversationID != "":
+		scope = "run " + conversationID
+	case projectID != "":
+		scope = "project " + projectID
+	}
+	fmt.Printf("Cost estimate (%s) — %s\n", est.Currency, scope)
+	for _, m := range est.ByModel {
+		label := "priced"
+		if !m.Priced {
+			label = "unpriced"
+		}
+		t := tokensByModel[m.Model]
+		fmt.Printf("  %-32s %12.6f %s  (%d prompt / %d completion / %d cached)\n",
+			m.Model, m.Cost, label, t.PromptTokens, t.CompletionTokens, t.CachedTokens)
+	}
+	fmt.Printf("Total priced cost: %.6f %s\n", est.Total, est.Currency)
+	if len(est.UnpricedModels) > 0 {
+		fmt.Printf("Unpriced (excluded from total): %s\n", strings.Join(est.UnpricedModels, ", "))
+	}
+	if !est.Priced {
+		fmt.Println("No pricing rates matched; add pricing.rates to the config to estimate cost.")
+	}
+	return nil
 }
 
 func runExportReport(cfg *config.Config, projectID, outFile string) error {

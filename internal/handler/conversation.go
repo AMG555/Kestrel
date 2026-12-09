@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 	"kestrel/internal/audit"
 	"kestrel/internal/database"
+	"kestrel/internal/pricing"
 	"kestrel/internal/security"
 )
 
@@ -34,6 +35,13 @@ type ConversationHandler struct {
 	audit       *audit.Service
 	taskStopper ConversationTaskStopper
 	taskState   ConversationTaskStateProvider
+	pricing     pricing.Table
+}
+
+// SetPricingTable wires the operator-supplied rate table used to estimate the
+// monetary cost of a run from its recorded token usage.
+func (h *ConversationHandler) SetPricingTable(t pricing.Table) {
+	h.pricing = t
 }
 
 // SetAudit wires platform audit logging.

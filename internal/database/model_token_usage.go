@@ -352,6 +352,21 @@ func (db *DB) GetModelTokenUsageStats(filter ModelTokenUsageFilter) (*ModelToken
 	}, nil
 }
 
+// ModelTokenUsageByModelTotals returns per-model token totals for a filter,
+// without the display limit applied to the ByModel breakdown, so a cost estimate
+// covers every model rather than only the top N.
+func (db *DB) ModelTokenUsageByModelTotals(filter ModelTokenUsageFilter) ([]ModelTokenUsageBreakdown, error) {
+	if db == nil {
+		return nil, fmt.Errorf("database is nil")
+	}
+	where, args := buildModelTokenUsageWhere(filter, "mtu", "c")
+	return db.queryModelTokenUsageBreakdown(
+		"SELECT COALESCE(NULLIF(TRIM(mtu.model), ''), 'unknown') AS k, COALESCE(NULLIF(TRIM(mtu.model), ''), 'Unknown') AS label, "+
+			modelTokenUsageSummarySelect("mtu")+
+			" FROM model_token_usage mtu JOIN conversations c ON c.id = mtu.conversation_id"+where+
+			" GROUP BY k ORDER BY SUM(mtu.total_tokens) DESC", args...)
+}
+
 func modelTokenUsageSummarySelect(alias string) string {
 	p := ""
 	if alias != "" {

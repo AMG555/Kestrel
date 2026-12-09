@@ -669,4 +669,24 @@ finding_reliability:
   #     tier: frontier
   #   - pattern: mini
   #     tier: economy
+# ============================================
+# Cost estimate (pricing rates)
+# ============================================
+# Kestrel already records token usage per run, model and orchestration. Add rates
+# here to turn that usage into a cost estimate (`kestrel cost`, and the
+# `cost` block on the token-usage API). A model with no matching rate is reported
+# as UNPRICED and excluded from the total — never guessed. Rates are per million
+# tokens; first matching pattern wins.
+pricing:
+  enabled: true
+  currency: USD
+  # rates:
+  #   - model: gpt-4o-mini
+  #     input_per_mtok: 0.15
+  #     output_per_mtok: 0.60
+  #     cached_input_per_mtok: 0.075
+  #   - model: gpt-4o
+  #     input_per_mtok: 2.50
+  #     output_per_mtok: 10.00
+  #     cached_input_per_mtok: 1.25
 

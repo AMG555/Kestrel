@@ -32,6 +32,7 @@ import (
 	"kestrel/internal/modeltier"
 	"kestrel/internal/monitor"
 	"kestrel/internal/multiagent"
+	"kestrel/internal/pricing"
 	"kestrel/internal/robot"
 	"kestrel/internal/security"
 	"kestrel/internal/skillpackage"
@@ -520,6 +521,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	conversationHandler.SetAudit(auditSvc)
 	conversationHandler.SetTaskStopper(agentHandler)
 	conversationHandler.SetTaskStateProvider(agentHandler)
+	conversationHandler.SetPricingTable(pricing.FromConfig(cfg.Pricing))
 	auditHandler := handler.NewAuditHandler(db, auditSvc, log.Logger)
 	robotHandler := handler.NewRobotHandler(cfg, db, agentHandler, log.Logger)
 	robotHandler.SetAudit(auditSvc)
