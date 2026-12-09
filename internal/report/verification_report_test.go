@@ -48,6 +48,40 @@ func TestMarkdownShowsVerification(t *testing.T) {
 	}
 }
 
+func TestSARIFVerifiedOnlyLabelsAnalysisOnly(t *testing.T) {
+	vulns := []*database.Vulnerability{
+		{ID: "v-verified", Title: "Proven SQLi", Severity: "high", Target: "https://a.example/x"},
+		{ID: "v-guess", Title: "Maybe LFI", Severity: "high", Target: "https://a.example/y"},
+	}
+	rep := GenerateSARIFReport(vulns, RunOptions{
+		ToolVersion:  "test",
+		Verdicts:     map[string]string{"v-verified": "verified", "v-guess": "inconclusive"},
+		VerifiedOnly: true,
+	})
+
+	byID := map[string]map[string]interface{}{}
+	for _, r := range rep.Runs[0].Results {
+		byID[r.Properties["id"].(string)] = r.Properties
+	}
+	if _, ok := byID["v-verified"]["analysisOnly"]; ok {
+		t.Fatalf("verified finding must not be analysisOnly")
+	}
+	if byID["v-guess"]["analysisOnly"] != true {
+		t.Fatalf("unproven finding must carry analysisOnly=true, got %v", byID["v-guess"]["analysisOnly"])
+	}
+	if byID["v-guess"]["verification"] != "inconclusive" {
+		t.Fatalf("verdict property lost: %v", byID["v-guess"]["verification"])
+	}
+
+	// Without the policy, no analysisOnly marker is emitted.
+	plain := GenerateSARIFReport(vulns, RunOptions{ToolVersion: "test", Verdicts: map[string]string{"v-guess": "inconclusive"}})
+	for _, r := range plain.Runs[0].Results {
+		if _, ok := r.Properties["analysisOnly"]; ok {
+			t.Fatalf("analysisOnly must be absent when VerifiedOnly is false")
+		}
+	}
+}
+
 func TestGenerateVerificationBadgeSVG(t *testing.T) {
 	full := string(GenerateVerificationBadgeSVG(4, 4))
 	if !strings.Contains(full, "kestrel verified") || !strings.Contains(full, "4/4") || !strings.Contains(full, "#10b981") {

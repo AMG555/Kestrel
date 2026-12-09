@@ -425,6 +425,8 @@ GET /badge/<project_id>?metric=verified    # SVG coverage badge
 ```
 A recipe names the injection point and payloads (`url` with a `{PAYLOAD}` placeholder, `exploit_payload`, `benign_payload`, `success_signature`, `delay_payload`, `oob_payload`, `oob_token`); without one, Kestrel derives a conservative differential-reflection plan from the finding's URL and never invents exploit-specific payloads.
 
+With `-sarif-verified-only`, CI gating follows a **"no exploit, no report"** policy: only findings the oracle actually proved can fail the build, and every unproven result is kept in the log but labelled `analysisOnly` — so an unverified guess neither fails nor silently passes a pipeline.
+
 ---
 
 ## Architecture

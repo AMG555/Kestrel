@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { api } from '../api.js'
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info']
-const STATUSES = ['open', 'confirmed', 'in_progress', 'fixed', 'resolved', 'accepted_risk', 'false_positive', 'ignored']
+const STATUSES = ['open', 'confirmed', 'in_progress', 'fixed', 'resolved', 'accepted_risk', 'false_positive', 'ignored', 'out_of_scope', 'blocked_by_constraints']
 
 export default function VulnsPage() {
   const [vulns, setVulns] = useState([])

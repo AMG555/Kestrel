@@ -308,7 +308,7 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 						"status": map[string]interface{}{
 							"type":        "string",
 							"description": "status",
-							"enum":        []string{"open", "confirmed", "fixed", "false_positive", "ignored"},
+							"enum":        []string{"open", "confirmed", "fixed", "false_positive", "ignored", "out_of_scope", "blocked_by_constraints"},
 						},
 						"target": map[string]interface{}{
 							"type":        "string",
@@ -629,7 +629,7 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 						"status": map[string]interface{}{
 							"type":        "string",
 							"description": "status",
-							"enum":        []string{"open", "confirmed", "fixed", "false_positive", "ignored"},
+							"enum":        []string{"open", "confirmed", "fixed", "false_positive", "ignored", "out_of_scope", "blocked_by_constraints"},
 						},
 						"type": map[string]interface{}{
 							"type":        "string",

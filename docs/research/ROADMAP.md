@@ -42,6 +42,10 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | Quote-aware command parser + executable allowlist | `internal/commandguard` |
 | Machine-readable CLI error codes | `internal/clierr`, `-json-errors` |
 | Non-LLM verification oracle (differential/timing/OOB) → VERIFIED | `internal/verify`, `kestrel verify`, `POST /api/vulnerabilities/:id/verify` |
+| Verified-only CI gate (\"no exploit, no report\") | `-sarif-verified-only`, SARIF `analysisOnly` |
+| Finding lifecycle incl. `out_of_scope` / `blocked_by_constraints` | `internal/database/vulnerability.go` |
+| CSV formula-injection guard | `internal/csvsafe` |
+| Symlink-refusing atomic writer | `internal/atomicfile` |
 | Atomic artifact writer | `internal/atomicfile` |
 
 ### 1a. Honesty issues found in this pass (verified; same class as the ones already fixed)
@@ -71,6 +75,8 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 0.7 | **Evidence-from-committed-state** rule | Strengthens the audit story | M | 🟡 |
 | 0.8 | **Atomic artifact writer** (temp-file + rename) | No half-written deliverables | S | ✅ done (`internal/atomicfile`; wired to SARIF/report/diff/audit-checkpoint/scope writes) |
 | 0.9 | **Publication manifest + lost-ack/conflict-safe writes** | Idempotent, resumable publishing | M/L | ❌ |
+| 0.10 | **CSV formula-injection guard** (prefix `= + - @ \t \r`) | A target's output must not become a spreadsheet macro on the analyst's machine | S | ✅ done (`internal/csvsafe`; wired into the audit-log CSV export) |
+| 0.11 | **Atomic writer refuses symlink destinations** | Publishing must not be redirected through a planted link | S | ✅ done (`internal/atomicfile` checks `Lstat` before rename) |
 
 ### Tier 1 — Verification & trust (the differentiator)
 
@@ -84,6 +90,8 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 1.6 | **"Forge from advisory"** (LLM drafts a chain/rule, schema-validated, human-reviewed) | Fits KB/RAG + HITL | M | 🟡 |
 | 1.7 | Model-tier reliability discount on inferential findings | Trust when mixing models | S | ❌ |
 | 1.8 | LLM-assisted **semantic dedupe** | Catches near-dupes | M | 🟡 |
+| 1.9 | **"No exploit, no report" gate** — only a demonstrated finding may fail CI; analysis-only results kept separate and labelled | Stops an unproven guess failing (or passing) a build | M | ✅ done (`-sarif-verified-only` restricts the gate to oracle-`verified` findings and labels the rest `analysisOnly` in SARIF) |
+| 1.10 | **Closed finding-lifecycle vocabulary** — add `out_of_scope` / `blocked_by_constraints` | A finding that was never in scope must not look "open" | S | 🟡 (states + transitions + UI/OpenAPI enum added; an explicit analysis-only `confidence` field is still open) |
 
 ### Tier 2 — Agent execution, cost & safety
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"kestrel/internal/csvsafe"
 	"kestrel/internal/database"
 
 	"github.com/gin-gonic/gin"
@@ -23,7 +24,9 @@ func writeAuditLogsCSV(c *gin.Context, logs []*database.AuditLog) {
 		if row == nil {
 			continue
 		}
-		_ = w.Write([]string{
+		// Every field is attacker-influenced (actor, resource ids, messages may
+		// echo target output), so defang spreadsheet formulas before writing.
+		_ = w.Write(csvsafe.Row([]string{
 			row.ID,
 			row.CreatedAt.UTC().Format(time.RFC3339),
 			row.Level,
@@ -36,7 +39,7 @@ func writeAuditLogsCSV(c *gin.Context, logs []*database.AuditLog) {
 			row.ResourceType,
 			row.ResourceID,
 			row.Message,
-		})
+		}))
 	}
 	w.Flush()
 }

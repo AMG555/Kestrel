@@ -45,6 +45,14 @@ func WriteFunc(path string, perm os.FileMode, fn func(w io.Writer) error) (err e
 		return fmt.Errorf("atomicfile: create dir %q: %w", dir, err)
 	}
 
+	// Refuse to publish onto a symlink. Renaming over a symlink replaces the
+	// link rather than its target, so an attacker who can plant a link could
+	// redirect (or silently orphan) a deliverable. A regular file or a
+	// not-yet-existing path is fine.
+	if info, lerr := os.Lstat(path); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("atomicfile: refusing to write %q: destination is a symlink", path)
+	}
+
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return fmt.Errorf("atomicfile: create temp file: %w", err)

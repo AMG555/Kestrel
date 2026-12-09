@@ -77,6 +77,30 @@ func TestWriteFunc_RejectsEmptyInputs(t *testing.T) {
 	}
 }
 
+func TestWriteFile_RefusesSymlinkDestination(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.txt")
+	if err := WriteFile(target, []byte("real"), 0o644); err != nil {
+		t.Fatalf("seed target: %v", err)
+	}
+	link := filepath.Join(dir, "link.txt")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+
+	if err := WriteFile(link, []byte("attack"), 0o644); err == nil {
+		t.Fatalf("expected refusal writing through a symlink")
+	}
+	// The real file must be untouched and the link must still be a link.
+	got, _ := os.ReadFile(target)
+	if string(got) != "real" {
+		t.Fatalf("symlink target was modified: %q", got)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("symlink was replaced: info=%v err=%v", info, err)
+	}
+}
+
 func assertNoTempDebris(t *testing.T, dir string) {
 	t.Helper()
 	entries, err := os.ReadDir(dir)

@@ -240,6 +240,7 @@ func main() {
 	var sarifFailOn = flag.String("sarif-fail-on", "", "CI quality gate: exit with code 2 if any finding severity >= threshold (critical, high, medium, low, info)")
 	var sarifSeedFixture = flag.Bool("sarif-seed-fixture", false, "Seed database with a test vulnerability fixture before SARIF export")
 	var sarifRequireComplete = flag.Bool("sarif-require-complete", true, "CI gate: exit with code 3 if the assessment is incomplete (findings-free runs are not reported as clean). Set false to always exit 0 when no finding meets the threshold")
+	var sarifVerifiedOnly = flag.Bool("sarif-verified-only", false, "CI gate policy \"no exploit, no report\": only findings proven by the non-LLM verification oracle can trip -sarif-fail-on; unproven results are labelled analysisOnly. Requires first running `kestrel verify`")
 	var exportReport = flag.Bool("export-report", false, "Export assessment report as Markdown to stdout or -report-out file and exit")
 	var reportProject = flag.String("report-project", "", "Filter findings for specific project ID in Markdown report export")
 	var reportOut = flag.String("report-out", "", "Output destination file path for Markdown report export (defaults to stdout)")
@@ -473,7 +474,7 @@ func main() {
 		if projID == "" && *projectFlag != "" {
 			projID = *projectFlag
 		}
-		if err := runExportSarif(cfg, projID, outFile, *sarifFailOn, *sarifSeedFixture, *sarifRequireComplete); err != nil {
+		if err := runExportSarif(cfg, projID, outFile, *sarifFailOn, *sarifSeedFixture, *sarifRequireComplete, *sarifVerifiedOnly); err != nil {
 			var qgErr *qualityGateFailedError
 			if errors.As(err, &qgErr) {
 				fail(err, clierr.CodeQualityGate, 2, "")
@@ -1156,7 +1157,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string) error {
 	return nil
 }
 
-func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedFixture bool, requireComplete bool) error {
+func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedFixture bool, requireComplete, verifiedOnly bool) error {
 	dbPath := strings.TrimSpace(cfg.Database.Path)
 	if dbPath == "" {
 		dbPath = "data/conversations.db"
@@ -1236,6 +1237,7 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 		StartTime:    time.Now().UTC(),
 		Suppressions: suppressions,
 		Verdicts:     verdicts,
+		VerifiedOnly: verifiedOnly,
 	}, true)
 	if err != nil {
 		return fmt.Errorf("failed to generate SARIF: %w", err)
@@ -1259,6 +1261,12 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 			// Suppressed findings (acknowledged false positives) are still
 			// reported, but they must not gate CI.
 			if _, suppressed := suppressions[report.FindingFingerprint(v)]; suppressed {
+				continue
+			}
+			// "No exploit, no report": under the verified-only policy only a
+			// finding the non-LLM oracle proved may fail the build. Unproven
+			// results stay in the report (labelled analysisOnly) but do not gate.
+			if verifiedOnly && verdicts[v.ID] != "verified" {
 				continue
 			}
 			matched, err := meetsSeverityThreshold(v.Severity, failOn)

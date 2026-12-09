@@ -281,6 +281,11 @@ type RunOptions struct {
 	// ("verified", "refuted", "inconclusive"). Matching results carry it as a
 	// property so consumers can distinguish proven findings from possibilities.
 	Verdicts map[string]string
+	// VerifiedOnly, when set, marks every result that is not proven by the
+	// non-LLM oracle with an `analysisOnly` property. It gives the CI gate a
+	// machine-readable way to separate demonstrated findings from
+	// analysis-only ones, so a build cannot be failed by an unproven guess.
+	VerifiedOnly bool
 }
 
 // GenerateSARIF transforms a slice of Kestrel database vulnerabilities into a
@@ -393,6 +398,12 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 			if verdict, ok := opts.Verdicts[v.ID]; ok && verdict != "" {
 				resultProps["verification"] = verdict
 			}
+		}
+		// Under the verified-only policy a result that the oracle did not prove
+		// is labelled as analysis-only so consumers can keep it separate from a
+		// demonstrated finding instead of treating every result alike.
+		if opts.VerifiedOnly && opts.Verdicts[v.ID] != "verified" {
+			resultProps["analysisOnly"] = true
 		}
 
 		loc := ParseTargetLocation(v.Target)
