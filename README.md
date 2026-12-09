@@ -489,6 +489,9 @@ curl "/api/projects/<projectId>/test-objects?status=active"
 curl -X PATCH "/api/projects/<projectId>/test-objects/<objectId>" -d '{"status":"cleaned"}'
 ```
 
+### 23. Safe Context Compaction
+A long run has to compact its history or it will not fit. Kestrel does it without breaking the conversation: the retained trail is split into atomic rounds so an `assistant(tool_calls)` message and its matching `role=tool` results are kept or dropped **together**, and an orphaned tool result is never replayed on its own — the usual cause of a provider `400` after a summarization pass. It also strips bulky binary multimodal parts (inline images, audio, video, files) from the retained recent trail, which is re-sent on every later turn, replacing them with a short text placeholder so a base64 image is not re-billed for the rest of the run. Text, reasoning content and tool-call pairing survive intact.
+
 ---
 
 ## Architecture

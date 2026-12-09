@@ -105,7 +105,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 2.6 | **Prompt caching** for repeated system prompts | Direct cost/latency cut | S–M | ❌ |
 | 2.7 | **Quiescence/idle auto-complete watcher** | Solves "when do we stop?" | S–M | ❌ |
 | 2.8 | **Per-run cost accounting across sub-agents** | Failed runs still bill correctly | S | 🟡 |
-| 2.9 | Compaction preserving tool-call pairing + image stripping | Prevents broken histories | S–M | 🟡 |
+| 2.9 | Compaction preserving tool-call pairing + image stripping | Prevents broken histories | S–M | ✅ done (compaction splits the trail into atomic rounds, so an `assistant(tool_calls)` and its `role=tool` results are kept or dropped together and an orphaned tool result is never replayed on its own — which otherwise triggers a provider 400; bulky binary multimodal parts (inline images/audio/video/files) are dropped from the retained trail with a text placeholder, since the trail is re-sent every turn and a base64 image would be re-billed for the rest of the run) |
 | 2.10 | Per-agent scratchpads + **test-object registry** | Reduces context bloat; audit input | S | ✅ done (test-object registry: `test_objects` table + `register_test_object`/`update_test_object_status`/`list_test_objects` tools + `GET|PATCH /projects/:id/test-objects` + a Test-Object Registry report section that flags anything not confirmed cleaned; a C2 listener started by a tool call is registered and marked cleaned on teardown) |
 | 2.11 | Agent-to-agent messaging with wait semantics | Debuggable supervisor tree | M | 🟡 |
 | 2.12 | Resumable **agent-graph snapshot** | Crash-resumable multi-agent runs | M | 🟡 |

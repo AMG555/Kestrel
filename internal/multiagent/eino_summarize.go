@@ -597,6 +597,11 @@ func summarizeFinalizeWithRecentAssistantToolTrail(
 		selectedMsgs = append(selectedMsgs, selectedRoundsReverse[i].messages...)
 	}
 
+	// The retained trail is replayed on every later turn; drop bulky binary
+	// parts (an inline image would otherwise be re-billed for the rest of the
+	// run) while preserving text, reasoning and tool-call pairing.
+	selectedMsgs = stripImagePartsFromMessages(selectedMsgs)
+
 	out := make([]adk.Message, 0, len(mergedSystem)+1+len(selectedMsgs))
 	out = append(out, mergedSystem...)
 	out = append(out, summary)
