@@ -19,7 +19,7 @@ Experience Kestrel in action with pre-seeded OWASP Juice Shop findings:
 - **Username:** `admin`
 - **Password:** `kestrel-demo-admin`
 
-*Note: Demo resets daily. Free tier may sleep after 15 minutes of inactivity.*
+*Note: the demo uses ephemeral storage — data resets on redeploy — and the free tier may sleep after inactivity.*
 
 
 </div>
@@ -217,13 +217,17 @@ Run the built-in simulated harness and pre-flight doctor:
 
 ## CI/CD & Headless Quality Gate
 
-### 🛡 GitHub Action on Marketplace (`uses: AMG555/kestrel-scan@v1`)
+### 🛡 GitHub Action (`uses: AMG555/Kestrel@v1.0.0`)
 
-Run automated agentic security scans and upload SARIF 2.1.0 findings to GitHub Code Scanning on every PR:
+The composite action in [`action.yml`](action.yml) exports findings already stored in
+Kestrel as SARIF 2.1.0 and uploads them to GitHub Code Scanning, failing the build when
+a finding meets `fail_on`. It is a **reporting / quality gate**, not a scanner — the
+findings have to be in Kestrel first (via `kestrel import` or agent runs). Pin to a
+release tag; use `./` to consume the copy in your own checkout.
 
 ```yaml
 - name: Kestrel Security Scan
-  uses: AMG555/kestrel-scan@v1
+  uses: AMG555/Kestrel@v1.0.0
   with:
     fail_on: 'high'                   # Fail CI if severity >= high
     sarif_file: 'kestrel.sarif'       # Output destination
@@ -524,8 +528,8 @@ GET                /api/workflows/runs/:run_id
 
 ```bash
 make test         # Run all Go tests (CGO_ENABLED=1, requires gcc)
-make test-js      # Run all 217 frontend unit tests
-make test-all     # Go tests + frontend tests
+make test-js      # Verify the frontend SPA builds (Vite production build)
+make test-all     # Alias of `make test` (Go tests only)
 make test-short   # Skip network-dependent tests
 make vet          # go vet
 make fmt          # go fmt
