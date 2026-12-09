@@ -107,7 +107,7 @@ export default function Dashboard() {
       {/* Tools grid */}
       {info && (
         <div className="card mt-16">
-          <div style={{ fontWeight: 600, marginBottom: 12, fontSize: 13 }}>Available Recon Tools</div>
+          <div style={{ fontWeight: 600, marginBottom: 12, fontSize: 13 }}>Available Tools</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {info.tools?.map(t => (
               <div key={t} style={{
