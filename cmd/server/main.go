@@ -199,6 +199,7 @@ func main() {
 	var sarifOut = flag.String("sarif-out", "", "Output destination file path for SARIF export (defaults to stdout)")
 	var sarifFailOn = flag.String("sarif-fail-on", "", "CI quality gate: exit with code 2 if any finding severity >= threshold (critical, high, medium, low, info)")
 	var sarifSeedFixture = flag.Bool("sarif-seed-fixture", false, "Seed database with a test vulnerability fixture before SARIF export")
+	var sarifRequireComplete = flag.Bool("sarif-require-complete", true, "CI gate: exit with code 3 if the assessment is incomplete (findings-free runs are not reported as clean). Set false to always exit 0 when no finding meets the threshold")
 	var exportReport = flag.Bool("export-report", false, "Export assessment report as Markdown to stdout or -report-out file and exit")
 	var reportProject = flag.String("report-project", "", "Filter findings for specific project ID in Markdown report export")
 	var reportOut = flag.String("report-out", "", "Output destination file path for Markdown report export (defaults to stdout)")
@@ -231,6 +232,7 @@ func main() {
 	var diffOutFlag = flag.String("diff-out", "", "Optional destination file path for diff report")
 	var findingReasonFlag = flag.String("reason", "", "Optional rationale/notes for finding status transition")
 	var findingActorFlag = flag.String("actor", "cli-operator", "Actor user ID for audited finding status transition")
+	var strictLLM = flag.Bool("strict", false, "Strict LLM mode: disable silent degradation (no cross-model failover, no empty-response auto-continue, stream errors are fatal)")
 	flag.Parse()
 
 	// Check bare subcommands from flag.Args()
@@ -279,6 +281,13 @@ func main() {
 	}
 	if localConfig.Created {
 		termout.PrintConfigCreated()
+	}
+
+	// --strict: disable silent LLM degradation (no cross-model failover, no
+	// empty-response auto-continue, stream errors become fatal).
+	if *strictLLM {
+		cfg.MultiAgent.EinoMiddleware.StrictLLM = true
+		fmt.Fprintln(os.Stderr, "Strict LLM mode enabled: model failover, empty-response auto-continue, and partial-result degradation are disabled.")
 	}
 
 	// ensure persistent jwt_secret is configured with 0600 file permissions
@@ -426,11 +435,16 @@ func main() {
 		if projID == "" && *projectFlag != "" {
 			projID = *projectFlag
 		}
-		if err := runExportSarif(cfg, projID, outFile, *sarifFailOn, *sarifSeedFixture); err != nil {
+		if err := runExportSarif(cfg, projID, outFile, *sarifFailOn, *sarifSeedFixture, *sarifRequireComplete); err != nil {
 			var qgErr *qualityGateFailedError
 			if errors.As(err, &qgErr) {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(2)
+			}
+			var incErr *incompleteAssessmentError
+			if errors.As(err, &incErr) {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(3)
 			}
 			fmt.Fprintf(os.Stderr, "SARIF export error: %v\n", err)
 			os.Exit(1)
@@ -979,6 +993,16 @@ func (e *qualityGateFailedError) Error() string {
 	return fmt.Sprintf("quality gate failed: detected vulnerabilities with severity >= %s", e.threshold)
 }
 
+// incompleteAssessmentError signals that a run did not fully complete. It maps to
+// exit code 3 so CI can distinguish "assessed and clean" from "not fully assessed".
+type incompleteAssessmentError struct {
+	summary string
+}
+
+func (e *incompleteAssessmentError) Error() string {
+	return fmt.Sprintf("assessment incomplete (exit 3): %s", e.summary)
+}
+
 type retestExitError struct {
 	exitCode int
 }
@@ -1032,12 +1056,16 @@ func runExportReport(cfg *config.Config, projectID, outFile string) error {
 	}
 
 	execs, _ := db.GetToolExecutionsForProject(strings.TrimSpace(projectID), 200)
+	decisions, _ := db.ListDecisions(database.DecisionLogFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
 
 	mdContent := report.RenderMarkdownReport(report.MarkdownReportOptions{
 		Project:        proj,
 		Vulns:          vulns,
 		ToolExecutions: execs,
 		GeneratedAt:    time.Now().UTC(),
+		Assessment:     report.BuildAssessment(execs),
+		Coverage:       report.BuildCoverage(execs),
+		Decisions:      decisions,
 	})
 
 	if outFile != "" {
@@ -1051,7 +1079,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string) error {
 	return nil
 }
 
-func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedFixture bool) error {
+func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedFixture bool, requireComplete bool) error {
 	dbPath := strings.TrimSpace(cfg.Database.Path)
 	if dbPath == "" {
 		dbPath = "data/conversations.db"
@@ -1103,7 +1131,21 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 		}
 	}
 
-	sarifData, err := report.ToJSON(vulns, "", true)
+	// Coverage and completeness are derived from recorded execution state, so an
+	// empty findings list can never be silently exported as a clean run.
+	execs, err := db.GetToolExecutionsForProject(strings.TrimSpace(projectID), 0)
+	if err != nil {
+		return fmt.Errorf("failed to load tool executions for assessment: %w", err)
+	}
+	assessment := report.BuildAssessment(execs)
+	coverage := report.BuildCoverage(execs)
+
+	sarifData, err := report.ToJSONReport(vulns, report.RunOptions{
+		Assessment:  assessment,
+		Coverage:    coverage,
+		CommandLine: strings.Join(os.Args, " "),
+		StartTime:   time.Now().UTC(),
+	}, true)
 	if err != nil {
 		return fmt.Errorf("failed to generate SARIF: %w", err)
 	}
@@ -1135,6 +1177,12 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 		if thresholdMet {
 			return &qualityGateFailedError{threshold: failOn}
 		}
+	}
+
+	// Three-way CI outcome: a run that found nothing but did not fully complete
+	// is "incomplete", not "clean". Gated findings (exit 2) take precedence.
+	if requireComplete && assessment.Incomplete() {
+		return &incompleteAssessmentError{summary: assessment.Summary()}
 	}
 
 	return nil

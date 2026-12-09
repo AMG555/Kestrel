@@ -12,6 +12,9 @@ type einoStreamErrorHandler struct {
 	einoRoleTag    func(agent string) string
 	retry          einoStreamRetryFunc
 	takePartial    einoPartialResultFunc
+	// strict, when true, disables silent degradation: a fatal stream error is
+	// returned as an error instead of being downgraded to a partial result.
+	strict bool
 }
 
 type einoStreamErrorHandleResult struct {
@@ -28,6 +31,7 @@ func newEinoStreamErrorHandler(
 	einoRoleTag func(agent string) string,
 	retry einoStreamRetryFunc,
 	takePartial einoPartialResultFunc,
+	strict bool,
 ) *einoStreamErrorHandler {
 	if einoRoleTag == nil {
 		einoRoleTag = func(string) string { return "" }
@@ -39,6 +43,7 @@ func newEinoStreamErrorHandler(
 		einoRoleTag:    einoRoleTag,
 		retry:          retry,
 		takePartial:    takePartial,
+		strict:         strict,
 	}
 }
 
@@ -66,6 +71,11 @@ func (h *einoStreamErrorHandler) Handle(streamErr error, agentName string) einoS
 	}
 	restarted, retErr := h.retryStream(streamErr)
 	if retErr != nil {
+		if h.strict {
+			// Strict mode: a fatal stream error is surfaced as an error, never
+			// downgraded to a partial result that could read as success.
+			return einoStreamErrorHandleResult{Handled: true, Err: retErr}
+		}
 		result, err := h.partial(retErr)
 		return einoStreamErrorHandleResult{Handled: true, Result: result, Err: err}
 	}

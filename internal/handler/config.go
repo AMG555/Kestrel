@@ -363,6 +363,7 @@ func (h *ConfigHandler) GetConfig(c *gin.Context) {
 		ModelRetryMaxBackoffSec:                    h.config.MultiAgent.EinoMiddleware.ModelRetryMaxBackoffSec,
 		ModelFailoverChannels:                      append([]string(nil), h.config.MultiAgent.EinoMiddleware.ModelFailoverChannels...),
 		ModelFailoverMaxRetries:                    h.config.MultiAgent.EinoMiddleware.ModelFailoverMaxRetries,
+		StrictLLM:                                  h.config.MultiAgent.EinoMiddleware.StrictLLM,
 		ToolSearchAlwaysVisibleTools:               append([]string(nil), h.config.MultiAgent.EinoMiddleware.ToolSearchAlwaysVisibleTools...),
 		ToolSearchAlwaysVisibleEffectiveTools: mergeToolNameLists(
 			h.config.MultiAgent.EinoMiddleware.ToolSearchAlwaysVisibleTools,
@@ -1111,6 +1112,9 @@ func (h *ConfigHandler) UpdateConfig(c *gin.Context) {
 				v = 0
 			}
 			h.config.MultiAgent.EinoMiddleware.ModelFailoverMaxRetries = v
+		}
+		if req.MultiAgent.StrictLLM != nil {
+			h.config.MultiAgent.EinoMiddleware.StrictLLM = *req.MultiAgent.StrictLLM
 		}
 		if req.MultiAgent.ToolSearchAlwaysVisibleTools != nil {
 			h.config.MultiAgent.EinoMiddleware.ToolSearchAlwaysVisibleTools = dedupeToolNameList(*req.MultiAgent.ToolSearchAlwaysVisibleTools)

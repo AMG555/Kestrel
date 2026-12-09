@@ -317,6 +317,11 @@ type MultiAgentEinoMiddlewareConfig struct {
 	ModelFailoverChannels []string `yaml:"model_failover_channels,omitempty" json:"model_failover_channels,omitempty"`
 	// ModelFailoverMaxRetries caps distinct failover channel attempts; 0=all configured failover channels.
 	ModelFailoverMaxRetries int `yaml:"model_failover_max_retries,omitempty" json:"model_failover_max_retries,omitempty"`
+	// StrictLLM disables silent LLM degradation: no cross-model failover, no
+	// empty-response auto-continue, and stream errors surface as fatal instead of
+	// returning a partial result. Same-model retries are still allowed because a
+	// transient retry is a recovery, not a degraded substitute.
+	StrictLLM bool `yaml:"strict_llm,omitempty" json:"strict_llm,omitempty"`
 	// RunRetryMaxAttempts deprecated: model transient errors are handled by Eino native ModelRetry; retained only for non-model layer run loop fallback and summarization legacy fields.
 	RunRetryMaxAttempts int `yaml:"run_retry_max_attempts,omitempty" json:"run_retry_max_attempts,omitempty"`
 	// RunRetryMaxBackoffSec deprecated: use model_retry_max_backoff_sec instead; retained only for non-model layer run loop fallback and summarization legacy fields.
@@ -501,6 +506,7 @@ type MultiAgentPublic struct {
 	ModelRetryMaxBackoffSec                    int      `json:"model_retry_max_backoff_sec"`
 	ModelFailoverChannels                      []string `json:"model_failover_channels,omitempty"`
 	ModelFailoverMaxRetries                    int      `json:"model_failover_max_retries"`
+	StrictLLM                                  bool     `json:"strict_llm"`
 	ToolSearchAlwaysVisibleTools               []string `json:"tool_search_always_visible_tools,omitempty"`
 	ToolSearchAlwaysVisibleEffectiveTools      []string `json:"tool_search_always_visible_effective_tools,omitempty"`
 }
@@ -555,6 +561,7 @@ type MultiAgentAPIUpdate struct {
 	ModelRetryMaxBackoffSec                    *int      `json:"model_retry_max_backoff_sec,omitempty"`
 	ModelFailoverChannels                      *[]string `json:"model_failover_channels,omitempty"`
 	ModelFailoverMaxRetries                    *int      `json:"model_failover_max_retries,omitempty"`
+	StrictLLM                                  *bool     `json:"strict_llm,omitempty"`
 	// pointer distinguishes "JSON field not passed" from "pass empty array to clear"; when omitted, should not overwrite the permanent tool whitelist in YAML.
 	ToolSearchAlwaysVisibleTools *[]string `json:"tool_search_always_visible_tools,omitempty"`
 }

@@ -18,6 +18,10 @@ inputs:
     description: 'Vulnerability severity threshold to fail CI (critical, high, medium, low, info, none)'
     required: false
     default: 'high'
+  require_complete:
+    description: 'Fail with exit code 3 when the assessment is incomplete (findings-free is not proof of clean)'
+    required: false
+    default: 'true'
   sarif_file:
     description: 'File path for SARIF report export'
     required: false
@@ -70,6 +74,9 @@ runs:
         if [ -n "${{ inputs.fail_on }}" ] && [ "${{ inputs.fail_on }}" != "none" ]; then
           ARGS+=(-sarif-fail-on "${{ inputs.fail_on }}")
         fi
+        if [ "${{ inputs.require_complete }}" = "false" ]; then
+          ARGS+=(-sarif-require-complete=false)
+        fi
 
         echo "sarif_file=${{ inputs.sarif_file }}" >> "$GITHUB_OUTPUT"
 
@@ -84,13 +91,19 @@ runs:
         if [ "$EXIT_CODE" -eq 0 ]; then
           echo "- **Status**: ✅ **Passed**" >> "$GITHUB_STEP_SUMMARY"
           echo "status=passed" >> "$GITHUB_OUTPUT"
-        else
+        elif [ "$EXIT_CODE" -eq 2 ]; then
           echo "- **Status**: ❌ **Failed (Findings detected meeting or exceeding threshold)**" >> "$GITHUB_STEP_SUMMARY"
           echo "status=failed" >> "$GITHUB_OUTPUT"
+        elif [ "$EXIT_CODE" -eq 3 ]; then
+          echo "- **Status**: ⚠️ **Incomplete (assessment did not fully complete; findings-free is not proof of clean)**" >> "$GITHUB_STEP_SUMMARY"
+          echo "status=incomplete" >> "$GITHUB_OUTPUT"
+        else
+          echo "- **Status**: ⚠️ **Error (exit code $EXIT_CODE)**" >> "$GITHUB_STEP_SUMMARY"
+          echo "status=error" >> "$GITHUB_OUTPUT"
         fi
 
         if [ "$EXIT_CODE" -ne 0 ]; then
-          echo "::error::Kestrel security quality gate failed with exit code $EXIT_CODE"
+          echo "::error::Kestrel security gate finished with exit code $EXIT_CODE (0=clean, 2=gated findings, 3=incomplete assessment)"
           exit "$EXIT_CODE"
         fi
 

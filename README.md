@@ -46,6 +46,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 - **Fail-Closed Egress Guard** — Enforces CIDR and domain scope boundaries at the socket level; blocks cloud IMDS (169.254.169.254) and link-local by default.
 - **Cryptographic Audit Trail** — SHA-256 hash-chained operation ledger with immutable database triggers, pinned head verification, and offline checkpointing.
 - **Standardized Client Delivery** — Direct OASIS SARIF 2.1.0 and Markdown exports with CVSS/CWE mappings (plus browser-side CSV of the current findings/asset lists).
+- **Honest by Construction** — Every run is explicitly *complete* or *INCOMPLETE*. A closed vocabulary of reasons (tool timeout, blocked/out-of-scope operation, uncovered surface) drives SARIF `executionSuccessful=false` plus error-level notifications, a CI exit code (3 = incomplete), a per-surface coverage ledger with provenance, and a structured decision log. A findings-free run is never silently reported as clean.
 
 ---
 
@@ -65,7 +66,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
-| 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`), GitHub & GitLab CI/CD pipelines |
+| 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
@@ -361,6 +362,24 @@ Manages finding transitions through strict lifecycle states (`suspected` -> `con
 ./kestrel doctor
 ```
 
+### 9. CI Quality Gate & SARIF Export (`kestrel -export-sarif`)
+Exports an OASIS SARIF 2.1.0 document whose run metadata states honestly whether the assessment completed. Exit codes are three-way so a findings-free run is never mistaken for a clean one:
+```bash
+# Exit 0 = assessed and clean; 2 = findings at/over threshold; 3 = assessment incomplete
+./kestrel -export-sarif -sarif-out findings.sarif -sarif-fail-on high
+
+# Allow incomplete runs to still exit 0 (opt out of the completeness gate)
+./kestrel -export-sarif -sarif-out findings.sarif -sarif-require-complete=false
+```
+`invocations[0].executionSuccessful` is `false` whenever the run was incomplete, with the reasons in `toolExecutionNotifications`; each result carries a stable `partialFingerprints` entry.
+
+### 10. Strict LLM Mode (`kestrel --strict`)
+Disables silent LLM degradation at runtime — no cross-model failover, no empty-response auto-continue, and stream errors surface as fatal instead of returning a partial result. Same-model retries remain:
+```bash
+./kestrel --strict
+```
+Also settable in `config.yaml` (`multi_agent.eino_middleware.strict_llm: true`) or via the multi-agent settings API.
+
 ---
 
 ## Architecture
@@ -389,8 +408,9 @@ Kestrel/
 │   ├── multiagent/         Plan-Execute / Supervisor orchestration via Eino ADK
 │   ├── openai/             OpenAI-compatible streaming client
 │   ├── project/            Project-scoped context injection
-│   ├── report/             Markdown / JSON / CSV report generator
+│   ├── report/             Markdown / SARIF 2.1.0 report and deliverable generator
 │   ├── robot/              Alert bot integrations (WeChat, WeCom, DingTalk, Lark, Telegram, Slack)
+│   ├── runstate/           Assessment-completeness contract + coverage ledger
 │   ├── security/           RBAC middleware, password generation, shell executor
 │   ├── termout/            Terminal output formatting and streaming
 │   ├── typesafe/           Generic type-safe helpers
@@ -414,7 +434,8 @@ Kestrel/
 ## Built-in Tools
 
 Kestrel ships built-in **management** tools — asset/vulnerability CRUD
-(`create_asset`, `query_assets`, `record_vulnerability`, …), project facts, knowledge-base
+(`create_asset`, `query_assets`, `record_vulnerability`, …), project facts, the structured
+decision log (`record_decision`), knowledge-base
 search, tool-execution control, batch tasks, and the opt-in C2/webshell tool sets. The
 core process exposes **no built-in network reconnaissance or exploitation tools**;
 those classes of capability are provided by **external tools registered through MCP

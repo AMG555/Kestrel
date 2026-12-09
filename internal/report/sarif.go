@@ -1,13 +1,17 @@
 package report
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"kestrel/internal/database"
+	"kestrel/internal/runstate"
 )
 
 const (
@@ -32,8 +36,30 @@ type SARIFReport struct {
 
 // Run describes a single invocation of the analysis tool
 type Run struct {
-	Tool    Tool     `json:"tool"`
-	Results []Result `json:"results"`
+	Tool        Tool                   `json:"tool"`
+	Invocations []Invocation           `json:"invocations,omitempty"`
+	Results     []Result               `json:"results"`
+	Properties  map[string]interface{} `json:"properties,omitempty"`
+}
+
+// Invocation records metadata about a single run, including whether the run
+// completed successfully. Consumers use executionSuccessful=false to decide that
+// an empty result set does NOT mean "clean". Tool execution notifications carry
+// the assessment's incompleteness reasons.
+type Invocation struct {
+	ExecutionSuccessful        bool           `json:"executionSuccessful"`
+	ToolExecutionNotifications []Notification `json:"toolExecutionNotifications,omitempty"`
+	CommandLine                string         `json:"commandLine,omitempty"`
+	StartTimeUtc               string         `json:"startTimeUtc,omitempty"`
+	EndTimeUtc                 string         `json:"endTimeUtc,omitempty"`
+}
+
+// Notification reports a condition during a run. Level is one of
+// "error", "warning", "note", "none"; a hard incompleteness reason is reported
+// at "error" level so it cannot be mistaken for a clean run.
+type Notification struct {
+	Level   string             `json:"level,omitempty"`
+	Message MultiformatMessage `json:"message"`
 }
 
 // Tool describes the analysis tool that produced the run
@@ -73,12 +99,13 @@ type MultiformatMessage struct {
 
 // Result describes a single finding or vulnerability detected
 type Result struct {
-	RuleID     string                 `json:"ruleId"`
-	RuleIndex  int                    `json:"ruleIndex"`
-	Level      string                 `json:"level"` // "error", "warning", "note", "none"
-	Message    MultiformatMessage     `json:"message"`
-	Locations  []Location             `json:"locations,omitempty"`
-	Properties map[string]interface{} `json:"properties,omitempty"`
+	RuleID              string                 `json:"ruleId"`
+	RuleIndex           int                    `json:"ruleIndex"`
+	Level               string                 `json:"level"` // "error", "warning", "note", "none"
+	Message             MultiformatMessage     `json:"message"`
+	Locations           []Location             `json:"locations,omitempty"`
+	PartialFingerprints map[string]string      `json:"partialFingerprints,omitempty"`
+	Properties          map[string]interface{} `json:"properties,omitempty"`
 }
 
 // Location specifies the target location of a finding
@@ -221,10 +248,43 @@ func NormalizeRuleID(vulnType, title string) string {
 	return "KESTREL-VULN"
 }
 
-// GenerateSARIF transforms a slice of Kestrel database vulnerabilities into a SARIF 2.1.0 report
+// RunOptions carries optional run metadata used to enrich a SARIF log. The zero
+// value produces a minimal, valid SARIF document (backwards compatible with
+// earlier exports that had no assessment context).
+type RunOptions struct {
+	ToolVersion string
+	// Assessment, when non-nil, drives the invocation's executionSuccessful flag
+	// and its tool execution notifications. A hard reason forces
+	// executionSuccessful=false so an incomplete run is never read as clean.
+	Assessment *runstate.Assessment
+	// Coverage, when non-nil, is attached to the run properties and its gaps are
+	// reflected in the assessment.
+	Coverage *runstate.Coverage
+	// CommandLine is the invocation that produced the log, for provenance.
+	CommandLine string
+	StartTime   time.Time
+	EndTime     time.Time
+}
+
+// GenerateSARIF transforms a slice of Kestrel database vulnerabilities into a
+// SARIF 2.1.0 report. It is the assessment-free convenience wrapper.
 func GenerateSARIF(vulns []*database.Vulnerability, toolVersion string) *SARIFReport {
+	return GenerateSARIFReport(vulns, RunOptions{ToolVersion: toolVersion})
+}
+
+// GenerateSARIFReport builds a SARIF 2.1.0 report with full run provenance.
+// The output is valid even when there are no findings (rules and results are
+// emitted as empty arrays, never null), and an incomplete assessment is encoded
+// as executionSuccessful=false with error-level notifications.
+func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARIFReport {
+	toolVersion := opts.ToolVersion
 	if toolVersion == "" {
 		toolVersion = DefaultToolVersion
+	}
+
+	assessment := opts.Assessment
+	if assessment != nil && opts.Coverage != nil {
+		ObserveCoverage(assessment, opts.Coverage)
 	}
 
 	rules := make([]Rule, 0)
@@ -322,37 +382,84 @@ func GenerateSARIF(vulns []*database.Vulnerability, toolVersion string) *SARIFRe
 			Message: MultiformatMessage{
 				Text: fmt.Sprintf("[%s] %s: %s", strings.ToUpper(v.Severity), v.Title, msgText),
 			},
-			Locations:  []Location{loc},
-			Properties: resultProps,
+			Locations:           []Location{loc},
+			PartialFingerprints: map[string]string{FingerprintKey: resultFingerprint(v, ruleID)},
+			Properties:          resultProps,
 		})
 	}
 
-	report := &SARIFReport{
-		Schema:  SARIFSchemaURL,
-		Version: SARIFVersion,
-		Runs: []Run{
-			{
-				Tool: Tool{
-					Driver: Driver{
-						Name:           ToolName,
-						Version:        toolVersion,
-						InformationURI: ToolInformationURI,
-						Rules:          rules,
-					},
-				},
-				Results: results,
-			},
-		},
+	runProps := map[string]interface{}{}
+	if opts.Coverage != nil {
+		runProps["coverage"] = opts.Coverage.Map()
 	}
 
-	return report
+	invocation := Invocation{
+		ExecutionSuccessful: opts.Assessment == nil || !opts.Assessment.Incomplete(),
+		CommandLine:         opts.CommandLine,
+	}
+	if opts.Assessment != nil {
+		invocation.ToolExecutionNotifications = SARIFNotifications(opts.Assessment)
+	}
+	if !opts.StartTime.IsZero() {
+		invocation.StartTimeUtc = opts.StartTime.UTC().Format(time.RFC3339)
+	}
+	if !opts.EndTime.IsZero() {
+		invocation.EndTimeUtc = opts.EndTime.UTC().Format(time.RFC3339)
+	}
+	if opts.Assessment != nil {
+		runProps["assessment"] = opts.Assessment.Map()
+	}
+
+	run := Run{
+		Tool: Tool{
+			Driver: Driver{
+				Name:           ToolName,
+				Version:        toolVersion,
+				InformationURI: ToolInformationURI,
+				Rules:          rules,
+			},
+		},
+		Invocations: []Invocation{invocation},
+		Results:     results,
+	}
+	if len(runProps) > 0 {
+		run.Properties = runProps
+	}
+
+	return &SARIFReport{
+		Schema:  SARIFSchemaURL,
+		Version: SARIFVersion,
+		Runs:    []Run{run},
+	}
+}
+
+// FingerprintKey namespaces the stable per-finding partial fingerprint used to
+// reduce alert churn across repeated scans.
+const FingerprintKey = "kestrel/v1"
+
+// resultFingerprint derives a stable identifier from the rule, the normalized
+// target and the title, so the same finding yields the same fingerprint across
+// scans even when volatile fields (IDs, timestamps) change.
+func resultFingerprint(v *database.Vulnerability, ruleID string) string {
+	basis := strings.Join([]string{
+		strings.ToLower(strings.TrimSpace(ruleID)),
+		database.NormalizeTargetForFingerprint(v.Target),
+		strings.ToLower(strings.TrimSpace(v.Title)),
+	}, "\x00")
+	sum := sha256.Sum256([]byte(basis))
+	return hex.EncodeToString(sum[:16])
 }
 
 // ToJSON serializes vulnerabilities directly into SARIF JSON bytes
 func ToJSON(vulns []*database.Vulnerability, toolVersion string, pretty bool) ([]byte, error) {
-	report := GenerateSARIF(vulns, toolVersion)
+	return ToJSONReport(vulns, RunOptions{ToolVersion: toolVersion}, pretty)
+}
+
+// ToJSONReport serializes vulnerabilities into SARIF JSON bytes with run metadata.
+func ToJSONReport(vulns []*database.Vulnerability, opts RunOptions, pretty bool) ([]byte, error) {
+	sarifReport := GenerateSARIFReport(vulns, opts)
 	if pretty {
-		return json.MarshalIndent(report, "", "  ")
+		return json.MarshalIndent(sarifReport, "", "  ")
 	}
-	return json.Marshal(report)
+	return json.Marshal(sarifReport)
 }

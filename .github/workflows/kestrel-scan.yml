@@ -26,6 +26,8 @@ jobs:
         uses: ./
         with:
           fail_on: ${{ github.event.inputs.fail_on || 'none' }}
+          # Findings-free is not proof of clean: an incomplete assessment fails with exit 3.
+          require_complete: 'true'
           seed_fixture: 'true'
           upload_sarif: 'true'
           sarif_file: 'kestrel-findings.sarif'

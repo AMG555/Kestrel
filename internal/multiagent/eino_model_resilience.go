@@ -271,6 +271,10 @@ func newEinoModelFailoverConfig(
 	orchestration string,
 	conversationID string,
 ) (*adk.ModelFailoverConfig[*schema.Message], error) {
+	if mw != nil && mw.StrictLLM {
+		// Strict mode: never substitute a different model silently.
+		return nil, nil
+	}
 	channels := resolveEinoFailoverChannels(appCfg, mw)
 	if len(channels) == 0 {
 		return nil, nil
@@ -353,6 +357,10 @@ func newEinoAgenticModelFailoverConfig(
 	orchestration string,
 	conversationID string,
 ) (*adk.ModelFailoverConfig[*schema.AgenticMessage], error) {
+	if mw != nil && mw.StrictLLM {
+		// Strict mode: never substitute a different model silently.
+		return nil, nil
+	}
 	channels := resolveEinoFailoverChannels(appCfg, mw)
 	if len(channels) == 0 {
 		return nil, nil

@@ -38,6 +38,14 @@ func (h *AgentHandler) tryContinueOnEinoEmptyResponse(
 	if result == nil || !multiagent.IsEinoEmptyResponseResult(result) || !multiagent.HasEinoResumeTrace(result) {
 		return false
 	}
+	if mw != nil && mw.StrictLLM {
+		// Strict mode: an empty response is surfaced, not masked by auto-continue.
+		if h.logger != nil {
+			h.logger.Warn("eino empty response under strict mode; not auto-continuing",
+				zap.String("conversationId", conversationID))
+		}
+		return false
+	}
 	maxAttempts := multiagent.EmptyResponseContinueMaxAttemptsFromConfig(mw)
 	if *attempt >= maxAttempts {
 		if h.logger != nil {

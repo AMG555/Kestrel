@@ -55,11 +55,11 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | # | Item | Why | Effort | Status |
 |---|---|---|---|---|
 | 0.1 | Remaining claim fixes (H1–H5) | Trust; consistency with the honesty pass | S | ✅ done |
-| 0.2 | **Closed-vocabulary "partial reason" contract** — typed run-level `incomplete` state with codes + safe display strings, distinct from "clean", survives resume | An incomplete scan shown as clean is the worst failure mode for a scrutiny-surviving report | M | ❌ |
-| 0.3 | **Fail-closed validation gate** — only surface validated findings; never let a validation *error* become "no findings" | Kills the most damaging false-negative class | M | 🟡 |
-| 0.4 | **Three-way CI outcome** (clean / gated-findings / incomplete) | Makes CI gating trustworthy | S | ❌ |
-| 0.5 | **SARIF hardening**: `invocations` + `executionSuccessful:false` for unassessed, `partialFingerprints`, coverage, describe-don't-embed PoC, valid-empty SARIF | Reduces alert churn; prevents a scanner artifact becoming a weapon | S–M | 🟡 |
-| 0.6 | **Per-run coverage ledger with provenance** (`machine_observed` vs `agent_reported`, gaps, caveats) | Proves what was *and wasn't* tested | M | ❌ |
+| 0.2 | **Closed-vocabulary "partial reason" contract** — typed run-level `incomplete` state with codes + safe display strings, distinct from "clean", survives resume | An incomplete scan shown as clean is the worst failure mode for a scrutiny-surviving report | M | ✅ done (`internal/runstate`) |
+| 0.3 | **Fail-closed validation gate** — only surface validated findings; never let a validation *error* become "no findings" | Kills the most damaging false-negative class | M | 🟡 (public report share + export read errors now fail closed; a global finding-validation gate is still open) |
+| 0.4 | **Three-way CI outcome** (clean / gated-findings / incomplete) | Makes CI gating trustworthy | S | ✅ done (`-export-sarif` exit 0/2/3) |
+| 0.5 | **SARIF hardening**: `invocations` + `executionSuccessful:false` for unassessed, `partialFingerprints`, coverage, describe-don't-embed PoC, valid-empty SARIF | Reduces alert churn; prevents a scanner artifact becoming a weapon | S–M | 🟡 (invocations/notifications/fingerprints/valid-empty/coverage done; PoC-embed policy unchanged) |
+| 0.6 | **Per-run coverage ledger with provenance** (`machine_observed` vs `agent_reported`, gaps, caveats) | Proves what was *and wasn't* tested | M | ✅ done (`internal/runstate.Coverage`; wired from tool executions + report + SARIF) |
 | 0.7 | **Evidence-from-committed-state** rule | Strengthens the audit story | M | 🟡 |
 | 0.8 | **Atomic artifact writer** (temp-file + rename) | No half-written deliverables | S | ❌ |
 | 0.9 | **Publication manifest + lost-ack/conflict-safe writes** | Idempotent, resumable publishing | M/L | ❌ |
@@ -69,8 +69,8 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | # | Item | Why | Effort | Status |
 |---|---|---|---|---|
 | 1.1 | **Non-LLM verification oracle engine → VERIFIED badge** — OOB (interactsh), differential, timing; cost-ordered ladder; asymmetric verdicts (silence = Inconclusive) | Turns "possible" into "proven" with a signal outside any model | L | 🟡 |
-| 1.2 | **Structured decision log** `{hypothesis, action, why, result, tokens}` | Best explainability/audit primitive | S | ❌ |
-| 1.3 | **`--strict` LLM mode** (error ⇒ fatal; else degrade) | Makes automated gating trustworthy | S | ❌ |
+| 1.2 | **Structured decision log** `{hypothesis, action, why, result, tokens}` | Best explainability/audit primitive | S | ✅ done (`decision_log` table + `record_decision` tool + report section) |
+| 1.3 | **`--strict` LLM mode** (error ⇒ fatal; else degrade) | Makes automated gating trustworthy | S | ✅ done (no failover / no auto-continue / no partial degradation) |
 | 1.4 | **Weighted attack paths** `Prob = ∏ edge exploitability`, bounded best-first enumeration | Turns the DAG into a decision tool | M | 🟡 |
 | 1.5 | **Chain-template schema** (fingerprint → detect → verify → report) as DAG presets | Declarative templates with verification per hop | M | 🟡 |
 | 1.6 | **"Forge from advisory"** (LLM drafts a chain/rule, schema-validated, human-reviewed) | Fits KB/RAG + HITL | M | 🟡 |

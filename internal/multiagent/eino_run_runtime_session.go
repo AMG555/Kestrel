@@ -346,7 +346,13 @@ func (s *einoRunRuntimeSession) initResultRuntime(emptyHint string, snapshotMCPI
 		einoRoleTag,
 		s.maybeRestart,
 		s.takePartial,
+		s.strictLLM(),
 	)
+}
+
+// strictLLM reports whether the run is in strict LLM mode (no silent degradation).
+func (s *einoRunRuntimeSession) strictLLM() bool {
+	return s != nil && s.args != nil && s.args.MiddlewareConfig != nil && s.args.MiddlewareConfig.StrictLLM
 }
 
 func (s *einoRunRuntimeSession) pending() *einoPendingToolCalls {

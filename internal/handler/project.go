@@ -828,8 +828,18 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 	}
 
 	access := database.RBACListAccess{Scope: database.RBACScopeAll}
-	vulns, _ := h.db.ListVulnerabilitiesForAccess(500, 0, database.VulnerabilityListFilter{ProjectID: projectID}, access)
-	execs, _ := h.db.GetToolExecutionsForProject(projectID, 200)
+	// Fail closed: a read error must never render as an empty ("clean") report.
+	vulns, err := h.db.ListVulnerabilitiesForAccess(500, 0, database.VulnerabilityListFilter{ProjectID: projectID}, access)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "failed to load findings")
+		return
+	}
+	execs, err := h.db.GetToolExecutionsForProject(projectID, 200)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "failed to load tool executions")
+		return
+	}
+	decisions, _ := h.db.ListDecisions(database.DecisionLogFilter{ProjectID: projectID}, 500, 0)
 
 	go func() {
 		_ = h.db.IncrementReportShareViews(share.ID)
@@ -841,6 +851,9 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 			Vulns:          vulns,
 			ToolExecutions: execs,
 			GeneratedAt:    time.Now().UTC(),
+			Assessment:     report.BuildAssessment(execs),
+			Coverage:       report.BuildCoverage(execs),
+			Decisions:      decisions,
 		})
 		c.Data(http.StatusOK, "text/markdown; charset=utf-8", []byte(mdContent))
 		return

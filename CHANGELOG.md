@@ -12,6 +12,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 - `docs/research/agentic-pentest-patterns.md` and `docs/research/ROADMAP.md` — a provenance-free survey of public agentic-pentesting mechanisms and a prioritised Kestrel backlog (ideas only; no third-party code, prompts, or prose).
+- **Assessment-completeness contract** (`internal/runstate`): a closed vocabulary of incompleteness reasons, each with a pre-written, client-safe sentence. A run is explicitly `complete` or `INCOMPLETE`; an incomplete run can never be rendered as clean. Soft reasons (e.g. a failed tool execution) are advisory; hard reasons (timeout, orphaned, blocked, uncovered surface) make the assessment incomplete.
+- **Coverage ledger** (`internal/runstate.Coverage`): records which test surfaces were exercised and which were not, with provenance (`machine_observed` vs `agent_reported`). Machine-observed evidence always upgrades a weaker claim; an unknown source downgrades to `agent_reported`.
+- **SARIF 2.1.0 hardening** (`internal/report`): every run now carries `invocations[0]` with `executionSuccessful`, `toolExecutionNotifications` (hard reasons at `error` level), a `partialFingerprints` entry per result for stable alert identity across scans, and a `coverage` + `assessment` block in run properties. Empty exports remain valid SARIF (`results`/`rules` as `[]`, never `null`) and now signal unassessed runs instead of implying "clean".
+- **Three-way CI outcome** for `-export-sarif`: `0` = assessed and clean, `2` = findings at/over `-sarif-fail-on`, `3` = assessment incomplete (`-sarif-require-complete`, default true). The GitHub Action (`action.yml`) reports the three states distinctly.
+- **Structured decision log** (`decision_log` table + `record_decision` MCP tool): agents record explainable steps `{hypothesis, action, why, result, tokens}` as a durable audit artifact. Surfaced as a "Decision Log" section in Markdown reports.
+- **Markdown report** now includes a "Coverage & Assessment Completeness" section and states explicitly when an empty run is incomplete rather than clean.
+- **`--strict` LLM mode**: disables silent degradation — no cross-model failover, no empty-response auto-continue, and stream errors surface as fatal instead of returning a partial result. Same-model retries remain (a transient retry is recovery, not a degraded substitute). Settable via CLI flag, config (`multi_agent.eino_middleware.strict_llm`), or the multi-agent settings API.
+
+### Changed
+- Public report share (`/r/:token`) now fails closed: a database read error returns HTTP 500 instead of rendering a clean-looking empty report.
 
 ---
 

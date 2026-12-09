@@ -466,6 +466,21 @@ func (db *DB) initTables() error {
 		UNIQUE(project_id, source_fact_key, target_fact_key, edge_type)
 	);`
 
+	// structured decision log (explainability/audit: hypothesis/action/why/result/tokens)
+	createDecisionLogTable := `
+	CREATE TABLE IF NOT EXISTS decision_log (
+		id TEXT PRIMARY KEY,
+		conversation_id TEXT,
+		project_id TEXT,
+		sequence INTEGER NOT NULL DEFAULT 0,
+		hypothesis TEXT NOT NULL DEFAULT '',
+		action TEXT NOT NULL DEFAULT '',
+		rationale TEXT NOT NULL DEFAULT '',
+		result TEXT NOT NULL DEFAULT '',
+		tokens INTEGER NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL
+	);`
+
 	// create vulnerabilities table
 	createVulnerabilitiesTable := `
 	CREATE TABLE IF NOT EXISTS vulnerabilities (
@@ -873,6 +888,9 @@ func (db *DB) initTables() error {
 	CREATE INDEX IF NOT EXISTS idx_project_facts_project_id ON project_facts(project_id);
 	CREATE INDEX IF NOT EXISTS idx_project_facts_confidence ON project_facts(confidence);
 	CREATE INDEX IF NOT EXISTS idx_project_facts_related_vuln ON project_facts(related_vulnerability_id);
+	CREATE INDEX IF NOT EXISTS idx_decision_log_conversation ON decision_log(conversation_id);
+	CREATE INDEX IF NOT EXISTS idx_decision_log_project ON decision_log(project_id);
+	CREATE INDEX IF NOT EXISTS idx_decision_log_created_at ON decision_log(created_at);
 	CREATE INDEX IF NOT EXISTS idx_project_fact_edges_project ON project_fact_edges(project_id);
 	CREATE INDEX IF NOT EXISTS idx_project_fact_edges_source ON project_fact_edges(project_id, source_fact_key);
 	CREATE INDEX IF NOT EXISTS idx_project_fact_edges_target ON project_fact_edges(project_id, target_fact_key);
@@ -949,6 +967,7 @@ func (db *DB) initTables() error {
 		{"projects", createProjectsTable},
 		{"project_facts", createProjectFactsTable},
 		{"project_fact_edges", createProjectFactEdgesTable},
+		{"decision_log", createDecisionLogTable},
 		{"vulnerabilities", createVulnerabilitiesTable},
 		{"assets", createAssetsTable},
 		{"batch_task_queues", createBatchTaskQueuesTable},

@@ -34,6 +34,7 @@ func TestEinoStreamErrorHandlerEmitsProgressAndRestarts(t *testing.T) {
 			return true, nil
 		},
 		nil,
+		false,
 	)
 
 	got := handler.Handle(streamErr, "worker")
@@ -64,6 +65,7 @@ func TestEinoStreamErrorHandlerRetryFatalUsesPartial(t *testing.T) {
 			}
 			return wantResult, err
 		},
+		false,
 	)
 
 	got := handler.Handle(streamErr, "lead")
@@ -89,6 +91,7 @@ func TestEinoStreamErrorHandlerTurnLoopPreemptSwallowsStreamCanceled(t *testing.
 			partialCalled = true
 			return nil, errors.New("should not take partial")
 		},
+		false,
 	)
 
 	got := handler.Handle(adk.ErrStreamCanceled, "lead")
@@ -122,6 +125,7 @@ func TestEinoStreamErrorHandlerInterruptContinueUsesPartialWithoutProgress(t *te
 			}
 			return nil, err
 		},
+		false,
 	)
 
 	got := handler.Handle(streamErr, "lead")
@@ -150,8 +154,34 @@ func TestIsEinoTurnLoopPreemptErr(t *testing.T) {
 	}
 }
 
+func TestEinoStreamErrorHandlerStrictReturnsErrorNotPartial(t *testing.T) {
+	streamErr := errors.New("stream broken")
+	fatalErr := errors.New("retry exhausted")
+	partialCalled := false
+	handler := newEinoStreamErrorHandler(
+		context.Background(),
+		"conv-1",
+		nil,
+		nil,
+		func(error) (bool, error) { return false, fatalErr },
+		func(err error) (*RunResult, error) {
+			partialCalled = true
+			return &RunResult{Response: "should-not-be-used"}, err
+		},
+		true,
+	)
+
+	got := handler.Handle(streamErr, "lead")
+	if !got.Handled || got.Result != nil || !errors.Is(got.Err, fatalErr) {
+		t.Fatalf("strict result = %+v, want fatal error and no partial", got)
+	}
+	if partialCalled {
+		t.Fatalf("strict mode must not take a partial result")
+	}
+}
+
 func TestEinoStreamErrorHandlerNilError(t *testing.T) {
-	got := newEinoStreamErrorHandler(context.Background(), "conv", nil, nil, nil, nil).Handle(nil, "lead")
+	got := newEinoStreamErrorHandler(context.Background(), "conv", nil, nil, nil, nil, false).Handle(nil, "lead")
 	if got.Handled || got.Restarted || got.Result != nil || got.Err != nil {
 		t.Fatalf("nil error result = %+v", got)
 	}
