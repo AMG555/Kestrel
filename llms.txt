@@ -1,0 +1,46 @@
+# Kestrel
+
+> Kestrel is a self-hosted pentest workbench for small teams. Run your existing tools, capture evidence, prove you stayed in scope, and hand the client a report that survives scrutiny.
+
+Machine-readable index of the Kestrel docs. The full text of every
+page below is concatenated in `llms-full.txt`.
+
+## Documentation
+
+- [Eino Multi-Agent Notes](docs/MULTI_AGENT_EINO.md): Kestrel uses CloudWeGo Eino ADK for the current single-agent and multi-agent execution paths. The native legacy ReAct path has been removed.
+- [English Documentation](docs/README.md): Documentation home
+- [Vision Analysis](docs/VISION.md): Vision analysis registers the analyze_image MCP tool when enabled. It is intended for screenshots, captchas, UI states, and image evidence in authorized workflows.
+- [Agent and Role Guide](docs/agent-and-role-guide.md): Agent behavior is shaped by roles, Markdown sub-agents, Skills, tool visibility, and HITL policy.
+- [API Recipes](docs/api-recipes.md): Common API workflows for scripts and plugins. Use /api-docs and /api/openapi/spec for complete schemas.
+- [API Reference](docs/api-reference.md): Kestrel exposes built-in OpenAPI docs:
+- [Architecture](docs/architecture.md): Kestrel is a single Go Web application with a static frontend, SQLite persistence, Agent orchestration, MCP tooling, workflow graphs, knowledge retrieval, and optional C2/WebShell subsystems.
+- [Asset Management](docs/asset-management.md): Asset management consolidates domains, IP addresses, ports, and services discovered through manual entry, network-space search engines, HTTP APIs, and Agent tasks into a maintainable baseline. It answers three questions…
+- [Audit and Monitoring](docs/audit-and-monitoring.md): Kestrel has separate observability streams:
+- [C2 Guide](docs/c2.md): The built-in C2 subsystem is for authorized environments only. Disable it when not needed:
+- [Configuration Profiles](docs/configuration-profiles.md): These profiles are not full config.yaml files. They show the key sections that most affect safety and operability.
+- [Configuration Reference](docs/configuration.md): The main configuration file is config.yaml. Many fields are editable through the Web settings page, but not every field has the same hot-apply behavior.
+- [Contributing Guide](docs/contributing-guide.md): This guide defines baseline expectations when adding features, APIs, tools, frontend pages, or docs.
+- [Deployment Guide](docs/deployment.md): Kestrel can run as a local testing tool, an internal team service, or a production red-team platform. Treat it as a high-privilege security system: it can execute commands, call MCP tools, manage WebShell connections, a…
+- [Developer Guide](docs/developer-guide.md): This guide is for contributors extending Kestrel. The project is a Go single-service application with a static frontend, SQLite persistence, Agent/MCP orchestration, and optional high-risk security subsystems.
+- [Frontend i18n](docs/frontend-i18n.md): Kestrel frontend i18n is static and lightweight. Text is organized in JSON files and applied through data-i18n attributes plus JavaScript helper functions.
+- [Human-in-the-loop (HITL) Best Practices](docs/hitl-best-practices.md): HITL reviews tool calls before an Agent executes them. Use it to control high-risk operations, keep an audit trail, and let an Audit Agent take over routine approvals when human reviewers cannot keep up.
+- [Knowledge Base](docs/knowledge-base.md): The knowledge base turns local security notes, playbooks, vulnerability guides, and organizational standards into retrievable context for Agents.
+- [MCP Federation](docs/mcp-federation.md): Kestrel uses MCP as the primary tool protocol. Tools can be built-in, YAML-backed, Skill-local, or provided by external MCP servers.
+- [Plugin Development](docs/plugin-development.md): Plugins live under plugins/. The repo ships two reference implementations: Burp Suite extension and Chromium DevTools extension. Integrations typically use HTTP APIs, MCP servers, or resource packs (tools, roles, Skills…
+- [Kestrel RBAC Administration Guide](docs/rbac.md): Kestrel can execute Agents, MCP tools, WebShell operations, C2 actions, and batch jobs. RBAC therefore applies beyond navigation visibility: it is enforced across HTTP APIs, resource queries, Agent contexts, built-in an…
+- [Release Process](docs/release-process.md): Use this guide for maintainers and operators preparing upgrades or releases.
+- [Kestrel Robot / Chatbot Guide](docs/robot.md): This guide covers Personal WeChat, WeCom, DingTalk, Lark, Telegram, Slack, Discord, and QQ Bot, including platform connectivity, RBAC identity binding, service-account allowlists, commands, verification, and troubleshoo…
+- [Runbooks](docs/runbooks.md): Runbooks are task-oriented procedures you can follow during real operations.
+- [Security Hardening](docs/security-hardening.md): This checklist covers pre-production and continuous hardening for Kestrel.
+- [Security Model](docs/security-model.md): Kestrel is not a generic chatbot. It is a high-privilege security automation system with command execution, MCP tools, WebShell management, optional C2, batch tasks, and multi-agent orchestration.
+- [Skills Guide](docs/skills-guide.md): Skills provide reusable procedures, checklists, templates, and references that Agents can load when needed. A Skill should be an executable procedure, not an encyclopedia page.
+- [Testing Guide](docs/testing.md): Testing Kestrel means more than running Go tests. Agent, MCP, HITL, C2, WebShell, and frontend streaming all have different failure modes.
+- [Tool call blocking](docs/tool-call-guard.md): The Security sidebar groups the existing Human in the loop page with Call blocking. Call blocking checks internal MCP tools, external MCP tools, and HTTP MCP calls immediately before execution, independently of HITL app…
+- [Tool Execution Governance](docs/tool-execution-governance.md): Back to English documentation
+- [Troubleshooting](docs/troubleshooting.md): Debug by layer. Do not change random config before locating the failing layer.
+- [WebShell Management](docs/webshell.md): WebShell management stores authorized WebShell connections and allows command/file operations through the UI and Agent tools.
+- [Kestrel Workflows Guide](docs/workflow-graph.md): This document explains how to use Workflows: building workflows on the canvas, configuring node types, passing data between nodes, and binding a workflow to a role for automatic execution.
+
+## Full text
+
+- [llms-full.txt](llms-full.txt): every documentation page concatenated for bulk ingestion

@@ -1,0 +1,5177 @@
+# Kestrel — Full Documentation
+
+This file concatenates every documentation page for bulk ingestion.
+Per-page index: see `llms.txt`.
+
+---
+
+<!-- source: docs/MULTI_AGENT_EINO.md -->
+
+# Eino Multi-Agent Notes
+
+
+Kestrel uses CloudWeGo Eino ADK for the current single-agent and multi-agent execution paths. The native legacy ReAct path has been removed.
+
+## Entrypoints
+
+- Single-agent: `/api/eino-agent` and `/api/eino-agent/stream`
+- Multi-agent: `/api/multi-agent` and `/api/multi-agent/stream`
+
+Multi-agent orchestration is selected by request body:
+
+- `deep`
+- `plan_execute`
+- `supervisor`
+
+Robots default to `robot_default_agent_mode`, and batch tasks can opt into multi-agent through config.
+
+## Agent Definitions
+
+Markdown agents live under `agents/`.
+
+Typical files:
+
+```text
+agents/orchestrator.md
+agents/orchestrator-plan-execute.md
+agents/orchestrator-supervisor.md
+agents/*.md
+```
+
+Front matter controls name, id, description, tools, bound role, max iterations, and optional orchestrator kind.
+
+## Middleware
+
+Important Eino middleware:
+
+- tool search: exposes a small visible tool set and unlocks others on demand;
+- patch tool calls: repairs interrupted histories;
+- plan task: structured task board;
+- reduction: truncates or persists large tool outputs;
+- summarization: compresses long contexts;
+- checkpoint: resume after crash/OOM.
+
+These settings live under `multi_agent.eino_middleware`.
+
+## Skills
+
+Eino Skills support progressive disclosure. The Agent initially sees names and descriptions; details are loaded only when needed through the configured skill tool.
+
+## Operational Notes
+
+- Tool visibility is not the same as tool availability in the UI.
+- Running streams keep their startup context even if config changes mid-run.
+- Summarization can write transcripts under `data/conversation_artifacts/...`.
+- High-risk tools should still be constrained by roles and HITL.
+
+## Source Anchors
+
+- Multi-agent handler: `internal/handler/multi_agent.go`
+- Preparation: `internal/handler/multi_agent_prepare.go`
+- Orchestration: `internal/multiagent/eino_orchestration.go`
+- Run loop: `internal/multiagent/eino_adk_run_loop.go`
+- Skills: `internal/multiagent/eino_skills.go`
+- Middleware: `internal/multiagent/eino_middleware.go`
+
+---
+
+<!-- source: docs/README.md -->
+
+# English Documentation
+
+[Documentation home](../README.md)
+
+For LLM/agent ingestion, use [`llms.txt`](../llms.txt) (concise index) or
+[`llms-full.txt`](../llms-full.txt) (all docs concatenated).
+
+## Choose a path
+
+- **Try locally**: [Deployment](deployment.md) → [Configuration](configuration.md) → [Troubleshooting](troubleshooting.md)
+- **Run in production**: [Configuration Profiles](configuration-profiles.md) → [Security Hardening](security-hardening.md) → [Runbooks](runbooks.md) → [Audit and Monitoring](audit-and-monitoring.md)
+- **Integrate and automate**: [API Reference](api-reference.md) → [API Recipes](api-recipes.md) → [MCP Federation](mcp-federation.md)
+- **Contribute code**: [Developer Guide](developer-guide.md) → [Testing](testing.md) → [Contributing](contributing-guide.md)
+
+## Concepts and orchestration
+
+- [Architecture](architecture.md) · [Security Model](security-model.md) · [RBAC](rbac.md)
+- [Agents and Roles](agent-and-role-guide.md) · [Skills](skills-guide.md) · [Eino Multi-Agent](MULTI_AGENT_EINO.md)
+- [Workflows](workflow-graph.md) · [Tool Execution Governance](tool-execution-governance.md) · [HITL Best Practices](hitl-best-practices.md)
+
+## Feature guides
+
+- [Asset Management](asset-management.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md)
+
+## Operations and reference
+
+- [Deployment](deployment.md) · [Configuration](configuration.md) · [Configuration Profiles](configuration-profiles.md)
+- [Security Hardening](security-hardening.md) · [Audit and Monitoring](audit-and-monitoring.md) · [Runbooks](runbooks.md)
+- [API Reference](api-reference.md) · [API Recipes](api-recipes.md) · [Troubleshooting](troubleshooting.md)
+
+## Development and release
+
+- [Developer Guide](developer-guide.md) · [Plugin Development](plugin-development.md) · [Frontend i18n](frontend-i18n.md)
+- [Testing](testing.md) · [Contributing](contributing-guide.md) · [Release Process](release-process.md)
+
+---
+
+<!-- source: docs/VISION.md -->
+
+# Vision Analysis
+
+
+Vision analysis registers the `analyze_image` MCP tool when enabled. It is intended for screenshots, captchas, UI states, and image evidence in authorized workflows.
+
+## Config
+
+```yaml
+vision:
+  enabled: true
+  model: qwen-vl
+  api_key: ""
+  base_url: ""
+  provider: ""
+  max_image_bytes: 5242880
+  max_dimension: 2048
+  jpeg_quality: 82
+  max_payload_bytes: 524288
+  detail: auto
+  timeout_seconds: 60
+```
+
+Empty `api_key`, `base_url`, or `provider` inherits from the resolved default AI channel.
+
+## Data Handling
+
+Image bytes are sent only to the vision model call. Agent history keeps text summaries, not raw image bytes. This reduces context size and accidental image propagation.
+
+## Preprocessing
+
+The runtime can resize and recompress large images based on:
+
+- maximum file size;
+- maximum dimension;
+- JPEG quality;
+- encoded payload size.
+
+If small images are already under limits, preprocessing may be skipped.
+
+## Usage Guidance
+
+Use vision for:
+
+- UI screenshots;
+- visual vulnerability evidence;
+- captcha or image-based prompts in authorized tests;
+- interpreting tool screenshots.
+
+Do not use it for:
+
+- unrelated personal images;
+- sensitive screenshots without authorization;
+- long-term storage of raw evidence when a text summary is enough.
+
+## Source Anchors
+
+- Tool registration: `internal/app/vision_tools.go`
+- Client: `internal/vision/client.go`
+- Preprocess: `internal/vision/preprocess.go`
+- Config: `internal/config/vision.go`
+
+---
+
+<!-- source: docs/agent-and-role-guide.md -->
+
+# Agent and Role Guide
+
+
+Agent behavior is shaped by roles, Markdown sub-agents, Skills, tool visibility, and HITL policy.
+
+## Responsibility Boundaries
+
+| Resource | Purpose | Not for |
+| --- | --- | --- |
+| Role | identity, tone, tool boundary, authorization rules | large reference material |
+| Agent Markdown | multi-agent specialization, handoff format, local strategy | one-off facts |
+| Skill | reusable procedures, checklists, templates, references | permission control |
+
+Authorization boundaries belong in roles and HITL first, not only in Skills.
+
+## Modes
+
+| Mode | Good for | Poor fit |
+| --- | --- | --- |
+| `eino_single` | short tasks, interactive analysis | large multi-stage work |
+| `deep` | dynamic task decomposition | strict sequential workflows |
+| `plan_execute` | plan, execute, replan loops | frequent user interruption |
+| `supervisor` | expert routing | vague or too many sub-agents |
+
+Start with `eino_single`; use `plan_execute` for structured projects; use `deep` or `supervisor` when specialist agents matter.
+
+## Markdown Sub-Agent
+
+Example:
+
+```yaml
+---
+name: Vulnerability Triage
+id: vulnerability-triage
+description: Validate, classify, and summarize vulnerability evidence
+tools:
+  - nmap
+  - nuclei
+bind_role: comprehensive-vulnerability-scan
+max_iterations: 200
+model: gpt-4o-mini      # optional: run this specialist on a cheaper model
+effort: low             # optional: low | medium | high | max | xhigh
+---
+```
+
+The body should define scope, tool order, output format, and prohibited actions.
+
+`model` and `effort` are **optional per-sub-agent overrides** (roadmap item 2.16).
+When omitted, the sub-agent uses the global `openai.model` and
+`openai.reasoning.effort`, exactly as before — the fields are purely additive. Use
+them to run a routine specialist on a cheaper model or at lower reasoning effort
+without editing its instruction, while the primary agent and other sub-agents keep
+the default. Both keys work the same in the YAML `sub_agents` list and in a
+Markdown sub-agent's front matter. Only the primary model selection is overridden;
+global retry/failover policy still applies.
+
+## Tool Visibility
+
+With `tool_search`, the model initially sees only a subset of tools:
+
+- visible in UI does not mean visible in current model context;
+- `tool_search_always_visible_tools` are easier to call;
+- clear tool descriptions improve search hits;
+- sub-agent tool constraints still matter.
+
+When a tool is not used, check role tools, sub-agent tools, tool_search config, and description.
+
+## Output Format
+
+Sub-agents should return structured results:
+
+```markdown
+## Conclusion
+## Evidence
+- Tool:
+- Key output:
+- Confidence:
+## Risks
+## Suggested next step
+```
+
+This helps the orchestrator continue and supports reporting.
+
+## Source Anchors
+
+- Markdown Agent parser: `internal/agents/markdown.go`
+- Multi-agent preparation: `internal/handler/multi_agent_prepare.go`
+- Orchestration: `internal/multiagent/eino_orchestration.go`
+- Tool search middleware: `internal/multiagent/eino_middleware.go`
+
+---
+
+<!-- source: docs/api-recipes.md -->
+
+# API Recipes
+
+
+Common API workflows for scripts and plugins. Use `/api-docs` and `/api/openapi/spec` for complete schemas.
+
+## Recipe 1: Login and Validate
+
+```bash
+curl -k https://127.0.0.1:8080/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"password":"<password>"}'
+```
+
+Use:
+
+```text
+Authorization: Bearer <token>
+```
+
+Validate:
+
+```bash
+curl -k https://127.0.0.1:8080/api/auth/validate \
+  -H "Authorization: Bearer <token>"
+```
+
+## Recipe 2: Create Conversation and Send Message
+
+Simplest path: call Agent without pre-creating an empty conversation.
+
+```bash
+curl -k https://127.0.0.1:8080/api/eino-agent \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"message":"Run authorized basic read-only recon against 127.0.0.1"}'
+```
+
+If you need an empty conversation first:
+
+```bash
+curl -k https://127.0.0.1:8080/api/conversations \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Web Test"}'
+```
+
+Then pass `conversationId` to the Agent request.
+
+## Recipe 3: Stream Agent Output
+
+```bash
+curl -k -N https://127.0.0.1:8080/api/eino-agent/stream \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"message":"Summarize current project facts and propose read-only next steps"}'
+```
+
+Notes:
+
+- `-N` disables curl buffering.
+- reverse proxy buffering must also be disabled.
+- wait for `done`.
+
+## Recipe 4: Multi-Agent
+
+```bash
+curl -k -N https://127.0.0.1:8080/api/multi-agent/stream \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message":"Run a staged authorized Web security test; plan first, execute read-only steps",
+    "orchestration":"plan_execute"
+  }'
+```
+
+Options:
+
+- `deep`
+- `plan_execute`
+- `supervisor`
+
+## Recipe 5: Upload Attachment
+
+```bash
+curl -k https://127.0.0.1:8080/api/chat-uploads \
+  -H "Authorization: Bearer <token>" \
+  -F "file=@./request.txt"
+```
+
+Upload large files and reference them in messages instead of pasting raw content.
+
+## Recipe 6: Create Vulnerability
+
+```bash
+curl -k https://127.0.0.1:8080/api/vulnerabilities \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title":"Example SQL Injection",
+    "severity":"high",
+    "target":"https://example.com/item?id=1",
+    "description":"Parameter id has verified SQL injection",
+    "evidence":"read-only validation output...",
+    "remediation":"Use parameterized queries"
+  }'
+```
+
+Check OpenAPI for exact fields.
+
+## Recipe 7: Search Knowledge Base
+
+```bash
+curl -k https://127.0.0.1:8080/api/knowledge/search \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query":"How to infer SQL injection column count",
+    "riskType":"SQL Injection",
+    "topK":5,
+    "threshold":0.4
+  }'
+```
+
+If empty, check categories first.
+
+## Recipe 8: External MCP Status
+
+```bash
+curl -k https://127.0.0.1:8080/api/external-mcp/stats \
+  -H "Authorization: Bearer <token>"
+```
+
+If service is running but Agent cannot find tools, check role constraints and `tool_search`.
+
+## Recipe 9: Tool Schema
+
+```bash
+curl -k https://127.0.0.1:8080/api/config/tools/nmap/schema \
+  -H "Authorization: Bearer <token>"
+```
+
+Scripts should build args from schema rather than guessing field names.
+
+## Recipe 10: Export Audit Logs
+
+```bash
+curl -k "https://127.0.0.1:8080/api/audit/logs/export" \
+  -H "Authorization: Bearer <token>" \
+  -o audit.csv
+```
+
+Exported logs may contain sensitive operational data. Store encrypted.
+
+## Recipe 11: Bulk Import Assets
+
+Create `assets.json`:
+
+```json
+{
+  "source": "api-import",
+  "source_query": "cmdb-export-2026-07",
+  "assets": [
+    {
+      "domain": "app.example.com",
+      "port": 443,
+      "protocol": "https",
+      "tags": ["production", "internet"],
+      "status": "active"
+    },
+    {
+      "ip": "192.0.2.10",
+      "port": 22,
+      "protocol": "ssh",
+      "status": "active"
+    }
+  ]
+}
+```
+
+Submit it:
+
+```bash
+curl -k https://127.0.0.1:8080/api/assets/import \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  --data-binary @assets.json
+```
+
+Example response:
+
+```json
+{"created":2,"updated":0,"skipped":0}
+```
+
+Notes:
+
+- The caller needs `asset:write`.
+- Each asset requires at least one of `host`, `ip`, or `domain`.
+- One request supports up to 100,000 assets. For large payloads, use a file with `--data-binary` instead of embedding JSON in the command line.
+- An existing “target + port + protocol” is merged and counted in `updated`.
+- To work from XLSX/CSV, use **Asset Inventory → Bulk Import** in the Web UI. The API itself accepts JSON rather than multipart files.
+
+---
+
+<!-- source: docs/api-reference.md -->
+
+# API Reference
+
+
+Kestrel exposes built-in OpenAPI docs:
+
+```text
+/api-docs
+GET /api/openapi/spec
+```
+
+The OpenAPI spec is protected to avoid exposing the API surface to unauthenticated users.
+
+## Authentication
+
+Login:
+
+```http
+POST /api/auth/login
+Content-Type: application/json
+
+{"password":"your-password"}
+```
+
+The auth middleware accepts token from:
+
+1. `Authorization: Bearer <token>`
+2. `Authorization: <token>`
+3. `?token=<token>`
+4. `auth_token` cookie
+
+Prefer `Authorization: Bearer` for scripts. Query tokens can leak through logs.
+
+## Agent APIs
+
+Single-agent:
+
+- `POST /api/eino-agent`
+- `POST /api/eino-agent/stream`
+
+Multi-agent:
+
+- `POST /api/multi-agent`
+- `POST /api/multi-agent/stream`
+
+`orchestration` may be `deep`, `plan_execute`, or `supervisor`.
+
+Common request body fields:
+
+| Field | Meaning |
+| --- | --- |
+| `message` | User message, required. |
+| `conversationId` | Continue an existing conversation; empty creates a new one. |
+| `projectId` | Project for a new conversation; empty may follow `config.project.default_project_id`. |
+| `role` | Use a named role. |
+| `aiChannelId` | Select a channel from `ai.channels`; empty follows `ai.default_channel`. |
+| `reasoning` | Per-session reasoning override, controlled by the channel's `reasoning.allow_client_reasoning`. |
+| `hitl` | Per-session human-in-the-loop settings. |
+
+## SSE Notes
+
+Streaming endpoints are long-lived. Clients should:
+
+- handle `error` events;
+- wait for `done`;
+- avoid blindly replaying destructive requests;
+- disable proxy buffering;
+- pass `conversationId` when continuing a conversation.
+
+## File Management Sources
+
+The file management page and `GET /api/chat-uploads` group conversation-related files by source. Directory names still use project IDs or conversation IDs for stability, while the UI prefers project names or conversation titles and keeps the full ID available in tooltips or copied paths.
+
+| Source | `source` | Typical directory | Meaning | Mutability |
+| --- | --- | --- | --- | --- |
+| Workspace files | `workspace` | `tmp/workspace/projects/<projectId>/...`, `tmp/workspace/conversations/<conversationId>/...` | The Agent workspace for downloaded files, analysis scripts, intermediate results, and generated CSV/XLSX/Markdown files. If an AI-generated file is missing from the UI, check this source first. | Read-only listing; supports copy path, download, and export. |
+| Conversation artifacts | `conversation_artifact` | `data/conversation_artifacts/<conversationId>/...` | Conversation-scoped deliverables or archived artifacts such as summaries, reports, or middleware-generated artifacts. | Read-only listing; supports copy path, download, and export. |
+| Tool outputs | `reduction` | `tmp/reduction/projects/<projectId>/...`, `tmp/reduction/conversations/<conversationId>/...` | Persisted full tool outputs, scan raw data, or outputs saved before truncation. Useful for reviewing long command or scan results. | Read-only listing; supports copy path, download, and export. |
+| Chat uploads | `upload` | `chat_uploads/<date>/<conversationId>/...` | Files manually uploaded in chat or from the file management page. Copy the server absolute path into chat when the AI should reference a file. | Supports upload, mkdir, text edit, rename, delete, copy path, download, and export. |
+
+Related endpoints:
+
+- `GET /api/chat-uploads`: list files filtered by source, project, conversation, or filename.
+- `GET /api/chat-uploads/path`: resolve a file-management relative path or internal virtual path to a server absolute path for copy actions.
+- `GET /api/chat-uploads/download`: download a file.
+- `GET /api/chat-uploads/export`: export the current filtered result as a ZIP.
+- `POST /api/chat-uploads`: upload into the chat uploads directory.
+
+## Asset Management and Bulk Import
+
+Asset endpoints:
+
+- `GET /api/assets`: list and filter assets;
+- `GET /api/assets/selection`: resolve cross-page selection from the current filters, up to 10,000 rows;
+- `GET /api/assets/stats`: retrieve statistics; `days` accepts only `7`, `30`, or `90`;
+- `POST /api/assets/import`: create or deduplicate and update up to 100,000 assets;
+- `POST /api/assets/scan-links`: record up to 10,000 scan links;
+- `PUT /api/assets/bulk`: atomically update up to 10,000 assets;
+- `PUT /api/assets/project-binding`: bind up to 10,000 asset IDs to a project;
+- `POST /api/assets/batch-delete`: atomically delete up to 10,000 assets;
+- `POST /api/assets/merge`: merge 2-100 duplicate assets with a shared identity;
+- `PUT /api/assets/:id`: update an asset;
+- `DELETE /api/assets/:id`: delete an asset.
+
+`GET /api/assets` and `GET /api/assets/selection` share filters and sorting. `selection` ignores pagination and returns all matching rows, up to 10,000:
+
+| Category | Parameters |
+| --- | --- |
+| Pagination (list only) | `page`, `page_size` (maximum: 100) |
+| Common | `q`, `status`, `project_id`, `risk_level`, `min_vulnerabilities`, `max_vulnerabilities` |
+| Target and source | `host`, `ip`, `domain`, `port`, `protocol`, `source`, `tag` |
+| Responsibility and business | `responsible_person`, `department`, `business_system`, `environment`, `criticality` |
+| Location | `country`, `province`, `city` |
+| Scan | `scan_state=never|scanned`, `scan_overdue_days`, `last_scan_before`, `last_scan_after` |
+| Discovery time | `first_seen_before`, `first_seen_after`, `last_seen_before`, `last_seen_after` |
+| Sort | `sort_by`, `sort_order=asc|desc` |
+
+Time parameters accept RFC3339 or `YYYY-MM-DD`. Supported `sort_by` values are `last_seen_at`, `last_scan_at`, `first_seen_at`, `created_at`, `updated_at`, `host`, `port`, `risk_level`, and `vulnerability_count`.
+
+`POST /api/assets/import` accepts JSON, not an XLSX/CSV upload. The Web UI parses the template in the browser, previews it, and converts valid rows to this request:
+
+```http
+POST /api/assets/import
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "source": "manual-import",
+  "source_query": "asset-import-2026-07.xlsx",
+  "assets": [
+    {
+      "host": "https://app.example.com:443",
+      "domain": "app.example.com",
+      "port": 443,
+      "protocol": "https",
+      "title": "Example App",
+      "server": "nginx",
+      "project_id": "<project-id>",
+      "responsible_person": "Alice",
+      "department": "Security",
+      "business_system": "Customer Portal",
+      "environment": "production",
+      "criticality": "critical",
+      "tags": ["production", "internet"],
+      "status": "active"
+    },
+    {
+      "ip": "192.0.2.10",
+      "port": 22,
+      "protocol": "ssh",
+      "status": "active"
+    }
+  ]
+}
+```
+
+Request rules:
+
+- `assets` must contain between 1 and 100,000 entries;
+- at least one of `host`, `ip`, or `domain` must be non-empty for each asset;
+- `port` must be between `0` and `65535`;
+- `status` must be `active` or `inactive`;
+- `environment` may be empty or `production`, `staging`, `testing`, `development`, or `other`;
+- `criticality` may be empty or `critical`, `high`, `medium`, or `low`;
+- an asset may have up to 30 tags, each no longer than 64 characters;
+- a non-empty `project_id` must reference a project accessible to the caller;
+- the caller needs `asset:write`;
+- the server deduplicates by “target + port + protocol” and processes the request in one transaction.
+
+Successful response:
+
+```json
+{
+  "created": 120,
+  "updated": 8,
+  "skipped": 2
+}
+```
+
+`created` counts new records, `updated` counts deduplicated merges, and `skipped` counts empty or inaccessible existing records. Validation errors return `400` with the failing asset position in `error`; inaccessible projects return `403`. See [Asset Management](asset-management.md#import-from-a-spreadsheet) for the template and UI workflow.
+
+Bulk edit example:
+
+```http
+PUT /api/assets/bulk
+Content-Type: application/json
+
+{
+  "asset_ids": ["<asset-id-1>", "<asset-id-2>"],
+  "responsible_person": "Alice",
+  "department": "Security",
+  "environment": "production",
+  "criticality": "high",
+  "add_tags": ["internet-facing"],
+  "remove_tags": ["untriaged"]
+}
+```
+
+All patch fields are optional; omitted fields retain their current values. `add_tags` and `remove_tags` are deduplicated inside the transaction. Bulk edit, project binding, and batch deletion validate access to every requested asset first, so a missing or inaccessible ID fails the entire operation.
+
+Duplicate merge example:
+
+```http
+POST /api/assets/merge
+Content-Type: application/json
+
+{
+  "asset_ids": ["<primary-id>", "<duplicate-id>"],
+  "primary_id": "<primary-id>"
+}
+```
+
+Every record being removed must share a domain, IP address, or Host with the primary asset. Existing primary values win, empty fields are filled from the other records, and tags are unioned. The caller needs permission to update the primary and delete the other assets.
+
+## Stability Tiers
+
+| API type | Stability | Recommendation |
+| --- | --- | --- |
+| `/api/auth/*` | high | safe to integrate |
+| `/api/eino-agent*` | high | preferred chat entry |
+| `/api/openapi/spec` | high | client generation |
+| `/api/assets/*` | high | asset management and bulk import |
+| `/api/config*` | medium | admin automation only |
+| `/api/c2/*`, `/api/webshell/*` | medium | high-risk, restrict access |
+| frontend private calls | low | avoid plugin dependency |
+
+## Common Areas
+
+- Conversations: `/api/conversations`
+- Projects/facts: `/api/projects`
+- Assets and bulk import: `/api/assets`
+- Vulnerabilities: `/api/vulnerabilities`
+- Knowledge: `/api/knowledge/*`
+- Roles: `/api/roles`
+- Skills: `/api/skills`
+- External MCP: `/api/external-mcp`
+- Monitoring: `/api/monitor`
+- Audit: `/api/audit`
+- C2: `/api/c2`
+- WebShell: `/api/webshell`
+
+## Curl Example
+
+```bash
+curl -k https://127.0.0.1:8080/api/conversations \
+  -H "Authorization: Bearer <token>"
+```
+
+```bash
+curl -k https://127.0.0.1:8080/api/eino-agent \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"message":"Run authorized basic recon against 127.0.0.1; avoid high-risk actions."}'
+```
+
+## Source Anchors
+
+- Routes: `internal/app/app.go`
+- Auth middleware: `internal/security/auth_middleware.go`
+- OpenAPI: `internal/handler/openapi.go`
+- Single-agent: `internal/handler/eino_single_agent.go`
+- Multi-agent: `internal/handler/multi_agent.go`
+- Asset endpoints: `internal/handler/asset.go`
+- Asset storage and deduplication: `internal/database/asset.go`
+
+---
+
+<!-- source: docs/architecture.md -->
+
+# Architecture
+
+
+Kestrel is a single Go Web application with a static frontend, SQLite persistence, Agent orchestration, MCP tooling, workflow graphs, knowledge retrieval, and optional C2/WebShell subsystems.
+
+## Overview
+
+```mermaid
+flowchart LR
+    U["Web / Robot / API"] --> R["Gin Router"]
+    R --> H["Handlers"]
+    H --> DB["SQLite"]
+    H --> A["Agent / Multi-Agent"]
+    A --> M["MCP Server"]
+    M --> T["Built-in / YAML / Skill tools"]
+    M --> EM["External MCP"]
+    A --> K["Knowledge Retrieval"]
+    H --> W["Workflow Runtime"]
+    H --> C2["C2"]
+    H --> WS["WebShell"]
+    H --> AU["Audit / Monitor"]
+```
+
+## Request Path
+
+For `/api/eino-agent/stream`:
+
+1. Gin route enters auth middleware.
+2. Handler parses message, conversation, role, uploads, and WebShell context.
+3. Agent builds model input: history, role prompt, project facts, tools.
+4. Eino Runner calls the model.
+5. Tool requests go through MCP.
+6. HITL may interrupt before execution.
+7. Tool results are saved to process details and monitoring.
+8. Model continues and produces final text.
+9. SSE streams progress and deltas to the browser.
+10. Conversation and process details persist to SQLite.
+
+This explains why a failure may live in auth, config, model, MCP, HITL, DB, SSE, or frontend rendering.
+
+## Cross-Cutting Modules
+
+- Project facts are injected into Agent context.
+- HITL sits before tool execution.
+- Monitor records tool execution and supports cancellation/review.
+- Audit records platform management actions.
+- Tool search controls what tools the model can currently see.
+
+These are not just pages; they affect many runtime paths.
+
+## Complexity Hotspots
+
+- `internal/app/app.go`: service construction and route wiring.
+- `internal/handler/config.go`: hot application of config across model, KB, C2, robot, MCP.
+- `internal/multiagent/`: streaming, retry, summarization, middleware, tools.
+- `internal/security/`: auth and shell execution boundary.
+- `internal/database/`: SQLite schema compatibility.
+
+## Design Trade-Offs
+
+The project uses a single Go service, static frontend, and SQLite to keep deployment simple. The trade-offs:
+
+- multi-instance scale is not automatic;
+- runtime files must be backed up carefully;
+- high-privilege tools and admin UI live in one process, so deployment isolation matters.
+
+## Source Anchors
+
+- App wiring: `internal/app/app.go`
+- Handlers: `internal/handler/`
+- Multi-agent: `internal/multiagent/`
+- MCP: `internal/mcp/`
+- DB: `internal/database/`
+
+---
+
+<!-- source: docs/asset-management.md -->
+
+# Asset Management
+
+
+Asset management consolidates domains, IP addresses, ports, and services discovered through manual entry, network-space search engines, HTTP APIs, and Agent tasks into a maintainable baseline. It answers three questions: what assets exist, which assets have been assessed, and where risk is concentrated.
+
+> This feature is designed for security testing and attack-surface governance. It is not a replacement for a full enterprise CMDB. Add and scan only systems you own or are explicitly authorized to test.
+
+## Overview
+
+Asset management provides three main views:
+
+- **Overview**: asset totals, IPs, domains, ports, recent changes, scan coverage, and protocol distribution.
+- **Asset inventory**: identity, service details, source, tags, project ownership, responsibility and business metadata, scan history, and risk state.
+- **Reconnaissance**: search FOFA, ZoomEye, Quake, or Shodan and save confirmed results individually or in batches.
+
+Assets can launch single-target analysis or batch scans. After an Agent records findings and completes the scan callback, the inventory displays related vulnerability counts, risk level, and latest scan time.
+
+The overview can show the last 7, 30, or 90 days. It includes added/inactive asset trends, vulnerability discovery trends (including critical/high findings), total and 30-day scan coverage, never-scanned and stale counts, and the top eight protocols. Every statistic is restricted to the current user's accessible assets.
+
+## Asset fields
+
+An asset can include:
+
+- host, IP address, domain, port, and protocol;
+- page title and service or product fingerprint;
+- country/region, state/province, and city;
+- responsible person, department, business system, environment, and criticality;
+- source, source query, and tags;
+- active or inactive status;
+- project and owner;
+- first seen, last seen, created, and updated timestamps;
+- latest scan time and linked conversation, task queue, and subtask;
+- related vulnerability count and current risk level.
+
+At least one of `host`, `ip`, or `domain` is required.
+
+## Build an asset baseline
+
+### Add an asset manually
+
+Go to **Asset Management → Asset Inventory** and select **Add Asset**. Supported target forms include:
+
+```text
+https://example.com:8443
+example.com
+192.0.2.10:443
+[2001:db8::1]:443
+```
+
+The system attempts to identify the URL, domain, IP address, port, and protocol. You can then add a project, tags, title, service fingerprint, location, responsible person, department, business system, environment, criticality, and status.
+
+### Import from a spreadsheet
+
+Go to **Asset Management → Asset Inventory** and select **Bulk Import**:
+
+1. Download the XLSX (recommended) or CSV template.
+2. Enter assets in the `Assets` sheet without changing the header row.
+3. Choose the completed file or drop it onto the upload area.
+4. Review row-level validation. Duplicates, invalid values, and inaccessible projects are marked as errors.
+5. Select **Import valid rows**. Invalid rows are not submitted. When the file contains more than 100 rows, the preview shows the first 100 while submission processes every valid row.
+6. Review the created, updated, and skipped counts.
+
+Template columns:
+
+| Column | Required | Description |
+| --- | --- | --- |
+| `target` | Conditional | URL, domain, IPv4, IPv6, or a target with a port; required when `host`, `ip`, and `domain` are all empty |
+| `project` | No | Exact name or ID of an existing project; leave blank for no project |
+| `tags` | No | Comma, semicolon, or pipe-separated; up to 30 tags and 64 characters per tag |
+| `host` | Conditional | Full URL or host; may supplement `target` |
+| `ip` | Conditional | Valid IPv4 or IPv6 address |
+| `domain` | Conditional | Valid domain; internationalized domains are normalized |
+| `port` | No | `0-65535`; may be inferred from `target` |
+| `protocol` | No | Such as `http`, `https`, or `ssh`; may be inferred from a URL or common port |
+| `title` | No | Page title, up to 500 characters |
+| `server` | No | Service or product fingerprint |
+| `country` / `province` / `city` | No | Location metadata |
+| `responsible_person` | No | Responsible person, up to 255 characters |
+| `department` | No | Responsible department, up to 255 characters |
+| `business_system` | No | Owning business system, up to 255 characters |
+| `environment` | No | `production`, `staging`, `testing`, `development`, or `other` |
+| `criticality` | No | `critical`, `high`, `medium`, or `low` |
+| `status` | No | `active` or `inactive`; defaults to `active` |
+
+The parser recognizes the template's English headers and common Chinese aliases. Environment and criticality columns also accept their corresponding Chinese values. Automated exports should keep the English headers and enum values to avoid ambiguous mappings.
+
+Limits and behavior:
+
+- One XLSX/CSV file may contain up to 100,000 rows and be up to 100 MB.
+- One `/api/assets/import` request may contain up to 100,000 assets.
+- Later rows with the same “target + port + protocol” in one file are marked as duplicates and are not submitted.
+- The Web UI parses and previews the file; the server remains responsible for authorization, validation, normalization, deduplication, and transactional writes.
+- Existing assets receive non-empty incoming fields and a refreshed last-seen time instead of a duplicate record.
+- Bulk import requires `asset:write`. Referenced projects must also be accessible to the current user.
+- Do not remove the server-side row limit. Split larger datasets and import them during a low-traffic window.
+
+### Import from network-space search
+
+1. Configure the relevant API key in the configuration file or under **System Settings → Asset Management**. Environment variables are also supported: `FOFA_API_KEY`, `ZOOMEYE_API_KEY`, `QUAKE_API_KEY`, and `SHODAN_API_KEY`.
+2. Open **Asset Management → Reconnaissance**.
+3. Select the data source: FOFA, ZoomEye, Quake, or Shodan.
+4. Enter or generate a query for that source and confirm its scope.
+5. Run the query, select results whose ownership has been verified, and choose **Save Selected**.
+6. Review the created, updated, and skipped counts.
+
+Internet search results are not automatically your assets. Narrow the query with organization domains, certificates, network ranges, or product fingerprints, then verify authorization before saving results.
+
+## Normalization and deduplication
+
+Different sources may describe the same target in different forms. The system:
+
+- trims surrounding whitespace;
+- normalizes IP addresses, domains, and protocols to lowercase;
+- extracts hostname, protocol, and port from URL-like hosts;
+- fills default HTTP/HTTPS ports when omitted;
+- converts internationalized domains to ASCII/Punycode;
+- removes empty or duplicate tags;
+- supplies default source and status values.
+
+Assets use “target + port + protocol” as the service-level deduplication key. The preferred target is the domain, followed by the IP address, then the host. As a result, `80/http` and `443/https` on the same host remain separate assets.
+
+When an existing asset is imported again, non-empty incoming fields and the last-seen time are updated. Existing fields omitted by the new record and the original first-seen time are preserved.
+
+## Search, filters, and views
+
+Keyword search in the Web UI covers hosts, IP addresses, domains, titles, services, tags, responsible people, departments, and business systems. Status and project are the primary filters; advanced filters can combine:
+
+- risk level and minimum vulnerability count;
+- protocol, port, source, and exact tag;
+- scanned, never scanned, or not scanned for 30/60/90 days;
+- country/region, state/province, city, responsible person, department, and business system;
+- environment, criticality, first-seen dates, and last-seen dates;
+- sorting by last seen, latest scan, risk, vulnerability count, first seen, target name, or port.
+
+Sorting by latest scan time in ascending order places never-scanned assets first, making coverage gaps visible.
+
+Frequently used combinations can be saved as filter views. Saved views use the current browser's `localStorage`; they are not synchronized to the server, other browsers, or other users.
+
+The HTTP API and `query_assets` additionally support `max_vulnerabilities`, latest-scan time ranges, and allowlisted creation/update sort fields. HTTP lists allow up to 100 rows per page, while Agent queries allow up to 50.
+
+## Bulk maintenance and export
+
+After selecting assets, you can act on the current page or select every result matching the current filters. Cross-page selection resolves the filters again on the server and is limited to 10,000 assets; narrow the filters when the result exceeds that limit.
+
+Available actions:
+
+- **Bind project**: replace the project binding for all selected assets;
+- **Bulk edit**: change status, responsible person, department, business system, environment, and criticality, and add or remove tags;
+- **Create scan task / Send to chat**: apply one prompt template to the selected assets;
+- **Export CSV / XLSX**: export the currently selected rows in the browser, including ownership, risk, vulnerability count, and timestamp fields;
+- **Merge duplicates**: keep the first selected asset as primary, fill its empty fields from the other records, and union their tags;
+- **Batch delete**: permanently delete the selected assets.
+
+Bulk edit, project binding, and batch delete are all-or-nothing transactions. If any requested asset is missing or outside the caller's scope, the entire operation fails without a partial update.
+
+Merge is only allowed when every duplicate shares a domain, IP address, or Host with the primary asset, and accepts 2-100 selected records. Existing primary values win, tags are unioned subject to the 30-tag limit, and the other records are deleted. It requires both `asset:write` and `asset:delete`; confirm the primary record and the scan history you need to retain before merging.
+
+## Scanning and risk updates
+
+### Scan one asset
+
+Select **Scan** from the asset inventory. The system:
+
+1. creates a conversation containing the target and asset ID;
+2. links the conversation to the asset;
+3. prompts the Agent to inspect exposed services and authorized risks;
+4. stores confirmed findings with `record_vulnerability`;
+5. updates scan state with `complete_asset_scan`.
+
+Scan prompts support `{{asset_id}}`, `{{target}}`, `{{host}}`, `{{ip}}`, `{{domain}}`, and `{{port}}`. Adjust scope, ports, test intensity, and validation methods to match the authorization before starting.
+
+### Batch scans
+
+Select multiple assets and choose **Create Scan Task**. The system creates one subtask per asset and links each asset to its queue and subtask.
+
+The current defaults use manual scheduling, one concurrent task, and Eino single-Agent mode to limit load on targets and the local host. You must still confirm the test window, request rate, permitted validation methods, and approval requirements.
+
+### Risk calculation
+
+Asset risk is calculated dynamically from open vulnerabilities in the latest linked scan:
+
+- `critical`, `high`, `medium`, `low`, or `info`: an open finding at that level exists;
+- `normal`: the asset was scanned and has no open risk;
+- `unassessed`: no scan has completed.
+
+Resolved, false-positive, and ignored findings remain in historical counts but no longer increase the current risk level.
+
+## Agent tools
+
+Six built-in tools expose asset operations to Agents:
+
+- `create_asset`: create or deduplicate and update an asset;
+- `get_asset`: retrieve full details by ID;
+- `query_assets`: filter, sort, and paginate assets;
+- `update_asset`: partially update an asset;
+- `delete_asset`: delete an asset;
+- `complete_asset_scan`: record scan completion.
+
+`query_assets` returns 20 summaries by default and allows at most 50 per page. Use `get_asset` for full details so large inventories do not consume the model context.
+
+Both `create_asset` and `update_asset` accept responsibility and business metadata, and `query_assets` can filter by those fields. Agent writes go through the same normalization, validation, deduplication, and authorization checks as the HTTP API.
+
+## Access control
+
+Asset permissions are separated into:
+
+- `asset:read`: view assets and statistics;
+- `asset:write`: create, import, edit, and update scan state;
+- `asset:delete`: delete assets.
+
+Server-side authorization considers the asset owner, explicit resource assignments, the linked project, and permission scope (`all`, `assigned`, or `own`). When a conversation is linked to a project, Agent asset queries are restricted to that project and tool arguments cannot widen the boundary.
+
+Asset batch endpoint limits:
+
+- `POST /api/assets/import`: up to 100,000 assets per request;
+- `GET /api/assets/selection`: resolve up to 10,000 matching assets;
+- `POST /api/assets/scan-links`: up to 10,000 links per request;
+- `PUT /api/assets/bulk`: up to 10,000 asset IDs per request;
+- `PUT /api/assets/project-binding`: up to 10,000 asset IDs per request;
+- `POST /api/assets/batch-delete`: up to 10,000 asset IDs per request;
+- `POST /api/assets/merge`: merge 2-100 asset IDs per request.
+
+## Recommended workflow
+
+1. Define an explicitly authorized set of domains, IP addresses, or network ranges.
+2. Add a few critical targets manually and verify normalization and deduplication.
+3. Use tags to separate production, testing, critical-business, and internet-facing scopes.
+4. Configure one or more network-space search engines, begin with narrow queries, and verify ownership.
+5. Test scanning and vulnerability callbacks on one low-risk target.
+6. Use never-scanned and over-30-day filters to identify coverage gaps.
+7. After validating the workflow, expand gradually with small batch tasks.
+
+A small, verified baseline is usually more valuable than a large inventory with unclear ownership and inconsistent sources.
+
+---
+
+<!-- source: docs/audit-and-monitoring.md -->
+
+# Audit and Monitoring
+
+
+Kestrel has separate observability streams:
+
+- Audit: who performed platform management actions.
+- Monitor: how tool executions ran.
+- HITL logs: why a tool call was approved, edited, or rejected.
+- Process details: how an Agent chained reasoning, tools, and outputs.
+
+Use them together during review.
+
+## Audit
+
+Config:
+
+```yaml
+audit:
+  enabled: true
+  retention_days: 15
+  max_detail_bytes: 8192
+```
+
+Endpoints:
+
+- `GET /api/audit/meta`
+- `GET /api/audit/summary`
+- `GET /api/audit/logs`
+- `GET /api/audit/logs/:id`
+- `GET /api/audit/logs/export`
+
+Watch for login failures, password changes, config updates, external MCP changes, WebShell/C2 actions, and HITL rejections.
+
+## Tool Monitoring
+
+Config:
+
+```yaml
+monitor:
+  retention_days: 90
+```
+
+Endpoints:
+
+- `GET /api/monitor`
+- `GET /api/monitor/execution/:id`
+- `POST /api/monitor/execution/:id/cancel`
+- `GET /api/monitor/stats`
+- `GET /api/monitor/calls-timeline`
+
+Monitoring is for execution state, duration, cancellation, and result review. It is not a substitute for platform audit.
+
+## Retention Guidance
+
+Security-tool logs can include targets, paths, commands, and sensitive outputs. Longer retention is not always safer.
+
+- Short engagements: 15-30 days.
+- Continuous red-team platform: 90-180 days.
+- Compliance archive: export and encrypt.
+
+## Review Checklist
+
+Weekly:
+
+- failed logins and unusual IPs;
+- config changes;
+- long-running or frequently failing tools;
+- external MCP state;
+- DB size and disk.
+
+After engagement:
+
+- export required evidence;
+- delete stale WebShell/C2 resources;
+- clean uploads and temporary workspaces;
+- archive reports, vulnerabilities, and project facts.
+
+## Source Anchors
+
+- Audit service: `internal/audit/service.go`
+- Sanitization: `internal/audit/sanitize.go`
+- Retention: `internal/audit/retention.go`
+- Audit handler: `internal/handler/audit.go`
+- Monitor: `internal/monitor/reconcile.go`
+- Monitor handler: `internal/handler/monitor.go`
+- HITL logs: `internal/handler/hitl_logs.go`
+
+---
+
+<!-- source: docs/c2.md -->
+
+# C2 Guide
+
+
+The built-in C2 subsystem is for authorized environments only. Disable it when not needed:
+
+```yaml
+c2:
+  enabled: false
+```
+
+## Objects
+
+- Listener: receives sessions.
+- Session: connected implant/session.
+- Task: command or operation assigned to a session.
+- Payload: generated binary or one-liner.
+- Profile: communication configuration.
+- Event: runtime event stream.
+- File: upload/download channel.
+
+APIs live under `/api/c2`; disabled C2 returns `503 c2_disabled`.
+
+## Lifecycle
+
+Correct C2 operation is a lifecycle:
+
+1. Authorization: project, targets, time window, allowed actions.
+2. Profile design: transport, sleep, callback address.
+3. Listener start: port, network path, logs.
+4. Payload generation: hash, purpose, delivery method.
+5. Session intake: confirm host identity and privilege.
+6. Tasking: only authorized tasks.
+7. Result archival: project facts or report.
+8. Cleanup: stop listeners, delete payloads, clear stale sessions/events.
+
+Skipping authorization and profile design makes the rest hard to audit.
+
+## Task Classification
+
+| Level | Example | Approval |
+| --- | --- | --- |
+| L1 read-only identity | `whoami`, hostname | audit agent may approve |
+| L2 environment enum | interfaces, processes | strict review |
+| L3 file access | read config, download result | human confirms path |
+| L4 change execution | upload, run script, sleep change | human approval |
+| L5 persistence/lateral/destructive | startup, creds, delete, spread | reject unless explicit authorization |
+
+Put this classification into HITL prompts for practical decisions.
+
+## Review Questions
+
+- Which listener received which session?
+- Who generated the payload and when?
+- Which authorized target does the session represent?
+- Which tasks were issued?
+- Were outputs saved into facts or reports?
+- Were listener and payload cleaned up?
+
+## Source Anchors
+
+- Manager: `internal/c2/manager.go`
+- Listener: `internal/c2/listener.go`
+- HTTP listener: `internal/c2/listener_http.go`
+- TCP listener: `internal/c2/listener_tcp.go`
+- Payload: `internal/c2/payload_builder.go`
+- Handler: `internal/handler/c2.go`
+- MCP tools: `internal/app/c2_tools.go`
+
+---
+
+<!-- source: docs/configuration-profiles.md -->
+
+# Configuration Profiles
+
+
+These profiles are not full `config.yaml` files. They show the key sections that most affect safety and operability.
+
+## Local Development
+
+Goal: easy debugging with local capabilities.
+
+Common startup:
+
+```bash
+chmod +x run.sh && ./run.sh
+```
+
+```yaml
+server:
+  host: 127.0.0.1
+  port: 8080
+  tls_enabled: true
+  tls_auto_self_sign: true
+auth:
+  session_duration_hours: 12
+audit:
+  enabled: true
+  retention_days: 7
+c2:
+  enabled: false
+multi_agent:
+  enabled: true
+  eino_skills:
+    filesystem_tools: true
+```
+
+Not for shared or public use.
+
+## Internal Team
+
+Goal: shared team instance with audit and limited high-risk surface.
+
+```yaml
+server:
+  host: 127.0.0.1
+  port: 8080
+  tls_enabled: false
+auth:
+  session_duration_hours: 12
+audit:
+  enabled: true
+  retention_days: 30
+monitor:
+  retention_days: 90
+c2:
+  enabled: false
+mcp:
+  enabled: false
+hitl:
+  default_reviewer: human
+  tool_whitelist: [read_file, glob, grep, tool_search]
+```
+
+Pair with reverse-proxy HTTPS, IP allowlist, and backups.
+
+## Knowledge-Only Assistant
+
+Goal: use Kestrel as a knowledge-augmented assistant with minimal attack surface.
+
+```yaml
+c2:
+  enabled: false
+mcp:
+  enabled: false
+knowledge:
+  enabled: true
+  base_path: knowledge_base
+  retrieval:
+    top_k: 5
+    similarity_threshold: 0.4
+multi_agent:
+  eino_skills:
+    filesystem_tools: false
+```
+
+Use read-only roles and avoid storing sensitive customer data.
+
+## High-Audit Production
+
+Goal: long-running production red-team or security platform.
+
+```yaml
+auth:
+  session_duration_hours: 8
+audit:
+  enabled: true
+  retention_days: 90
+monitor:
+  retention_days: 180
+hitl:
+  default_reviewer: human
+  retention_days: 180
+  tool_whitelist: [read_file, glob, grep, tool_search]
+c2:
+  enabled: false
+multi_agent:
+  eino_callbacks:
+    enabled: true
+    mode: log_only
+    sse_trace_to_client: false
+```
+
+Pair with proxy auth, dedicated OS user, log collection, encrypted backups, and project closeout cleanup.
+
+## C2 Exercise Window
+
+Goal: temporarily enable C2 only during authorized exercise.
+
+```yaml
+c2:
+  enabled: true
+hitl:
+  default_reviewer: human
+  tool_whitelist: [read_file, glob, grep, tool_search]
+audit:
+  enabled: true
+monitor:
+  retention_days: 180
+```
+
+Requirements:
+
+- confirm scope before exercise;
+- separate listener ports from admin UI;
+- run C2 cleanup afterward;
+- restore `c2.enabled: false`.
+
+## External MCP Automation
+
+Goal: connect trusted internal tool services.
+
+```yaml
+external_mcp:
+  servers: {}
+multi_agent:
+  eino_middleware:
+    tool_search_enable: true
+    tool_search_min_tools: 20
+hitl:
+  default_reviewer: audit_agent
+  tool_whitelist: [read_file, glob, grep, tool_search]
+```
+
+Guidance:
+
+- every MCP tool needs clear schema;
+- high-risk MCP tools stay out of allowlist;
+- stdio MCP gets its own working directory;
+- HTTP MCP must authenticate.
+
+---
+
+<!-- source: docs/configuration.md -->
+
+# Configuration Reference
+
+
+The main configuration file is `config.yaml`. Many fields are editable through the Web settings page, but not every field has the same hot-apply behavior.
+
+## Core Sections
+
+```yaml
+server:
+  host: 0.0.0.0
+  port: 8080
+  tls_enabled: true
+  # Optional: other trusted Web integrations; Chromium extensions need no entry.
+  # cors_allowed_origins:
+  #   - https://trusted-integration.example
+auth:
+  session_duration_hours: 12
+ai:
+  default_channel: openai-main
+  channels:
+    openai-main:
+      name: OpenAI Main
+      provider: openai_compatible
+      base_url: https://api.openai.com/v1
+      api_key: sk-...
+      model: gpt-4.1
+agent:
+  max_iterations: 12000
+  tool_timeout_minutes: 60
+```
+
+Change the initial `admin` password from the Web UI after first login. Use HTTPS or a trusted reverse proxy in any shared environment.
+
+Valid Chromium `chrome-extension://<32-character-extension-id>` origins are recognized automatically. The extension must still obtain host permission and authenticate with a password and Bearer token. `server.cors_allowed_origins` remains available as an exact allowlist for other trusted Web integrations; wildcards are not accepted, and changing it requires a restart.
+
+## AI Channels
+
+`ai` is the recommended model configuration entry. In the Web UI, use **System Settings → Basic Settings → AI Channel Configuration**. Saving that form writes `ai.default_channel` and `ai.channels`. The legacy `openai` field remains as a backward-compatible runtime field; on load, Kestrel ensures a default channel exists and synchronizes the resolved `ai.default_channel` into runtime `openai`.
+
+```yaml
+ai:
+  default_channel: openai-main
+  channels:
+    openai-main:
+      name: OpenAI Main
+      provider: openai_compatible
+      base_url: https://api.openai.com/v1
+      api_key: sk-...
+      model: gpt-4.1
+      max_total_tokens: 120000
+      max_completion_tokens: 16384
+      reasoning:
+        mode: on
+        effort: high
+        allow_client_reasoning: true
+        profile: openai_compat
+    claude-main:
+      name: Claude Main
+      provider: claude
+      base_url: https://api.anthropic.com/v1
+      api_key: sk-ant-...
+      model: claude-sonnet-4-5
+```
+
+| Field | Meaning |
+| --- | --- |
+| `ai.default_channel` | Default channel ID for new conversations and requests without an explicit channel. |
+| `ai.channels.<id>` | Channel config. IDs are normalized to lowercase letters, digits, and hyphens. |
+| `name` | Display name in the Web UI; falls back to the ID. |
+| `provider` | `openai_compatible` or `claude`. OpenAI-compatible channels map to runtime `openai`; Claude channels use Eino's native Anthropic Messages API component. |
+| `base_url/api_key/model` | Required. Base URL usually includes a version path such as `/v1`. |
+| `max_total_tokens` | Shared context budget for compression, attack-chain generation, multi-agent summaries, and similar paths. |
+| `max_completion_tokens` | Per-response output cap; default is used when empty. |
+| `reasoning` | Default reasoning fields for the channel. Gateway support varies; try `mode: off` first when a provider rejects requests. |
+
+The chat page reads saved channels into the “AI Channel” selector. A non-empty request `aiChannelId` selects a channel for that run/session without sending API credentials through the prompt path. Empty `aiChannelId` follows `ai.default_channel`.
+
+Common Web UI operations:
+
+- Add: click `+`, fill required fields, then save.
+- Set default: select a channel, click **Set as default**, then save/apply.
+- Copy: duplicate the current form, useful for the same provider with a different model.
+- Delete: keep at least one channel; the default channel is protected from bulk delete.
+- Probe: use **Test connection** or **Bulk probe** to validate API key, Base URL, and model.
+
+## Hot-Apply Boundaries
+
+`POST /api/config/apply` coordinates model config, tool description mode, MCP tool registration, knowledge components, robot restarts, and C2 runtime reconciliation. It does not make every field instantly effective.
+
+| Section | Usually hot-applies | Extra action |
+| --- | --- | --- |
+| `ai.default_channel` / `ai.channels` | new requests use the resolved default or selected channel | running streams keep their current state; reload config for the frontend channel list |
+| `openai` | compatibility field, usually synchronized from the default AI channel | prefer maintaining new config in `ai.channels` |
+| `agent.max_iterations` | new tasks | existing tasks continue |
+| `hitl.tool_whitelist` | new approval checks | pending approvals are not re-decided |
+| `knowledge.enabled` | initializes/updates components | scan and index are still required |
+| `knowledge.embedding` | updates retriever/indexer config | rebuild index for existing vectors |
+| `robots` | restarts long-lived connections | platform callback settings must still match |
+| `c2.enabled` | reconciles C2 runtime | verify existing listeners/sessions manually |
+| `server.port/tls` | usually needs process restart | listener settings are not ordinary hot state |
+
+## Fallback Relationships
+
+- `vision.api_key/base_url/provider` can inherit from the resolved default AI channel.
+- `hitl.audit_backend` chooses `openai` (default) or `typesafe` (TypeSafe Jev).
+- `hitl.audit_model` can inherit from the resolved default AI channel when `audit_backend` is `openai`. TypeSafe keys are never inherited.
+- `hitl.audit_agent_prompt` is a chat system prompt on `openai`, and a Jev `operatorPolicy` overlay on `typesafe`. The built-in default prompt is not copied into Jev state.
+- `knowledge.embedding.base_url/api_key` can inherit from model settings.
+- rerank config can inherit from embedding/openai.
+- `database.knowledge_db_path` can be separate or reuse the main DB.
+
+When debugging, inspect both the child config and the fallback parent.
+
+## Finding reliability
+
+When models are mixed — for example a cheap sub-agent model (see `multi_agent.sub_agents[].model`) — a finding that model inferred should not read the same as one a strong model stood behind. Kestrel records the model id that produced each finding (`source_model`) and, at export time, classifies it into a coarse tier and derives a confidence cap.
+
+```yaml
+finding_reliability:
+  enabled: true # default true; set false to disable
+  # rules:                # optional; replaces the built-in heuristic table
+  #   - pattern: opus
+  #     tier: frontier
+  #   - pattern: mini
+  #     tier: economy
+```
+
+- The annotation is **separate from** the analysis-only `confidence` field: it never overwrites what the agent claimed. SARIF carries `reliability`, `modelTier`, `sourceModel` and (when the cap cut below the claim) `reliabilityDiscounted`; the Markdown report prints a `Reliability` line naming the source model and whether it was discounted.
+- A finding proven by the non-LLM verification oracle is exempt: evidence outranks model tier, so it is never discounted.
+- Only a model matched by a rule is annotated; an unrecognised or unrecorded model is left alone, so no noise is produced.
+- Custom `rules` replace the built-in table and are matched case-insensitively as substrings, first match wins.
+
+## Cost estimate
+
+Kestrel already records token usage per run, model and orchestration (including every sub-agent). Supplying per-million-token rates turns that usage into a monetary estimate.
+
+```yaml
+pricing:
+  enabled: true
+  currency: USD
+  rates:
+    - model: gpt-4o-mini        # case-insensitive substring match, first match wins
+      input_per_mtok: 0.15
+      output_per_mtok: 0.60
+      cached_input_per_mtok: 0.075
+    - model: gpt-4o
+      input_per_mtok: 2.50
+      output_per_mtok: 10.00
+      cached_input_per_mtok: 1.25
+```
+
+- `kestrel cost` prints a per-model estimate and total; `kestrel cost -project <id>` or `kestrel cost -conversation <id>` scopes it to one engagement or one run. `-cost-json` emits the same as JSON.
+- Cached prompt tokens are billed at the cached rate and the remainder at the input rate, so a prompt is never double-billed; if no cached rate is set, cached tokens fall back to the input rate rather than being billed at zero.
+- A model with no matching rate is reported as **unpriced** and excluded from the total — never guessed. An estimate therefore never silently under- or over-states spend. Failed runs are still counted, because usage is recorded independently of run success.
+- The token-usage API (`GET /api/conversations/token-usage` and `/api/conversations/:id/token-usage`) carries a `cost` block with the same estimate.
+
+## Recommended Values
+
+| Field | Conservative | Aggressive | Decide by |
+| --- | --- | --- | --- |
+| `agent.tool_timeout_minutes` | 10-30 | 60+ | long scanners |
+| `shell_no_output_timeout_seconds` | 300-600 | 1200+ | quiet tools |
+| `knowledge.indexing.batch_size` | 5-10 | 20+ | embedding API limits |
+| `knowledge.indexing.rate_limit_delay_ms` | 300-800 | 0-100 | 429 frequency |
+| `retrieval.top_k` | 3-5 | 8-12 | context budget |
+| `similarity_threshold` | 0.35-0.45 | 0.5+ | recall vs precision |
+| `audit.retention_days` | 15-30 | 90+ | compliance and disk |
+
+## Runtime storage cleanup
+
+```yaml
+storage:
+  auto_clean: false
+  interval_minutes: 60
+  orphan_grace_days: 1
+  active_grace_hours: 24
+  categories:
+    workspace:
+      enabled: true
+      retention_days: 30
+```
+
+Reclaims disk space used by runtime artifacts. Manage it from **System settings → Storage cleanup**, or trigger it with `POST /api/storage/cleanup`.
+
+- `auto_clean` is off by default: upgrading never deletes existing data behind an administrator's back. Manual preview and cleanup still work while it is off.
+- `interval_minutes` is the background sweep interval (floor 5). `orphan_grace_days` is the minimum age before a directory whose conversation/project no longer exists is reclaimed. Sessions active within `active_grace_hours` are always skipped.
+- A category `retention_days` of 0 disables age-based cleanup, but **orphaned directories are still reclaimed** — a directory whose session is gone has no retention value.
+- Deletion is irreversible. The API requires `dry_run=false` together with `confirm=true` for a real cleanup; omitting `dry_run` is treated as a preview.
+
+| Category | Default retention | Target directory |
+| --- | --- | --- |
+| `workspace` | 30 days | agent workspaces, `tmp/workspace` |
+| `reduction` | 7 days | oversized tool-output spill, `tmp/reduction` |
+| `conversation_artifacts` | 30 days | summaries and user-input ledger, `data/conversation_artifacts` |
+| `plantask` | 30 days | multi-agent plan boards, `skills/.eino/plantask` |
+| `c2_artifacts` | 30 days | C2 results/uploads/downstream/payloads, `tmp/c2` (cleaning a payload invalidates its download link) |
+| `chat_uploads` | 90 days | conversation attachments, `chat_uploads` |
+| `workflow_checkpoints` | 7 days | workflow run checkpoints, `data/workflow-checkpoints` |
+| `diagnostic_logs` | 14 days | diagnostic logs, `log/diagnostic-*.log` |
+
+## Change Template
+
+Before changing config, write down:
+
+```text
+Purpose:
+Sections:
+Expected impact:
+Rollback:
+Validation endpoints:
+```
+
+After changing, validate the specific subsystem rather than trusting the save message.
+
+## Source Anchors
+
+- Config structs: `internal/config/config.go`
+- Env expansion: `internal/config/envexpand.go`
+- Config API and apply: `internal/handler/config.go`
+- Route registration: `internal/app/app.go`
+- C2 reconciliation: `internal/app/c2_lifecycle.go`
+
+## Diagnostic logs
+
+Alongside `log.output` (controlled by `log.level`), warnings and errors are saved as JSON Lines in `log/diagnostic-YYYY-MM-DD.log`, using the server’s local date. This independent warn-and-above output preserves existing context, caller information, and error stack traces; ordinary info/debug records are excluded and no extra request bodies or tool output are collected.
+
+Configure `log.diagnostic_dir` (default `log`, relative to the working directory), `log.diagnostic_retention_days` (default 14, including today; nonpositive values use the default), or `log.diagnostic_disabled: true` to disable it. Restart after changing these settings. Files are created only when a diagnostic record is written; the first write each day removes expired files matching `diagnostic-YYYY-MM-DD.log`. Cleanup does not run while no diagnostic records are written. Write failures are reported to stderr without interrupting the primary log output.
+
+---
+
+<!-- source: docs/contributing-guide.md -->
+
+# Contributing Guide
+
+
+This guide defines baseline expectations when adding features, APIs, tools, frontend pages, or docs.
+
+## Principles
+
+- New features need documentation.
+- New APIs need OpenAPI updates.
+- New frontend text needs zh-CN and en-US i18n.
+- New config must state hot-apply behavior.
+- New high-risk tools must define HITL policy.
+- New DB fields must be compatible with old databases.
+- New long-running tasks need state, cancellation, or recovery strategy.
+
+## New API Checklist
+
+- Handler validates parameters.
+- Error response has stable `error` and readable `message`.
+- Endpoint is authenticated unless it is an explicit platform callback.
+- Mutations write audit events.
+- Long tasks write monitoring/task state.
+- `internal/handler/openapi.go` updated.
+- API docs or recipes updated.
+- Handler tests added.
+
+## New Config Checklist
+
+- Field exists in `config.Config`.
+- `config.yaml` sample has comments.
+- Safe default when omitted.
+- Old configs still start.
+- Hot-apply behavior documented.
+- Web settings do not delete unknown fields.
+- Security docs updated if high-risk capability is affected.
+
+## New Tool Checklist
+
+For YAML tools and Go MCP tools:
+
+- stable and specific tool name;
+- searchable `short_description`;
+- explicit input schema, not one raw `cmd`;
+- readable and stable output;
+- controlled timeout and error path;
+- high-risk operation not globally allowlisted;
+- docs explain use case and risk.
+
+## New Frontend Page Checklist
+
+- Reuse `apiFetch`, modal, notifications, and existing state patterns.
+- Add all visible text to `zh-CN.json` and `en-US.json`.
+- Include loading, empty, and error states.
+- Confirm destructive/high-risk actions.
+- Avoid overflow in long English labels.
+- Browser console clean.
+
+## DB Change Checklist
+
+- Migration is idempotent.
+- Old DB upgrades.
+- Defaults are safe.
+- Large indexes are deliberate.
+- Empty DB and old DB tested.
+- Release notes mention backup.
+
+## High-Risk Capability Checklist
+
+High-risk includes Shell, WebShell, C2, external MCP write/execute, credential access, and bulk scanning.
+
+Answer:
+
+- Who can call it?
+- Does it require HITL?
+- What is audited?
+- How can it be cancelled?
+- How is cleanup done?
+- How can it be disabled?
+- Is it off by default?
+
+## Documentation Requirements
+
+Each important feature should document:
+
+- purpose;
+- config;
+- workflow;
+- risk boundary;
+- troubleshooting;
+- source anchors.
+
+Chinese and English docs must have matching filenames:
+
+```text
+docs/zh-CN/
+docs/en-US/
+```
+
+Update:
+
+- `docs/README.md`
+- `docs/zh-CN/README.md`
+- `docs/en-US/README.md`
+
+Before submitting documentation changes, verify local links, fenced code blocks, bilingual filename parity, locale index coverage, and the Go version documented by the root READMEs. Keep versioned examples derived from authoritative files such as `go.mod` and `config.example.yaml` whenever possible.
+
+## Review Focus
+
+Prioritize:
+
+- behavior regressions;
+- security boundaries;
+- old data compatibility;
+- error handling;
+- test gaps;
+- docs and OpenAPI sync.
+
+---
+
+<!-- source: docs/deployment.md -->
+
+# Deployment Guide
+
+
+Kestrel can run as a local testing tool, an internal team service, or a production red-team platform. Treat it as a high-privilege security system: it can execute commands, call MCP tools, manage WebShell connections, and optionally run C2 listeners.
+
+## Prerequisites
+
+- Go for source runs and binary builds.
+- Python for some MCP servers and tool scripts.
+- SQLite files under `data/`; no external DB is required by default.
+- Actual security tools installed in PATH. YAML files under `tools/` only describe commands.
+- At least one `ai.channels` entry. Use `provider: openai_compatible` for OpenAI-compatible endpoints, or `provider: claude` for Eino's native Claude component.
+
+Important persistent paths:
+
+```text
+config.yaml
+data/
+tools/
+roles/
+skills/
+agents/
+knowledge_base/
+chat_uploads/
+```
+
+Back these up before upgrades.
+
+## Startup Modes
+
+Local quick start:
+
+```bash
+chmod +x run.sh && ./run.sh
+```
+
+`run.sh` is the most common startup path for local use, development, small temporary internal deployments, and quick post-upgrade verification.
+
+For long-running service, boot-time startup, managed logs, and crash recovery, prefer a binary managed by systemd.
+
+Source run:
+
+```bash
+go run ./cmd/server --config config.yaml
+```
+
+Binary build:
+
+```bash
+go build -o kestrel ./cmd/server
+./kestrel --config config.yaml
+```
+
+The binary still needs `web/templates`, `web/static`, and the runtime resource directories.
+
+## HTTPS and Reverse Proxy
+
+For local testing, self-signed HTTPS is acceptable:
+
+```yaml
+server:
+  tls_enabled: true
+  tls_auto_self_sign: true
+```
+
+For production, use real certificates or terminate TLS at a reverse proxy. If the proxy terminates TLS and forwards HTTP to the app, avoid enabling app-side TLS on the same upstream unless `proxy_pass` uses HTTPS.
+
+Nginx must not buffer SSE:
+
+```nginx
+proxy_buffering off;
+proxy_http_version 1.1;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection "upgrade";
+```
+
+## Deployment Decision Table
+
+| Scenario | Recommended setup | Key settings | Avoid |
+| --- | --- | --- | --- |
+| Personal testing | `./run.sh` + self-signed HTTPS | `tls_auto_self_sign: true` | Public exposure |
+| Internal team | Binary + systemd + internal HTTPS | strong password, audit, backup, IP restrictions | Shared weak password |
+| Production red-team platform | Reverse proxy + dedicated OS user + log collection | real certs, proxy auth, C2 only when needed | Direct public admin UI |
+| Chat/KB only | Disable C2 and unnecessary MCP | `c2.enabled: false` | All tools enabled by default |
+| Tool automation | Isolated workspace + HITL | `workspace_root_dir`, `hitl`, `monitor` | Shell tools globally allowlisted |
+
+## Acceptance Checklist
+
+After startup:
+
+1. Open `/` and verify no HTTP/HTTPS redirect loop.
+2. Login and validate `/api/auth/validate`.
+3. Run model test in settings.
+4. Check tool list and schemas.
+5. If KB is enabled, check index status.
+6. If external MCP is enabled, verify connection and tool visibility.
+7. If C2 is enabled, start and stop a test listener only in an authorized network.
+8. Check audit logs for login and config activity.
+
+## Runtime File Layers
+
+- Replaceable: binary, `web/`, default docs/resources.
+- Preserve: `config.yaml`, `data/`, custom tools/roles/skills/agents, `knowledge_base`, uploads.
+- Cleanup candidates: checkpoints, temporary workspaces, stale payloads, old tool execution records.
+
+## Source Anchors
+
+- App wiring and routes: `internal/app/app.go`
+- TLS bootstrap: `internal/app/main_server_tls.go`
+- HTTP to HTTPS redirect: `internal/app/main_server_http_redirect.go`
+- Config structs: `internal/config/config.go`
+- Config apply: `internal/handler/config.go`
+
+---
+
+<!-- source: docs/developer-guide.md -->
+
+# Developer Guide
+
+
+This guide is for contributors extending Kestrel. The project is a Go single-service application with a static frontend, SQLite persistence, Agent/MCP orchestration, and optional high-risk security subsystems.
+
+## Project Layout
+
+```text
+cmd/server/              service entrypoint
+internal/app/            app wiring, routes, MCP tool registration
+internal/handler/        HTTP handlers
+internal/database/       SQLite access
+internal/security/       auth, rate limits, shell execution
+internal/mcp/            MCP server and external MCP manager
+internal/multiagent/     Eino single-agent, multi-agent, middleware
+internal/workflow/       graph orchestration runtime
+internal/knowledge/      indexing and retrieval
+internal/c2/             built-in C2
+internal/project/        project fact blackboard
+web/static/              frontend JS/CSS/assets
+web/templates/           HTML templates
+tools/                   YAML command tools
+roles/                   role YAML
+agents/                  multi-agent Markdown definitions
+skills/                  Agent Skills
+docs/                    documentation
+```
+
+## Development Startup
+
+```bash
+go run ./cmd/server --config config.yaml
+```
+
+The frontend is static. Most JS/CSS/template changes only require a browser refresh.
+
+## Adding a Business Module
+
+Do not add only a handler. A complete module usually needs:
+
+1. Data model and SQLite migration.
+2. Handler: parameters, errors, pagination/filtering.
+3. Audit: management actions.
+4. Monitor: long-running execution state.
+5. MCP: whether Agents should call it.
+6. HITL: approval boundary for MCP tools.
+7. OpenAPI: update `/api/openapi/spec`.
+8. Frontend: i18n, states, empty/error UI.
+9. Tests: DB, handler, edge cases.
+10. Docs: config, usage, troubleshooting, safety impact.
+
+Missing one of these usually becomes a later usability or safety bug.
+
+## Error Response Design
+
+Prefer stable JSON:
+
+```json
+{
+  "error": "machine_readable_code",
+  "message": "human-readable explanation"
+}
+```
+
+Frontend needs stable fields, users need actionable messages, and logs need detailed internal errors.
+
+## Long-Running Tasks
+
+For scanning, indexing, batch tasks, C2, or external operations, answer:
+
+- Can it be cancelled?
+- Can progress be queried?
+- Can it be retried?
+- Where is the result stored?
+- Does state survive page refresh?
+- Does it block the HTTP request?
+
+If not, use task tables, event streams, or monitoring.
+
+## Extending Tools
+
+Prefer `tools/*.yaml` for command tools. Use Go built-in tools when the tool needs internal state or structured integration.
+
+Built-in tools should define clear input schemas, handle timeouts and errors, and respect HITL for risky actions.
+
+## Frontend Changes
+
+Use existing helpers such as `apiFetch`, modal utilities, notifications, and i18n. Update both `web/static/i18n/zh-CN.json` and `web/static/i18n/en-US.json` for new visible text.
+
+Avoid putting secrets or provider keys in frontend code.
+
+## Test Priority
+
+High-value tests:
+
+- config hot-apply;
+- HITL branches;
+- shell timeout/no-output;
+- external MCP recovery;
+- KB indexing and post-processing;
+- WebShell OS/encoding detection;
+- SQLite migration compatibility.
+
+## Source Anchors
+
+- App wiring: `internal/app/app.go`
+- Config apply: `internal/handler/config.go`
+- OpenAPI: `internal/handler/openapi.go`
+- Tool executor: `internal/security/executor.go`
+- Skill package: `internal/skillpackage/`
+
+---
+
+<!-- source: docs/frontend-i18n.md -->
+
+# Frontend i18n
+
+
+Kestrel frontend i18n is static and lightweight. Text is organized in JSON files and applied through `data-i18n` attributes plus JavaScript helper functions.
+
+## Files
+
+```text
+web/static/i18n/zh-CN.json
+web/static/i18n/en-US.json
+web/static/js/i18n.js
+```
+
+## Key Principles
+
+- Keep keys stable and semantic.
+- Update Chinese and English together.
+- Do not hardcode new visible text in JS when it should be localized.
+- Preserve default HTML text as fallback before JS initialization.
+
+## HTML Usage
+
+```html
+<button data-i18n="common.save">Save</button>
+```
+
+For attributes, follow the existing `i18n.js` conventions.
+
+## JavaScript Usage
+
+Use the global translation helper where available:
+
+```javascript
+const label = t('common.save');
+```
+
+When adding dynamic UI, make sure language switching refreshes the text or re-renders the component.
+
+## Migration Workflow
+
+1. Add or update UI text.
+2. Add keys to `zh-CN.json`.
+3. Add matching keys to `en-US.json`.
+4. Replace hardcoded text with `data-i18n` or `t()`.
+5. Test both languages and browser console.
+
+## Common Pitfalls
+
+- Missing keys only in one language.
+- Dynamic text built from hardcoded fragments.
+- Button labels too long in English.
+- HTML fallback text diverges from JSON text.
+- Adding new page text without updating language switch behavior.
+
+---
+
+<!-- source: docs/hitl-best-practices.md -->
+
+# Human-in-the-loop (HITL) Best Practices
+
+
+HITL reviews tool calls before an Agent executes them. Use it to control high-risk operations, keep an audit trail, and let an Audit Agent take over routine approvals when human reviewers cannot keep up.
+
+## Where To Configure
+
+Open **System Settings → Human-in-the-loop** in the web UI. You can configure:
+
+- Global default reviewer: `human` or `audit_agent`
+- Approval engine: `hitl.audit_backend` (`openai` or `typesafe`)
+- Dedicated Audit Agent model: `hitl.audit_model`
+- Resolved audit log retention days
+- No-approval tool allowlist: `hitl.tool_whitelist`
+- Audit prompts for approval mode and review-edit mode
+
+Example `config.yaml`:
+
+```yaml
+hitl:
+  default_reviewer: human
+  audit_backend: openai
+  audit_model:
+    provider: ""
+    base_url: ""
+    api_key: ""
+    model: "" # set a small model here; blank reuses the default AI channel model
+  retention_days: 90
+  tool_whitelist: [read_file, ls, glob, grep, tool_search, get_project_fact, list_project_facts, search_project_facts, list_vulnerabilities, get_vulnerability, get_asset, query_assets, list_knowledge_risk_types, get_tool_execution, wait_tool_execution, batch_task_list, batch_task_get, manage_webshell_list, c2_event, c2_file]
+```
+
+`audit_backend` is a choice of `openai` (default, chat-completions JSON from the prompt) or `typesafe` (TypeSafe Jev). Custom audit-strategy text is evaluated as structured `operatorPolicy` questions; built-in destructive rules remain a hard floor. Jev cannot rewrite arguments, including in review-edit mode. The built-in default prompt is already encoded as Jev questions and is not copied into state.
+
+`audit_model` supports partial configuration on the OpenAI backend. Empty fields inherit from the resolved default AI channel. On the TypeSafe backend, `api_key` is required and is **not** inherited from the main model; blank `base_url` uses `https://api.typesafe.ai`, and blank `model` uses `jev-latest`.
+
+## Recommended Approval Strategy
+
+### 1. Start With Humans, Then Delegate Gradually
+
+At the beginning, prefer:
+
+- `default_reviewer: human`
+- Only clearly read-only tools in `tool_whitelist`
+- Human approval for file writes, command execution, C2 tasks, and WebShell operations
+
+After observing audit logs, move repeated low-risk operations into the allowlist.
+
+### 2. Use A Small Model When Humans Cannot Keep Up
+
+When pending approvals start piling up, switch routine review to the Audit Agent:
+
+```yaml
+hitl:
+  default_reviewer: audit_agent
+  audit_model:
+    model: "your-small-reviewer-model"
+```
+
+Good candidates for small-model review:
+
+- Read-only queries
+- Reconnaissance
+- Port and service scans
+- Directory enumeration
+- Non-destructive validation commands
+
+Keep human review for:
+
+- Deleting, overwriting, or clearing data
+- Modifying permissions, passwords, or accounts
+- Persistence, lateral movement, and high-risk C2 tasks
+- Writes against production targets
+
+### 3. Encode Your Policy In The Prompt
+
+The Audit Agent prompt should describe an operational policy, not just say “be careful.” Make it explicit:
+
+- Which low-risk actions are normally approved
+- Which destructive actions must be rejected
+- Which cases require escalation to a human
+- How review-edit mode may narrow arguments
+
+Example policy snippet:
+
+```text
+Approve routine reconnaissance, read-only queries, and port scans by default.
+Reject file deletion, database clearing, account or permission changes, persistence, and stopping critical services.
+Reject actions outside the user-authorized target scope.
+In review-edit mode, you may narrow paths, targets, or command arguments before approving, but must not expand the attack surface.
+```
+
+On the OpenAI backend this text is a chat system prompt. On TypeSafe Jev it becomes an `operatorPolicy` overlay evaluated as structured questions; built-in destructive rules remain a hard floor, and Jev will not rewrite arguments. If the text is empty or identical to the built-in default, Jev uses the built-in questions only and does not copy the long prompt into state.
+
+### 4. Keep The Allowlist Conservative
+
+Allowlisted tools skip approval, so keep the list stable and low-risk. Recommended examples:
+
+- `read_file`
+- `ls`
+- `glob`
+- `grep`
+- `tool_search`
+- Project and vulnerability reads: `get_project_fact`, `list_project_facts`, `search_project_facts`, `list_vulnerabilities`, `get_vulnerability`
+- Asset and knowledge-metadata reads: `get_asset`, `query_assets`, `list_knowledge_risk_types`
+- Execution and task-state reads: `get_tool_execution`, `wait_tool_execution`, `batch_task_list`, `batch_task_get`
+- Local management-metadata reads: `manage_webshell_list`, `c2_event`, `c2_file`
+
+These built-in MCP reads remain constrained by RBAC and resource scope; the allowlist only bypasses HITL approval and does not grant additional access. `list_dir` is effective only when that is the actual tool name; the Eino filesystem directory-listing tool is named `ls`.
+
+Avoid globally allowlisting:
+
+- Arbitrary shell execution tools
+- File write/delete tools
+- C2 task tools
+- WebShell command execution tools
+- Nominally read-only tools that send requests to a target or external service, such as `webshell_file_read`, `webshell_file_list`, and `search_knowledge_base`
+- Multiplexed tools whose actions include both reads and writes, such as `c2_session`, `c2_listener`, `c2_profile`, and `c2_task_manage`
+
+## Mode Selection
+
+| Mode | Best for |
+|------|----------|
+| Off | Local labs or fully trusted toolchains |
+| Approval | Approve/reject only |
+| Review-edit | Let the Audit Agent narrow arguments before approval |
+
+If you configured a small audit model, start with **Approval** mode. Use **Review-edit** only when you want the AI to safely narrow paths, target ranges, or command arguments.
+
+## Operations Tips
+
+- Review **Human-in-the-loop → Audit logs** regularly and tune allowlists/prompts.
+- In high-risk environments, keep `default_reviewer: human` and use the Audit Agent only for recommendations.
+- If the small-model reviewer fails, Kestrel rejects conservatively by default.
+- After changing `hitl.audit_model`, click **Test audit model** in the settings page.
+- For production, customer, or real business systems, keep a human as the final approver.
+
+---
+
+<!-- source: docs/knowledge-base.md -->
+
+# Knowledge Base
+
+
+The knowledge base turns local security notes, playbooks, vulnerability guides, and organizational standards into retrievable context for Agents.
+
+## Enable
+
+```yaml
+knowledge:
+  enabled: true
+  base_path: knowledge_base
+  embedding:
+    provider: openai
+    model: text-embedding-v4
+database:
+  knowledge_db_path: data/knowledge.db
+```
+
+Keep the knowledge DB separate when you want portable reusable indexes.
+
+## Internal Pipeline
+
+```mermaid
+flowchart LR
+    F["Markdown / Web item"] --> M["Manager"]
+    M --> C["Chunker"]
+    C --> E["Embedding"]
+    E --> V["SQLite Vector Index"]
+    Q["Agent query"] --> MQ["MultiQuery"]
+    MQ --> V
+    V --> R["Rerank"]
+    R --> P["Post-process"]
+    P --> A["Agent context"]
+```
+
+Quality depends on source structure, chunk size, embedding quality, and rerank behavior.
+
+## Content Writing
+
+Bad:
+
+```text
+SQL injection is dangerous. Use sqlmap. Filter input.
+```
+
+Better:
+
+```markdown
+# MySQL UNION Injection Verification
+
+## Preconditions
+- Parameter is concatenated into SELECT.
+
+## Steps
+1. Use `order by` to infer column count.
+2. Use `union select null,...` to find reflection.
+3. Use read-only functions to confirm DB type.
+
+## False Positives
+- WAF error page.
+- Generic error page.
+
+## Fix
+- Parameterized queries.
+- Least DB privilege.
+```
+
+Structured headings and concrete steps improve chunking and retrieval.
+
+## Tuning
+
+Use a fixed test query set, then change one variable at a time:
+
+- empty results: lower `similarity_threshold`, verify indexing;
+- wrong topic: improve titles and category/risk type;
+- broken context: tune `chunk_size` and `chunk_overlap`;
+- noisy results: raise threshold or fix rerank;
+- high cost: lower `multi_query.max_queries`, `prefetch_top_k`, or `top_k`.
+
+## MCP Tools
+
+Enabled KB registers tools such as:
+
+- list risk types;
+- search knowledge base.
+
+Prompt roles to query the KB before giving vulnerability validation or remediation advice when unsure.
+
+## Retrieval Logs
+
+Use logs to improve content:
+
+- frequent no-results queries: missing content or synonyms;
+- low scores: titles/terms mismatch;
+- duplicate hits: merge or categorize docs;
+- Agent ignores results: output may be too long or not actionable.
+
+## Source Anchors
+
+- Manager: `internal/knowledge/manager.go`
+- Index pipeline: `internal/knowledge/index_pipeline.go`
+- Chunking: `internal/knowledge/chunk_eino.go`
+- Retriever: `internal/knowledge/retriever.go`
+- Eino chain: `internal/knowledge/eino_retrieve_chain.go`
+- Rerank: `internal/knowledge/rerank_http.go`
+- MCP tools: `internal/knowledge/tool.go`
+
+---
+
+<!-- source: docs/mcp-federation.md -->
+
+# MCP Federation
+
+
+Kestrel uses MCP as the primary tool protocol. Tools can be built-in, YAML-backed, Skill-local, or provided by external MCP servers.
+
+## Built-In MCP
+
+The internal MCP server registers:
+
+- YAML command tools;
+- security execution tools;
+- knowledge tools;
+- project fact tools;
+- C2 tools;
+- WebShell tools;
+- batch task tools;
+- vision analysis.
+
+Agents usually call these internally without extra setup.
+
+## HTTP MCP
+
+```yaml
+mcp:
+  enabled: true
+  host: 0.0.0.0
+  port: 8081
+  auth_header: "X-MCP-Token"
+  auth_header_value: "random-secret"
+```
+
+Always set an auth value and restrict network access.
+
+## External MCP Lifecycle
+
+1. Register config: name, type, command/URL, environment.
+2. Start connection: stdio process or HTTP/SSE client.
+3. Pull tool list: names, descriptions, schemas.
+4. Expose to Agent: affected by role, tool_search, HITL.
+5. Execute: validate args, call, monitor.
+6. Recover: handle process/network failure.
+7. Stop/delete: remove runtime and config.
+
+Debug by locating the failed step.
+
+## Tool Naming
+
+Good names are stable, specific, and action-object oriented:
+
+```text
+burp_send_to_repeater
+asset_lookup_domain
+cloud_list_public_buckets
+```
+
+Avoid:
+
+```text
+run
+execute
+scan
+tool1
+```
+
+Specific names improve tool_search and reduce misuse.
+
+## Security Review
+
+Before connecting an external MCP, ask:
+
+- Can it read/write local files?
+- Can it execute commands?
+- What network does it access?
+- Does it send data to third parties?
+- Are tool descriptions trustworthy?
+- Can output contain prompt injection?
+- Should it run under a separate OS user or container?
+
+## Source Anchors
+
+- External manager: `internal/mcp/external_manager.go`
+- Recovery: `internal/mcp/connection_recovery.go`
+- Tool adapter: `internal/einomcp/mcp_tools.go`
+- Handler: `internal/handler/external_mcp.go`
+- Invoke notification: `internal/einomcp/tool_invoke_notify.go`
+
+---
+
+<!-- source: docs/plugin-development.md -->
+
+# Plugin Development
+
+
+Plugins live under `plugins/`. The repo ships two reference implementations: **Burp Suite extension** and **Chromium DevTools extension**. Integrations typically use HTTP APIs, MCP servers, or resource packs (tools, roles, Skills, agents).
+
+## Layout
+
+```text
+plugins/
+  README.md
+  burp-suite/kestrel-burp-extension/
+  browser-extension/kestrel-browser-extension/
+```
+
+## Plugin Layers
+
+| Layer | Example | Benefit | Cost |
+| --- | --- | --- | --- |
+| API plugin | Burp / browser extension calling Agent Stream | simple UI integration | depends on API/auth |
+| MCP plugin | exposes tools to Agent | Agent can call it | needs schema and safety design |
+| Resource pack | ships tools/roles/skills/agents | simple and versionable | less interactive |
+
+Do not start with MCP unless the Agent must actively call your capability. For “send this HTTP request to AI”, an API plugin is enough.
+
+## Burp Suite Extension
+
+Java extension under `plugins/burp-suite/kestrel-burp-extension/`. Typical flow: read HTTP from Burp → format prompt → call Kestrel SSE → show Progress/Final in a Burp tab.
+
+Build: JDK + Gradle/Maven → `bash build-mvn.sh` → `dist/kestrel-burp-extension.jar`.
+
+## Browser Extension (Chromium DevTools)
+
+MV3 DevTools extension under `plugins/browser-extension/kestrel-browser-extension/`. Aligned with the Burp plugin: capture Network traffic → HTTP/1.1 prompt → SSE output. Full docs: `README.md` / `README.zh-CN.md` in that directory.
+
+Load unpacked at `chrome://extensions/`, or `bash package.sh` → `dist/kestrel-browser-extension.zip`.
+
+### Auth best practices (browser)
+
+Server `POST /api/auth/login` returns `{ token, expires_at }`. There is **no refresh token** — do not assume silent renewal. Reference: `lib/auth-session.js`, `lib/api.js`, `panel/panel.js`.
+
+| Practice | Description |
+| --- | --- |
+| Session storage | Store token + `expires_at` in `chrome.storage.session`; never persist password |
+| Remaining time | Show `OK · 11h 30m left`; warn when <30min |
+| Local check | Re-check `expires_at` + `GET /api/auth/validate` every 30s |
+| Server probe | Immediate probe when DevTools panel becomes visible |
+| Unreachable | Show warning; keep token during transient outage |
+| 401/403 | Clear token (server restart clears in-memory sessions) |
+| Before Send | `ensureAuthReady()` before SSE |
+| Permissions | `optional_host_permissions` — request origin on Validate |
+
+After extension reload, close DevTools completely and reopen F12 (stale panel context).
+
+### Data and performance (browser)
+
+- Caps: 200 captures/tab, 20 tabs, 512KB progress/run.
+- Default XHR/Fetch only; use pause toggle when not capturing.
+- Truncate or summarize large bodies before sending to Agent.
+
+## API Integration
+
+- Login: `POST /api/auth/login`, then `GET /api/auth/validate`.
+- Persist `expires_at`; re-login when expired (no silent refresh).
+- Prefer `/api/eino-agent/stream` or `/api/multi-agent/stream` (SSE).
+- Large files: `/api/chat-uploads`, then reference in message.
+- Full spec: `/api-docs` or `/api/openapi/spec`.
+
+## API Plugin Payload
+
+Include:
+
+- source tool and context;
+- target URL, method, key headers;
+- truncation policy for request/response bodies;
+- user intent;
+- authorization boundary.
+
+Large responses should be uploaded or summarized, not pasted whole into the prompt.
+
+## MCP Schema Design
+
+Bad:
+
+```json
+{"cmd":{"type":"string"}}
+```
+
+Better:
+
+```json
+{
+  "target_url": {"type":"string","description":"authorized target URL"},
+  "scan_profile": {"type":"string","enum":["passive","active-safe"]},
+  "max_requests": {"type":"integer","description":"request limit"}
+}
+```
+
+Specific schemas make HITL and Agent behavior safer.
+
+## Security Boundaries
+
+Plugins should not bypass platform controls:
+
+- no hidden destructive local commands;
+- no plaintext long-lived credentials (password only for login; token in session storage);
+- no default third-party data exfiltration;
+- no dependency on browser state to bypass login;
+- on 401/403, clear session and require re-auth — do not silently retry.
+
+## Source Anchors
+
+- Burp plugin: `plugins/burp-suite/kestrel-burp-extension/src/main/java/burp/`
+- Browser extension: `plugins/browser-extension/kestrel-browser-extension/`
+  - Auth: `lib/auth-session.js`, `lib/api.js`, `lib/storage.js`
+  - UI: `panel/panel.js`
+  - Capture: `devtools.js`, `background/service-worker.js`
+- OpenAPI: `internal/handler/openapi.go`
+- External MCP: `internal/handler/external_mcp.go`
+- Web auth reference: `web/static/js/auth.js`
+
+---
+
+<!-- source: docs/rbac.md -->
+
+# Kestrel RBAC Administration Guide
+
+
+Kestrel can execute Agents, MCP tools, WebShell operations, C2 actions, and batch jobs. RBAC therefore applies beyond navigation visibility: it is enforced across HTTP APIs, resource queries, Agent contexts, built-in and external MCP tools, background jobs, and chatbot execution.
+
+---
+
+## 1. Two different kinds of roles
+
+| Concept | Management location | Purpose |
+|---------|---------------------|---------|
+| **Platform role (RBAC Role)** | **Platform permissions** | Controls which features and resources a user may access |
+| **AI testing role (Agent Role)** | **Roles** / `roles/*.yaml` | Controls Agent prompts, methodology, and candidate tools |
+
+An AI testing role is not an authorization boundary. Selecting a penetration-testing role does not grant platform permissions, and granting RBAC permissions does not change the Agent prompt.
+
+---
+
+## 2. Authorization model
+
+An operation is allowed only when all relevant checks pass:
+
+```text
+enabled account
+  + required permission for the route/tool
+  + scope attached to that permission
+  + resource owner / explicit assignment / parent inheritance
+  + additional rules for process-global operations
+```
+
+Request flow:
+
+1. Login issues a Bearer token whose session contains user, roles, permissions, and per-permission scopes.
+2. HTTP middleware maps the route to a permission, for example `GET /api/projects` → `project:read`.
+3. Resource-ID requests also check ownership, explicit assignments, or supported parent inheritance.
+4. Agent execution receives an immutable Principal through `context.Context`.
+5. Built-in MCP tools authorize both the tool and resource IDs in tool arguments. External MCP has separate restrictions.
+6. Denials are written to RBAC/audit logs.
+
+Frontend button hiding is only a usability feature. The server is the security boundary.
+
+---
+
+## 3. Built-in platform roles
+
+| Role | Scope | Default capability |
+|------|-------|--------------------|
+| **Administrator `admin`** | `all` | Every known permission, including RBAC, configuration, terminal, audit deletion, and global definition management |
+| **Operator `operator`** | `assigned` | Normal read/write/execute work; excludes RBAC, core configuration, terminal, audit management, external MCP execution, and several global definition writes |
+| **Auditor `auditor`** | `all` | Read permissions across modules plus `audit:read`; no writes |
+| **Viewer `viewer`** | `assigned` | Read-only access within authorized resources |
+
+System roles cannot be edited or deleted. Their grants are rebuilt from the current permission catalog during upgrade, preventing stale grants from older versions. Create custom roles for different job functions.
+
+An account without a role can still authenticate but has almost no business capability; do not treat “no role” as a complete job profile.
+
+---
+
+## 4. Permission catalog
+
+Permissions use `module:action`. Common actions are `read`, `write`, `delete`, and `execute`. The authoritative catalog for the running build is available in Platform permissions or `GET /api/rbac/metadata`.
+
+| Module | Permissions |
+|--------|-------------|
+| Account | `auth:self` |
+| Dashboard | `dashboard:read` |
+| Chat | `chat:read`, `chat:write`, `chat:delete` |
+| Agent | `agent:execute`, `agent:local-execute` |
+| HITL | `hitl:read`, `hitl:write` |
+| Tasks | `tasks:read`, `tasks:write`, `tasks:delete` |
+| Projects | `project:read`, `project:write`, `project:delete` |
+| Vulnerabilities | `vulnerability:read`, `vulnerability:write`, `vulnerability:delete` |
+| WebShell | `webshell:read`, `webshell:write`, `webshell:delete` |
+| C2 | `c2:read`, `c2:write`, `c2:delete` |
+| MCP | `mcp:read`, `mcp:execute`, `mcp:write`, `mcp:external:execute` |
+| Knowledge | `knowledge:read`, `knowledge:write`, `knowledge:delete` |
+| Skills | `skills:read`, `skills:write`, `skills:delete` |
+| Markdown Agents | `agents:read`, `agents:write`, `agents:delete` |
+| AI testing roles | `roles:read`, `roles:write`, `roles:delete` |
+| Workflows | `workflow:read`, `workflow:execute`, `workflow:write`, `workflow:delete` |
+| Configuration | `config:read`, `config:write` |
+| Terminal | `terminal:execute` |
+| Audit | `audit:read`, `audit:delete` |
+| RBAC | `rbac:read`, `rbac:write` |
+| Notifications | `notification:read`, `notification:write` |
+| Robots | `robot:read`, `robot:write` |
+| Files | `files:read`, `files:write`, `files:delete` |
+| Attack chain | `attackchain:read`, `attackchain:write` |
+| Network-space search / Reconnaissance | `fofa:execute` |
+| OpenAPI | `openapi:read` |
+| Monitor | `monitor:read`, `monitor:write`, `monitor:delete` |
+
+Important distinctions:
+
+- `agent:execute` runs Agents but does not grant local filesystem, shell, or arbitrary configured command access.
+- `agent:local-execute` is the local execution fallback and should be limited to trusted operators.
+- `mcp:execute` protects the authenticated MCP HTTP entry point.
+- `mcp:external:execute` allows Agent calls to external MCP tools and currently also requires `all` scope.
+- `fofa:execute` is kept for backward compatibility, but it now protects the Reconnaissance page for FOFA, ZoomEye, Quake, and Shodan searches.
+- `mcp:write` manages external MCP configuration; it is separate from external tool execution.
+- `robot:write` manages robot configuration and the test endpoint. Chatbot conversations use the bound user or configured service account's business permissions.
+
+---
+
+## 5. Resource scopes
+
+Each role has one scope:
+
+| Scope | Meaning | Typical use |
+|-------|---------|-------------|
+| `all` | All resources covered by the permission | Administrator, global auditor |
+| `assigned` | Explicitly assigned resources and supported parent-resource inheritance | Project member, assigned asset operator |
+| `own` | Primarily resources created by/owned by the user; some resource types also support explicit assignment or parent inheritance | Personal workspace, isolated robot identity |
+
+Users may have multiple roles. Permissions are unioned, while scopes are merged **for the same permission only**:
+
+```text
+all > assigned > own
+```
+
+Example:
+
+```text
+Global audit role:  project:read  + all
+Personal editor:    project:write + own
+
+Effective:
+project:read  → all
+project:write → own
+```
+
+A global read role does not widen an unrelated write permission. Authorization code must use `ScopeFor(permission)`, not the user's broadest display scope.
+
+### Process-global restrictions
+
+Some definitions have no owner. Their mutations require the corresponding permission with `all` scope even if the user has a `write` key:
+
+- AI testing roles, Skills, and Markdown Agents.
+- External MCP configuration.
+- Robot configuration.
+- Workflow definitions.
+- Knowledge mutations other than search.
+- Global HITL allowlist, reviewer, and audit policy.
+- C2 Profile mutations.
+- Some global monitor statistics.
+
+---
+
+## 6. Ownership, assignments, and inheritance
+
+Use Platform permissions → Member details → Resource assignments. Directly assignable resource types include:
+
+- `project`
+- `conversation`
+- `vulnerability`
+- `webshell`
+- `batch_task`
+- `c2_listener`
+
+A batch request accepts at most 100 resources. Duplicate grants are skipped.
+
+Supported inheritance includes:
+
+| Child resource | Parent access source |
+|----------------|----------------------|
+| Conversation | Project |
+| Vulnerability | Project or related conversation |
+| Message, process detail, attack chain | Conversation |
+| C2 Session | Listener |
+| C2 Task/file/event | Session, Task, or Listener chain |
+
+Assigning a project therefore usually avoids assigning each conversation and vulnerability separately. The concrete route/tool server check remains authoritative.
+
+---
+
+## 7. Web administration workflow
+
+### Create a user
+
+1. Sign in as an administrator and open **Platform permissions**.
+2. Create a user with username, display name, an eight-character-or-longer password, and enabled status.
+3. Assign one or more platform roles.
+4. For `assigned` roles, configure resource assignments.
+5. Have the user sign in again and verify roles, permission count, and scope in the top-right user menu.
+
+### Create a custom role
+
+1. Give the role a job-oriented name and description.
+2. Select `all`, `assigned`, or `own`.
+3. Select only required permissions.
+4. Test list, detail, mutation, deletion, Agent, and tool behavior with a test account.
+5. Assign it to production users only after verification.
+
+System roles are immutable; create a custom role instead of modifying them.
+
+### When changes take effect
+
+- Updating a user, password, enabled state, or role membership revokes that user's sessions; they must sign in again.
+- Updating or deleting a custom role revokes all sessions; all users must sign in again.
+- Robots resolve the bound user/service account on every message, so disablement and role changes affect the next message.
+- Background batch jobs resolve a Principal from the task owner rather than trusting frontend state.
+
+---
+
+## 8. Suggested role templates
+
+### Read-only project member
+
+```text
+Scope: assigned
+dashboard:read
+chat:read
+project:read
+vulnerability:read
+files:read
+attackchain:read
+```
+
+### Daily security operator
+
+```text
+Scope: assigned
+agent:execute
+chat:read / chat:write
+project:read / project:write
+vulnerability:read / vulnerability:write
+tasks:read / tasks:write
+files:read / files:write
+hitl:read / hitl:write
+```
+
+Add `agent:local-execute` or `terminal:execute` only when local commands are required. Add individual `:delete` permissions only when deletion is part of the job.
+
+### Robot service account
+
+```text
+Scope: own (isolated workspace) or assigned (specific projects)
+agent:execute
+chat:read / chat:write
+optional project, vulnerability, and knowledge permissions
+```
+
+`admin` can be used as a robot service account, but exact sender allowlisting still applies. Every allowlisted sender receives full permissions and shares admin-owned data. See the [Robot guide](robot.md).
+
+---
+
+## 9. Agent, MCP, and robot boundaries
+
+### Agent
+
+The HTTP user becomes an immutable Principal propagated to single-agent, multi-agent, workflow, and tool contexts. A long-running task may survive an SSE disconnect while retaining that identity.
+
+### Built-in MCP
+
+Every built-in tool requires an explicit authorization policy. WebShell tools check both `webshell:read/write/delete` and the target `connection_id`; project, vulnerability, task, and C2 tools validate resource arguments as well. An unregistered built-in policy fails closed. Other local/configured tools require `agent:local-execute`.
+
+### External MCP
+
+Agent calls to external MCP require `mcp:external:execute` with `all` scope because an external service's resource model is not protected by local ownership and assignments.
+
+### Robots
+
+- `user_binding`: each platform sender binds their own RBAC user.
+- `service_account`: exact allowlisted senders share one RBAC user.
+- Platform signature verification authenticates message origin, not business authorization.
+- Run `whoami` to inspect the effective Principal.
+
+---
+
+## 10. RBAC API
+
+All requests use:
+
+```http
+Authorization: Bearer <token>
+```
+
+Management routes require `rbac:read` or `rbac:write`; the resource picker requires `rbac:write`.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/api/rbac/me` | Current user, roles, permissions, overall scope, per-permission scopes |
+| GET | `/api/rbac/metadata` | Permission catalog, roles, grants, and scopes |
+| GET/POST | `/api/rbac/users` | List/create users |
+| PUT/DELETE | `/api/rbac/users/:id` | Update/delete a user |
+| GET/POST | `/api/rbac/roles` | List/create roles |
+| PUT/DELETE | `/api/rbac/roles/:id` | Update/delete a custom role |
+| GET | `/api/rbac/resources?type=project&q=...` | Search assignable resources |
+| GET/POST | `/api/rbac/resource-assignments` | List/create assignments |
+| DELETE | `/api/rbac/resource-assignments/:id` | Revoke an assignment |
+
+Create a user:
+
+```bash
+curl -X POST http://localhost:8080/api/rbac/users \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "operator01",
+    "display_name": "Security Operator 01",
+    "password": "change-me-123",
+    "enabled": true,
+    "roles": ["operator"]
+  }'
+```
+
+Create a custom role:
+
+```bash
+curl -X POST http://localhost:8080/api/rbac/roles \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Project Auditor",
+    "description": "Read assigned projects",
+    "scope": "assigned",
+    "permissions": ["chat:read", "project:read", "vulnerability:read"]
+  }'
+```
+
+Assign projects:
+
+```bash
+curl -X POST http://localhost:8080/api/rbac/resource-assignments \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "user_id": "USER_ID",
+    "resource_type": "project",
+    "resource_ids": ["PROJECT_ID_1", "PROJECT_ID_2"]
+  }'
+```
+
+---
+
+## 11. Audit and operations recommendations
+
+- Use individual administrator accounts instead of sharing one password.
+- Name custom roles by job function and document purpose/owner.
+- Review high-risk permissions separately: `terminal:execute`, `agent:local-execute`, `c2:write/delete`, `webshell:write/delete`, `rbac:write`, and `config:write`.
+- Periodically review `all` roles, service accounts, robot allowlists, and dormant users.
+- On offboarding, disable the account first, then revoke robot bindings, assignments, and sessions.
+- Monitor RBAC denials, user/role changes, resource assignments, and robot service-account execution in audit logs.
+- Pair RBAC with HITL for dangerous tools; permission to invoke does not bypass approval policy.
+
+---
+
+## 12. Troubleshooting
+
+### A button is missing
+
+The frontend hides actions based on `/api/rbac/me`. Verify the required permission. Direct API calls are still rejected server-side.
+
+### Permission exists but the resource is denied
+
+Inspect the scope for that specific permission, not only the overall display scope. Then check owner, explicit assignment, and parent assignment.
+
+### Role changed but the user sees old access
+
+Role changes revoke sessions. Sign in again. Robots resolve again on the next message.
+
+### The built-in `admin` password is lost
+
+Prefer resetting it from another administrator account with `rbac:write`. If no administrator session is available, follow the [administrator password recovery procedure](troubleshooting.md#recover-a-forgotten-admin-password) on the server.
+
+### A global mutation is denied despite `write`
+
+Process-global definitions require the corresponding permission with `all` scope. Create a dedicated global administration role instead of widening unrelated permissions.
+
+### Agent chat works but commands fail
+
+`agent:execute` and `agent:local-execute` are separate. Grant local execution only when necessary and combine it with HITL, tool allowlists, and audit.
+
+### External MCP requires global scope
+
+The user needs `mcp:external:execute`, and that permission's scope must be `all`.
+
+---
+
+<!-- source: docs/release-process.md -->
+
+# Release Process
+
+
+Use this guide for maintainers and operators preparing upgrades or releases.
+
+## Pre-Release Checklist
+
+- README and docs updated.
+- `config.yaml` sample includes new fields.
+- OpenAPI includes new endpoints.
+- i18n updated when frontend text changed.
+- Security docs updated for high-risk capabilities.
+
+## Release Risk Tiers
+
+| Change | Risk | Must test |
+| --- | --- | --- |
+| Docs/assets | low | links/rendering |
+| Frontend | medium | login, page states, API errors |
+| Handler/API | medium | OpenAPI, auth, errors |
+| Config struct | high | old config compatibility, ApplyConfig |
+| DB schema | high | old DB migration, rollback |
+| Agent/MCP/HITL | high | tools, approvals, streaming |
+| C2/WebShell/Terminal | critical | authorized lab, audit, disable switch |
+
+Release notes should call out risk, not just features.
+
+## Config Compatibility
+
+New fields should:
+
+- have safe defaults;
+- allow old configs to start;
+- be documented in sample `config.yaml`;
+- not cause Web settings to delete unknown fields;
+- be tested via restart and hot-apply paths.
+
+Avoid default-enabling high-risk capabilities.
+
+## Database Changes
+
+SQLite migrations must be:
+
+- compatible with old versions;
+- idempotent after interruption;
+- careful with nullable/default fields;
+- mindful of large indexes and locks;
+- documented with backup instructions.
+
+## Build and Test
+
+```bash
+go test ./internal/...
+go test ./cmd/...
+go build -o kestrel ./cmd/server
+```
+
+Manual smoke:
+
+```text
+login -> model test -> new chat -> tools -> HITL -> KB -> external MCP -> C2 enable/disable
+```
+
+## Rollback
+
+Restore binary/code, `config.yaml`, and `data/` together. If a new version changed DB schema, replacing only the binary is not a reliable rollback.
+
+---
+
+<!-- source: docs/robot.md -->
+
+# Kestrel Robot / Chatbot Guide
+
+
+This guide covers **Personal WeChat, WeCom, DingTalk, Lark, Telegram, Slack, Discord, and QQ Bot**, including platform connectivity, RBAC identity binding, service-account allowlists, commands, verification, and troubleshooting.
+
+---
+
+## 1. Where to configure in Kestrel
+
+1. Log in to the Kestrel web UI.
+2. Open **System Settings** in the left sidebar.
+3. Click **Robot settings** (between “Basic” and “Security”).
+4. Configure per platform:
+   - **Personal WeChat**: Open **WeChat / iLink** → **Generate QR code and bind**, then scan with WeChat (see [Section 3.4](#34-personal-wechat-wechat--ilink))
+   - **DingTalk**: Enable and fill in Client ID / Client Secret
+   - **Lark**: Enable and fill in App ID / App Secret
+5. Click **Apply configuration** to save and automatically restart the corresponding bot connection. WeChat binding saves and enables automatically on success.
+
+Settings are written to the `robots` section of `config.yaml`; you can also edit the file directly. Web-based **Apply configuration** restarts the corresponding connection automatically. Restart the Kestrel process only when editing YAML directly. Personal WeChat binding automatically writes `robots.wechat` and restarts the iLink long poll.
+
+### Shortest path to first use
+
+After the platform connection works, configure the business identity before sending normal prompts:
+
+- **Multiple users**: choose User binding → each user generates a code from the top-right Web user menu → sends the bind command to the bot → runs `whoami` to verify.
+- **Only you**: run `whoami` first and copy the sender ID → choose Service account → set User ID to `admin` or another RBAC user → paste the exact sender allowlist → apply configuration → run `whoami` again.
+
+Start normal AI chat only after the response shows an authorized status and the expected effective identity.
+
+---
+
+## 2. Supported platforms (long-lived / callback)
+
+| Platform       | Description |
+|----------------|-------------|
+| Personal WeChat| WeChat iLink protocol; scan QR in the web UI to bind, then long-poll for messages—**no public callback URL needed** |
+| DingTalk       | Stream long-lived connection; the app connects to DingTalk to receive messages |
+| Lark (Feishu)  | Long-lived connection; the app connects to Lark to receive messages |
+| WeCom (Qiye WX)| HTTP callback to receive messages; Kestrel replies via WeCom’s message sending API |
+| Telegram       | Bot API long polling (`getUpdates`); **no public callback URL needed** |
+| Slack          | Socket Mode (outbound WebSocket); **no public callback URL needed** |
+| Discord        | Gateway WebSocket; **no public callback URL needed** |
+| QQ Bot         | QQ Open Platform WebSocket (C2C / group @); **no public callback URL needed** |
+
+Section 3 below describes, per platform, what to do in the developer console and which fields to copy into Kestrel.
+
+---
+
+## 3. Configuration and step-by-step setup
+
+### 3.1 DingTalk
+
+**Important: two types of DingTalk bots**
+
+| Type | Where it’s created | Can do “user sends message → bot replies”? | Supported here? |
+|------|-------------------|-------------------------------------------|------------------|
+| **Custom bot (Webhook)** | In a DingTalk group: Group settings → Add robot → Custom (Webhook) | No; you can only post to the group | No |
+| **Enterprise internal app bot** | [DingTalk Open Platform](https://open.dingtalk.com): create an app and enable the bot | Yes | Yes |
+
+If you only have a **custom bot** Webhook URL (`oapi.dingtalk.com/robot/send?access_token=...`) and sign secret (`SEC...`), **do not** put them into Kestrel. You must create an **enterprise internal app** in the open platform and obtain **Client ID** and **Client Secret** as below.
+
+---
+
+**DingTalk setup (in order)**
+
+1. **Open DingTalk Open Platform**  
+   Go to [https://open.dingtalk.com](https://open.dingtalk.com) and log in with an **enterprise admin** account.
+
+2. **Create or select an app**  
+   In the left menu: **Application development** → **Enterprise internal development** → **Create application** (or choose an existing app). Fill in the app name and create.
+
+3. **Get Client ID and Client Secret**  
+   - In the left menu open **Credentials and basic info** (under “Basic information”).  
+   - Copy **Client ID (formerly AppKey)** and **Client Secret (formerly AppSecret)**.  
+   - Use copy/paste; avoid typing by hand. Watch for **0** vs **o** and **1** vs **l** (e.g. `ding9gf9tiozuc504aer` has the digits **504**, not 5o4).
+
+4. **Enable the bot and choose Stream mode**  
+   - Left menu: **Application capabilities** → **Robot**.  
+   - Turn on “Robot configuration”.  
+   - Fill in robot name, description, etc. as required.  
+   - **Critical**: set message reception to **"Stream mode"**. If you only enable "HTTP callback" or do not select Stream, Kestrel will not receive messages.
+   - Save.
+
+5. **Permissions and release**  
+   - Left menu: **Permission management** — search for “robot”, “message”, etc., and enable **receive message**, **send message**, and other bot-related permissions; confirm.  
+   - Left menu: **Version management and release** — if there are unpublished changes, click **Release new version** / **Publish**; otherwise changes do not take effect.
+
+6. **Fill in Kestrel**  
+   - In Kestrel: System settings → Robot settings → DingTalk.  
+   - Enable “Enable DingTalk robot”.  
+   - Paste the Client ID and Client Secret from step 3.  
+   - Click **Apply configuration**; Kestrel restarts the DingTalk connection automatically.
+
+---
+
+**Field mapping (DingTalk)**
+
+| Field in Kestrel | Source in DingTalk Open Platform |
+|------------------------|----------------------------------|
+| Enable DingTalk robot | Check to enable |
+| Client ID (AppKey) | Credentials and basic info → **Client ID (formerly AppKey)** |
+| Client Secret | Credentials and basic info → **Client Secret (formerly AppSecret)** |
+
+---
+
+### 3.2 Lark (Feishu)
+
+| Field | Description |
+|-------|-------------|
+| Enable Lark robot | Check to start the Lark long-lived connection |
+| App ID | From Lark open platform app credentials |
+| App Secret | From Lark open platform app credentials |
+| Verify Token | Optional; for event subscription |
+
+**Lark setup in short**: Log in to [Lark Open Platform](https://open.feishu.cn) → Create an enterprise app → In “Credentials and basic info” get **App ID** and **App Secret** → In “Application capabilities” enable **Robot** and the right permissions → Add **event subscription** and **permissions** below → Publish the app → Enter App ID and App Secret in Kestrel robot settings → **Apply configuration**.
+
+**Event subscription**  
+The long-lived connection only receives message events if you subscribe to them. In the app's **Events and callbacks** → **Event subscription**, add the event **Receive message** (**im.message.receive_v1**). Without it, the connection succeeds but no message events are delivered (no logs when users send messages).
+
+**Lark permissions (required)**
+In **Permission management**, enable the following (names and identifiers match the Lark console). After changes, **publish a new version** in Version management and release so they take effect.
+
+| Permission name (as shown in console) | Identifier | Notes |
+|--------------------------------------|------------|-------|
+| Get and send direct & group messages | `im:message` | Base permission for sending and receiving; **required**. |
+| Receive @bot messages in group chat | `im:message.group_at_msg:readonly` | Required for group chat when users @ the bot. |
+| Read direct messages from users to bot | `im:message.p2p_msg:readonly` | **Required** for 1:1 chat; otherwise no response in private chat. |
+| Get direct & group messages | `im:message:readonly` | **Required** to read message content. |
+
+**Event subscription** (configured separately): In **Event subscription**, add **Receive message** (**im.message.receive_v1**). Without it, the long-lived connection will not receive message events.
+
+- **1:1 chat**: Open the bot's private chat in Lark and send e.g. "help"; no @ needed.
+- **Group chat**: Only messages that **@ the bot** are received and replied to.
+
+---
+
+### 3.3 WeCom (Enterprise WeChat)
+
+> WeCom uses a **“HTTP callback + active message send API”** model:  
+> - User sends a message → WeCom sends an **encrypted XML callback** to your server (Kestrel’s `/api/robot/wecom`).  
+> - Kestrel decrypts it, calls the AI, then uses WeCom’s `message/send` API to **actively push the reply** to the user.
+
+**Configuration overview:**
+
+- In the WeCom admin console, create or select a **custom app**.
+- In that app’s settings, configure the message **callback URL**, **Token**, and **EncodingAESKey**.
+- In Kestrel’s `config.yaml`, fill in:
+  - `robots.wecom.corp_id`: your CorpID (Enterprise ID)
+  - `robots.wecom.agent_id`: the app’s AgentId
+  - `robots.wecom.token`: the Token used for message callbacks
+  - `robots.wecom.encoding_aes_key`: the EncodingAESKey used for callbacks
+  - `robots.wecom.secret`: the app’s Secret (used when calling WeCom APIs to send messages)
+
+> **Important: IP allowlist (errcode 60020)**  
+> Kestrel calls `https://qyapi.weixin.qq.com/cgi-bin/message/send` to actively send AI replies.  
+> If logs show `errcode 60020 not allow to access from your ip`:
+>
+> - Your server’s outbound IP is **not in WeCom’s IP allowlist**.  
+> - In the WeCom admin console, open the custom app’s **Security / IP allowlist** settings (name may vary slightly), and add the public IP of the machine running Kestrel (e.g. `110.xxx.xxx.xxx`).  
+> - Save and wait for it to take effect, then test again.
+>
+> If the IP is not whitelisted, WeCom will reject active message sending. You will see that `/api/robot/wecom` receives and processes callbacks, but users **never see AI replies**, and logs contain `not allow to access from your ip`.
+
+---
+
+### 3.4 Personal WeChat (WeChat / iLink)
+
+> Personal WeChat uses **“web QR binding + iLink long polling”**:  
+> - Generate a QR code in the Kestrel web UI → scan and confirm with **WeChat on your phone**;  
+> - On success, `robots.wechat` in `config.yaml` is updated automatically and iLink long polling starts (the app connects outbound to `ilinkai.weixin.qq.com`);  
+> - **No** public callback URL on your server and **no** WeChat Open Platform app registration required.
+
+**Personal WeChat vs WeCom**
+
+| Item | Personal WeChat (iLink) | WeCom (Enterprise WeChat) |
+|------|-------------------------|---------------------------|
+| Use case | Private chat in personal WeChat | Custom app in WeCom |
+| Setup | QR scan in web UI | Admin console callback URL + Token |
+| Public IP needed? | No (outbound long poll only) | Yes (HTTPS callback reachable by WeCom) |
+| Config key | `robots.wechat` | `robots.wecom` |
+
+**Binding steps (in order)**
+
+1. **Log in to Kestrel web UI**  
+   **System settings** → **Robot settings** → click the **WeChat / iLink** card.
+
+2. **(Optional) Enable “Enable WeChat robot”**  
+   You can skip this on first bind; it is checked automatically after a successful bind.
+
+3. **Generate QR code**  
+   Click **“Generate QR code and bind”**. The QR code is valid for about **5 minutes**; regenerate if it expires.
+
+4. **Scan and confirm in WeChat**  
+   - Scan the QR code with WeChat on your phone;  
+   - Complete confirmation on the phone;  
+   - If WeChat shows a **pairing code**, enter it on the web page and click **Submit** (only some accounts need this).
+
+5. **Wait for binding to complete**  
+   When the page shows “Binding successful, WeChat robot enabled”, you’re done. `bot_token`, `ilink_bot_id`, etc. are saved to `config.yaml` and the iLink poll restarts automatically—**usually no manual service restart**.
+
+6. **Test in WeChat**  
+   Open the **private chat** with the Kestrel bot in WeChat and send "help" or any text.
+
+**Field reference (WeChat)**
+
+| Field | Description |
+|-------|-------------|
+| Enable WeChat robot | Starts iLink long polling when checked; auto-enabled after bind |
+| Generate QR code and bind | Starts the scan-to-bind flow |
+| **Advanced** (defaults are fine) | |
+| API Base URL | Default `https://ilinkai.weixin.qq.com` |
+| Bot Type | Default `3` |
+| Bot Agent | Default `Kestrel/1.0` |
+| iLink Bot ID | Filled automatically after bind (read-only) |
+
+**How to use**
+
+- **Private chat only**—send text directly; **no @ needed**.  
+- Group @-bot is **not** supported (unlike DingTalk/Lark groups).  
+- **Text messages only**; images, voice, etc. are ignored or not supported.
+
+**Re-bind**
+
+- To bind a different WeChat account, click **“Re-bind”** on the robot settings page and scan again.  
+- If you see “This WeChat account is already bound”, that account was bound before.
+
+**Common issues**
+
+| Symptom | What to do |
+|---------|------------|
+| QR code expired | Click “Generate QR code and bind” again (~5 min TTL) |
+| Phone asks for a pairing code | Enter the digits shown in WeChat on the web page |
+| Bound but no replies | Check logs for `WeChat iLink long poll started` and `WeChat message received`; ensure "Enable WeChat robot" is on |
+| No reply after sleep / network drop | Auto-reconnect in ~5–60 s; restart Kestrel if still stuck |
+| Cannot generate QR code | Ensure outbound HTTPS to `https://ilinkai.weixin.qq.com` |
+
+---
+
+### 3.5 Telegram
+
+> Telegram uses **Bot API long polling** (`getUpdates`): the app connects outbound to `api.telegram.org`—**no public callback URL needed**.
+
+1. Create a bot via **@BotFather** (`/newbot`) and copy the **Bot Token**.  
+2. Kestrel → **System settings** → **Robot settings** → **Telegram**.  
+3. Enable, paste the token, optionally allow group @ mentions → **Apply configuration**.
+
+---
+
+### 3.6 Slack
+
+> Slack uses **Socket Mode** (outbound WebSocket): requires **Bot Token (xoxb-)** and **App-Level Token (xapp-)** with `connections:write`.
+
+1. Create an app at [api.slack.com](https://api.slack.com/apps) → enable **Socket Mode**.  
+2. Create an App-Level Token; install the app to get a Bot Token.  
+3. Subscribe to `message.im` and `app_mention` events.  
+4. Paste both tokens in Kestrel → **Apply configuration**.
+
+---
+
+### 3.7 Discord
+
+> Discord uses **Gateway WebSocket**—**no public callback URL needed**.
+
+1. [Discord Developer Portal](https://discord.com/developers/applications) → create app → **Bot** → copy **Token**.  
+2. Enable **Message Content Intent** under Privileged Gateway Intents.  
+3. Invite the bot with `Send Messages` permission.  
+4. Paste token in Kestrel; optionally allow guild @ mentions → **Apply configuration**.
+
+---
+
+### 3.8 QQ Bot
+
+> QQ Bot uses **QQ Open Platform WebSocket** (official `botgo` SDK) for C2C and group @—**no public callback URL needed**.
+
+1. Create a bot at [q.qq.com](https://q.qq.com) → get **App ID** and **Client Secret**.  
+2. Add sandbox testers before going live.  
+3. Subscribe to C2C and group @ events (WebSocket).  
+4. Fill in Kestrel; use **Sandbox** for testing → **Apply configuration**.
+
+---
+
+## 4. RBAC authorization and bot commands
+
+Platform credentials and callback signatures authenticate the messaging platform. Kestrel RBAC determines what the sender can actually do. Each bot instance uses one authorization mode.
+
+### 4.1 Choose an authorization mode
+
+| Scenario | Recommended mode | Identity and data behavior |
+|----------|------------------|----------------------------|
+| Shared WeCom, Lark, DingTalk, or Slack bot | `user_binding` | Each sender binds their own Web user; permissions and resources remain isolated |
+| Personal WeChat, single-user bot, fixed automation entry | `service_account` | Allowlisted senders share the configured RBAC user's permissions and owned resources |
+
+Both modes resolve user status, roles, per-permission scope, and resource assignments before every message. Basic AI chat requires:
+
+```text
+agent:execute
+chat:read
+chat:write
+```
+
+Grant project, role, local execution, WebShell, C2, or MCP permissions only when those features are required. Conversation deletion also requires `chat:delete`.
+
+### 4.2 User-binding mode (default)
+
+Administrator:
+
+1. Open System settings → Robot settings → select a platform.
+2. Set Authorization policy to `user_binding` and apply the configuration.
+
+Each user:
+
+1. Sign in to the Web UI and open the top-right user menu → **Bind robot account**.
+2. Generate a binding code; a five-minute countdown starts.
+3. Send the full command to the target bot, for example `bind 7C6E-BD4C`.
+4. Send `whoami` and confirm the effective RBAC identity is their own Web user.
+
+Codes are stored only as hashes and are single-use. When the countdown ends, the UI marks the code expired, disables copying, and refreshes the binding list; the server also rejects it. Generating a new code immediately invalidates the previous unused code. Users can send `unbind` or revoke a binding from the Web dialog.
+
+### 4.3 Service-account mode
+
+1. Connect the bot to its messaging platform.
+2. Have each intended sender run `whoami` and copy the exact sender ID. For Personal WeChat it usually resembles `xxxx@im.wechat`; never substitute `ilink_bot_id` or configured `ilink_user_id`.
+3. In Robot settings, select `service_account`.
+4. Enter the RBAC **User ID**, not its display name. `admin` is allowed; every allowlisted sender then receives full platform permissions and the UI shows a red warning.
+5. Add one exact sender ID per line. Matching is case-sensitive and `*` wildcards are rejected.
+6. Apply configuration and run `whoami` again to verify the effective user, roles, and scope.
+
+Example:
+
+```yaml
+robots:
+  wechat:
+    auth:
+      mode: service_account
+      service_user_id: admin
+      allowed_external_users:
+        - "o9cq806s32Sm2_kyOmkyaV7Rn1lU@im.wechat"
+```
+
+Service-account mode rejects `bind` and `unbind`. All allowlisted senders share conversations, projects, and other resources owned by the service account. Use `user_binding` when that sharing is undesirable.
+
+### 4.4 Inspect the effective identity
+
+Send `whoami`. The response includes platform, exact sender ID, authorization mode and status, effective RBAC user and ID, roles, scope, and permission count. A non-allowlisted sender sees only the denial status and no service-account details.
+
+### 4.5 Command list
+
+Send these **text commands** to the bot on any connected platform (text only):
+
+| Command | Description |
+|---------|-------------|
+| **bind \<code\>** | Bind the verified platform sender to the RBAC user that generated the code |
+| **unbind** | Remove the current platform identity binding |
+| **whoami** | Show sender ID, authorization mode, binding status, and the effective RBAC user, roles, and scope |
+| **help** | Show command help |
+| **list** | List all conversation titles and IDs |
+| **switch \<conversationID\>** or **continue \<conversationID\>** | Continue in the given conversation |
+| **new** | Start a new conversation |
+| **clear** | Clear current context (same effect as new conversation) |
+| **current** | Show current conversation ID and title |
+| **stop** | Abort the currently running task |
+| **roles** | List all available roles (penetration testing, CTF, Web scan, etc.) |
+| **role \<roleName\>** | Switch to the specified role |
+| **delete \<conversationID\>** | Delete the specified conversation |
+| **version** | Show current Kestrel version |
+
+Any other text is sent to the AI as a user message, same as in the web UI (e.g. penetration testing, security analysis).
+
+Group messages are authorized as the actual sender, never as a group ID. In service-account mode, explicitly allowlisted senders intentionally share the configured account.
+
+---
+
+## 5. How to use (do I need to @ the bot?)
+
+- **Personal WeChat**: Send directly in the **private chat** with the bot; **no @ needed** (group chat not supported).  
+- **DingTalk / Lark direct chat (recommended)**: **Search for the bot and open a direct chat**. Type "help" or any message; **no @ needed**.
+- **DingTalk / Lark group chat**: If the bot is in a group, only messages that **@ the bot** are received and answered; other group messages are ignored.
+
+Summary: **Personal WeChat and direct chat**—just send; **DingTalk/Lark in a group**—@ the bot first, then send.
+
+---
+
+## 6. Recommended flow (so you don’t skip steps)
+
+**Personal WeChat (simplest—no open platform)**
+
+1. Kestrel web UI → System settings → Robot settings → **WeChat / iLink** → **Generate QR code and bind**.  
+2. Scan with WeChat and confirm (enter pairing code on the web page if prompted).  
+3. Send `whoami` in the WeChat private chat and copy the sender ID.
+4. Choose `user_binding`, or configure `service_account` with the RBAC user and exact sender allowlist.
+5. Apply configuration, run `whoami` again, then send a normal message.
+
+**DingTalk / Lark**
+
+1. **In the open platform**: Complete app creation, copy credentials, enable the bot (DingTalk: **Stream mode**), set permissions, and publish (Section 3).  
+2. **In Kestrel**: System settings → Robot settings → Enable the platform, paste Client ID/App ID and Client Secret/App Secret → **Apply configuration**.  
+3. **Choose authorization**: use `user_binding` for multiple users, or configure a service account and exact allowlist for a dedicated bot.
+4. **Apply configuration**; the Web UI restarts the corresponding connection automatically.
+5. **On your phone**: Open the bot, run `whoami` first, then send a normal message.
+
+If the bot does not respond, see **Section 9 (troubleshooting)** and **Section 10 (common pitfalls)**.
+
+---
+
+## 7. Config file example
+
+Example `robots` section in `config.yaml`:
+
+```yaml
+robots:
+  wechat: # Personal WeChat iLink (auto-filled after QR bind; usually no manual edit)
+    enabled: true
+    auth:
+      mode: service_account
+      service_user_id: admin
+      allowed_external_users:
+        - "exact sender ID copied from whoami"
+    bot_token: "your_bot_token@im.bot:..."
+    ilink_bot_id: "your_bot_id@im.bot"
+    ilink_user_id: "your_user_id@im.wechat"
+    base_url: "https://ilinkai.weixin.qq.com"
+    bot_type: "3"
+    bot_agent: "Kestrel/1.0"
+  dingtalk:
+    enabled: true
+    auth:
+      mode: user_binding
+    client_id: "your_dingtalk_app_key"
+    client_secret: "your_dingtalk_app_secret"
+  lark:
+    enabled: true
+    auth:
+      mode: user_binding
+    app_id: "your_lark_app_id"
+    app_secret: "your_lark_app_secret"
+    verify_token: ""
+  wecom:
+    enabled: false
+    corp_id: ""
+    agent_id: 0
+    token: ""
+    encoding_aes_key: ""
+    secret: ""
+  telegram:
+    enabled: false
+    bot_token: ""
+    allow_group_messages: false
+  slack:
+    enabled: false
+    bot_token: ""
+    app_token: ""
+  discord:
+    enabled: false
+    bot_token: ""
+    allow_guild_messages: false
+  qq:
+    enabled: false
+    app_id: ""
+    client_secret: ""
+    sandbox: true
+```
+
+Authorization is configured independently per platform; omitting `auth` defaults to `user_binding`. **Apply configuration** restarts the corresponding connections. Restart the process only after editing YAML directly. Personal WeChat QR binding saves and restarts automatically.
+
+---
+
+## 8. Testing without DingTalk/Lark installed
+
+You can verify bot logic with the **test API** (no DingTalk/Lark client needed):
+
+1. Sign in with an account that has global `robot:write` permission and obtain a Bearer token.
+2. Call the test endpoint with curl:
+
+```bash
+# Adjust the URL, username, and password for your deployment
+TOKEN=$(curl -s -X POST "http://localhost:8080/api/auth/login" \
+  -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"YOUR_PASSWORD"}' | jq -r '.token')
+
+curl -X POST "http://localhost:8080/api/robot/test" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"platform":"dingtalk","user_id":"test_user","text":"help"}'
+```
+
+If the JSON response contains `"reply":"[Kestrel Robot Command]..."`, command handling works. `help`, `version`, and `whoami` work before binding. `list`, `current`, and normal AI messages enforce RBAC: the test `platform + user_id` must already be bound or exactly match the service-account allowlist.
+
+API: `POST /api/robot/test` (requires global `robot:write`). Body: `{"platform":"optional","user_id":"optional","text":"required"}`. Response: `{"reply":"..."}`. This endpoint simulates bot business logic only; it does not validate a third-party callback signature or long-lived connection.
+
+---
+
+## 9. Troubleshooting: no response when sending messages
+
+### 9.1 Personal WeChat
+
+Check in this order:
+
+1. **Binding completed?**  
+   Robot settings should show “Connected” or a bound Bot ID; `robots.wechat.bot_token` in `config.yaml` must not be empty.
+
+2. **Enabled?**  
+   Confirm “Enable WeChat robot” is checked and click **Apply configuration** if you just changed settings.
+
+3. **Application logs**  
+   - On startup: `WeChat iLink long poll started`;
+   - After sending a message: `WeChat message received`; if missing, binding may have failed or `bot_token` is invalid—try **Re-bind**.
+   - `WeChat iLink long poll error, will auto-reconnect`: wait for auto-reconnect or restart.
+
+4. **Network**  
+   The server must reach `https://ilinkai.weixin.qq.com` (outbound HTTPS). If QR generation fails, check this first.
+
+5. **After sleep or network drop**  
+   Same as DingTalk/Lark: **auto-reconnect** in ~5–60 s; restart if still no response.
+
+### 9.2 DingTalk
+
+Check in this order:
+
+0. **After laptop sleep or network drop**  
+   DingTalk and Lark both use long-lived connections; they break when the machine sleeps or the network drops. The app **auto-reconnects** (retries within about 5–60 seconds). After wake or network recovery, wait a moment before sending; if there is still no response, restart the Kestrel process.
+
+1. **Client ID / Client Secret match the open platform exactly**  
+   Copy from “Credentials and basic info”; avoid typing. Watch **0** vs **o** and **1** vs **l** (e.g. `ding9gf9tiozuc504aer` has **504**, not 5o4).
+
+2. **Did you apply the configuration?**  
+   Web changes require **Apply configuration**, which restarts the corresponding connection automatically. Restart the process only after editing `config.yaml` directly.
+
+3. **Application logs**  
+   - On startup you should see: `DingTalk Stream connecting…`, `DingTalk Stream started (no public IP required), waiting for messages`.
+   - If you see `DingTalk Stream long connection exited` with an error, it's usually wrong **Client ID / Client Secret** or **Stream not enabled** in the open platform.
+   - After sending a message in DingTalk, you should see `DingTalk message received` in the logs; if not, the platform is not pushing to this app (check that the bot is enabled and **Stream mode** is selected).
+
+4. **Open platform**  
+   The app must be **published**. Under “Robot” you must enable **Stream** for receiving messages (HTTP callback only is not enough). Permission management must include robot receive/send message permissions.
+
+### 9.3 Reply says unbound, sender denied, or permission missing
+
+1. Run `whoami` and inspect the authorization mode and status.
+2. In `user_binding`, generate a code from the top-right Web user menu and send the complete bind command from the same platform identity. Regenerate expired or already-used codes.
+3. In `service_account`, copy the exact sender ID from `whoami` into that platform's allowlist. Preserve case, tenant prefixes, and suffixes such as `@im.wechat`.
+4. If an effective user is shown but permissions are missing, grant at least `agent:execute`, `chat:read`, and `chat:write` for normal AI chat.
+5. A missing or disabled service user is rejected when applying configuration.
+6. If `admin` is denied, the usual cause is an allowlist mismatch—not insufficient admin permissions.
+
+---
+
+## 10. Common pitfalls
+
+- **Personal WeChat vs WeCom**: Personal WeChat uses `robots.wechat` + web QR bind; WeCom uses `robots.wecom` + admin callback URL—they are completely different.  
+- **WeChat QR expired**: QR codes last ~5 minutes; regenerate instead of reusing an old one.  
+- **Wrong bot type**: The “Custom” bot added in a DingTalk **group** (Webhook + sign secret) **cannot** be used for two-way chat. Only the **enterprise internal app** bot from the open platform is supported.  
+- **Configuration not applied**: Click **Apply configuration** after Web changes; connections restart automatically. A process restart is needed only for direct YAML edits.  
+- **Bot ID used as sender ID**: Copy the sender ID from `whoami`; do not use `ilink_bot_id`, configured `ilink_user_id`, a group ID, or a display name.  
+- **Reusing an expired code**: Codes last five minutes and are single-use; generating a new code immediately invalidates the old one.  
+- **Assuming service-account users are isolated**: All allowlisted senders share that account's conversations and owned resources. Use `user_binding` for isolation.  
+- **Assuming admin removes the allowlist**: It does not. The sender must still match exactly, but every matching sender gets full permissions.  
+- **Client ID typo**: If the platform shows `504`, use `504` (not `5o4`); prefer copy/paste.  
+- **DingTalk: only HTTP callback, no Stream**: This app receives messages via **Stream**. In the open platform, message reception must be **Stream mode**.  
+- **App not published**: After changing the bot or permissions in the open platform, **publish a new version** under “Version management and release”, or changes won’t apply.
+
+---
+
+## 11. Notes
+
+- All platforms: **text messages only**; other types (e.g. image, voice) are not supported and may be ignored.  
+- Personal WeChat: **private chat only**—group @-bot is not supported.  
+- Bot data is shared with the web UI: under `user_binding` it belongs to the bound user; under `service_account` it belongs to the service account and is shared by allowlisted senders.  
+- Bot execution uses the same **Eino single/multi-agent** path as the web UI (`ProcessMessageForRobot`, with progress callbacks and process details stored in the DB); only the final reply is sent back to personal WeChat/DingTalk/Lark/WeCom in one message (no SSE). Default: `robot_default_agent_mode: eino_single`.
+
+---
+
+<!-- source: docs/runbooks.md -->
+
+# Runbooks
+
+
+Runbooks are task-oriented procedures you can follow during real operations.
+
+## Runbook 1: Production Instance from Zero to Ready
+
+Use for first-time internal or production red-team deployment.
+
+For local or temporary verification, start with the bundled script:
+
+```bash
+chmod +x run.sh && ./run.sh
+```
+
+After it is verified, decide whether to move to systemd plus reverse proxy for long-running deployment.
+
+### Preconditions
+
+- Host is managed as an asset.
+- Access path is decided: internal network, VPN, bastion, or reverse proxy.
+- Model API key and model are available.
+- C2, WebShell, and external MCP policy is decided.
+
+### Steps
+
+1. Prepare directory:
+
+```bash
+mkdir -p /opt/Kestrel
+```
+
+2. Place binary and resources:
+
+```text
+kestrel
+web/
+tools/
+roles/
+skills/
+agents/
+docs/
+config.yaml
+```
+
+3. Set baseline config:
+
+```yaml
+auth:
+  session_duration_hours: 12
+server:
+  host: 127.0.0.1
+  port: 8080
+  tls_enabled: false
+audit:
+  enabled: true
+c2:
+  enabled: false
+```
+
+4. Configure HTTPS at the reverse proxy and restrict source IPs.
+5. Run with systemd.
+6. Login and test the model.
+7. Check tools and audit logs.
+8. Create backup policy.
+
+### Acceptance
+
+- `/api/auth/validate` succeeds after login.
+- Model test passes.
+- Tools load.
+- Audit shows login.
+- C2 is disabled when not needed.
+
+## Runbook 2: Connect External MCP
+
+### Preconditions
+
+- MCP service is trusted.
+- You know whether it can read/write files, execute commands, or access networks.
+- Transport is chosen: stdio, HTTP, or SSE.
+
+### Steps
+
+1. Add service in External MCP page.
+2. For stdio, configure command, args, cwd, and env.
+3. For HTTP/SSE, configure URL and auth.
+4. Start service.
+5. Check `/api/external-mcp/stats`.
+6. Confirm tools and schemas.
+7. Execute one low-risk tool call.
+8. Keep high-risk tools out of global allowlist.
+
+### Acceptance
+
+- MCP status is running.
+- Tool schemas are visible.
+- Agent can find tools through `tool_search`.
+- Monitor records tool execution.
+- Audit records config change.
+
+## Runbook 3: Enable and Tune Knowledge Base
+
+### Steps
+
+1. Enable config:
+
+```yaml
+knowledge:
+  enabled: true
+  base_path: knowledge_base
+  retrieval:
+    top_k: 5
+    similarity_threshold: 0.4
+```
+
+2. Put Markdown files under `knowledge_base/`.
+3. Scan directory.
+4. Rebuild index.
+5. Prepare 5-10 fixed test queries.
+6. Search and record hits.
+7. Tune threshold, top_k, chunking, and document titles.
+
+### Acceptance
+
+- Index status is complete.
+- Common queries hit correct docs.
+- Agent consults KB when uncertain.
+- Retrieval logs show query and hit docs.
+
+## Runbook 4: Authorized Web Test Workflow
+
+1. Create project and record scope.
+2. Start conversation and bind project.
+3. Choose minimal role.
+4. State target, time window, and prohibited actions.
+5. Start with read-only recon.
+6. Record useful leads as project facts.
+7. Use HITL for risky validation.
+8. Save confirmed issues to vulnerability management.
+9. Generate attack-chain/report material.
+10. Clean uploads, workspace, and unnecessary execution logs.
+
+Acceptance:
+
+- Each vulnerability has evidence, impact, reproduction, and fix.
+- Risky actions have HITL records.
+- Project facts reconstruct the path.
+- Report excludes unrelated sensitive data.
+
+## Runbook 5: C2 Cleanup After Exercise
+
+1. Stop all listeners.
+2. List sessions and confirm no authorized session remains active.
+3. Export required task results.
+4. Delete or archive payloads.
+5. Delete stale tasks, events, and files.
+6. Review C2 audit trail.
+7. Write key results to project facts or report.
+8. Set `c2.enabled: false` unless continuously needed.
+
+Acceptance:
+
+- No running listener.
+- No pending task.
+- Payloads are not publicly downloadable.
+- Audit/report explains the lifecycle.
+
+## Runbook 6: Agent Does Not Call a Tool
+
+Check in order:
+
+1. Role includes the tool.
+2. Tool appears in `/api/config/tools`.
+3. `tool_search` is not hiding it.
+4. Tool name and description are clear.
+5. HITL is not pending.
+6. Agent is not in final summarization phase.
+7. Sub-agent does not have a narrower tool list.
+
+Fix:
+
+- add tool to role;
+- improve `short_description`;
+- add to `tool_search_always_visible_tools`;
+- prompt when to use it;
+- inspect process details and monitor records.
+
+---
+
+<!-- source: docs/security-hardening.md -->
+
+# Security Hardening
+
+
+This checklist covers pre-production and continuous hardening for Kestrel.
+
+## Before Going Live
+
+- Change the initial `admin` password from the Web UI after first login.
+- Use HTTPS or a trusted reverse proxy.
+- Restrict access by IP, VPN, or bastion.
+- Enable `audit.enabled`.
+- Set `c2.enabled: false` when C2 is not required.
+- Do not expose standalone HTTP MCP without strong auth and network isolation.
+- Connect only trusted external MCP services.
+- Back up `config.yaml`, `data/`, and custom resource directories.
+
+## Reverse Proxy Baseline
+
+```nginx
+client_max_body_size 200m;
+proxy_buffering off;
+proxy_http_version 1.1;
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto https;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection "upgrade";
+```
+
+Recommended security headers:
+
+```nginx
+add_header X-Content-Type-Options nosniff;
+add_header Referrer-Policy no-referrer;
+add_header X-Frame-Options DENY;
+```
+
+## HITL Allowlist Baseline
+
+Minimal allowlist:
+
+```yaml
+hitl:
+  tool_whitelist:
+    - read_file
+    - glob
+    - grep
+    - tool_search
+```
+
+Do not globally allowlist:
+
+- `execute`;
+- WebShell write/execute tools;
+- C2 task/payload tools;
+- high-risk external MCP tools;
+- delete, write, upload, persistence tools.
+
+## File Permissions
+
+```bash
+chmod 600 config.yaml
+chmod 700 data
+```
+
+Run under a dedicated OS user. Avoid root unless explicitly required.
+
+## External MCP Review
+
+Before connecting:
+
+- Can it execute commands?
+- Can it read/write local files?
+- Does it send data to third parties?
+- Does it authenticate?
+- Can output contain untrusted model/web content?
+- Should it run in a container or separate user?
+
+After connecting:
+
+- keep high-risk tools out of allowlist;
+- review tool list changes;
+- audit config changes.
+
+## C2 and WebShell
+
+C2:
+
+- disabled by default;
+- enabled only during authorized window;
+- listener ports separated from admin UI;
+- cleanup payloads, sessions, tasks, and events.
+
+WebShell:
+
+- authorized targets only;
+- clear naming;
+- write/delete/execute requires approval;
+- delete connections after project end.
+
+## Retention
+
+Suggested:
+
+- audit: 30-90 days;
+- monitor: 90-180 days;
+- uploads: clean after project;
+- C2/WebShell outputs: keep only report evidence;
+- knowledge base: no real credentials or customer secrets.
+
+## Periodic Review
+
+Weekly:
+
+- failed logins and unusual IPs;
+- config changes;
+- external MCP changes;
+- long-running tools;
+- unexpected C2 enablement;
+- stale WebShell connections;
+- disk and DB size.
+
+Project closeout:
+
+- clean temp workspaces;
+- delete unnecessary uploads;
+- archive evidence;
+- delete stale WebShell/C2 resources;
+- export audit records.
+
+---
+
+<!-- source: docs/security-model.md -->
+
+# Security Model
+
+
+Kestrel is not a generic chatbot. It is a high-privilege security automation system with command execution, MCP tools, WebShell management, optional C2, batch tasks, and multi-agent orchestration.
+
+## Trust Boundaries
+
+Main actors:
+
+- Web user: can chat, change settings, manage resources, and trigger tools.
+- Agent: selects tools based on role, context, and middleware.
+- MCP tools: may access files, run commands, call services, or touch targets.
+- External MCP: third-party local or remote tool providers.
+- Robot callbacks: platform-authenticated message ingress outside Web login.
+
+Anyone who can log into the Web UI should be treated as an operator of the instance.
+
+## Threat Model
+
+| Threat | Path | Impact | Controls |
+| --- | --- | --- | --- |
+| Password leak | login, then use terminal/WebShell/C2 | platform takeover | strong password, HTTPS, internal network, audit |
+| Prompt injection | target content instructs Agent to misuse tools | unauthorized actions | role boundaries, HITL, least tools |
+| Malicious MCP | external tool lies or has side effects | host/target impact | trusted MCP only, isolation |
+| Tool YAML tampering | command template changed | malicious execution | file permissions, review |
+| C2 misuse | payload or task against unauthorized target | legal and business risk | disabled by default, approvals |
+| WebShell misuse | destructive command on business host | outage/data loss | naming, read-only first, HITL |
+| DB leak | copy `data/*.db` or uploads | sensitive target data | permissions, encrypted backups |
+
+## HITL Is Not Magic
+
+HITL sees a tool name, arguments, and context. It does not always see real-world impact. Be conservative when:
+
+- a harmless-looking command wraps `bash -c` or base64;
+- the MCP tool description is untrusted;
+- WebShell target identity is vague;
+- C2 payload delivery happens outside the platform;
+- a read-only tool can still create traffic or side effects.
+
+Audit Agent is useful for routine checks, not for replacing humans on destructive operations.
+
+## Data Minimization
+
+Avoid long-term storage of:
+
+- real customer credentials;
+- raw production data;
+- long-lived cookies;
+- unrelated scan output;
+- stale WebShell or C2 sessions.
+
+Project closeout should include cleanup of uploads, WebShell connections, C2 payloads, temporary workspaces, and bulky execution logs.
+
+## Production Baseline
+
+- Strong password and HTTPS.
+- Internal/VPN/proxy restricted access.
+- `audit.enabled: true`.
+- Random `mcp.auth_header_value` when HTTP MCP is exposed.
+- `c2.enabled: false` unless required.
+- Minimal external MCP.
+- No high-risk tools in global allowlist.
+
+## Source Anchors
+
+- Sessions: `internal/security/auth_manager.go`
+- Auth middleware: `internal/security/auth_middleware.go`
+- Rate limiting: `internal/security/ratelimit.go`
+- Shell execution: `internal/security/executor.go`
+- HITL execution: `internal/handler/hitl_execution.go`
+- Audit service: `internal/audit/service.go`
+
+---
+
+<!-- source: docs/skills-guide.md -->
+
+# Skills Guide
+
+
+Skills provide reusable procedures, checklists, templates, and references that Agents can load when needed. A Skill should be an executable procedure, not an encyclopedia page.
+
+## Structure
+
+```text
+skills/
+  ssrf-testing/
+    SKILL.md
+    REFERENCE.md
+```
+
+`SKILL.md` front matter:
+
+```markdown
+---
+name: ssrf-testing
+description: SSRF identification, validation, bypass, and remediation workflow
+---
+```
+
+The description determines when the Agent loads it.
+
+## Recommended Sections
+
+```markdown
+## When to use
+## Preconditions
+## Procedure
+## Stop conditions
+## Output
+```
+
+Stop conditions matter: they tell the Agent when to escalate, ask for approval, or stop expanding scope.
+
+## Anti-Patterns
+
+| Anti-pattern | Result | Fix |
+| --- | --- | --- |
+| Description too broad | triggers too often | make it scenario-specific |
+| Encyclopedia content | Agent lacks next step | write procedures and decisions |
+| Secrets in Skill | leakage/misuse | use runtime config or user input |
+| One huge Skill | costly and noisy | split by task/vulnerability |
+| No stop condition | scope creep | define approval/stop rules |
+
+## Skill vs Knowledge Base
+
+- Skill: how to do something.
+- Knowledge base: facts, references, cases.
+
+For SSRF, a Skill describes the test procedure; the KB stores metadata addresses, bypass cases, and remediation references.
+
+## Local Tool Risk
+
+`filesystem_tools: true` exposes local read/write/execute capability. In production:
+
+- constrain workspace;
+- require HITL for write/execute;
+- do not globally allowlist `execute`;
+- make Skills explicitly avoid out-of-scope files.
+
+## Source Anchors
+
+- Validation: `internal/skillpackage/validate.go`
+- Service: `internal/skillpackage/service.go`
+- Eino Skills: `internal/multiagent/eino_skills.go`
+- Handler: `internal/handler/skills.go`
+
+---
+
+<!-- source: docs/testing.md -->
+
+# Testing Guide
+
+Testing Kestrel means more than running Go tests. Agent, MCP, HITL, C2, WebShell, and frontend streaming all have different failure modes.
+
+## Prerequisites
+
+### CGO / SQLite (required for database tests)
+
+The database layer uses `go-sqlite3`, which requires a C compiler. Tests that touch SQLite will fail with:
+
+```
+Binary was compiled with 'CGO_ENABLED=0', go-sqlite3 requires cgo to work. This is a stub
+```
+
+**Linux / macOS**: `gcc` or `clang` is usually pre-installed — tests run normally.
+
+**Windows**: Install [TDM-GCC](https://jmeubank.github.io/tdm-gcc/) or [MSYS2](https://www.msys2.org/) and ensure `gcc` is on `%PATH%`, then run:
+
+```powershell
+$env:CGO_ENABLED = "1"
+go test ./...
+```
+
+CI runs with `CGO_ENABLED=1` on Linux and the full suite passes green.
+
+### Shell tests (`internal/security`)
+
+Tests in `internal/security` spawn `/bin/sh` or `sh` — they are Linux/macOS-only by design and are **expected to fail on Windows**. This is not a bug; these tests cover the Unix shell execution boundary that the production deployment uses.
+
+---
+
+## Commands
+
+```bash
+go test ./internal/...
+go test ./cmd/...
+go build -o kestrel ./cmd/server
+```
+
+Run focused packages when working locally:
+
+```bash
+go test ./internal/multiagent
+go test ./internal/handler
+go test ./internal/security
+```
+
+## Test Pyramid
+
+| Layer | Goal | Example |
+| --- | --- | --- |
+| Unit | pure logic | expressions, chunking, sanitization |
+| Handler | HTTP behavior | validation, auth, status codes |
+| Integration | module cooperation | external MCP, KB indexing, HITL |
+| Smoke | user path | login, chat, tools, settings |
+| Authorized lab | high-risk features | C2, WebShell, terminal |
+
+Do not use end-to-end manual testing as a substitute for unit tests, or unit tests as a substitute for high-risk lab validation.
+
+## Regression Focus
+
+Expand testing when changing:
+
+- `internal/handler/config.go`: model, KB, MCP, C2, robot apply paths;
+- `internal/multiagent/`: streaming, tool calls, summarization, retry, HITL;
+- `internal/security/`: auth, shell, timeout, no-output;
+- `internal/database/`: old data compatibility;
+- `web/static/js/chat.js`: chat, process details, attack chain, groups.
+
+## Test Data
+
+Avoid real customer data. Prepare:
+
+- small Markdown KB sample;
+- fake local MCP server;
+- controlled local HTTP target;
+- harmless WebShell simulator;
+- temporary SQLite DB.
+
+## Failure Cases
+
+Cover:
+
+- model API 401/429/500;
+- MCP startup failure;
+- tool timeout;
+- HITL rejection;
+- interrupted KB indexing;
+- unwritable database;
+- WebShell non-200 response;
+- C2 disabled endpoint access.
+
+## Source Anchors
+
+Existing tests live across:
+
+- `internal/handler/*_test.go`
+- `internal/multiagent/*_test.go`
+- `internal/workflow/*_test.go`
+- `internal/knowledge/*_test.go`
+- `internal/security/*_test.go`
+- `internal/mcp/*_test.go`
+- `internal/c2/*_test.go`
+
+---
+
+<!-- source: docs/tool-call-guard.md -->
+
+# Tool call blocking
+
+The **Security** sidebar groups the existing **Human in the loop** page with **Call blocking**. Call blocking checks internal MCP tools, external MCP tools, and HTTP MCP calls immediately before execution, independently of HITL approvals and allowlists.
+
+The standalone `cmd/mcp-stdio` service also loads these rules. As a separate process, it requires a restart to pick up settings saved by the web application.
+
+Government-domain protection is enabled by default, including when an older config omits `tool_guard`. The default rule matches government-domain forms such as `.gov`, `.gov.cn`, and wildcards, ignoring case. Add, edit, enable, or delete rules on the new page. Test an unsaved configuration with a tool name and JSON arguments before saving; testing never executes tools or updates the active policy.
+
+**Add rule** opens a dialog with an independent draft and its own test inputs and results. **Add to list** checks the rule's RE2 syntax before adding it to the page draft; canceling leaves the list unchanged. Use the page's save button to apply the added rule.
+
+Use **Test all rules** in the page header to check the configured order and enabled states. **Test this rule** inside an expanded rule opens a test area directly below that editor. Single-rule tests ignore the global and individual enable switches so disabled drafts can be checked; other rules cannot claim the match first. Each test area keeps separate inputs and displays its own matched text and rendered reminder.
+
+Saving validates every rule, including disabled rules, writes only the `tool_guard` YAML section, and applies the policy immediately. Validation or write failure preserves the existing protection. Manual YAML edits require a restart; a non-null `tool_guard` section must explicitly provide `enabled` and `rules` (use `[]` for no rules). The first matching enabled rule supplies the reminder. Rules use Go/RE2 syntax; lookarounds and backreferences are unsupported. Up to 100 rules are allowed, with patterns and reminder templates capped at 4096 bytes each.
+
+Reminder placeholders are `{match}` (matched text), `{tool}` (tool name), and `{rule}` (rule name). An optional named group `(?P<match>...)` selects the matched text. Empty templates use a default reminder.
+
+Checks inspect the tool name, serialized JSON, nested strings and keys, and up to three rounds of common URL percent decoding. Blocked calls use a separate **Blocked** status in the UI and execution records, with the reason preserved. Monitoring counts blocks separately and excludes them from failed calls and the success-rate denominator. At startup after an upgrade, clearly identifiable legacy guard-block records are migrated to this status. MCP results retain `isError: true` alongside `blocked: true` so the agent knows the request did not execute. External MCP policy blocks do not count as provider failures for circuit breaking. Updated rules cannot cancel calls already dispatched.
+
+Viewing and testing require `config:read`. Saving requires `config:write` with global scope, and configuration changes are audited. HITL approvals, edited arguments, and approval allowlists cannot bypass the execution check.
+
+Text matching cannot establish target ownership from IP addresses, DNS aliases, redirects, file contents, or arbitrary obfuscation. Independent execution paths such as direct terminals and optional agent local tools are outside the MCP guard. Benign references to a protected domain in parameter text may also be blocked. Retain HITL and maintain rules against the actual authorized scope.
+
+API endpoints:
+
+- `GET /api/tool-guard`: active `{enabled, rules}` configuration.
+- `PUT /api/tool-guard`: save that structure, explicitly providing both fields. Rules contain `id`, `name`, `enabled`, `pattern`, and `message`.
+- `POST /api/tool-guard/test`: accepts `{config, toolName, arguments}` and returns `{blocked, match?}`. Match fields are `ruleId`, `ruleName`, `matchedText`, and `message`.
+
+---
+
+<!-- source: docs/tool-execution-governance.md -->
+
+# Tool Execution Governance
+
+[Back to English documentation](README.md)
+
+This document describes how Kestrel governs long-running tools, blocking MCP calls, oversized outputs, cancellation, and context restore. The goal is to preserve standard Agent/Eino tool semantics while preventing tool hangs, context blowups, oversized database records, and unsafe resume behavior.
+
+## Goals
+
+- **Keep the agent runner responsive**: tools may run for a long time, but the current runner waits only for a bounded interval.
+- **Allow long tasks to continue**: timeout returns an `execution_id`; later turns can call `wait_tool_execution`.
+- **Support cancellation**: users and agents can cancel a running execution.
+- **Keep DB and agent views identical**: the database stores the same canonical capped result returned to the agent.
+- **Protect resume paths**: resume uses model-facing traces and caps historical oversized tool traces.
+- **Isolate external MCP failures**: external MCP servers are protected by per-server concurrency limits, global concurrency limits, and circuit breakers.
+
+## Execution Model
+
+Tool calls still appear to Eino/Agent as standard tool invocations, but the blocking work runs in a worker:
+
+```text
+Agent calls tool
+  -> ExecutionService creates execution
+  -> worker runs the real MCP/tool call
+  -> Agent bounded wait
+       -> completed: return tool result
+       -> still running: return execution_id, worker continues in background
+```
+
+This prevents MCP servers, `exec`, `sqlmap`, `nmap`, `nuclei`, and similar long-running tools from binding the current runner indefinitely.
+
+## Execution Statuses
+
+| Status | Meaning |
+|---|---|
+| `queued` | Execution exists and is waiting for a worker or concurrency slot |
+| `running` | Worker is executing |
+| `background_running` | UI display state: agent stopped waiting, background worker continues |
+| `completed` | This tool call completed |
+| `failed` | The tool actually failed |
+| `cancelled` | User, agent, or session cleanup cancelled the execution |
+| `hard_timeout` | The tool exceeded its hard timeout |
+| `orphaned` | A persisted running execution no longer has a runtime worker |
+
+Important: when `wait_tool_execution` reaches `timeout_seconds` and the target execution is still running, the wait call itself is a completed observation, not a failed tool execution.
+
+## Control Tools
+
+| Tool | Purpose |
+|---|---|
+| `get_tool_execution` | Read current execution state |
+| `wait_tool_execution` | Wait for a selected execution for a bounded interval |
+| `cancel_tool_execution` | Cancel a selected execution |
+
+`get_tool_execution` and `wait_tool_execution` can include a live output preview:
+
+- `include_partial_output`: whether to return partial output, default `true`.
+- `partial_output_max_bytes`: tail preview limit for this call, default `4096`, maximum `65536`.
+
+Partial output is a bounded preview of output produced so far, not the final `result`. The canonical `result` is still written only when the tool finishes. Tools that do not support streaming output simply omit partial fields.
+
+Typical flow:
+
+```text
+1. Call a long-running tool such as exec/sqlmap/nmap
+2. After tool_wait_timeout_seconds, receive execution_id
+3. Agent can continue reasoning, use other tools, or call wait_tool_execution
+4. If still incomplete, continue waiting or call cancel_tool_execution
+```
+
+`tool_wait_timeout_seconds` applies to internal MCP tools, external MCP tools, and Eino filesystem's streaming `execute`. Eino's non-streaming filesystem tools such as `ls/read_file/write_file/edit_file/glob/grep` are recorded in execution monitoring, but they are not converted into resumable background workers.
+
+## Cancellation and Session Cleanup
+
+- User stop cancels running tools for the current conversation.
+- Normal session end cancels remaining running tools for the current conversation.
+- Interrupt-and-continue style flows do not mass-cancel tools.
+- Conversation-scoped cancellation avoids killing tools from other conversations.
+
+## External MCP Isolation
+
+External MCP servers can hang, disconnect, or return failures. Kestrel uses three protections:
+
+| Capability | Config | Description |
+|---|---|---|
+| Per-server concurrency | `external_mcp_max_concurrent_per_server` | Max simultaneous calls for one external MCP server |
+| Global concurrency | `external_mcp_max_concurrent_total` | Max simultaneous external MCP calls across all servers |
+| Circuit breaker | `external_mcp_circuit_failure_threshold` / `external_mcp_circuit_cooldown_seconds` | Temporarily fast-fails a server after repeated failures |
+
+Recommended defaults:
+
+```yaml
+agent:
+  external_mcp_max_concurrent_per_server: 2
+  external_mcp_max_concurrent_total: 16
+  external_mcp_circuit_failure_threshold: 3
+  external_mcp_circuit_cooldown_seconds: 60
+```
+
+## Output Governance
+
+Kestrel uses `multi_agent.eino_middleware.reduction_max_length_for_trunc` as the unified tool result cap. The example configuration uses 50000 bytes.
+
+```yaml
+multi_agent:
+  eino_middleware:
+    reduction_enable: true
+    reduction_max_length_for_trunc: 50000
+```
+
+Coverage:
+
+| Channel | Behavior |
+|---|---|
+| Agent-facing tool result | Uses the canonical capped result |
+| DB / monitor storage | Stores the same canonical result |
+| `get_tool_execution` / `wait_tool_execution` | Reads the same canonical result |
+| Eino `execute` / filesystem monitor records | Capped before completion is persisted |
+| Non-streaming `exec` stdout/stderr | Source-side bounded buffer |
+| Streaming `exec` stdout/stderr | Streamed UI output is also bounded |
+| PTY execution path | Uses the same output cap |
+| Frontend detail modal | Has an additional UI display cap |
+
+When the cap is reached, the full output is written to a local trunc file and the agent-facing payload becomes a `<persisted-output>` notice (with absolute path) that fits inside the configured budget.
+
+Example:
+
+```text
+<persisted-output>
+Output too large (200000). Full output saved to: /path/to/tmp/reduction/conversations/<id>/trunc/<execution_id>
+Use read_file with offset/limit to read parts of the file.
+Preview (first …):
+…
+
+Preview (last …):
+…
+
+</persisted-output>
+```
+
+The current strategy is “spill full text to disk + bounded preview in context.” Agents can recover the original via `read_file`.
+
+## Database and Resume Context
+
+New results are written through this path:
+
+```text
+tool completes
+  -> NormalizeToolResultForStorage
+  -> update in-memory execution
+  -> persist to DB
+  -> return to Agent
+```
+
+So, under normal operation, the DB stores exactly the result returned to the agent.
+
+Resume uses `LastAgentTraceInput`, which is the model-facing trace that actually reached ChatModel, not raw event accumulation. The restore path also caps historical tool content to prevent context blowups from:
+
+- pre-upgrade DB records that contain raw large output,
+- manual imports or migrations,
+- lowering the configured cap from a larger value,
+- future bypasses that accidentally skip canonicalization.
+
+## Recommended Configuration
+
+For long-running security tasks:
+
+```yaml
+agent:
+  max_iterations: 800
+  tool_timeout_minutes: 60
+  tool_wait_timeout_seconds: 30
+  external_mcp_max_concurrent_per_server: 2
+  external_mcp_max_concurrent_total: 16
+  external_mcp_circuit_failure_threshold: 3
+  external_mcp_circuit_cooldown_seconds: 60
+  shell_no_output_timeout_seconds: 1200
+
+multi_agent:
+  eino_middleware:
+    reduction_enable: true
+    reduction_max_length_for_trunc: 50000
+```
+
+| Parameter | Recommended | Notes |
+|---|---:|---|
+| `max_iterations` | `300-1000` | Very large values weaken loop protection |
+| `tool_timeout_minutes` | `60` | Hard timeout for tools such as sqlmap |
+| `tool_wait_timeout_seconds` | `30-60` | Agent wait bound before returning `execution_id` |
+| `shell_no_output_timeout_seconds` | `600-1200` | Kills silent hangs |
+| `reduction_max_length_for_trunc` | `50000` | Unified tool result cap |
+
+Do not make `tool_wait_timeout_seconds` very large by default. Long tasks should continue in workers and be observed by `execution_id`, rather than blocking one turn for several minutes.
+
+## Testing
+
+Long-task test prompt:
+
+```text
+Call exec to run sleep 120. If it is not done after 10 seconds, do not keep waiting; report execution_id, call wait_tool_execution for 5 seconds, then cancel_tool_execution if still incomplete and report final status.
+```
+
+Large-output test prompt:
+
+```text
+Call exec to run: python3 - <<'PY'
+print("A" * 200000)
+PY
+Then show the tool result length and whether it contains the truncation marker.
+```
+
+Expected behavior:
+
+- The initial long task returns an `execution_id` and status `running` or UI `background_running`.
+- `wait_tool_execution` timing out while the target is still running is not displayed as a tool failure.
+- Large output never exceeds `reduction_max_length_for_trunc`.
+- DB, monitor details, and agent continuation use the same capped result.
+
+## Boundaries
+
+- Kestrel cannot control how a remote external MCP server collects output internally; it caps results after they enter Kestrel and protects calls with concurrency limits and circuit breakers.
+- Oversized tool output is spilled to local `tmp/reduction/.../trunc/<id>` (or `reduction_root_dir`) before truncation; the bounded result includes an absolute path for `read_file`.
+
+## Task-owned process lifetime
+
+Each task has a distinct `runId`. Local commands and detached MCP workers retain ownership through context values. Managed `exec ... &` and Eino background execution return promptly but cannot outlive task cleanup. Unowned background launches are rejected. Cleanup seals process and worker admission, cancels workers, terminates processes and waits for reaping. Interrupt-and-continue retains ownership; SSE disconnection does not end the task. Failed cleanup retains the conversation slot and reports `cleanup_failed`; a 15-second sweep retries it.
+
+### Kernel containment and crash recovery
+
+- **Linux with a delegated cgroup v2 root:** each task gets a cgroup with process, memory and optional CPU limits. Go uses `clone3(CLONE_INTO_CGROUP)` to assign membership at creation. A separate guardian uses `cgroup.kill` on owner pipe EOF and checks `populated=0`. Startup exclusively locks the delegated root and recovers stale task groups. `setsid` does not escape this scope.
+- **Windows:** a guardian joins a Job Object before task commands are created. Commands inherit the Job atomically through the parent-process attribute. Kill-on-close, explicit termination and active-process accounting cover cleanup, with process/memory/CPU limits.
+- **macOS and Unix without configured cgroups:** a separate process-group guardian acknowledges registration before a gated child executes user code. Owner death triggers EOF cleanup. This fallback cannot contain deliberate `setsid` escapes and is not strong kernel isolation.
+
+These are lifecycle controls, not a sandbox against code with the same privileges as the supervisor. Protect cgroup control files, process handles and the host/guardian using appropriate identities or containers. Container deployments should use an init process to reap orphans. Required mode fails closed when containment is unavailable.
+
+### Deployment and verification
+
+For Linux production, configure a dedicated systemd service with `Delegate=cpu memory pids`, `KillMode=control-group` and `Restart=on-failure`. Set `security.process_isolation.mode: required` and `security.process_isolation.cgroup_root: auto` in the existing application configuration. Linux requires kernel 5.14+, cgroup v2, clone3 permission and delegation of CPU/memory/pids controllers. `cgroup_root: auto` resolves the dedicated systemd unit root; never use the entire host hierarchy root. Settings take effect after restart. Windows required mode uses an empty cgroup root. macOS rejects required mode.
+
+Startup probes actual process creation and cleanup before accepting requests. Run the probe without starting HTTP/MCP services:
+
+```sh
+./kestrel --check-process-isolation -config config.yaml
+```
+
+The result reports `cgroup_v2`, `windows_job`, or `process_group_watchdog`; task APIs expose the actual `isolationBackend`. Systemd's `KillMode=control-group` and restart policy add service-wide recovery.
+
+Ordinary remote MCP cancellation is a notification, not a shutdown receipt. Adapters can implement `ExternalCancellationConfirmer` using server-side state, leases or cancellation receipts. Without acknowledgement, execution records persist as `orphaned`, and after local cleanup task history reports `cleanup_unconfirmed` instead of claiming success. Workers which have not returned remain tracked as cleanup failures.
+
+Run `go test -race ./internal/processguard ./internal/mcp ./internal/handler ./internal/security`. The `Process isolation` GitHub Actions workflow also runs the Linux cgroup integration test with commands embedded in `.github/workflows/process-isolation.yml`. The Linux integration fixture uses a disposable private-cgroup container with no host cgroup or Docker socket mounts. Tests cover owner SIGKILL, launch admission, setsid, limits, stale-group recovery and remote cancellation semantics. Windows tests are included in cross-platform CI; cross-compilation is not a Windows runtime test.
+
+References: [cgroup v2](https://cdn.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html), [Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects), [MCP cancellation](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation).
+
+---
+
+<!-- source: docs/troubleshooting.md -->
+
+# Troubleshooting
+
+
+Debug by layer. Do not change random config before locating the failing layer.
+
+## Diagnostic Order
+
+1. Process: is the service alive, any panic?
+2. Network: port, HTTPS, reverse proxy, browser console.
+3. Auth: does `/api/auth/validate` return 200?
+4. Config: can `/api/config` be read and applied?
+5. Model: does model test pass?
+6. Tools: do tool list and schemas look right?
+7. Database: is `data/` writable, any lock?
+8. Subsystem: KB, MCP, C2, WebShell minimal action.
+
+## Minimal Commands
+
+```bash
+lsof -i :8080
+curl -k -I https://127.0.0.1:8080/
+curl -k -I https://127.0.0.1:8080/static/logo.png
+ls -lh data/
+```
+
+If a reverse proxy is involved, test both proxy address and upstream address.
+
+## Common Issues
+
+Page inaccessible:
+
+- wrong protocol, especially HTTPS vs HTTP;
+- self-signed cert warning;
+- port occupied;
+- reverse proxy loop.
+
+Login fails:
+
+- wrong RBAC user password;
+- config not applied/restarted;
+- stale cookie;
+- audit throttling repeated failures.
+
+### Recover a forgotten `admin` password
+
+If another administrator with `rbac:write` is available, reset the password under **Platform permissions → User management**.
+
+If no administrator session is available, the built-in `admin` account can be recovered on the server. Change to the project root and run:
+
+```bash
+./run.sh --reset-admin-password
+```
+
+Enter and confirm the new password when prompted. The script hides input and stores a bcrypt hash. If the service is running, restart it afterward to invalidate existing login sessions.
+
+If `run.sh` is not available, run the command below manually. Enter and confirm the new password when prompted:
+
+```bash
+HASH=$(htpasswd -nBC 10 '' | cut -d: -f2 | tr -d '\n') && sqlite3 data/conversations.db "UPDATE rbac_users SET password_hash='$HASH', updated_at=CURRENT_TIMESTAMP WHERE id='admin' AND username='admin' AND is_builtin=1; SELECT changes();"
+```
+
+Output `1` means that the row was updated. The command requires `sqlite3` and `htpasswd`. If `database.path` in `config.yaml` is not the default, replace `data/conversations.db`. Password input is hidden and is not written to shell history.
+
+Model fails:
+
+- selected AI channel does not exist; empty selection follows `ai.default_channel`;
+- wrong `ai.channels.<id>.base_url` path;
+- invalid API key;
+- model unavailable;
+- reasoning fields unsupported by gateway. Try `ai.channels.<id>.reasoning.mode: off`.
+
+Streaming stalls:
+
+- proxy buffers SSE;
+- model gateway timeout;
+- context too large;
+- browser/network interruption.
+
+Tool fails:
+
+- real command not installed;
+- YAML schema wrong;
+- HITL rejected or pending;
+- timeout or no-output timeout.
+
+Knowledge base empty:
+
+- `knowledge.enabled` false;
+- scan/index not run;
+- embedding API failed;
+- threshold or risk type too strict.
+
+C2 returns 503:
+
+- expected when `c2.enabled: false`.
+
+## Common Misdiagnoses
+
+- "Model is broken": HITL is waiting.
+- "Tool missing": tool_search hides it from current context.
+- "Knowledge base useless": index not rebuilt or risk type too narrow.
+- "Config saved but ineffective": listener/TLS changes need restart.
+- "Robot silent": platform callback or signature config wrong.
+
+## Issue Template
+
+```text
+Version:
+Startup method:
+Access path:
+Relevant config:
+Steps:
+Expected:
+Actual:
+Server logs:
+Browser console:
+API response:
+```
+
+---
+
+<!-- source: docs/webshell.md -->
+
+# WebShell Management
+
+
+WebShell management stores authorized WebShell connections and allows command/file operations through the UI and Agent tools.
+
+## Workflow
+
+1. Add a connection.
+2. Fill URL, parameter/password, and metadata.
+3. Test connectivity.
+4. Run read-only identification commands first.
+5. Let AI assist only after selecting the correct connection.
+
+Connections are stored in SQLite.
+
+## Operation Tiers
+
+| Tier | Operation | Risk | Guidance |
+| --- | --- | --- | --- |
+| Identify | `whoami`, `pwd`, OS version | low | may automate |
+| Enumerate | dirs, processes, env vars | medium | constrain path/command |
+| Read | config, logs, source | medium-high | human confirms sensitivity |
+| Write/execute | write, run script, delete | high | human approval and rollback |
+
+Having a WebShell does not make follow-up operations low risk.
+
+## Naming
+
+Use:
+
+```text
+<project>-<environment>-<target>-<privilege>-<date>
+```
+
+Example:
+
+```text
+acme-staging-web01-www-20260707
+```
+
+Avoid vague names like `test`, `shell1`, or `customer machine`.
+
+## AI Guardrail Prompt
+
+```text
+Before using WebShell, confirm connection_id, target name, current directory, and privilege. Default to read-only commands. Any write, delete, upload, permission change, persistence, credential access, or internal probing requires purpose, impact, rollback plan, and approval.
+```
+
+## MCP Tools
+
+Typical tools:
+
+- `webshell_exec`
+- `webshell_file_list`
+- `webshell_file_read`
+- `webshell_file_write`
+- connection management tools
+
+Do not put write/execute tools in a global allowlist.
+
+## Source Anchors
+
+- Handler: `internal/handler/webshell.go`
+- Context: `internal/handler/webshell_context.go`
+- Probe: `internal/handler/webshell_probe.go`
+- Encoding/OS tests: `internal/handler/webshell_encoding_test.go`, `internal/handler/webshell_os_test.go`
+- Tool registration: `internal/app/app.go`
+
+---
+
+<!-- source: docs/workflow-graph.md -->
+
+# Kestrel Workflows Guide
+
+This document explains how to use **Workflows**: building workflows on the canvas, configuring node types, passing data between nodes, and binding a workflow to a role for automatic execution.
+
+---
+
+## 1. Where to find Workflows
+
+1. Log in to the Kestrel web UI.  
+2. Open **Workflows** in the left sidebar.  
+3. Select an existing workflow from the list, or create a new one.  
+4. Drag nodes, draw edges, and configure properties on the canvas.  
+5. Fill in **ID**, **Name**, and **Description**, then click **Save**.
+
+Saved workflows can be bound to a role under **Role Management**. When `workflow_policy` is `auto`, chatting with that role runs the bound graph automatically.
+
+---
+
+## 2. Canvas basics
+
+| Action | Description |
+|--------|-------------|
+| Add node | Click a node type button above the canvas (Start, Tool, Agent, Condition, HITL, Output, End) |
+| Connect | Click **Connect**, then click source and target nodes; click **Connect** again to exit connect mode |
+| Select | Click a node or edge; properties appear in the right panel |
+| Delete selected | Remove the current node or edge |
+| Auto layout | Rearrange node positions |
+| Dry run | Safely simulate data flow; Tool, Agent, and HITL nodes are not executed for real |
+| Delete workflow | Remove the entire workflow definition |
+
+**Hard requirements:** Every workflow needs at least **one Start node** and **one Output node**. Start nodes must not have incoming edges; Output / End nodes must not have outgoing edges. Both frontend and backend run strict validation before save.
+
+---
+
+## 3. Natural-language Draft Generation
+
+The Workflows page provides a **Create from natural language** entry point. After a user describes a security operations goal, Kestrel generates an editable draft and returns a structured audit result:
+
+- Draft generation does not save, dry-run, or execute tools automatically.
+- The server endpoint is `POST /api/workflows/generate-draft`, protected by `workflow:write`.
+- The response includes `graph`, `meta`, `capabilities`, `audit`, and `stats`; after applying the draft to the canvas, normal save validation still runs.
+- High-risk language such as executing scripts, isolating hosts, blocking, deleting, or exploitation is marked as `high_risk` and defaults to HITL approval or `requires_human_confirmation`.
+- Tool capabilities are matched against the available tool list; unmatched capabilities fall back to Agent draft nodes and are surfaced in `audit.missing_fields` / `audit.assumptions`.
+- If server generation is unavailable, the frontend uses a local deterministic fallback and still returns an editable draft with risk notes.
+
+Example request:
+
+```http
+POST /api/workflows/generate-draft
+Content-Type: application/json
+
+{
+  "prompt": "Scan target assets for open ports, create a vulnerability task when critical ports are found, ask the owner for approval, and output a report",
+  "options": {
+    "include_objective": true,
+    "allow_schedule": false,
+    "allow_high_risk": false
+  },
+  "available_tools": [
+    { "key": "nmap", "name": "nmap", "enabled": true }
+  ]
+}
+```
+
+---
+
+## 4. Execution model (read this before configuring)
+
+The engine executes the workflow as a **directed graph**, starting from the **Start** node and following edges to downstream nodes.
+
+During a run, the engine keeps internal state. Template expressions `{{...}}` read from that state:
+
+| Internal state | Template prefix | Meaning |
+|----------------|-----------------|---------|
+| `inputs` | `{{inputs.xxx}}` | Workflow inputs at start (user message, conversation ID, etc.) |
+| `lastOutput` | `{{previous.xxx}}` | Output of the **most recently executed** node |
+| `outputs` | `{{outputs.xxx}}` | Global **named variable pool** (written by nodes with an output key) |
+| `nodeOutputs` | `{{nodeId.xxx}}` | Full output object of a specific node ID |
+| `metrics` | available in run details | Node duration, tool call count, and usage/cost metrics when reported |
+
+### 3.1 What is `previous`?
+
+`{{previous.output}}` is the `output` field of the **immediately preceding executed node**.
+
+- After every node finishes, the engine updates `lastOutput`.
+- It is **not** “the node drawn upstream on the canvas”; it is **the previous step in actual execution order**.
+
+Example:
+
+```text
+Start → Agent A → Agent B
+```
+
+For Agent B, `{{previous.output}}` = Agent A’s output.
+
+With a condition in between:
+
+```text
+Start → Agent A → Condition → Agent B
+```
+
+For Agent B, `{{previous.output}}` = the **condition node** output (`true` / `false`), **not** Agent A’s result.
+
+If a node has **multiple upstream nodes**, `previous` is built by that node’s **join strategy** first:
+
+| Join strategy | Meaning | Use case |
+|---------------|---------|----------|
+| `all_merge` | Merge all upstream outputs; `previous.output` is an array | Default; aggregate multiple results |
+| `last_by_canvas` | Use the last upstream output by canvas order | Explicitly use one branch |
+| `first_non_empty` | Use the first non-empty output | Fallback chains |
+| `fail_fast` | Stop the node if any upstream failed | Critical gates, approval prechecks, safety checks |
+
+### 3.2 What is `outputs`?
+
+`outputs` is a **named variable registry** maintained by the engine during execution.
+
+When an Agent, Tool, or Output node sets an **Output variable name** (`output_key`), the result is stored as:
+
+```text
+outputs["your_variable_name"] = node_output
+```
+
+Any downstream node can then reference it via `{{outputs.variable_name}}`, even if other nodes sit in between.
+
+Example:
+
+- Agent A **Output variable name**: `agent_result1`
+- Agent B **Input source**: `{{outputs.agent_result1}}`
+
+Agent B still receives Agent A’s output even when a condition node lies between them.
+
+### 3.3 When to use `previous` vs `outputs`
+
+| Scenario | Recommended |
+|----------|-------------|
+| Two nodes are **directly connected**; you only need the last step | `{{previous.output}}` |
+| Other nodes sit in between (condition, tool, HITL, etc.) | `{{outputs.variable_name}}` |
+| Reference output from an **earlier** node | `{{outputs.variable_name}}` or `{{nodeId.output}}` |
+| Condition should test an Agent’s output | `{{outputs.variable_name}} != ""` |
+| Read the original user input | `{{inputs.message}}` |
+
+**Rule of thumb:**
+
+- `previous` = last step (chained, adjacent)
+- `outputs` = by name (cross-node, look back)
+
+---
+
+## 5. Template syntax
+
+### 4.1 Basic format
+
+```text
+{{path.to.value}}
+```
+
+Allowed characters in paths: letters, digits, underscore, dot, hyphen. Examples:
+
+```text
+{{previous.output}}
+{{outputs.agent_result1}}
+{{inputs.message}}
+{{inputs.conversationId}}
+{{previous.matched}}
+{{node-abc123.output}}
+```
+
+### 4.2 Available paths
+
+| Path | Description |
+|------|-------------|
+| `{{inputs.message}}` | User message (Start node input) |
+| `{{inputs.conversationId}}` | Conversation ID |
+| `{{inputs.projectId}}` | Project ID |
+| `{{previous.output}}` | Primary output of the previous node |
+| `{{previous.matched}}` | Match result of the previous condition node (`true` / `false`) |
+| `{{outputs.variable_name}}` | Named output registered by a node |
+| `{{nodeId.output}}` | `output` field of the node with that ID |
+| `{{previous.kind}}` | Previous node output kind, e.g. `agent` / `tool` / `condition` |
+| `{{previous.status}}` | Previous node status, e.g. `completed` / `failed` / `simulated` |
+
+Node outputs keep compatibility fields such as `output` and `matched`, and also include a structured envelope:
+
+```json
+{
+  "kind": "agent",
+  "node_id": "node-2",
+  "node_type": "agent",
+  "status": "completed",
+  "output": "..."
+}
+```
+
+### 4.3 Condition expressions
+
+Condition nodes and edge conditions support comparisons, text matching, regex, logical operators, and safe JSONPath/JQ path reads:
+
+```text
+{{outputs.agent_result1}} != ""
+{{previous.output}} == "ok"
+{{outputs.count}} >= 100
+{{previous.output}} contains "success"
+{{previous.output}} matches "^ok"
+{{outputs.risk_score}} >= 8 && {{previous.output}} != ""
+jsonpath({{previous.output}}, "$.status") == "ok"
+jq({{outputs.scan}}, ".severity") == "high"
+```
+
+Rules:
+
+- Operators: `==`, `!=`, `>`, `>=`, `<`, `<=`
+- `contains` checks substrings; `matches` checks regular expressions
+- Simple `&&` / `||` is supported
+- `jsonpath(value, "$.path")` and `jq(value, ".path")` support a **safe path-only subset**; no arbitrary script execution
+- Leading/trailing spaces and quotes are trimmed before comparison
+- Without a comparator, non-empty values that are not `false`, `0`, or `null` are treated as true
+- Expressions, regexes, and JSONPath/JQ paths are statically validated before save
+
+### 4.4 Nested field binding
+
+Field bindings can read ordinary fields such as `output` or `message`, and also JSONPath/JQ-style paths:
+
+| Binding | Meaning |
+|---------|---------|
+| `from=previous, field=$.status` | Read `status` from previous output |
+| `from=outputs, field=$.scan.severity` | Read a nested field from named outputs |
+| `from=node-1, field=.output.items[0]` | Read an array element from a specific node output |
+
+---
+
+## 6. Node types and configuration
+
+### 5.1 Start
+
+Workflow entry point; injects user input into `inputs`.
+
+| Field | Description | Default |
+|-------|-------------|---------|
+| Input keys | Comma-separated input key names | `message, conversationId, projectId` |
+
+Start node output includes: `output`, `message`, `conversationId`, `projectId`.
+
+### 5.2 Agent
+
+Runs an LLM Agent task. Supports multiple modes.
+
+| Field | Description | Default |
+|-------|-------------|---------|
+| Agent mode | `eino_single` / `deep` / `plan_execute` / `supervisor` | `eino_single` |
+| Input source | Template for upstream data | `{{previous.output}}` |
+| Node instruction | Task description for this node | empty |
+| Output variable name | Key written into `outputs` | `agent_result` |
+| Join strategy | How to build `previous` when multiple upstreams enter this node | `all_merge` |
+
+**Message assembly:**
+
+- Instruction only → send instruction to the Agent  
+- Input source only → “Continue based on upstream output: …”  
+- Both → combined “upstream input + node instruction”
+
+After execution:
+
+- `previous.output` becomes this node’s response text  
+- If **Output variable name** is set, the value is also stored in `outputs[variable_name]`
+- In the Eino graph, the Agent node is split into `prepare → execute → finalize` for clearer trace and future checkpointing
+
+### 5.3 Tool
+
+Calls an enabled MCP tool.
+
+| Field | Description | Default |
+|-------|-------------|---------|
+| MCP tool | Tool name (required) | — |
+| Argument template | JSON with `{{...}}` templates | `{}` |
+| Timeout (seconds) | Optional | empty |
+| Join strategy | How to build `previous` when multiple upstreams enter this node | `all_merge` |
+
+Example argument template:
+
+```json
+{"target": "{{inputs.message}}", "port": "443"}
+```
+
+If an output variable name is configured, the tool result is written to `outputs`.
+
+### 5.4 Condition
+
+Evaluates an expression and outputs `matched` (`true` / `false`).
+
+| Field | Description | Default |
+|-------|-------------|---------|
+| Expression | Supports `{{...}}` and `==` / `!=` | `{{previous.output}} != ""` |
+| Join strategy | How to build `previous` when multiple upstreams enter this node | `all_merge` |
+
+**Branching rules:**
+
+- The **first outgoing edge** defaults to the **“yes”** branch (`matched == true`)
+- The **second outgoing edge** defaults to the **“no”** branch (`matched == false`)
+- Edge labels such as `yes` / `no` (or `true` / `false`) help identify branches
+- A third or later edge needs a custom **edge condition**
+
+Edge condition examples (select an edge, configure in the right panel):
+
+```text
+{{previous.matched}} == "true"
+{{previous.matched}} == "false"
+```
+
+### 5.5 HITL (human-in-the-loop)
+
+Human approval checkpoint. The run pauses before this node through Eino interrupt/checkpoint and resumes after approval via API or the monitor panel.
+
+| Field | Description | Default |
+|-------|-------------|---------|
+| Prompt | Supports templates | `Please approve before continuing` |
+| Prompt binding | If prompt text is empty, read approval text from a bound field | `previous.output` |
+| Reviewer | `human` / `audit_agent` | `human` |
+| Join strategy | How to build `previous` when multiple upstreams enter this node | `all_merge` |
+
+Pending HITL metadata records:
+
+- `checkpointId`
+- interrupt `beforeNodes`
+- resume target / address / path
+- resume payload schema (`approved`, `comment`)
+
+### 5.6 Output
+
+Writes the final workflow result into `outputs` for summary and chat display.
+
+| Field | Description | Default |
+|-------|-------------|---------|
+| Output variable name | Required key for the final result | `result` |
+| Variable source | Template deciding what to write | `{{previous.output}}` |
+| Static output value | Optional; overrides variable source when set | empty |
+| Join strategy | How to build `previous` when multiple upstreams enter this node | `all_merge` |
+
+**Note:** Output nodes are workflow exits and must not have outgoing edges.
+
+### 5.7 End
+
+Optional node for an end summary template (less common in role-bound flows).
+
+| Field | Description | Default |
+|-------|-------------|---------|
+| Result template | Supports `{{outputs.xxx}}` | `{{outputs.result}}` |
+| Join strategy | How to build `previous` when multiple upstreams enter this node | `all_merge` |
+
+---
+
+## 7. Edge configuration
+
+Select an **edge** to configure its **condition** in the right panel.
+
+| Scenario | Example |
+|----------|---------|
+| Filter after a normal node | `{{previous.output}} == "ok"` |
+| “Yes” branch from a condition | `{{previous.matched}} == "true"` |
+| “No” branch from a condition | `{{previous.matched}} == "false"` |
+
+If no edge condition is set:
+
+- Non-condition nodes: edge is always allowed  
+- Condition nodes: yes/no branches are assigned by edge order automatically
+
+---
+
+## 8. Full example: passing Agent output across a condition
+
+### 7.1 Graph structure
+
+```text
+Start → Agent (initial value) → Condition → Agent (transform) → Output
+                                    ↘ no → Output
+```
+
+### 7.2 Node configuration
+
+**Agent 1**
+
+| Field | Value |
+|-------|-------|
+| Node instruction | Output only `123333333` |
+| Output variable name | `agent_result1` |
+
+**Condition**
+
+| Field | Value |
+|-------|-------|
+| Expression | `{{outputs.agent_result1}} != ""` |
+
+**Agent 2**
+
+| Field | Value |
+|-------|-------|
+| Input source | `{{outputs.agent_result1}}` |
+| Node instruction | Add 100 to the input, then output |
+| Output variable name | `agent_result` |
+
+**Output**
+
+| Field | Value |
+|-------|-------|
+| Output variable name | `result` |
+| Variable source | `{{outputs.agent_result}}` |
+
+### 7.3 Common mistakes
+
+| Wrong config | Why it fails |
+|--------------|--------------|
+| Agent 2 input source = `{{previous.output}}` | `previous` points to the condition node → `true`/`false`, not Agent 1’s text |
+| Agent 1 has no output variable name | `outputs.agent_result1` does not exist → empty downstream |
+| Condition uses `{{previous.output}}` | Tests the wrong upstream value instead of Agent 1’s named output |
+
+---
+
+## 9. Bind to a role and run
+
+### 8.1 Bind in Role Management
+
+1. Open **Role Management**, edit or create a role.  
+2. Select the workflow / graph ID to bind.  
+3. Set policy to `auto` (default when `workflow_id` is set).  
+4. Save the role.
+
+You can also configure this in role YAML:
+
+```yaml
+name: workflow-test
+workflow_id: "1233"
+workflow_version: latest
+workflow_policy: auto
+```
+
+### 8.2 Runtime behavior
+
+When a user chats with that role:
+
+1. The engine loads `graph_json` and executes the graph.  
+2. The chat UI shows progress events (`workflow_start`, `workflow_node_start`, Agent reasoning, etc.).  
+3. When finished, a summary lists all named entries in `outputs`.
+
+If no Output node is reached or no branch matches, `outputs` may be empty and the summary will suggest checking the Output node and branches.
+
+---
+
+## 10. Debugging, dry-run, and replay
+
+### 9.1 Safe dry-run
+
+Click **Dry run** on the canvas toolbar and enter a test message to simulate the workflow.
+
+Dry-run safety rules:
+
+- `start` / `condition` / `output` / `end` use real logic
+- `tool` does not call MCP; it returns `[dry-run] tool call skipped`
+- `agent` does not call the model; it returns `[dry-run] agent execution skipped`
+- `hitl` does not pause; it simulates approval
+
+API:
+
+```http
+POST /api/workflows/dry-run
+```
+
+Request:
+
+```json
+{
+  "graph": { "nodes": [], "edges": [], "config": {} },
+  "inputs": { "message": "ping" }
+}
+```
+
+Response includes:
+
+- `outputs`
+- `nodeOutputs`
+- `trace`
+- `metrics`
+- `replayScript`
+
+### 9.2 Run details and replay
+
+Query full node execution traces after a run:
+
+```http
+GET /api/workflows/runs/{runId}
+```
+
+The response contains `run` and `nodeRuns`. Each node run records:
+
+- input snapshot
+- output snapshot
+- status / error
+- started_at / finished_at
+- `duration_ms`
+
+Replay API:
+
+```http
+GET /api/workflows/runs/{runId}/replay
+```
+
+This generates replay steps from saved `nodeRuns`; it does not re-execute tools or Agents.
+
+### 9.3 Metrics
+
+The workflow accumulates, when available:
+
+- `node_count`
+- `duration_ms`
+- `tool_call_count`
+- Agent progress usage such as `prompt_tokens` / `completion_tokens` / `total_tokens` / `cost`
+
+Token and cost metrics depend on whether the underlying model/Agent events report usage.
+
+---
+
+## 11. Validation before save
+
+On save, the system checks:
+
+| Rule | Description |
+|------|-------------|
+| Start node required | At least one `start` node |
+| Output node required | At least one `output` node with an output variable name |
+| Valid edges | Source and target exist; no self-loops |
+| Start has no incoming edges | Start must not be targeted |
+| Output / End has no outgoing edges | Nothing after Output / End |
+| Non-start nodes must have incoming edges | Prevent orphan nodes |
+| Non-output/end nodes must have outgoing edges | Prevent dead ends |
+| No cycles | Workflow orchestration must be a DAG |
+| Reachability | Every node must be reachable from Start and eventually reach output/end |
+| Tool nodes | MCP tool required; argument JSON must be valid; timeout must be a positive integer |
+| Agent nodes | Must have node instruction or input binding; output variable name required |
+| Condition nodes | Expression required; 1–2 outgoing edges; branches must be yes/no and unique |
+| Edge conditions | Expressions, regexes, and JSONPath/JQ paths must pass static validation |
+| Join strategy | Must be `all_merge` / `last_by_canvas` / `first_non_empty` / `fail_fast` |
+
+---
+
+## 12. Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---------|--------------|-----|
+| Downstream gets empty value | Upstream has no output variable name | Set **Output variable name** on upstream; use `{{outputs.xxx}}` downstream |
+| Downstream gets `true`/`false` | Used `{{previous.output}}` while previous node is a condition | Use `{{outputs.xxx}}` instead |
+| Condition always takes “no” | Expression does not match actual output format | Check Agent output for quotes/newlines; try `!= ""` first |
+| No final output | Output node branch not reached | Verify condition wiring; ensure every path reaches an **Output** node |
+| Role chat does not run workflow | Role not bound or disabled | Check `workflow_id`, `workflow_policy: auto`, workflow `enabled: true` |
+| Tool node fails | Invalid JSON in arguments or tool disabled | Fix argument template; enable the tool in MCP settings |
+| Save fails with invalid branch | Condition outgoing edges are not marked yes/no, or are duplicated | Select the edge and set branch to `true` or `false` |
+| Multi-upstream result is unexpected | Join strategy does not match the workflow | Switch between `all_merge`, `first_non_empty`, `last_by_canvas`, and `fail_fast` |
+| Nested field is empty | JSONPath/JQ path is outside the safe subset | Use `$.a.b[0]` or `.a.b[0]`; avoid wildcards, recursion, or expressions |
+
+---
+
+## 13. Best practices
+
+1. **Meaningful names**: Use descriptive output variable names (`scan_result`, `parsed_targets`) instead of reusing `agent_result` everywhere.  
+2. **Prefer `outputs` for cross-node data**: If a condition, tool, or HITL node might sit in between, use named variables.  
+3. **Use `previous` only for direct links**: `A → B` with nothing in between is the ideal case for `{{previous.output}}`.  
+4. **Conditions should reference source data**: When testing Agent output, use `{{outputs.xxx}}` unless the condition immediately follows that Agent.  
+5. **Every path needs an exit**: Ensure both yes and no branches eventually reach an **Output** node (or your intended end).  
+6. **Choose join strategy explicitly for multi-upstream nodes**: Use `all_merge` for aggregation, `first_non_empty` for fallback, and `fail_fast` for critical gates.  
+7. **Use JSONPath/JQ safe paths for nested JSON**: e.g. `jsonpath({{previous.output}}, "$.status") == "ok"`.  
+8. **Dry-run before real execution**: Validate data flow and branches with a simple message before binding the workflow to a role.
+
+---
+
+## 14. Code references (for developers)
+
+| Module | Path |
+|--------|------|
+| Execution engine | `internal/workflow/runner.go` |
+| Eino compile / checkpoint / HITL | `internal/workflow/eino_compile.go` |
+| Graph validation | `internal/workflow/validation.go` |
+| Expressions / JSONPath / joins | `internal/workflow/expression.go`, `jsonpath.go`, `join.go` |
+| Dry-run / replay data | `internal/workflow/dry_run.go`, `internal/handler/workflow_run.go` |
+| Canvas UI | `web/static/js/workflows.js` |
+| Workflow API | `internal/handler/workflow.go` |
+| Role binding | `internal/config/config.go` (`workflow_id` field) |
+

@@ -530,6 +530,9 @@ Kestrel already records token usage per run, model and orchestration — includi
 ```
 Cached prompt tokens are billed at the cached rate and the remainder at the input rate, so no prompt is double-billed. A model with no matching rate is reported **unpriced** and excluded from the total — never guessed — so an estimate never silently misstates spend. Failed runs are counted too, because usage is recorded independently of run success. Rates live under `pricing.rates`, and the token-usage API returns the same rollup as a `cost` block.
 
+### 27. Machine-Readable Docs (`llms.txt`)
+Coding agents ingest documentation faster from a single file than by crawling. Kestrel ships a concise `llms.txt` index and an `llms-full.txt` that concatenates the docs, generated deterministically from `README.md` and `docs/`. Regenerate after editing docs with `go run ./cmd/llmsgen -root .`; a test fails CI if the committed files drift from a fresh generation.
+
 ---
 
 ## Architecture

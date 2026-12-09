@@ -2,6 +2,9 @@
 
 [Documentation home](../README.md)
 
+For LLM/agent ingestion, use [`llms.txt`](../llms.txt) (concise index) or
+[`llms-full.txt`](../llms-full.txt) (all docs concatenated).
+
 ## Choose a path
 
 - **Try locally**: [Deployment](deployment.md) → [Configuration](configuration.md) → [Troubleshooting](troubleshooting.md)

@@ -124,7 +124,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 3.2 | **Generic MCP dispatch tools** instead of per-tool registration | Keeps the first LLM request small | S–M | ❌ |
 | 3.3 | **Bundled vulnerable labs** (`list/up/scan/down`) | Onboarding + demos + integration tests | M | 🟡 |
 | 3.4 | Consumer **`SKILL.md` packs** for coding agents | Cheap distribution play | S | ❌ |
-| 3.5 | **`llms.txt` + `llms-full.txt`**, CI-synced | Machine-readable surface | S | ❌ |
+| 3.5 | **`llms.txt` + `llms-full.txt`**, CI-synced | Machine-readable surface | S | ✅ done (`internal/llmstxt` generates a concise index (`llms.txt`) and concatenated docs (`llms-full.txt`) from `README.md` + `docs/`; output is path-sorted and deterministic, written with `go run ./cmd/llmsgen -root .` (`go generate ./internal/llmstxt`), and a staleness test fails CI if the committed files drift from a fresh generation) |
 | 3.6 | **PDF report** deliverable | Clients ask for print | M | ❌ |
 | 3.7 | Read-off-disk **run browser** for headless/exported runs | Lightweight CI-run view | M/L | 🟡 |
 | 3.8 | **Scan-mode depth tiers** (`quick`/`standard`/`deep`/`diff`) | Fast CI + client deep mode | M | 🟡 |
