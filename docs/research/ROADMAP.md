@@ -1,0 +1,169 @@
+# Cross-Project Gap Analysis & Implementation Roadmap for Kestrel
+
+Derived from `agentic-pentest-patterns.md` (a provenance-free survey of public agentic-pentesting
+projects). Ideas only; no source code, prompts or prose were copied. Kestrel is Apache-2.0.
+
+Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsystem.
+**Status**: ✅ present · 🟡 partial · ❌ absent (verified against Kestrel code, not docs).
+
+---
+
+## 1. Verified Kestrel baseline (checked against code)
+
+| Area | Evidence |
+|---|---|
+| Single Go binary + embedded SPA + SQLite | `cmd/server`, `web/embed.go`, `internal/database` |
+| Agent modes single / plan_execute / supervisor | `internal/multiagent`, `internal/agent` |
+| MCP registry + external federation | `internal/mcp/external_manager.go`, per-tool `RegisterTool` |
+| Standalone stdio MCP server | `cmd/mcp-stdio/` |
+| HITL approval queue **with an LLM/structured audit judge** | `internal/hitl`, `internal/hitl/jev.go`, `internal/handler/hitl_audit_agent.go`, `internal/typesafe/` |
+| SHA-256 hash-chained audit log + checkpoints | `-audit-verify`, `-audit-checkpoint` in `cmd/server/main.go` |
+| Fail-closed egress guard, IMDS/link-local block | `internal/toolguard/{egress,scope}.go` |
+| Project scope (CIDR/wildcard/exclude) | `internal/toolguard/scope.go` |
+| Process containment + cleanup on task end | `internal/security/process_scope.go`, `internal/processguard` |
+| RBAC/JWT | `internal/security/{rbac,jwt,auth_middleware}.go` |
+| Finding lifecycle | `internal/database/vulnerability.go` (`suspected/open/confirmed/false_positive/fixed`) |
+| Attack-chain DAG + risk scoring | `internal/attackchain` |
+| Workflow graph engine + checkpoints + dry-run + HITL waits | `internal/workflow/` |
+| Knowledge base / RAG pipeline | `internal/knowledge/` |
+| SARIF 2.1.0 export + CI gate | `internal/report/sarif.go`, `-export-sarif`, `-sarif-fail-on`, `action.yml` |
+| Markdown report, HTML share permalink, badge SVG | `internal/report/{markdown,share,badge}.go` |
+| PoC generation (Python/Bash), Nuclei template export, retest | `internal/report/{poc,nuclei,retest}.go` |
+| Importers: nmap / nuclei / burp | `internal/importer/` |
+| OAST: interactsh tool recipe | `tools/interactsh.yaml` |
+| Webhooks (Slack/Discord/SIEM) | `internal/webhook/dispatcher.go` |
+| Finding diff (between scans) | `internal/diff` |
+| Demo mode (seeded), doctor, init, check-process-isolation | `internal/demo`, `-doctor`, `-init`, `-check-process-isolation` |
+| Audit-log export (JSON or CSV) | `internal/handler/audit.go`, `audit_export_csv.go` |
+
+### 1a. Honesty issues found in this pass (verified; same class as the ones already fixed)
+
+| # | Claim | Reality | Fix |
+|---|---|---|---|
+| H1 | README: "Direct OASIS SARIF 2.1.0, Markdown, **JSON, and CSV** exports" (line 48) | No JSON or CSV **report** export. Report export is Markdown only (`-export-report`, `/api/vulnerabilities/export?mode=summary\|split`); SARIF is the only machine format. | Reword. **Done.** |
+| H2 | README: Reports row "SARIF 2.1.0, Markdown, **JSON, and CSV** project report export" (line 74) | Same as H1. | Reword. **Done.** |
+| H3 | README: Assets row "**CSV export**" (line 66) | CSV export is a browser-side dump of the loaded asset list, not a server/API export. | Clarify. **Done.** |
+| H4 | README + CHANGELOG: Attack Chain "**PNG/SVG export**" | `web/src/pages/AttackChain.jsx` renders an inline SVG with **no export control**. | Reword to "SVG rendering". **Done.** |
+| H5 | `internal/report/doc.go`: "generates project reports in Markdown, JSON, and CSV formats" | Same as H1. | Reword. **Done.** |
+
+---
+
+## 2. Master backlog (deduplicated, prioritised)
+
+### Tier 0 — Honesty, durability & correctness (Kestrel's core thesis)
+
+| # | Item | Why | Effort | Status |
+|---|---|---|---|---|
+| 0.1 | Remaining claim fixes (H1–H5) | Trust; consistency with the honesty pass | S | ✅ done |
+| 0.2 | **Closed-vocabulary "partial reason" contract** — typed run-level `incomplete` state with codes + safe display strings, distinct from "clean", survives resume | An incomplete scan shown as clean is the worst failure mode for a scrutiny-surviving report | M | ❌ |
+| 0.3 | **Fail-closed validation gate** — only surface validated findings; never let a validation *error* become "no findings" | Kills the most damaging false-negative class | M | 🟡 |
+| 0.4 | **Three-way CI outcome** (clean / gated-findings / incomplete) | Makes CI gating trustworthy | S | ❌ |
+| 0.5 | **SARIF hardening**: `invocations` + `executionSuccessful:false` for unassessed, `partialFingerprints`, coverage, describe-don't-embed PoC, valid-empty SARIF | Reduces alert churn; prevents a scanner artifact becoming a weapon | S–M | 🟡 |
+| 0.6 | **Per-run coverage ledger with provenance** (`machine_observed` vs `agent_reported`, gaps, caveats) | Proves what was *and wasn't* tested | M | ❌ |
+| 0.7 | **Evidence-from-committed-state** rule | Strengthens the audit story | M | 🟡 |
+| 0.8 | **Atomic artifact writer** (temp-file + rename) | No half-written deliverables | S | ❌ |
+| 0.9 | **Publication manifest + lost-ack/conflict-safe writes** | Idempotent, resumable publishing | M/L | ❌ |
+
+### Tier 1 — Verification & trust (the differentiator)
+
+| # | Item | Why | Effort | Status |
+|---|---|---|---|---|
+| 1.1 | **Non-LLM verification oracle engine → VERIFIED badge** — OOB (interactsh), differential, timing; cost-ordered ladder; asymmetric verdicts (silence = Inconclusive) | Turns "possible" into "proven" with a signal outside any model | L | 🟡 |
+| 1.2 | **Structured decision log** `{hypothesis, action, why, result, tokens}` | Best explainability/audit primitive | S | ❌ |
+| 1.3 | **`--strict` LLM mode** (error ⇒ fatal; else degrade) | Makes automated gating trustworthy | S | ❌ |
+| 1.4 | **Weighted attack paths** `Prob = ∏ edge exploitability`, bounded best-first enumeration | Turns the DAG into a decision tool | M | 🟡 |
+| 1.5 | **Chain-template schema** (fingerprint → detect → verify → report) as DAG presets | Declarative templates with verification per hop | M | 🟡 |
+| 1.6 | **"Forge from advisory"** (LLM drafts a chain/rule, schema-validated, human-reviewed) | Fits KB/RAG + HITL | M | 🟡 |
+| 1.7 | Model-tier reliability discount on inferential findings | Trust when mixing models | S | ❌ |
+| 1.8 | LLM-assisted **semantic dedupe** | Catches near-dupes | M | 🟡 |
+
+### Tier 2 — Agent execution, cost & safety
+
+| # | Item | Why | Effort | Status |
+|---|---|---|---|---|
+| 2.1 | **Command-level scope extraction** for subprocesses (regex IPs/domains out of argv) | The egress guard only reaches host-native dials | M | ❌ |
+| 2.2 | **Quote-aware command parser** rejecting shell metacharacters + executable allowlist | Hardens live execution | S–M | ❌ |
+| 2.3 | **Reverse-order cleanup registry** with detached-context teardown | Needed once actions create state | M | 🟡 |
+| 2.4 | **Budget policy: stop vs pause + sub-agent reserve + resume** | Prevents "expensive run, no deliverable" | M | 🟡 |
+| 2.5 | **Provider-failure classification → quota pause** + bounded request log | Distinguishes retry from out-of-quota | M | 🟡 |
+| 2.6 | **Prompt caching** for repeated system prompts | Direct cost/latency cut | S–M | ❌ |
+| 2.7 | **Quiescence/idle auto-complete watcher** | Solves "when do we stop?" | S–M | ❌ |
+| 2.8 | **Per-run cost accounting across sub-agents** | Failed runs still bill correctly | S | 🟡 |
+| 2.9 | Compaction preserving tool-call pairing + image stripping | Prevents broken histories | S–M | 🟡 |
+| 2.10 | Per-agent scratchpads + **test-object registry** | Reduces context bloat; audit input | S | 🟡 |
+| 2.11 | Agent-to-agent messaging with wait semantics | Debuggable supervisor tree | M | 🟡 |
+| 2.12 | Resumable **agent-graph snapshot** | Crash-resumable multi-agent runs | M | 🟡 |
+| 2.13 | Child-delegation tool with a **capability ceiling** | Safe sub-agents | M | 🟡 |
+| 2.14 | Cross-cutting **path-deny** inherited by children | Real enforcement for file access | M | 🟡 |
+| 2.15 | Universal **bounded shell timeout** | No command hangs a run | S | 🟡 |
+| 2.16 | **Effort-model tiering** for sub-agents | Cost/quality without prompt changes | M | ❌ |
+| 2.17 | Ephemeral per-run **tool sandbox** (read-only mount, UID remap) | Isolation for live tooling | L | ❌ |
+
+### Tier 3 — Interfaces, DX & distribution
+
+| # | Item | Why | Effort | Status |
+|---|---|---|---|---|
+| 3.1 | **MCP one-command client wiring** (+ `doctor`, `--print`, `--uninstall`) | Missing install UX that drives adoption | M | 🟡 |
+| 3.2 | **Generic MCP dispatch tools** instead of per-tool registration | Keeps the first LLM request small | S–M | ❌ |
+| 3.3 | **Bundled vulnerable labs** (`list/up/scan/down`) | Onboarding + demos + integration tests | M | 🟡 |
+| 3.4 | Consumer **`SKILL.md` packs** for coding agents | Cheap distribution play | S | ❌ |
+| 3.5 | **`llms.txt` + `llms-full.txt`**, CI-synced | Machine-readable surface | S | ❌ |
+| 3.6 | **PDF report** deliverable | Clients ask for print | M | ❌ |
+| 3.7 | Read-off-disk **run browser** for headless/exported runs | Lightweight CI-run view | M/L | 🟡 |
+| 3.8 | **Scan-mode depth tiers** (`quick`/`standard`/`deep`/`diff`) | Fast CI + client deep mode | M | 🟡 |
+| 3.9 | **Diff-scope for PR scans** (changed files only) | Cheap, reviewable PR scans | M | 🟡 |
+| 3.10 | **Live steering** of a running scan | Extension of HITL | M | 🟡 |
+| 3.11 | Interactive **TUI launcher** | Headless/self-hosted front door | M | 🟡 |
+| 3.12 | **Tool-lifecycle hooks** | Legible long tool runs | S | 🟡 |
+| 3.13 | **Authenticated testing**: one real login → saved state; `--validate-auth` | Real post-auth coverage | M | ❌ |
+| 3.14 | API-spec ingestion that **authorizes declared base URLs** | Test the declared surface | M | 🟡 |
+| 3.15 | Machine-readable error codes + `--json` errors | Scriptable CLI | S | ❌ |
+| 3.16 | Single **JSON-Schema-validated config** | Fewer misconfigs | M | 🟡 |
+| 3.17 | Provider layer `<provider>:<model-id>` selects dialect + creds | Predictable multi-provider behaviour | S–M | 🟡 |
+| 3.18 | Per-agent crash-safe logging | Robust concurrent logging | S–M | 🟡 |
+
+### Tier 4 — Data, scoring & optional subsystems
+
+| # | Item | Why | Effort | Status |
+|---|---|---|---|---|
+| 4.1 | **Relevance decay + threshold gating** on findings/graph edges | Cheap TTL; kills stale leads | M | ❌ |
+| 4.2 | **Threat-model store keyed by normalized target identity** | Reuse one model across runs | M | 🟡 |
+| 4.3 | **FP suppression cache** | Tiny, real operator value | S | ❌ |
+| 4.4 | Anonymized FP-sharing export | Only if a corpus is wanted | S | ❌ |
+| 4.5 | Named **"playbook" presets** over the workflow engine | One-command jobs | M | 🟡 |
+| 4.6 | **Authorization terms/receipt/log** gate | Legal artifact paired with the scope guard | S | 🟡 |
+| 4.7 | Non-LLM **cheap scorer** for FP/path ranking (fails open; labelled heuristic) | Different cost/latency point. Kestrel **already runs a TypeSafe/Jev HITL judge** | M | 🟡 |
+| 4.8 | **CEF/STIX emitters** | Wider SIEM reach | S | 🟡 |
+| 4.9 | One canonical **report JSON → versioned deterministic renderers** | Avoids drift between formats | M | 🟡 |
+| 4.10 | Report **checkpoints with ancestor + manifest-digest proofs** | Reliable resume | M | 🟡 |
+| 4.11 | Public **benchmark harness + tracked results** (only if the harness ships) | Credible capability claims | M | 🟡 |
+| 4.12 | Eval-driven **safety skill** | Keeps safety rules tested | S/M | 🟡 |
+| 4.13 | Workspace-file staging with path-safety guards | Hand agents wordlists/specs safely | S | 🟡 |
+| 4.14 | **Per-write provenance signature** bound to agent identity | Complements the hash-chained audit | M | 🟡 |
+| 4.15 | Two-backend findings store behind one interface | Faster runs, durable history | M | 🟡 |
+| 4.16 | Confirmation/negotiation agent | Triage inside the swarm | M | ❌ |
+
+**If Kestrel ships only a handful:** 0.2, 0.5, 0.6, 1.1, 1.2, 1.3, 2.1, 3.1, 3.2 — the honesty
+contract, SARIF hardening, coverage ledger, oracle-badge, decision log, `--strict`, command-scope,
+MCP dispatch + setup. These most directly strengthen Kestrel's "report that survives scrutiny"
+thesis at S/M cost.
+
+---
+
+## 3. Anti-patterns to avoid
+
+See `agentic-pentest-patterns.md` §9 for the full list. Headline items: marketing/code drift;
+safety that is a trusted no-op; egress guards that miss subprocesses; safety gates that fail open
+and default off; a closed third-party heuristic on the critical path; telemetry on by default;
+benchmarks with no shipped harness; and treating a "passing" CI run as finding-free.
+
+## 4. Licensing guardrails
+
+- The surveyed projects are copyleft / open-core (notably AGPL-3.0 §13 network-use). Kestrel is
+  Apache-2.0 — **do not copy source, prompts or prose**; re-implement from behaviour only.
+- **Safe**: protocols, formats and standards (MCP, SARIF 2.1.0, CEF/STIX, OWASP taxonomy, Ed25519,
+  JSON Schema).
+- Don't ship the sources' literal YAML/chain content or reuse their trademarks.
+- Keep the clean-room note: "ideas extracted from public documentation/behaviour; no source copied."
+- If a Kali-style sidecar is ever added, audit each bundled tool's license (Nmap NPSL, SQLMap GPLv2,
+  and proprietary tools such as Caido).

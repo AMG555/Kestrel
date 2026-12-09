@@ -7,7 +7,7 @@ commits:
   - f00d148: feat(tools): add apply-patch remediation tool recipe with dry-run and rollback
 ---
 
-## Working on: strix-remediation-patching
+## Working on: remediation-patching
 
 ### Summary
 Milestone 3 completed. Integrated automated code remediation patch engine (`apply-patch`) with dry-run validation and rollback safety. Updated agent persona playbooks in `agents/` to enforce empirical out-of-band callback verification and proxy traffic auditing.
@@ -25,4 +25,4 @@ Milestone 3 completed. Integrated automated code remediation patch engine (`appl
   - Verified YAML tool configuration, positional argument mapping, and command execution building (100% pass).
 
 ### Project Status & Retrospective
-All Strix capability synergies (SARIF 2.1.0 CI Quality Gate, OWASP 2025/API playbooks, Interactsh OAST listener, Caido proxy bridge, Windows Python resolver, and automated code patch engine) have been designed, implemented, tested, and committed across 9 atomic commits on branch `main`.
+All the reference capability synergies (SARIF 2.1.0 CI Quality Gate, OWASP 2025/API playbooks, Interactsh OAST listener, Caido proxy bridge, Windows Python resolver, and automated code patch engine) have been designed, implemented, tested, and committed across 9 atomic commits on branch `main`.

@@ -6,7 +6,7 @@ commits:
   - 1f36985: feat(webhook,ui): add security finding webhook alerts and vulnerability export UI
 ---
 
-## Working on: strix-webhook-ui-exports
+## Working on: webhook-ui-exports
 
 ### Summary
 Milestone 5 completed. Exposed single-click SARIF, PoC, and Nuclei downloads directly on the Web UI Vulnerability dashboard. Implemented real-time outgoing security webhook alerting engine for Slack, Discord, and SIEM integration.

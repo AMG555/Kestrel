@@ -6,7 +6,7 @@ commits:
   - 7fced7a: feat(report,ui,cli): add automated vulnerability retest verification engine, CLI gate, and UI
 ---
 
-## Working on: strix-retest-verification
+## Working on: retest-verification
 
 ### Summary
 Milestone 6 completed. Implemented end-to-end automated vulnerability verification engine. The engine executes generated standalone PoCs against live/staging targets, accurately interprets execution exit codes (0 = still vulnerable/confirmed, 1 = fixed/resolved, 2 = connection failure), automatically updates vulnerability status and audit trail notes in the database, and exposes verification via REST API, CLI headless gate, and the Web UI.

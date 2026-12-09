@@ -45,7 +45,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 - **Verbatim Tool Evidence** — Preserves raw tool outputs, execution arguments, target IPs, and exit codes.
 - **Fail-Closed Egress Guard** — Enforces CIDR and domain scope boundaries at the socket level; blocks cloud IMDS (169.254.169.254) and link-local by default.
 - **Cryptographic Audit Trail** — SHA-256 hash-chained operation ledger with immutable database triggers, pinned head verification, and offline checkpointing.
-- **Standardized Client Delivery** — Direct OASIS SARIF 2.1.0, Markdown, JSON, and CSV exports with CVSS/CWE mappings.
+- **Standardized Client Delivery** — Direct OASIS SARIF 2.1.0 and Markdown exports with CVSS/CWE mappings (plus browser-side CSV of the current findings/asset lists).
 
 ---
 
@@ -59,11 +59,11 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🔐 **RBAC & Auth** | JWT HS256, bcrypt cost=12, forced password change, session revocation, 4 built-in system roles |
 | 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path |
 | 📁 **Projects** | Scoped work items with facts, attack chains, stats, and linked vulnerabilities |
-| 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, PNG/SVG export) |
+| 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring) |
 | ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
-| 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; CSV export |
+| 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`), GitHub & GitLab CI/CD pipelines |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks |
@@ -71,7 +71,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
 | 🚨 **Security Webhooks** | Real-time Slack, Discord, and SIEM incident dispatch with severity ranking filters |
 | 📚 **Knowledge Base** | RAG pipeline (chunk/ingest/keyword search; vector slot ready for embedding model) |
-| 📊 **Reports** | OASIS SARIF 2.1.0, Markdown, JSON, and CSV project report export |
+| 📊 **Reports** | OASIS SARIF 2.1.0 and Markdown project report export; browser-side CSV of the current findings list |
 | 🔒 **TLS** | Self-signed cert for local dev; configurable cert/key paths for production |
 | 📡 **C2 Emulation** | Listener/session/payload management for authorized adversary emulation |
 | 🌐 **i18n** | English, Simplified Chinese, and Russian UI with live language switching |

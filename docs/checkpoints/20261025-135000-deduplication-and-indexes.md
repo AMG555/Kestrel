@@ -6,7 +6,7 @@ commits:
   - 9bdeefb: feat(database): add finding fingerprint deduplication engine and composite performance indexes
 ---
 
-## Working on: strix-deduplication-and-indexes
+## Working on: deduplication-and-indexes
 
 ### Summary
 Milestones 9 & 10 completed. Implemented content-based vulnerability fingerprinting and automatic finding deduplication across repeated agent scans, along with high-performance SQLite composite indexes for project filtering and audit logs.

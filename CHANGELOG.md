@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Documentation claim accuracy: corrected over-stated export/capability wording. Report export is OASIS SARIF 2.1.0 and Markdown (plus a browser-side CSV of the current findings/asset lists) — not server-side JSON/CSV report export. The Attack Chain DAG renders SVG but has no PNG/SVG export control. Touched `README.md`, `CHANGELOG.md`, and `internal/report/doc.go`.
+
+### Added
+- `docs/research/agentic-pentest-patterns.md` and `docs/research/ROADMAP.md` — a provenance-free survey of public agentic-pentesting mechanisms and a prioritised Kestrel backlog (ideas only; no third-party code, prompts, or prose).
+
 ---
 
 ## [0.1.0] — 2026-10-08
@@ -48,7 +54,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 - **Projects** — create, update, delete projects with scope tracking and pinning
 - **Project Facts** — structured key/value evidence store per project with confidence levels
-- **Attack Chain** — graph-based finding visualizer per project (nodes + edges, SVG render, risk scoring, PNG/SVG export)
+- **Attack Chain** — graph-based finding visualizer per project (nodes + edges, SVG render, risk scoring)
 - **Batch Task Queues** — multi-intent sequential agent execution with real-time progress tracking
 - **Human-in-the-Loop (HITL) Approvals** — operator sign-off queue with approve/reject decisions; auto-polls every 8 s
 - **Conversations** — conversation archive with message replay and role-coloured message history

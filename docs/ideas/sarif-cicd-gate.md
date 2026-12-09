@@ -1,4 +1,4 @@
-# Kestrel CI Gate & SARIF 2.1.0 Exporter (Strix Integration Plan)
+# Kestrel CI Gate & SARIF 2.1.0 Exporter (Integration Plan)
 
 ## Problem Statement
 How might we enable AppSec and DevSecOps engineers to run Kestrel autonomously inside CI/CD pipelines, producing standardized SARIF 2.1.0 reports with proven exploit PoCs that block vulnerable pull requests in GitHub and GitLab?
@@ -13,16 +13,16 @@ kestrel scan --target ./ --format sarif --out findings.sarif --fail-on high --ti
 
 Kestrel runs targeted reconnaissance/pentest agents using its existing Go multi-agent engine (`internal/multiagent`), executes tools locally via `internal/processguard` (or optionally within a Kali Docker tool sidecar), and streams discovered `database.Vulnerability` records directly into OASIS SARIF 2.1.0 format. The process exits with code `0` (clean) or `2` (vulnerabilities found >= fail threshold) to natively control CI quality gates.
 
-## Architectural Comparison & Synergies (Strix vs Kestrel)
+## Architectural Comparison & Synergies (reference approaches vs Kestrel)
 
-| Capability | Strix (`usestrix/strix`) | Kestrel (`AMG555/Kestrel`) | Integration Plan for Kestrel |
+| Capability | Reference approach | Kestrel (`AMG555/Kestrel`) | Integration Plan for Kestrel |
 |---|---|---|---|
-| **Vulnerability Schema** | Custom JSON + SARIF 2.1.0 (`strix/report/sarif.py`) | `database.Vulnerability` in SQLite | Map Kestrel vulnerability fields directly to SARIF rules, results, and locations |
-| **CI/CD Scan Gate** | CLI headless mode (`strix -n -t ./`) with exit codes 0/1/2 | Server daemon HTTP mode only | Add headless CLI entrypoint `kestrel scan` skipping web UI and admin auth setup |
-| **Tool Execution** | Hard dependency on Docker Kali container | Native host process containment (`internal/processguard`) | Hybrid model: native `processguard` default; optional Docker container for Kali tools |
-| **HTTP Interception** | Local Caido GraphQL API bridge (`strix/tools/proxy`) | Static tool wrappers (`zap.yaml`, `curl`) | (Milestone 2) Add Caido tool bridge for dynamic request tampering |
+| **Vulnerability Schema** | Custom JSON + SARIF 2.1.0 | `database.Vulnerability` in SQLite | Map Kestrel vulnerability fields directly to SARIF rules, results, and locations |
+| **CI/CD Scan Gate** | Headless CLI with exit codes 0/1/2 | Server daemon HTTP mode only | Add headless CLI entrypoint `kestrel scan` skipping web UI and admin auth setup |
+| **Tool Execution** | Docker-contained tool runner | Native host process containment (`internal/processguard`) | Hybrid model: native `processguard` default; optional Docker container for Kali tools |
+| **HTTP Interception** | Local proxy bridge with a replay API | Static tool wrappers (`zap.yaml`, `curl`) | (Milestone 2) Add a Caido tool bridge for dynamic request tampering |
 | **Blind Flaw Proofs** | Integrated `interactsh-client` | Static `dnslog.yaml` | (Milestone 2) In-tree Go out-of-band listener to eliminate SSRF/RCE hallucinations |
-| **Remediation** | `apply_patch` generates unified diffs | Manual operator remediation | (Milestone 3) AI-generated unified diff patch workflow |
+| **Remediation** | Unified-diff patch generation | Manual operator remediation | (Milestone 3) AI-generated unified diff patch workflow |
 
 ## Key Assumptions to Validate
 - [ ] SARIF output passes official OASIS SARIF validator and displays cleanly in `github/codeql-action/upload-sarif`.

@@ -1,4 +1,4 @@
-# Kestrel OAST (Interactsh) & Caido Proxy Bridge (Strix Synergies)
+# Kestrel OAST (Interactsh) & Caido Proxy Bridge (Design Notes)
 
 ## Problem Statement
 Traditional AI security agents frequently hallucinate out-of-band vulnerability findings (blind SSRF, blind RCE, blind SQLi, XXE) or rely on brittle, plain-text services like `dnslog.cn` that drop callbacks, leak payloads over unencrypted HTTP, and cause race conditions across concurrent sessions. Additionally, auditors lack visibility into what HTTP traffic agents generate and cannot easily replay or mutate requests through an interactive auditing proxy.

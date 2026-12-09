@@ -6,7 +6,7 @@ commits:
   - b6ecd4c: feat(toolguard): add Active Scope Guard for CIDR, wildcard domains, and cloud IMDS protection
 ---
 
-## Working on: strix-active-scope-guard
+## Working on: active-scope-guard
 
 ### Summary
 Milestone 8 completed. Implemented programmatic Active Scope Guard inside ToolGuard. Enforces target authorization boundaries across CIDR blocks, wildcard domain rules, explicit exclusions, and unconditionally forbids access to cloud instance metadata service (IMDS) endpoints.
