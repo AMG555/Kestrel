@@ -898,6 +898,8 @@ type AgentConfig struct {
 	ExternalMCPCircuitCooldownSeconds  int `yaml:"external_mcp_circuit_cooldown_seconds" json:"external_mcp_circuit_cooldown_seconds"`   // cooldown seconds after circuit breaker opens; 0 means default 60
 	// ShellNoOutputTimeoutSeconds is the idle termination seconds when exec/shell has no stdout/stderr (general anti-hang, no command blacklist); 0=default 300 (5 minutes); -1=disable.
 	ShellNoOutputTimeoutSeconds int `yaml:"shell_no_output_timeout_seconds" json:"shell_no_output_timeout_seconds"`
+	// ShellTimeoutSeconds is the absolute wall-clock cap for a single exec/shell/tool execution, enforced in the executor itself so no command hangs a run even when the caller supplies an unbounded context (a direct MCP session or a raw HTTP tool call). 0=default 600 (10 minutes, matching the tool-timeout default); -1=disable; >0=custom. It complements the idle ShellNoOutputTimeoutSeconds: idle catches a silent hang, this catches a busy-but-endless one.
+	ShellTimeoutSeconds int `yaml:"shell_timeout_seconds" json:"shell_timeout_seconds"`
 	// WorkspaceRootDir is the session working directory root path (for curl/wget downloads, local read_file/glob/grep); empty=tmp/workspace, isolated by projects/{id} or conversations/{id}.
 	WorkspaceRootDir string `yaml:"workspace_root_dir,omitempty" json:"workspace_root_dir,omitempty"`
 	// SystemPromptPath is the single-agent system prompt Markdown/text file path (relative to config.yaml directory, or absolute). When non-empty and readable, replaces built-in single-agent prompt; leave empty to use built-in.
@@ -2012,6 +2014,7 @@ func Default() *Config {
 			ExternalMCPCircuitFailureThreshold: 3,   // temporarily open circuit after 3 consecutive failures for a single server
 			ExternalMCPCircuitCooldownSeconds:  60,  // default circuit breaker cooldown 60 seconds
 			ShellNoOutputTimeoutSeconds:        300, // execute/exec idle termination after no new output (seconds); -1 to disable
+			ShellTimeoutSeconds:                600, // absolute wall-clock cap per exec/shell/tool execution (seconds); 0=600, -1 to disable
 		},
 		Security: SecurityConfig{
 			Tools:    []ToolConfig{}, // tool config should be loaded from config.yaml or the tools/ directory

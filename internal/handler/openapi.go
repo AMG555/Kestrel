@@ -2400,6 +2400,46 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 					"responses": map[string]interface{}{"200": map[string]interface{}{"description": "nodes + edges"}},
 				},
 			},
+			"/api/projects/{id}/test-objects": map[string]interface{}{
+				"get": map[string]interface{}{
+					"tags": []string{"Project Management"}, "summary": "List tracked test objects", "operationId": "listProjectTestObjects",
+					"description": "Stateful objects created on the target during the engagement (accounts, files, listeners, cloud resources) and whether they are confirmed cleaned.",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+						{"name": "status", "in": "query", "schema": map[string]interface{}{"type": "string", "enum": []string{"active", "cleaned", "failed", "abandoned"}}},
+						{"name": "limit", "in": "query", "schema": map[string]interface{}{"type": "integer", "default": 200}},
+						{"name": "offset", "in": "query", "schema": map[string]interface{}{"type": "integer", "default": 0}},
+					},
+					"responses": map[string]interface{}{"200": map[string]interface{}{"description": "test_objects + total"}},
+				},
+			},
+			"/api/projects/{id}/test-objects/{objectId}": map[string]interface{}{
+				"patch": map[string]interface{}{
+					"tags": []string{"Project Management"}, "summary": "Update a test object's status", "operationId": "updateProjectTestObjectStatus",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+						{"name": "objectId", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+					},
+					"requestBody": map[string]interface{}{
+						"required": true,
+						"content": map[string]interface{}{
+							"application/json": map[string]interface{}{
+								"schema": map[string]interface{}{
+									"type": "object",
+									"properties": map[string]interface{}{
+										"status": map[string]interface{}{"type": "string", "enum": []string{"active", "cleaned", "failed", "abandoned"}},
+									},
+									"required": []string{"status"},
+								},
+							},
+						},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "updated"},
+						"404": map[string]interface{}{"description": "test object not found"},
+					},
+				},
+			},
 			"/api/projects/{id}/fact-edges": map[string]interface{}{
 				"get": map[string]interface{}{
 					"tags": []string{"Project Management"}, "summary": "List all project fact edges", "operationId": "listProjectFactEdges",

@@ -23,6 +23,9 @@ type MarkdownReportOptions struct {
 	Coverage *runstate.Coverage
 	// Decisions, when set, is rendered as the structured decision-log appendix.
 	Decisions []*database.DecisionLogEntry
+	// TestObjects, when set, is rendered as the test-object registry section: what
+	// the engagement created on the target, and whether it is known to be gone.
+	TestObjects []*database.TestObject
 	// Verdicts maps a vulnerability ID to its non-LLM verification verdict, so
 	// the report can mark a finding VERIFIED (proven outside any model) rather
 	// than leaving every finding as an unqualified "possible".
@@ -244,6 +247,36 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 		}
 	}
 
+	if len(opts.TestObjects) > 0 {
+		leftBehind := 0
+		for _, o := range opts.TestObjects {
+			if o != nil && o.Status != database.TestObjectStatusCleaned {
+				leftBehind++
+			}
+		}
+		sb.WriteString("## Test-Object Registry\n\n")
+		sb.WriteString("Stateful objects created on the target during this assessment and their teardown status. ")
+		if leftBehind > 0 {
+			sb.WriteString(fmt.Sprintf("**%d of %d are not confirmed cleaned** — verify and remove them, or record why they were intentionally left.\n\n", leftBehind, len(opts.TestObjects)))
+		} else {
+			sb.WriteString("All tracked objects are confirmed cleaned.\n\n")
+		}
+		sb.WriteString("| Kind | Identifier | Status | Cleanup |\n")
+		sb.WriteString("|---|---|---|---|\n")
+		for _, o := range opts.TestObjects {
+			if o == nil {
+				continue
+			}
+			cleanupText := o.CleanupHint
+			if strings.TrimSpace(cleanupText) == "" {
+				cleanupText = "—"
+			}
+			sb.WriteString(fmt.Sprintf("| %s | %s | %s | %s |\n",
+				mdTableSafe(o.Kind), mdTableSafe(o.Identifier), string(o.Status), mdTableSafe(cleanupText)))
+		}
+		sb.WriteString("\n")
+	}
+
 	if len(opts.ToolExecutions) > 0 {
 		sb.WriteString("## Tool Execution & Verbatim Forensic Log\n\n")
 		sb.WriteString("The following verbatim tool execution records document the commands, arguments, timestamps, and stdout/stderr outputs captured during the assessment.\n\n")
@@ -299,4 +332,14 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// mdTableSafe makes a value safe to place inside a Markdown table cell: pipes
+// become escaped pipes and newlines become spaces so a target-controlled string
+// cannot break the table layout.
+func mdTableSafe(s string) string {
+	s = strings.ReplaceAll(s, "|", "\\|")
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	return s
 }

@@ -410,6 +410,45 @@ func (h *ProjectHandler) ListFacts(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
+// ListTestObjects GET /api/projects/:id/test-objects
+func (h *ProjectHandler) ListTestObjects(c *gin.Context) {
+	projectID := c.Param("id")
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "200"))
+	offset, _ := strconv.Atoi(c.Query("offset"))
+	filter := database.TestObjectFilter{ProjectID: projectID}
+	if s := strings.TrimSpace(c.Query("status")); s != "" {
+		filter.Status = database.NormalizeTestObjectStatus(s)
+	}
+	list, err := h.db.ListTestObjects(filter, limit, offset)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if list == nil {
+		list = []*database.TestObject{}
+	}
+	total, _ := h.db.CountTestObjects(filter)
+	c.JSON(http.StatusOK, gin.H{"test_objects": list, "total": total})
+}
+
+// UpdateTestObjectStatus PATCH /api/projects/:id/test-objects/:objectId
+func (h *ProjectHandler) UpdateTestObjectStatus(c *gin.Context) {
+	objectID := c.Param("objectId")
+	var body struct {
+		Status string `json:"status"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body: status is required"})
+		return
+	}
+	updated, err := h.db.SetTestObjectStatus(objectID, database.NormalizeTestObjectStatus(body.Status), time.Now().UTC())
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, updated)
+}
+
 // GetFactGraph GET /api/projects/:id/fact-graph?view=path|full
 func (h *ProjectHandler) GetFactGraph(c *gin.Context) {
 	projectID := c.Param("id")
@@ -841,6 +880,7 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 	}
 	decisions, _ := h.db.ListDecisions(database.DecisionLogFilter{ProjectID: projectID}, 500, 0)
 	verdicts, _ := h.db.VerificationMap(projectID)
+	testObjects, _ := h.db.ListTestObjects(database.TestObjectFilter{ProjectID: projectID}, 500, 0)
 
 	go func() {
 		_ = h.db.IncrementReportShareViews(share.ID)
@@ -855,6 +895,7 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 			Assessment:     report.BuildAssessment(execs),
 			Coverage:       report.BuildCoverage(execs),
 			Decisions:      decisions,
+			TestObjects:    testObjects,
 			Verdicts:       verdicts,
 		})
 		c.Data(http.StatusOK, "text/markdown; charset=utf-8", []byte(mdContent))
@@ -866,6 +907,7 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 			"project":         project,
 			"vulnerabilities": vulns,
 			"tool_executions": execs,
+			"test_objects":    testObjects,
 			"views":           share.Views + 1,
 			"expires_at":      share.ExpiresAt,
 		})

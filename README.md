@@ -58,9 +58,9 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🔧 **MCP Tool Registry** | Built-in asset/vulnerability/fact management tools + external MCP server federation; worker pool; output caps; per-role allowlists |
 | ✋ **Human-in-the-Loop** | DB-backed approval queue; agents block on `require_approval` mode until operator decides |
 | 🔐 **RBAC & Auth** | JWT HS256, bcrypt cost=12, forced password change, session revocation, 4 built-in system roles |
-| 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path |
+| 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path; test-object registry records stateful objects created on a target and their teardown status |
 | 📁 **Projects** | Scoped work items with facts, attack chains, stats, and linked vulnerabilities |
-| 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring) |
+| 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates) |
 | ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
@@ -477,6 +477,18 @@ A run changes state it does not own — listeners, files, provisioned objects. K
 ### 20. Provider-Failure Classification & Quota Pause
 "Retryable rate limit" and "out of quota" often arrive as the same HTTP status, but they demand opposite responses. Kestrel classifies every provider failure into a closed vocabulary (`quota_exhausted`, `auth`, `rate_limit`, `upstream`, `network`, `stream`, `timeout`, `cancelled`, `unknown`). Out-of-quota and billing failures are terminal: they are **not retried**, they arm a short pause so a burst of runs fails fast with a clear "top up / fix billing" message instead of hammering the provider, and they surface `quotaExhausted: true`. A bounded, newest-first ring of recent failures is available for diagnostics at `GET /api/system/info` under `provider`.
 
+### 21. Bounded Shell Timeout
+An idle watch catches a command that goes quiet; it does not catch one that keeps printing output but never ends. Kestrel also applies an **absolute wall-clock cap** (`agent.shell_timeout_seconds`, default 600s, `-1` disables) at the shell choke point in the executor itself, so a command cannot hang a run even when the caller passes an unbounded context — a direct stdio MCP session or a raw HTTP tool call. On expiry the whole process tree is killed and the result names the knob; a caller cancellation is reported as an ordinary failure rather than mislabelled as a timeout.
+
+### 22. Test-Object Registry
+An engagement changes state it does not own. Kestrel keeps a durable **registry of the stateful objects it created on a target** — accounts, uploaded files, cloud resources, listeners, database rows, DNS records, secrets — with a concrete identifier, a cleanup hint and a lifecycle status (`active`/`cleaned`/`failed`/`abandoned`). It is the audit counterpart to the cleanup registry: the registry performs the best-effort undo, the test-object registry records for the reader what was created and whether it is confirmed gone. The agent records objects with the `register_test_object` tool and marks them off with `update_test_object_status`; the Markdown report carries a **Test-Object Registry** section that flags anything not confirmed cleaned, and a C2 listener started by a tool call is registered automatically and marked cleaned when it is stopped at teardown.
+```bash
+# What did this project create on the target, and is it gone?
+curl "/api/projects/<projectId>/test-objects?status=active"
+# Confirm one was removed
+curl -X PATCH "/api/projects/<projectId>/test-objects/<objectId>" -d '{"status":"cleaned"}'
+```
+
 ---
 
 ## Architecture
@@ -585,6 +597,8 @@ GET|POST           /api/projects
 GET|PATCH|DELETE   /api/projects/:id
 GET|POST           /api/projects/:id/facts
 DELETE             /api/projects/:id/facts/:fact_id
+GET                /api/projects/:id/test-objects
+PATCH              /api/projects/:id/test-objects/:objectId
 GET                /api/projects/:id/attack-chain
 POST               /api/projects/:id/attack-chain/nodes
 POST               /api/projects/:id/attack-chain/edges

@@ -53,18 +53,55 @@ func makeC2Result(data interface{}, err error) (*mcp.ToolResult, error) {
 // agent started through a tool call, so an interrupted or finished run never
 // leaves a live listener behind. It is best-effort: outside a managed task (for
 // example a direct MCP session) there is nothing to attach the undo to, and the
-// caller-visible result is unaffected either way.
+// caller-visible result is unaffected either way. The listener is also entered
+// in the test-object registry so the report can show it was created and whether
+// it was confirmed stopped.
 func registerListenerCleanup(ctx context.Context, m *c2.Manager, l *zap.Logger, listenerID string) {
 	if m == nil || strings.TrimSpace(listenerID) == "" {
 		return
 	}
+
+	db := m.DB()
+	objectID := ""
+	if db != nil {
+		identifier := listenerID
+		description := "C2 listener started by a tool call"
+		if li, err := db.GetC2Listener(listenerID); err == nil && li != nil {
+			identifier = fmt.Sprintf("%s://%s:%d", li.Type, li.BindHost, li.BindPort)
+			if strings.TrimSpace(li.Name) != "" {
+				description = "C2 listener " + strings.TrimSpace(li.Name)
+			}
+		}
+		obj := &database.TestObject{
+			ConversationID: strings.TrimSpace(agent.ConversationIDFromContext(ctx)),
+			Kind:           "network_listener",
+			Identifier:     identifier,
+			Description:    description,
+			CleanupHint:    "stop the listener (c2_listener action=stop)",
+		}
+		if pid, err := projectIDFromConversation(db, ctx); err == nil {
+			obj.ProjectID = pid
+		}
+		if saved, err := db.RecordTestObject(obj); err == nil {
+			objectID = saved.ID
+		}
+	}
+	markObject := func(status database.TestObjectStatus) {
+		if db != nil && objectID != "" {
+			_, _ = db.SetTestObjectStatus(objectID, status, time.Now().UTC())
+		}
+	}
+
 	_, err := security.RegisterCleanup(ctx, "c2-listener:"+listenerID, func(context.Context) error {
 		if !m.IsListenerRunning(listenerID) {
+			markObject(database.TestObjectStatusCleaned)
 			return nil
 		}
 		if stopErr := m.StopListener(listenerID); stopErr != nil {
+			markObject(database.TestObjectStatusFailed)
 			return stopErr
 		}
+		markObject(database.TestObjectStatusCleaned)
 		if l != nil {
 			l.Info("stopped C2 listener at task teardown", zap.String("listenerId", listenerID))
 		}

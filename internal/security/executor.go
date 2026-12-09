@@ -38,6 +38,7 @@ type Executor struct {
 	mcpServer               *mcp.Server
 	logger                  *zap.Logger
 	shellNoOutputTimeoutSec int // exec/shell no-new-output idle seconds; 0=default 300; -1=disable (see SetShellNoOutputTimeoutSeconds)
+	shellTimeoutSec         int // exec/shell/tool absolute wall-clock cap seconds; 0=default 600; -1=disable (see SetShellTimeoutSeconds)
 	toolOutputMaxBytes      int
 	spillRootDir            string
 }
@@ -58,6 +59,14 @@ func NewExecutor(cfg *config.SecurityConfig, mcpServer *mcp.Server, logger *zap.
 // SetShellNoOutputTimeoutSeconds configure exec tool no-output idle termination (consistent with agent.shell_no_output_timeout_seconds).
 func (e *Executor) SetShellNoOutputTimeoutSeconds(sec int) {
 	e.shellNoOutputTimeoutSec = sec
+}
+
+// SetShellTimeoutSeconds configures the absolute wall-clock cap applied by the
+// executor to a single shell/tool execution (consistent with
+// agent.shell_timeout_seconds). It guards commands that keep producing output
+// but never finish, including calls made outside an agent-managed task.
+func (e *Executor) SetShellTimeoutSeconds(sec int) {
+	e.shellTimeoutSec = sec
 }
 
 // SetToolOutputMaxBytes limits stdout/stderr retained and streamed by exec-like
@@ -185,6 +194,11 @@ func (e *Executor) ExecuteTool(ctx context.Context, toolName string, args map[st
 	}
 
 	// execute command
+	// Universal bound: cap the wall clock here so a direct (non-agent) caller
+	// cannot leave a tool running forever.
+	bound := e.boundShell(ctx)
+	defer bound.Close()
+	ctx = bound.Context()
 	execCmd := resolveExecutable(toolConfig.Command)
 	cmd := exec.CommandContext(ctx, execCmd, cmdArgs...)
 	applyDefaultTerminalEnv(cmd)
@@ -256,11 +270,19 @@ func (e *Executor) ExecuteTool(ctx context.Context, toolName string, args map[st
 			zap.Int("exitCode", getExitCodeValue(err)),
 			zap.String("output", string(output)),
 		)
+		body := fmt.Sprintf("tool execution failed: %v\noutput: %s", err, string(output))
+		if bound.TimedOut() {
+			e.logger.Warn("tool hit the wall-clock shell timeout",
+				zap.String("tool", toolName),
+				zap.Int("shellTimeoutSeconds", bound.TimeoutSeconds()),
+			)
+			body = FormatShellTimeout(bound.TimeoutSeconds(), output)
+		}
 		return &mcp.ToolResult{
 			Content: []mcp.Content{
 				{
 					Type: "text",
-					Text: fmt.Sprintf("tool execution failed: %v\noutput: %s", err, string(output)),
+					Text: body,
 				},
 			},
 			IsError: true,
@@ -885,6 +907,11 @@ func (e *Executor) executeSystemCommand(ctx context.Context, args map[string]int
 	}
 
 	// non-background command: wait for output
+	// Universal bound: cap the wall clock here in the executor so an unbounded
+	// caller context cannot leave a command running forever.
+	bound := e.boundShell(ctx)
+	defer bound.Close()
+	ctx = bound.Context()
 	var output string
 	var err error
 	spill := e.spillOptsFromContext(ctx)
@@ -919,11 +946,19 @@ func (e *Executor) executeSystemCommand(ctx context.Context, args map[string]int
 			zap.Error(err),
 			zap.String("output", string(output)),
 		)
+		body := FormatCommandFailureFromErr(err, output)
+		if bound.TimedOut() {
+			e.logger.Warn("system command hit the wall-clock shell timeout",
+				zap.String("command", command),
+				zap.Int("shellTimeoutSeconds", bound.TimeoutSeconds()),
+			)
+			body = FormatShellTimeout(bound.TimeoutSeconds(), output)
+		}
 		return &mcp.ToolResult{
 			Content: []mcp.Content{
 				{
 					Type: "text",
-					Text: FormatCommandFailureFromErr(err, output),
+					Text: body,
 				},
 			},
 			IsError: true,

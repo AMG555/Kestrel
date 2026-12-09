@@ -1199,6 +1199,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string) error {
 	execs, _ := db.GetToolExecutionsForProject(strings.TrimSpace(projectID), 200)
 	decisions, _ := db.ListDecisions(database.DecisionLogFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
 	verdicts, _ := db.VerificationMap(strings.TrimSpace(projectID))
+	testObjects, _ := db.ListTestObjects(database.TestObjectFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
 
 	mdContent := report.RenderMarkdownReport(report.MarkdownReportOptions{
 		Project:        proj,
@@ -1208,6 +1209,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string) error {
 		Assessment:     report.BuildAssessment(execs),
 		Coverage:       report.BuildCoverage(execs),
 		Decisions:      decisions,
+		TestObjects:    testObjects,
 		Verdicts:       verdicts,
 	})
 
@@ -1465,6 +1467,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 	decisions, _ := db.ListDecisions(database.DecisionLogFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
 	verdicts, _ := db.VerificationMap(strings.TrimSpace(projectID))
 	suppressions, _ := db.SuppressionMap(strings.TrimSpace(projectID))
+	testObjects, _ := db.ListTestObjects(database.TestObjectFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
 
 	assessment := report.BuildAssessment(execs)
 	coverage := report.BuildCoverage(execs)
@@ -1477,6 +1480,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 		Assessment:     assessment,
 		Coverage:       coverage,
 		Decisions:      decisions,
+		TestObjects:    testObjects,
 		Verdicts:       verdicts,
 		RedactPoC:      redactPoC,
 	})

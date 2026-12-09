@@ -175,6 +175,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	// create secure tool executor
 	executor := security.NewExecutor(&cfg.Security, mcpServer, log.Logger)
 	executor.SetShellNoOutputTimeoutSeconds(cfg.Agent.ShellNoOutputTimeoutSeconds)
+	executor.SetShellTimeoutSeconds(cfg.Agent.ShellTimeoutSeconds)
 	executor.SetToolOutputMaxBytes(cfg.MultiAgent.EinoMiddleware.ReductionMaxLengthForTruncEffective())
 	executor.SetToolOutputSpillRoot(cfg.MultiAgent.EinoMiddleware.ReductionRootDir)
 
@@ -186,6 +187,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	registerAssetTools(mcpServer, db, log.Logger)
 	registerProjectFactTools(mcpServer, db, cfg, log.Logger)
 	registerDecisionTools(mcpServer, db, log.Logger)
+	registerTestObjectTools(mcpServer, db, log.Logger)
 	registerVisionTools(mcpServer, cfg, log.Logger)
 
 	// create external MCP manager (using same storage as internal MCP server)
@@ -555,6 +557,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		registerAssetTools(mcpServer, db, log.Logger)
 		registerProjectFactTools(mcpServer, db, cfg, log.Logger)
 		registerDecisionTools(mcpServer, db, log.Logger)
+		registerTestObjectTools(mcpServer, db, log.Logger)
 		registerVisionTools(mcpServer, cfg, log.Logger)
 		return nil
 	}

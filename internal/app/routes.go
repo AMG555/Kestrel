@@ -563,6 +563,8 @@ func setupRoutes(
 		protected.DELETE("/projects/:id/facts/:factId", projectHandler.DeleteFact)
 		protected.POST("/projects/:id/facts/deprecate", projectHandler.DeprecateFact)
 		protected.POST("/projects/:id/facts/restore", projectHandler.RestoreFact)
+		protected.GET("/projects/:id/test-objects", projectHandler.ListTestObjects)
+		protected.PATCH("/projects/:id/test-objects/:objectId", projectHandler.UpdateTestObjectStatus)
 		protected.POST("/projects/:id/share", projectHandler.CreateSharePermalink)
 		protected.GET("/projects/:id/shares", projectHandler.ListSharePermalinks)
 		protected.DELETE("/projects/:id/shares/:shareId", projectHandler.RevokeSharePermalink)

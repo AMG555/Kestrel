@@ -27,6 +27,11 @@ const (
 	// Structured decision log
 	ToolRecordDecision = "record_decision"
 
+	// Test-object registry (stateful objects created on a target during a run)
+	ToolRegisterTestObject     = "register_test_object"
+	ToolUpdateTestObjectStatus = "update_test_object_status"
+	ToolListTestObjects        = "list_test_objects"
+
 	// Knowledge base tools
 	ToolListKnowledgeRiskTypes = "list_knowledge_risk_types"
 	ToolSearchKnowledgeBase    = "search_knowledge_base"

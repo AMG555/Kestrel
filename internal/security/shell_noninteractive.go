@@ -78,6 +78,19 @@ func ResolveShellNoOutputTimeoutSeconds(sec int) int {
 	return sec
 }
 
+// ResolveShellTimeoutSeconds: 0 = default 600 (10 minutes); -1 = disabled; >0 = custom.
+// This is the absolute wall-clock cap for a single shell/tool execution, distinct
+// from the idle no-output watch.
+func ResolveShellTimeoutSeconds(sec int) int {
+	if sec < 0 {
+		return 0
+	}
+	if sec == 0 {
+		return 600
+	}
+	return sec
+}
+
 // PrependNonInteractiveShellExports injects common non-interactive environment variables (pager etc.) for sh -c; does not maintain a command blacklist.
 func PrependNonInteractiveShellExports(shellCommand string) string {
 	if strings.TrimSpace(shellCommand) == "" {

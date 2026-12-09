@@ -481,6 +481,22 @@ func (db *DB) initTables() error {
 		created_at DATETIME NOT NULL
 	);`
 
+	// stateful test objects created on a target during an engagement (audit:
+	// what did this run create, and is it known to be gone?)
+	createTestObjectsTable := `
+	CREATE TABLE IF NOT EXISTS test_objects (
+		id TEXT PRIMARY KEY,
+		conversation_id TEXT,
+		project_id TEXT,
+		kind TEXT NOT NULL DEFAULT 'other',
+		identifier TEXT NOT NULL,
+		description TEXT NOT NULL DEFAULT '',
+		cleanup_hint TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'active',
+		created_at DATETIME NOT NULL,
+		cleaned_at DATETIME
+	);`
+
 	// false-positive suppression cache keyed by the stable finding fingerprint
 	createFindingSuppressionsTable := `
 	CREATE TABLE IF NOT EXISTS finding_suppressions (
@@ -918,6 +934,9 @@ func (db *DB) initTables() error {
 	CREATE INDEX IF NOT EXISTS idx_decision_log_conversation ON decision_log(conversation_id);
 	CREATE INDEX IF NOT EXISTS idx_decision_log_project ON decision_log(project_id);
 	CREATE INDEX IF NOT EXISTS idx_decision_log_created_at ON decision_log(created_at);
+	CREATE INDEX IF NOT EXISTS idx_test_objects_conversation ON test_objects(conversation_id);
+	CREATE INDEX IF NOT EXISTS idx_test_objects_project ON test_objects(project_id);
+	CREATE INDEX IF NOT EXISTS idx_test_objects_status ON test_objects(status);
 	CREATE INDEX IF NOT EXISTS idx_finding_suppressions_project ON finding_suppressions(project_id);
 	CREATE INDEX IF NOT EXISTS idx_finding_verifications_vuln ON finding_verifications(vulnerability_id);
 	CREATE INDEX IF NOT EXISTS idx_finding_verifications_project ON finding_verifications(project_id);
@@ -998,6 +1017,7 @@ func (db *DB) initTables() error {
 		{"project_facts", createProjectFactsTable},
 		{"project_fact_edges", createProjectFactEdgesTable},
 		{"decision_log", createDecisionLogTable},
+		{"test_objects", createTestObjectsTable},
 		{"finding_suppressions", createFindingSuppressionsTable},
 		{"finding_verifications", createFindingVerificationsTable},
 		{"vulnerabilities", createVulnerabilitiesTable},
