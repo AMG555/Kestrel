@@ -204,7 +204,8 @@ func RunDeepAgent(
 				}
 			}
 
-			subModel, err := agenticModelFactory(ctx, appCfg.OpenAI, einoModelModeNormal)
+			subModelCfg := subAgentOpenAIConfig(appCfg.OpenAI, sub)
+			subModel, err := agenticModelFactory(ctx, subModelCfg, einoModelModeNormal)
 			if err != nil {
 				return nil, fmt.Errorf("sub-agent %q AgenticModel: %w", id, err)
 			}
@@ -245,7 +246,7 @@ func RunDeepAgent(
 				logger:               logger,
 				phase:                "sub_agent:" + id,
 				agenticSummarization: subSumMw,
-				modelName:            appCfg.OpenAI.Model,
+				modelName:            subModelCfg.Model,
 				maxTotalTokens:       appCfg.OpenAI.MaxTotalTokens,
 				toolMaxBytes:         toolMaxBytesFromMW(&ma.EinoMiddleware),
 				conversationID:       conversationID,

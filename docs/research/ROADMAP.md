@@ -112,7 +112,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 2.13 | Child-delegation tool with a **capability ceiling** | Safe sub-agents | M | 🟡 |
 | 2.14 | Cross-cutting **path-deny** inherited by children | Real enforcement for file access | M | 🟡 |
 | 2.15 | Universal **bounded shell timeout** | No command hangs a run | S | ✅ done (`agent.shell_timeout_seconds`, default 600s, `-1` disables: the executor applies an absolute wall-clock cap at the shell choke point — the idle no-output watch catches a silent hang, this catches a busy-but-endless command — and names the knob on expiry. Caller cancels are reported as ordinary failures, not mislabelled timeouts) |
-| 2.16 | **Effort-model tiering** for sub-agents | Cost/quality without prompt changes | M | ❌ |
+| 2.16 | **Effort-model tiering** for sub-agents | Cost/quality without prompt changes | M | ✅ done (each sub-agent may set `model` and/or `effort` in the YAML `sub_agents` list or a Markdown front matter; empty inherits `openai.model` / `openai.reasoning.effort`, applied at the single sub-agent model-build point and mirrored in the tail middleware's tokenizer; global retry/failover unchanged) |
 | 2.17 | Ephemeral per-run **tool sandbox** (read-only mount, UID remap) | Isolation for live tooling | L | ❌ |
 | 2.18 | **Cheapest-first preflight** (validate-only: config/datastore/credential/toolchain + target reachability, rejecting link-local/cloud-metadata before any spend) | Never discover a missing key or an out-of-scope target after the bill | S–M | ✅ done (`internal/preflight`; `kestrel preflight` / `-preflight`, `-preflight-target`, `-preflight-scope-file`, `-preflight-json`; exit 4 on a blocking check) |
 

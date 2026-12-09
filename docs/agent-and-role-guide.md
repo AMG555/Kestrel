@@ -38,10 +38,21 @@ tools:
   - nuclei
 bind_role: comprehensive-vulnerability-scan
 max_iterations: 200
+model: gpt-4o-mini      # optional: run this specialist on a cheaper model
+effort: low             # optional: low | medium | high | max | xhigh
 ---
 ```
 
 The body should define scope, tool order, output format, and prohibited actions.
+
+`model` and `effort` are **optional per-sub-agent overrides** (roadmap item 2.16).
+When omitted, the sub-agent uses the global `openai.model` and
+`openai.reasoning.effort`, exactly as before — the fields are purely additive. Use
+them to run a routine specialist on a cheaper model or at lower reasoning effort
+without editing its instruction, while the primary agent and other sub-agents keep
+the default. Both keys work the same in the YAML `sub_agents` list and in a
+Markdown sub-agent's front matter. Only the primary model selection is overridden;
+global retry/failover policy still applies.
 
 ## Tool Visibility
 

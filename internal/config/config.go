@@ -486,7 +486,16 @@ type MultiAgentSubConfig struct {
 	BindRole      string   `yaml:"bind_role,omitempty" json:"bind_role,omitempty"` // optional: bind to a role name in main config roles; when role_tools is not configured, inherits tools from that role
 	RoleTools     []string `yaml:"role_tools" json:"role_tools"`                   // same key as single Agent role tool; empty means all tools (bind_role can supplement tools)
 	MaxIterations int      `yaml:"max_iterations" json:"max_iterations"`
-	Kind          string   `yaml:"kind,omitempty" json:"kind,omitempty"` // Markdown only: kind=orchestrator indicates Deep primary agent (alternative to orchestrator.md)
+	// Model optionally overrides the model id used to build this sub-agent's chat
+	// model, so a routine specialist can run on a cheaper model while the primary
+	// agent and other sub-agents keep the default. Empty inherits openai.model.
+	Model string `yaml:"model,omitempty" json:"model,omitempty"`
+	// Effort optionally overrides the reasoning effort for this sub-agent
+	// (low | medium | high | max | xhigh); empty inherits the global
+	// openai.reasoning.effort. Lets a sub-agent be made cheaper or more careful
+	// without editing its instruction.
+	Effort string `yaml:"effort,omitempty" json:"effort,omitempty"`
+	Kind   string `yaml:"kind,omitempty" json:"kind,omitempty"` // Markdown only: kind=orchestrator indicates Deep primary agent (alternative to orchestrator.md)
 }
 
 // MultiAgentPublic condensed info to return to frontend (does not include full sub-agent instructions).
