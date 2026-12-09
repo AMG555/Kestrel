@@ -154,7 +154,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 4.9 | One canonical **report JSON → versioned deterministic renderers** | Avoids drift between formats | M | 🟡 |
 | 4.10 | Report **checkpoints with ancestor + manifest-digest proofs** | Reliable resume | M | 🟡 |
 | 4.11 | Public **benchmark harness + tracked results** (only if the harness ships) | Credible capability claims | M | 🟡 |
-| 4.12 | Eval-driven **safety skill** | Keeps safety rules tested | S/M | 🟡 |
+| 4.12 | Eval-driven **safety skill** | Keeps safety rules tested | S/M | ✅ done (executable safety suite `internal/eval/safety.go` — `kestrel eval safety` runs real guards (command guard, egress/IMDS, CSV injection, shell timeout, PoC redaction, cleanup LIFO) and fails if one stops guarding; shipped with the `safety-invariants` skill that tells the agent when to run it) |
 | 4.13 | Workspace-file staging with path-safety guards | Hand agents wordlists/specs safely | S | 🟡 |
 | 4.14 | **Per-write provenance signature** bound to agent identity | Complements the hash-chained audit | M | 🟡 |
 | 4.15 | Two-backend findings store behind one interface | Faster runs, durable history | M | 🟡 |

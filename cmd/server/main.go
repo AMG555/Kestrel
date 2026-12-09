@@ -59,6 +59,7 @@ func main() {
 	isMCPSubcommand := false
 	var mcpActionArg string
 	var verifyArgVulnID string
+	var evalSuiteArg string
 	// Pre-scan for -json-errors so usage errors raised before flag.Parse can be
 	// reported in machine-readable form too.
 	jsonErrorsEarly := false
@@ -97,7 +98,12 @@ func main() {
 			os.Args = append(os.Args[:1], os.Args[2:]...)
 		case "eval":
 			isEvalSubcommand = true
-			os.Args = append(os.Args[:1], os.Args[2:]...)
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				evalSuiteArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "init":
 			isInitSubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
@@ -293,6 +299,7 @@ func main() {
 	var preflightJSON = flag.Bool("preflight-json", false, "Emit the preflight report as JSON instead of text")
 	var demoFlag = flag.Bool("demo", false, "Run in one-command demo mode seeded with OWASP Juice Shop project, admin login, and findings")
 	var evalFlag = flag.Bool("eval", false, "Run the fixture self-test (simulated; no target, no network) and exit")
+	var evalSuiteFlag = flag.String("eval-suite", "fixtures", "Eval suite to run: fixtures, safety, or all")
 	var scopeFilePath = flag.String("scope-file", "", "Path to engagement scope.yaml file to enforce network-layer egress filtering")
 	var scopeExempt = flag.String("scope-exempt", "", "Comma-separated list of additional hosts/domains exempt from scope egress blocking")
 	var allowIMDS = flag.Bool("allow-imds", false, "Explicitly permit network egress to cloud instance metadata services (IMDS / 169.254.169.254)")
@@ -431,10 +438,34 @@ func main() {
 	}
 
 	if isEvalSubcommand || *evalFlag {
-		rep := eval.RunEvalSuite(context.Background(), "juice-shop-fixtures")
-		eval.PrintEvalReport(os.Stdout, rep)
-		if rep.Failed > 0 {
-			fail(fmt.Errorf("%d eval fixture(s) failed", rep.Failed), clierr.CodeRuntime, 1, "Eval")
+		suite := strings.ToLower(strings.TrimSpace(evalSuiteArg))
+		if suite == "" {
+			suite = strings.ToLower(strings.TrimSpace(*evalSuiteFlag))
+		}
+		if suite == "" {
+			suite = "fixtures"
+		}
+		failed := 0
+		switch suite {
+		case "fixtures":
+			rep := eval.RunEvalSuite(context.Background(), "juice-shop-fixtures")
+			eval.PrintEvalReport(os.Stdout, rep)
+			failed += rep.Failed
+		case "safety":
+			rep := eval.RunSafetySuite(context.Background())
+			eval.PrintSafetyReport(os.Stdout, rep)
+			failed += rep.Failed
+		case "all":
+			frep := eval.RunEvalSuite(context.Background(), "juice-shop-fixtures")
+			eval.PrintEvalReport(os.Stdout, frep)
+			srep := eval.RunSafetySuite(context.Background())
+			eval.PrintSafetyReport(os.Stdout, srep)
+			failed += frep.Failed + srep.Failed
+		default:
+			fail(fmt.Errorf("unknown eval suite %q (want: fixtures, safety, all)", suite), clierr.CodeUsage, 2, "Eval")
+		}
+		if failed > 0 {
+			fail(fmt.Errorf("%d eval case(s) failed", failed), clierr.CodeRuntime, 1, "Eval")
 		}
 		return
 	}

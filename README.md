@@ -68,6 +68,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
+| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
@@ -193,11 +194,12 @@ ai:
 > DVWA, VAmPI, or any target, and it prints **no precision/recall/detection rates** —
 > numbers like that on a fixed corpus would measure the fixtures, not Kestrel.
 
-The self-test currently ships a single fixture set:
+The self-test ships two suites:
 
-| Fixture set | Fixtures | Purpose |
+| Suite | Cases | Purpose |
 | :--- | :---: | :--- |
-| **juice-shop-fixtures** | 5 | Verify the signature matcher and Markdown/JSON report path on fixed payloads |
+| **juice-shop-fixtures** (`fixtures`) | 5 | Verify the signature matcher and Markdown/JSON report path on fixed payloads |
+| **safety** | 7 | Run each safety guard for real (command, egress/IMDS, CSV, shell timeout, PoC redaction, cleanup) and fail if one stopped guarding |
 
 Kestrel is a **workbench** for managing, auditing, and reporting findings produced by
 external tools (see the nmap / Nuclei / Burp importers below). It does not perform
@@ -209,7 +211,11 @@ vulnerability detection on its own.
 # Run the fixture self-test (static payloads, no network, no target)
 ./kestrel eval
 
-# Run pre-flight diagnostic suite (checks storage, port, cgroups/JobObject, external tools)
+# Run the executable safety suite (a failing case means a guard became a no-op)
+./kestrel eval safety
+./kestrel eval all
+
+# Run pre-flight diagnostic suite (checks storage, port, cgroups/JobObject, external tools, MCP wiring)
 ./kestrel doctor
 ```
 
@@ -359,9 +365,14 @@ Manages finding transitions through strict lifecycle states (`suspected` -> `con
 # Run the fixture self-test (static payloads, no network, no target)
 ./kestrel eval
 
-# Run diagnostic health check (storage, port, process containment, tools)
+# Run the executable safety suite (each case runs a real guard and fails if it stopped guarding)
+./kestrel eval safety
+./kestrel eval all          # fixtures + safety
+
+# Run diagnostic health check (storage, port, process containment, tools, MCP wiring)
 ./kestrel doctor
 ```
+`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction and the reverse-order cleanup registry — a failing case means a safety control became a trusted no-op.
 
 ### 9. CI Quality Gate & SARIF Export (`kestrel -export-sarif`)
 Exports an OASIS SARIF 2.1.0 document whose run metadata states honestly whether the assessment completed. Exit codes are three-way so a findings-free run is never mistaken for a clean one:
