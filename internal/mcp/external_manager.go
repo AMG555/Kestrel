@@ -109,7 +109,10 @@ func (m *ExternalMCPManager) checkToolGuard(toolName string, args map[string]int
 	m.mu.RLock()
 	guard := m.toolGuard
 	m.mu.RUnlock()
-	return toolGuardBlockedResult(guard, toolName, args)
+	if blocked := toolGuardBlockedResult(guard, toolName, args); blocked != nil {
+		return blocked
+	}
+	return commandScopeBlockedResult(toolName, args)
 }
 
 // NewExternalMCPManagerWithStorage creates an external MCP manager with persistent storage

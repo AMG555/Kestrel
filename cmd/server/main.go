@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"kestrel/internal/app"
+	"kestrel/internal/atomicfile"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
 	"kestrel/internal/demo"
@@ -19,6 +20,7 @@ import (
 	"kestrel/internal/processguard"
 	"kestrel/internal/report"
 	"kestrel/internal/security"
+	"kestrel/internal/siemexport"
 	"kestrel/internal/termout"
 	"kestrel/internal/toolguard"
 	"os"
@@ -43,6 +45,8 @@ func main() {
 	isInitSubcommand := false
 	isExportReportSubcommand := false
 	isExportSarifSubcommand := false
+	isExportCEFSubcommand := false
+	isExportSTIXSubcommand := false
 	isDiffSubcommand := false
 	isFindingStatusSubcommand := false
 	var auditArgPath string
@@ -51,6 +55,8 @@ func main() {
 	var initArgName string
 	var exportReportArgOut string
 	var exportSarifArgOut string
+	var exportCEFArgOut string
+	var exportSTIXArgOut string
 	var diffArgBase string
 	var diffArgTarget string
 	var findingArgID string
@@ -110,12 +116,28 @@ func main() {
 					} else {
 						os.Args = append(os.Args[:1], os.Args[3:]...)
 					}
+				case "cef":
+					isExportCEFSubcommand = true
+					if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
+						exportCEFArgOut = os.Args[3]
+						os.Args = append(os.Args[:1], os.Args[4:]...)
+					} else {
+						os.Args = append(os.Args[:1], os.Args[3:]...)
+					}
+				case "stix":
+					isExportSTIXSubcommand = true
+					if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
+						exportSTIXArgOut = os.Args[3]
+						os.Args = append(os.Args[:1], os.Args[4:]...)
+					} else {
+						os.Args = append(os.Args[:1], os.Args[3:]...)
+					}
 				default:
-					fmt.Fprintf(os.Stderr, "unknown export subcommand %q (supported: report, sarif)\n", os.Args[2])
+					fmt.Fprintf(os.Stderr, "unknown export subcommand %q (supported: report, sarif, cef, stix)\n", os.Args[2])
 					os.Exit(2)
 				}
 			} else {
-				fmt.Fprintln(os.Stderr, "export requires a subcommand: report or sarif (e.g. kestrel export report [out.md])")
+				fmt.Fprintln(os.Stderr, "export requires a subcommand: report, sarif, cef, or stix (e.g. kestrel export report [out.md])")
 				os.Exit(2)
 			}
 		case "audit":
@@ -452,6 +474,23 @@ func main() {
 		return
 	}
 
+	if isExportCEFSubcommand || isExportSTIXSubcommand {
+		outFile := exportCEFArgOut
+		format := "cef"
+		if isExportSTIXSubcommand {
+			outFile = exportSTIXArgOut
+			format = "stix"
+		}
+		if outFile == "" && *outFlag != "" {
+			outFile = *outFlag
+		}
+		if err := runExportSIEM(cfg, *projectFlag, outFile, format); err != nil {
+			fmt.Fprintf(os.Stderr, "SIEM export error: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	if isInitSubcommand || *initFlag {
 		engName := initArgName
 		if engName == "" && flag.NArg() > 0 {
@@ -753,7 +792,7 @@ func runAuditCheckpoint(cfg *config.Config, outFile string) error {
 	}
 
 	if outFile != "" {
-		if err := os.WriteFile(outFile, data, 0o644); err != nil {
+		if err := atomicfile.WriteFile(outFile, data, 0o644); err != nil {
 			return fmt.Errorf("failed to write audit checkpoint to %s: %w", outFile, err)
 		}
 		fmt.Fprintf(os.Stdout, "SUCCESS: Created audit checkpoint for head %s (%d records) -> %s\n", cp.HeadHash, cp.ChainedCount, outFile)
@@ -887,7 +926,7 @@ func runDiffScans(cfg *config.Config, baseInput, targetInput, format, outFile st
 	}
 
 	if outFile != "" {
-		if err := os.WriteFile(outFile, []byte(outputContent), 0o644); err != nil {
+		if err := atomicfile.WriteFile(outFile, []byte(outputContent), 0o644); err != nil {
 			return fmt.Errorf("failed to write diff output to %s: %w", outFile, err)
 		}
 		fmt.Fprintf(os.Stdout, "SUCCESS: Wrote run diff report to %s\n", outFile)
@@ -1069,7 +1108,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string) error {
 	})
 
 	if outFile != "" {
-		if err := os.WriteFile(outFile, []byte(mdContent), 0o644); err != nil {
+		if err := atomicfile.WriteFile(outFile, []byte(mdContent), 0o644); err != nil {
 			return fmt.Errorf("failed to write report output to %s: %w", outFile, err)
 		}
 		fmt.Fprintf(os.Stderr, "Exported assessment report (%d findings, %d tool executions) to %s\n", len(vulns), len(execs), outFile)
@@ -1140,18 +1179,26 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 	assessment := report.BuildAssessment(execs)
 	coverage := report.BuildCoverage(execs)
 
+	// Known false positives are still reported but marked suppressed (SARIF
+	// suppressions) so they neither regenerate alerts nor trip the CI gate.
+	suppressions, err := db.SuppressionMap(strings.TrimSpace(projectID))
+	if err != nil {
+		return fmt.Errorf("failed to load finding suppressions: %w", err)
+	}
+
 	sarifData, err := report.ToJSONReport(vulns, report.RunOptions{
-		Assessment:  assessment,
-		Coverage:    coverage,
-		CommandLine: strings.Join(os.Args, " "),
-		StartTime:   time.Now().UTC(),
+		Assessment:   assessment,
+		Coverage:     coverage,
+		CommandLine:  strings.Join(os.Args, " "),
+		StartTime:    time.Now().UTC(),
+		Suppressions: suppressions,
 	}, true)
 	if err != nil {
 		return fmt.Errorf("failed to generate SARIF: %w", err)
 	}
 
 	if outFile != "" {
-		if err := os.WriteFile(outFile, sarifData, 0o644); err != nil {
+		if err := atomicfile.WriteFile(outFile, sarifData, 0o644); err != nil {
 			return fmt.Errorf("failed to write SARIF output to %s: %w", outFile, err)
 		}
 		fmt.Fprintf(os.Stderr, "Exported %d vulnerabilities to SARIF: %s\n", len(vulns), outFile)
@@ -1164,6 +1211,11 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 		for _, v := range vulns {
 			if strings.HasPrefix(v.ID, "kestrel-fixture-") {
 				continue // do not trip CI quality gate on seeded test validation fixture
+			}
+			// Suppressed findings (acknowledged false positives) are still
+			// reported, but they must not gate CI.
+			if _, suppressed := suppressions[report.FindingFingerprint(v)]; suppressed {
+				continue
 			}
 			matched, err := meetsSeverityThreshold(v.Severity, failOn)
 			if err != nil {
@@ -1185,6 +1237,66 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 		return &incompleteAssessmentError{summary: assessment.Summary()}
 	}
 
+	return nil
+}
+
+// runExportSIEM exports stored findings in a SIEM format (cef or stix).
+func runExportSIEM(cfg *config.Config, projectID, outFile, format string) error {
+	format = strings.ToLower(strings.TrimSpace(format))
+	if format != "cef" && format != "stix" {
+		return fmt.Errorf("unsupported SIEM format %q (supported: cef, stix)", format)
+	}
+
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		dbPath = "data/conversations.db"
+	}
+	if dir := filepath.Dir(dbPath); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("failed to create database directory: %w", err)
+		}
+	}
+
+	db, err := database.NewDB(dbPath, zap.NewNop())
+	if err != nil {
+		return fmt.Errorf("failed to open database: %w", err)
+	}
+	defer db.Close()
+
+	filter := database.VulnerabilityListFilter{ProjectID: strings.TrimSpace(projectID)}
+	access := database.RBACListAccess{Scope: database.RBACScopeAll}
+
+	total, err := db.CountVulnerabilitiesForAccess(filter, access)
+	if err != nil {
+		return fmt.Errorf("failed to count vulnerabilities: %w", err)
+	}
+	vulns := make([]*database.Vulnerability, 0)
+	if total > 0 {
+		vulns, err = db.ListVulnerabilitiesForAccess(total, 0, filter, access)
+		if err != nil {
+			return fmt.Errorf("failed to list vulnerabilities: %w", err)
+		}
+	}
+
+	var out []byte
+	switch format {
+	case "cef":
+		out, err = siemexport.RenderCEF(vulns)
+	case "stix":
+		out, err = siemexport.RenderSTIX(vulns, time.Now().UTC())
+	}
+	if err != nil {
+		return err
+	}
+
+	if outFile != "" {
+		if err := atomicfile.WriteFile(outFile, out, 0o644); err != nil {
+			return fmt.Errorf("failed to write %s output to %s: %w", strings.ToUpper(format), outFile, err)
+		}
+		fmt.Fprintf(os.Stderr, "Exported %d findings to %s: %s\n", len(vulns), strings.ToUpper(format), outFile)
+	} else {
+		fmt.Print(string(out))
+	}
 	return nil
 }
 

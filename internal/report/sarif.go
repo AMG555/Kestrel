@@ -105,7 +105,16 @@ type Result struct {
 	Message             MultiformatMessage     `json:"message"`
 	Locations           []Location             `json:"locations,omitempty"`
 	PartialFingerprints map[string]string      `json:"partialFingerprints,omitempty"`
+	Suppressions        []Suppression          `json:"suppressions,omitempty"`
 	Properties          map[string]interface{} `json:"properties,omitempty"`
+}
+
+// Suppression marks a result as intentionally accepted (for example a confirmed
+// false positive). SARIF 2.1.0 consumers such as GitHub code scanning honor it.
+type Suppression struct {
+	Kind          string `json:"kind"` // "inSource" | "external"
+	Justification string `json:"justification,omitempty"`
+	Status        string `json:"status,omitempty"` // "accepted" | "underReview" | "rejected"
 }
 
 // Location specifies the target location of a finding
@@ -264,6 +273,10 @@ type RunOptions struct {
 	CommandLine string
 	StartTime   time.Time
 	EndTime     time.Time
+	// Suppressions maps a finding fingerprint (see FindingFingerprint) to a
+	// justification. Matching results are emitted with a SARIF suppression so
+	// downstream consumers treat them as accepted rather than new alerts.
+	Suppressions map[string]string
 }
 
 // GenerateSARIF transforms a slice of Kestrel database vulnerabilities into a
@@ -375,6 +388,18 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 
 		loc := ParseTargetLocation(v.Target)
 
+		fingerprint := resultFingerprint(v, ruleID)
+		var suppressions []Suppression
+		if len(opts.Suppressions) > 0 {
+			if just, ok := opts.Suppressions[fingerprint]; ok {
+				suppressions = []Suppression{{
+					Kind:          "external",
+					Justification: just,
+					Status:        "accepted",
+				}}
+			}
+		}
+
 		results = append(results, Result{
 			RuleID:    ruleID,
 			RuleIndex: idx,
@@ -383,7 +408,8 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 				Text: fmt.Sprintf("[%s] %s: %s", strings.ToUpper(v.Severity), v.Title, msgText),
 			},
 			Locations:           []Location{loc},
-			PartialFingerprints: map[string]string{FingerprintKey: resultFingerprint(v, ruleID)},
+			PartialFingerprints: map[string]string{FingerprintKey: fingerprint},
+			Suppressions:        suppressions,
 			Properties:          resultProps,
 		})
 	}
@@ -448,6 +474,16 @@ func resultFingerprint(v *database.Vulnerability, ruleID string) string {
 	}, "\x00")
 	sum := sha256.Sum256([]byte(basis))
 	return hex.EncodeToString(sum[:16])
+}
+
+// FindingFingerprint returns the same stable fingerprint that generated SARIF
+// results carry in partialFingerprints, so callers can key suppressions and
+// other cross-scan state off it.
+func FindingFingerprint(v *database.Vulnerability) string {
+	if v == nil {
+		return ""
+	}
+	return resultFingerprint(v, NormalizeRuleID(v.Type, v.Title))
 }
 
 // ToJSON serializes vulnerabilities directly into SARIF JSON bytes

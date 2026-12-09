@@ -867,6 +867,20 @@ type SecurityConfig struct {
 	ToolDescriptionMode string       `yaml:"tool_description_mode,omitempty"`                                      // tool description mode: "short" | "full", default short
 	WebhookURL          string       `yaml:"webhook_url,omitempty" json:"webhook_url,omitempty"`                   // optional outgoing webhook for finding alerts
 	WebhookMinSeverity  string       `yaml:"webhook_min_severity,omitempty" json:"webhook_min_severity,omitempty"` // minimum severity: critical, high, medium, low
+
+	// EnforceCommandGuard validates every agent-supplied command for the `exec`
+	// tool with internal/commandguard before execution: shell control operators
+	// are rejected (unless allowed below) and, when a program allowlist is set,
+	// only listed executables run. Off by default; turn it on for locked-down
+	// deployments.
+	EnforceCommandGuard bool `yaml:"enforce_command_guard,omitempty" json:"enforce_command_guard,omitempty"`
+	// CommandGuardAllowShellOperators permits pipes, redirection and chaining
+	// when the command guard is enforced. Leave false unless the deployment
+	// genuinely needs shell pipelines.
+	CommandGuardAllowShellOperators bool `yaml:"command_guard_allow_shell_operators,omitempty" json:"command_guard_allow_shell_operators,omitempty"`
+	// CommandGuardAllowedPrograms, when non-empty, restricts `exec` commands to
+	// these executables (base name or path suffix, case-insensitive).
+	CommandGuardAllowedPrograms []string `yaml:"command_guard_allowed_programs,omitempty" json:"command_guard_allowed_programs,omitempty"`
 }
 
 type DatabaseConfig struct {

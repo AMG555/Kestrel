@@ -481,6 +481,18 @@ func (db *DB) initTables() error {
 		created_at DATETIME NOT NULL
 	);`
 
+	// false-positive suppression cache keyed by the stable finding fingerprint
+	createFindingSuppressionsTable := `
+	CREATE TABLE IF NOT EXISTS finding_suppressions (
+		id TEXT PRIMARY KEY,
+		fingerprint TEXT NOT NULL,
+		project_id TEXT NOT NULL DEFAULT '',
+		reason TEXT NOT NULL DEFAULT '',
+		actor TEXT NOT NULL DEFAULT '',
+		created_at DATETIME NOT NULL,
+		UNIQUE(fingerprint, project_id)
+	);`
+
 	// create vulnerabilities table
 	createVulnerabilitiesTable := `
 	CREATE TABLE IF NOT EXISTS vulnerabilities (
@@ -891,6 +903,7 @@ func (db *DB) initTables() error {
 	CREATE INDEX IF NOT EXISTS idx_decision_log_conversation ON decision_log(conversation_id);
 	CREATE INDEX IF NOT EXISTS idx_decision_log_project ON decision_log(project_id);
 	CREATE INDEX IF NOT EXISTS idx_decision_log_created_at ON decision_log(created_at);
+	CREATE INDEX IF NOT EXISTS idx_finding_suppressions_project ON finding_suppressions(project_id);
 	CREATE INDEX IF NOT EXISTS idx_project_fact_edges_project ON project_fact_edges(project_id);
 	CREATE INDEX IF NOT EXISTS idx_project_fact_edges_source ON project_fact_edges(project_id, source_fact_key);
 	CREATE INDEX IF NOT EXISTS idx_project_fact_edges_target ON project_fact_edges(project_id, target_fact_key);
@@ -968,6 +981,7 @@ func (db *DB) initTables() error {
 		{"project_facts", createProjectFactsTable},
 		{"project_fact_edges", createProjectFactEdgesTable},
 		{"decision_log", createDecisionLogTable},
+		{"finding_suppressions", createFindingSuppressionsTable},
 		{"vulnerabilities", createVulnerabilitiesTable},
 		{"assets", createAssetsTable},
 		{"batch_task_queues", createBatchTaskQueuesTable},

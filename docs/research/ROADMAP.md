@@ -35,6 +35,12 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | Finding diff (between scans) | `internal/diff` |
 | Demo mode (seeded), doctor, init, check-process-isolation | `internal/demo`, `-doctor`, `-init`, `-check-process-isolation` |
 | Audit-log export (JSON or CSV) | `internal/handler/audit.go`, `audit_export_csv.go` |
+| SIEM export (CEF, STIX 2.1) | `internal/siem`, `internal/siemexport`, `export cef\|stix`, `/api/vulnerabilities/export/siem` |
+| False-positive suppression cache (SARIF `suppressions`) | `internal/database/suppression.go`, `POST/DELETE /api/vulnerabilities/:id/suppress` |
+| Weighted attack-path ranking | `internal/attackchain/paths.go` |
+| Command-level scope extraction for subprocess targets | `internal/toolguard/cmdscope.go` |
+| Quote-aware command parser + executable allowlist | `internal/commandguard` |
+| Atomic artifact writer | `internal/atomicfile` |
 
 ### 1a. Honesty issues found in this pass (verified; same class as the ones already fixed)
 
@@ -61,7 +67,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 0.5 | **SARIF hardening**: `invocations` + `executionSuccessful:false` for unassessed, `partialFingerprints`, coverage, describe-don't-embed PoC, valid-empty SARIF | Reduces alert churn; prevents a scanner artifact becoming a weapon | S–M | 🟡 (invocations/notifications/fingerprints/valid-empty/coverage done; PoC-embed policy unchanged) |
 | 0.6 | **Per-run coverage ledger with provenance** (`machine_observed` vs `agent_reported`, gaps, caveats) | Proves what was *and wasn't* tested | M | ✅ done (`internal/runstate.Coverage`; wired from tool executions + report + SARIF) |
 | 0.7 | **Evidence-from-committed-state** rule | Strengthens the audit story | M | 🟡 |
-| 0.8 | **Atomic artifact writer** (temp-file + rename) | No half-written deliverables | S | ❌ |
+| 0.8 | **Atomic artifact writer** (temp-file + rename) | No half-written deliverables | S | ✅ done (`internal/atomicfile`; wired to SARIF/report/diff/audit-checkpoint/scope writes) |
 | 0.9 | **Publication manifest + lost-ack/conflict-safe writes** | Idempotent, resumable publishing | M/L | ❌ |
 
 ### Tier 1 — Verification & trust (the differentiator)
@@ -71,7 +77,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 1.1 | **Non-LLM verification oracle engine → VERIFIED badge** — OOB (interactsh), differential, timing; cost-ordered ladder; asymmetric verdicts (silence = Inconclusive) | Turns "possible" into "proven" with a signal outside any model | L | 🟡 |
 | 1.2 | **Structured decision log** `{hypothesis, action, why, result, tokens}` | Best explainability/audit primitive | S | ✅ done (`decision_log` table + `record_decision` tool + report section) |
 | 1.3 | **`--strict` LLM mode** (error ⇒ fatal; else degrade) | Makes automated gating trustworthy | S | ✅ done (no failover / no auto-continue / no partial degradation) |
-| 1.4 | **Weighted attack paths** `Prob = ∏ edge exploitability`, bounded best-first enumeration | Turns the DAG into a decision tool | M | 🟡 |
+| 1.4 | **Weighted attack paths** `Prob = ∏ edge exploitability`, bounded best-first enumeration | Turns the DAG into a decision tool | M | ✅ done (`internal/attackchain/paths.go`; `Chain.Paths` annotated on load/build) |
 | 1.5 | **Chain-template schema** (fingerprint → detect → verify → report) as DAG presets | Declarative templates with verification per hop | M | 🟡 |
 | 1.6 | **"Forge from advisory"** (LLM drafts a chain/rule, schema-validated, human-reviewed) | Fits KB/RAG + HITL | M | 🟡 |
 | 1.7 | Model-tier reliability discount on inferential findings | Trust when mixing models | S | ❌ |
@@ -81,8 +87,8 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 
 | # | Item | Why | Effort | Status |
 |---|---|---|---|---|
-| 2.1 | **Command-level scope extraction** for subprocesses (regex IPs/domains out of argv) | The egress guard only reaches host-native dials | M | ❌ |
-| 2.2 | **Quote-aware command parser** rejecting shell metacharacters + executable allowlist | Hardens live execution | S–M | ❌ |
+| 2.1 | **Command-level scope extraction** for subprocesses (regex IPs/domains out of argv) | The egress guard only reaches host-native dials | M | ✅ done (`toolguard.ExtractCommandHosts`/`CheckCommand`; enforced in MCP `checkToolGuard`) |
+| 2.2 | **Quote-aware command parser** rejecting shell metacharacters + executable allowlist | Hardens live execution | S–M | ✅ done (`internal/commandguard`; enforced on the `exec` shell choke point via `security.enforce_command_guard`, default off) |
 | 2.3 | **Reverse-order cleanup registry** with detached-context teardown | Needed once actions create state | M | 🟡 |
 | 2.4 | **Budget policy: stop vs pause + sub-agent reserve + resume** | Prevents "expensive run, no deliverable" | M | 🟡 |
 | 2.5 | **Provider-failure classification → quota pause** + bounded request log | Distinguishes retry from out-of-quota | M | 🟡 |
@@ -128,12 +134,12 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 |---|---|---|---|---|
 | 4.1 | **Relevance decay + threshold gating** on findings/graph edges | Cheap TTL; kills stale leads | M | ❌ |
 | 4.2 | **Threat-model store keyed by normalized target identity** | Reuse one model across runs | M | 🟡 |
-| 4.3 | **FP suppression cache** | Tiny, real operator value | S | ❌ |
+| 4.3 | **FP suppression cache** | Tiny, real operator value | S | ✅ done (`finding_suppressions` table; SARIF `suppressions`; CLI/HTTP export + gate; `POST/DELETE /vulnerabilities/:id/suppress`) |
 | 4.4 | Anonymized FP-sharing export | Only if a corpus is wanted | S | ❌ |
 | 4.5 | Named **"playbook" presets** over the workflow engine | One-command jobs | M | 🟡 |
 | 4.6 | **Authorization terms/receipt/log** gate | Legal artifact paired with the scope guard | S | 🟡 |
 | 4.7 | Non-LLM **cheap scorer** for FP/path ranking (fails open; labelled heuristic) | Different cost/latency point. Kestrel **already runs a TypeSafe/Jev HITL judge** | M | 🟡 |
-| 4.8 | **CEF/STIX emitters** | Wider SIEM reach | S | 🟡 |
+| 4.8 | **CEF/STIX emitters** | Wider SIEM reach | S | ✅ done (`internal/siem` emitters + `internal/siemexport`; `export cef`/`export stix` CLI + `/vulnerabilities/export/siem`) |
 | 4.9 | One canonical **report JSON → versioned deterministic renderers** | Avoids drift between formats | M | 🟡 |
 | 4.10 | Report **checkpoints with ancestor + manifest-digest proofs** | Reliable resume | M | 🟡 |
 | 4.11 | Public **benchmark harness + tracked results** (only if the harness ships) | Credible capability claims | M | 🟡 |

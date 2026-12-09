@@ -380,6 +380,24 @@ Disables silent LLM degradation at runtime — no cross-model failover, no empty
 ```
 Also settable in `config.yaml` (`multi_agent.eino_middleware.strict_llm: true`) or via the multi-agent settings API.
 
+### 11. SIEM Export & False-Positive Suppression
+Findings flow directly into a SIEM/SOAR stack in either Common Event Format or STIX 2.1, and acknowledged false positives stay visible without re-alerting:
+```bash
+# Emit CEF (one line per finding) or a STIX 2.1 bundle
+./kestrel export cef  --project="proj-acme-q4" > findings.cef
+./kestrel export stix --project="proj-acme-q4" > findings.stix.json
+```
+The same data is available over HTTP from the running server:
+```
+GET /api/vulnerabilities/export/siem?format=cef|stix
+```
+Mark a finding as a confirmed false positive — it is still reported, but exported with a native SARIF `suppression` and excluded from the CI gate, so it stops regenerating alerts:
+```
+POST   /api/vulnerabilities/:id/suppress    {"reason": "vendor-accepted risk", "actor": "analyst-1"}
+DELETE /api/vulnerabilities/:id/suppress
+GET    /api/vulnerabilities/suppressions
+```
+
 ---
 
 ## Architecture

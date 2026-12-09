@@ -88,7 +88,12 @@ func (s *Server) checkToolGuard(toolName string, args map[string]interface{}) *T
 	s.mu.RLock()
 	guard := s.toolGuard
 	s.mu.RUnlock()
-	return toolGuardBlockedResult(guard, toolName, args)
+	if blocked := toolGuardBlockedResult(guard, toolName, args); blocked != nil {
+		return blocked
+	}
+	// Engagement scope is enforced separately from the configurable rule set so a
+	// subprocess target cannot slip past the host-native egress guard.
+	return commandScopeBlockedResult(toolName, args)
 }
 
 type sseClient struct {

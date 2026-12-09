@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"kestrel/internal/atomicfile"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
 	"kestrel/internal/toolguard"
@@ -91,7 +92,7 @@ func RunEngagementInit(cfg *config.Config, opts InitOptions) (*InitResult, error
 		return nil, fmt.Errorf("failed to marshal scope configuration: %w", err)
 	}
 	scopePath := filepath.Join(outDir, "scope.yaml")
-	if err := os.WriteFile(scopePath, scopeData, 0o644); err != nil {
+	if err := atomicfile.WriteFile(scopePath, scopeData, 0o644); err != nil {
 		return nil, fmt.Errorf("failed to write scope file %s: %w", scopePath, err)
 	}
 
@@ -158,7 +159,7 @@ func RunEngagementInit(cfg *config.Config, opts InitOptions) (*InitResult, error
 		return nil, fmt.Errorf("failed to format checkpoint: %w", err)
 	}
 	cpPath := filepath.Join(outDir, "audit-checkpoint.json")
-	if err := os.WriteFile(cpPath, cpData, 0o644); err != nil {
+	if err := atomicfile.WriteFile(cpPath, cpData, 0o644); err != nil {
 		return nil, fmt.Errorf("failed to write checkpoint file %s: %w", cpPath, err)
 	}
 

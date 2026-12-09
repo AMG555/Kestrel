@@ -41,6 +41,9 @@ type Edge = database.AttackChainEdge
 type Chain struct {
 	Nodes []Node `json:"nodes"`
 	Edges []Edge `json:"edges"`
+	// Paths holds ranked entry→goal routes (probability = product of edge
+	// exploitability). Populated when a chain is loaded or built.
+	Paths []AttackPath `json:"paths,omitempty"`
 }
 
 // NewBuilder creates a new attack chain builder
@@ -285,7 +288,7 @@ func (b *Builder) BuildChainFromConversation(ctx context.Context, conversationID
 	}
 
 	// return directly without any processing or validation
-	return chainData, nil
+	return chainData.AnnotatePaths(PathOptions{}), nil
 }
 
 // reactInputContainsToolTrace check if saved ReAct JSON contains parseable tool call trace (true when single-agent saves completely).
@@ -811,10 +814,10 @@ func (b *Builder) LoadChainFromDatabase(conversationID string) (*Chain, error) {
 		return nil, fmt.Errorf("failed to load attack chain edges: %w", err)
 	}
 
-	return &Chain{
+	return (&Chain{
 		Nodes: nodes,
 		Edges: edges,
-	}, nil
+	}).AnnotatePaths(PathOptions{}), nil
 }
 
 // callAIForChainGeneration call AI to generate attack chain

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"kestrel/internal/commandguard"
 	"kestrel/internal/config"
 	"kestrel/internal/mcp"
 	"kestrel/internal/tooloutput"
@@ -771,6 +772,35 @@ func IsBackgroundShellCommand(command string) bool {
 	return beforeAmpersand != ""
 }
 
+// enforceCommandGuard validates an agent-supplied command against the optional
+// command guard policy. It returns a blocked tool result when the command is
+// rejected, or nil when the guard is disabled or the command passes. The guard
+// is fail-closed: once enabled, a command it cannot parse is refused.
+func (e *Executor) enforceCommandGuard(command string) *mcp.ToolResult {
+	if e.config == nil || !e.config.EnforceCommandGuard {
+		return nil
+	}
+	_, err := commandguard.Validate(command, commandguard.Options{
+		AllowedPrograms:     e.config.CommandGuardAllowedPrograms,
+		AllowShellOperators: e.config.CommandGuardAllowShellOperators,
+	})
+	if err == nil {
+		return nil
+	}
+	e.logger.Warn("exec command rejected by command guard",
+		zap.String("command", command),
+		zap.Error(err),
+	)
+	return &mcp.ToolResult{
+		Content: []mcp.Content{{
+			Type: "text",
+			Text: fmt.Sprintf("command blocked by security policy: %v", err),
+		}},
+		IsError: true,
+		Blocked: true,
+	}
+}
+
 // executeSystemCommand executes a system command
 func (e *Executor) executeSystemCommand(ctx context.Context, args map[string]interface{}) (*mcp.ToolResult, error) {
 	// get command
@@ -803,6 +833,12 @@ func (e *Executor) executeSystemCommand(ctx context.Context, args map[string]int
 	e.logger.Warn("executing system command",
 		zap.String("command", command),
 	)
+
+	// Optional hardening: reject shell-metacharacter smuggling and unlisted
+	// executables before the command reaches the shell. Off unless enabled.
+	if blocked := e.enforceCommandGuard(command); blocked != nil {
+		return blocked, nil
+	}
 
 	command = PrepareShellCommandForExecute(command)
 
