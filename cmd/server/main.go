@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"kestrel/internal/app"
 	"kestrel/internal/atomicfile"
+	"kestrel/internal/clierr"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
 	"kestrel/internal/demo"
@@ -49,6 +50,18 @@ func main() {
 	isExportSTIXSubcommand := false
 	isDiffSubcommand := false
 	isFindingStatusSubcommand := false
+	// Pre-scan for -json-errors so usage errors raised before flag.Parse can be
+	// reported in machine-readable form too.
+	jsonErrorsEarly := false
+	for _, a := range os.Args[1:] {
+		if a == "-json-errors" || a == "--json-errors" {
+			jsonErrorsEarly = true
+		}
+	}
+	usageFail := func(message string) {
+		clierr.Report(os.Stderr, clierr.New(clierr.CodeUsage, message), 2, "", jsonErrorsEarly)
+		os.Exit(2)
+	}
 	var auditArgPath string
 	var replayVulnID string
 	var importArgFile string
@@ -133,12 +146,10 @@ func main() {
 						os.Args = append(os.Args[:1], os.Args[3:]...)
 					}
 				default:
-					fmt.Fprintf(os.Stderr, "unknown export subcommand %q (supported: report, sarif, cef, stix)\n", os.Args[2])
-					os.Exit(2)
+					usageFail(fmt.Sprintf("unknown export subcommand %q (supported: report, sarif, cef, stix)", os.Args[2]))
 				}
 			} else {
-				fmt.Fprintln(os.Stderr, "export requires a subcommand: report, sarif, cef, or stix (e.g. kestrel export report [out.md])")
-				os.Exit(2)
+				usageFail("export requires a subcommand: report, sarif, cef, or stix (e.g. kestrel export report [out.md])")
 			}
 		case "audit":
 			if len(os.Args) > 2 {
@@ -161,12 +172,10 @@ func main() {
 						os.Args = append(os.Args[:1], os.Args[3:]...)
 					}
 				default:
-					fmt.Fprintf(os.Stderr, "unknown audit subcommand %q (supported: checkpoint, verify)\n", os.Args[2])
-					os.Exit(2)
+					usageFail(fmt.Sprintf("unknown audit subcommand %q (supported: checkpoint, verify)", os.Args[2]))
 				}
 			} else {
-				fmt.Fprintln(os.Stderr, "audit requires a subcommand: checkpoint or verify (e.g. kestrel audit checkpoint [file.json])")
-				os.Exit(2)
+				usageFail("audit requires a subcommand: checkpoint or verify (e.g. kestrel audit checkpoint [file.json])")
 			}
 		case "diff":
 			isDiffSubcommand = true
@@ -202,12 +211,10 @@ func main() {
 						}
 					}
 				} else {
-					fmt.Fprintf(os.Stderr, "unknown finding subcommand %q (supported: status)\n", os.Args[2])
-					os.Exit(2)
+					usageFail(fmt.Sprintf("unknown finding subcommand %q (supported: status)", os.Args[2]))
 				}
 			} else {
-				fmt.Fprintln(os.Stderr, "finding requires a subcommand (e.g. kestrel finding status <vuln-id> <new-status>)")
-				os.Exit(2)
+				usageFail("finding requires a subcommand (e.g. kestrel finding status <vuln-id> <new-status>)")
 			}
 		}
 	}
@@ -255,7 +262,14 @@ func main() {
 	var findingReasonFlag = flag.String("reason", "", "Optional rationale/notes for finding status transition")
 	var findingActorFlag = flag.String("actor", "cli-operator", "Actor user ID for audited finding status transition")
 	var strictLLM = flag.Bool("strict", false, "Strict LLM mode: disable silent degradation (no cross-model failover, no empty-response auto-continue, stream errors are fatal)")
+	var jsonErrors = flag.Bool("json-errors", false, "Emit command failures as a single JSON object on stderr with a stable machine-readable error code")
 	flag.Parse()
+
+	// fail reports a command error (text or JSON per -json-errors) and exits.
+	fail := func(err error, code clierr.Code, exitCode int, prefix string) {
+		clierr.Report(os.Stderr, clierr.Wrap(code, err), exitCode, prefix, *jsonErrors)
+		os.Exit(exitCode)
+	}
 
 	// Check bare subcommands from flag.Args()
 	for _, arg := range flag.Args() {
@@ -271,8 +285,7 @@ func main() {
 
 	// environment variable compatibility (for systemd/docker scenarios where args are not passed)
 	if *httpsBootstrap && *httpBootstrap {
-		fmt.Fprintln(os.Stderr, "--http and --https cannot be used together")
-		os.Exit(2)
+		fail(errors.New("--http and --https cannot be used together"), clierr.CodeUsage, 2, "")
 	}
 	if !*httpsBootstrap && !*httpBootstrap {
 		v := strings.TrimSpace(os.Getenv("KESTREL_HTTPS"))
@@ -287,19 +300,16 @@ func main() {
 		cp = "config.yaml"
 	}
 	if strings.HasPrefix(cp, "-") {
-		fmt.Fprintf(os.Stderr, "Invalid -config path %q.\nIf HTTPS is also needed, use: ./kestrel --https -config config.yaml (-config must be followed by a yaml file path).\n", cp)
-		os.Exit(2)
+		usageFail(fmt.Sprintf("invalid -config path %q; -config must be followed by a yaml file path (e.g. ./kestrel --https -config config.yaml)", cp))
 	}
 	localConfig, err := config.EnsureLocalConfig(cp)
 	if err != nil {
-		fmt.Printf("Failed to load config: %v\n", err)
-		return
+		fail(err, clierr.CodeConfig, 1, "Failed to load config")
 	}
 
 	cfg, err := config.Load(cp)
 	if err != nil {
-		fmt.Printf("Failed to load config: %v\n", err)
-		return
+		fail(err, clierr.CodeConfig, 1, "Failed to load config")
 	}
 	if localConfig.Created {
 		termout.PrintConfigCreated()
@@ -314,15 +324,14 @@ func main() {
 
 	// ensure persistent jwt_secret is configured with 0600 file permissions
 	if err := config.EnsureJWTSecret(cp, cfg); err != nil {
-		fmt.Printf("Failed to configure JWT secret: %v\n", err)
-		return
+		fail(err, clierr.CodeConfig, 1, "Failed to configure JWT secret")
 	}
 
 	if isDoctorSubcommand || *doctorFlag {
 		rep := doctor.RunDiagnostics(context.Background(), cfg)
 		doctor.PrintReport(os.Stdout, rep)
 		if rep.HasErrors {
-			os.Exit(1)
+			fail(errors.New("doctor detected one or more errors"), clierr.CodeRuntime, 1, "Doctor")
 		}
 		return
 	}
@@ -338,7 +347,7 @@ func main() {
 		rep := eval.RunEvalSuite(context.Background(), "juice-shop-fixtures")
 		eval.PrintEvalReport(os.Stdout, rep)
 		if rep.Failed > 0 {
-			os.Exit(1)
+			fail(fmt.Errorf("%d eval fixture(s) failed", rep.Failed), clierr.CodeRuntime, 1, "Eval")
 		}
 		return
 	}
@@ -349,8 +358,7 @@ func main() {
 		var err error
 		scopePolicy, err = toolguard.LoadScopeFile(strings.TrimSpace(*scopeFilePath))
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Scope file error: %v\n", err)
-			os.Exit(2)
+			fail(err, clierr.CodeConfig, 2, "Scope file error")
 		}
 	}
 	egressGuard := toolguard.NewEgressGuard(scopePolicy)
@@ -384,8 +392,7 @@ func main() {
 			outFile = *auditCheckpointFlag
 		}
 		if err := runAuditCheckpoint(cfg, outFile); err != nil {
-			fmt.Fprintf(os.Stderr, "FAILURE: %v\n", err)
-			os.Exit(2)
+			fail(err, clierr.CodeExportFailed, 2, "FAILURE")
 		}
 		return
 	}
@@ -396,23 +403,20 @@ func main() {
 			anchorFile = *auditAnchorFlag
 		}
 		if err := runAuditVerify(cfg, anchorFile); err != nil {
-			fmt.Fprintf(os.Stderr, "FAILURE: %v\n", err)
-			os.Exit(2)
+			fail(err, clierr.CodeAuditBroken, 2, "FAILURE")
 		}
 		return
 	}
 
 	if *checkIsolation {
 		if err := configureProcessIsolation(cfg); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			fail(err, clierr.CodeRuntime, 1, "")
 		}
 		checkCtx, cancelCheck := context.WithTimeout(context.Background(), 15*time.Second)
 		backend, checkErr := processguard.Check(checkCtx)
 		cancelCheck()
 		if checkErr != nil {
-			fmt.Fprintln(os.Stderr, checkErr)
-			os.Exit(1)
+			fail(checkErr, clierr.CodeRuntime, 1, "")
 		}
 		fmt.Printf("{\"checked\":true,\"backend\":%q}\n", backend)
 		return
@@ -420,8 +424,7 @@ func main() {
 
 	if *resetAdminPassword {
 		if err := runResetAdminPassword(cfg); err != nil {
-			fmt.Fprintf(os.Stderr, "Failed to reset admin password: %v\n", err)
-			os.Exit(1)
+			fail(err, clierr.CodeRuntime, 1, "Failed to reset admin password")
 		}
 		return
 	}
@@ -439,8 +442,7 @@ func main() {
 			projID = *projectFlag
 		}
 		if err := runExportReport(cfg, projID, outFile); err != nil {
-			fmt.Fprintf(os.Stderr, "Report export error: %v\n", err)
-			os.Exit(1)
+			fail(err, clierr.CodeExportFailed, 1, "Report export error")
 		}
 		return
 	}
@@ -460,16 +462,13 @@ func main() {
 		if err := runExportSarif(cfg, projID, outFile, *sarifFailOn, *sarifSeedFixture, *sarifRequireComplete); err != nil {
 			var qgErr *qualityGateFailedError
 			if errors.As(err, &qgErr) {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(2)
+				fail(err, clierr.CodeQualityGate, 2, "")
 			}
 			var incErr *incompleteAssessmentError
 			if errors.As(err, &incErr) {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(3)
+				fail(err, clierr.CodeIncomplete, 3, "")
 			}
-			fmt.Fprintf(os.Stderr, "SARIF export error: %v\n", err)
-			os.Exit(1)
+			fail(err, clierr.CodeExportFailed, 1, "SARIF export error")
 		}
 		return
 	}
@@ -485,8 +484,7 @@ func main() {
 			outFile = *outFlag
 		}
 		if err := runExportSIEM(cfg, *projectFlag, outFile, format); err != nil {
-			fmt.Fprintf(os.Stderr, "SIEM export error: %v\n", err)
-			os.Exit(1)
+			fail(err, clierr.CodeExportFailed, 1, "SIEM export error")
 		}
 		return
 	}
@@ -508,8 +506,7 @@ func main() {
 			Actor:  "operator",
 		})
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Initialization error: %v\n", err)
-			os.Exit(2)
+			fail(err, clierr.CodeInitFailed, 2, "Initialization error")
 		}
 
 		fmt.Fprintln(os.Stdout, "ENGAGEMENT INITIALIZED SUCCESSFULLY")
@@ -536,8 +533,7 @@ func main() {
 			projID = *projectFlag
 		}
 		if err := runImportScan(cfg, filePath, *importFormatFlag, projID); err != nil {
-			fmt.Fprintf(os.Stderr, "Import error: %v\n", err)
-			os.Exit(2)
+			fail(err, clierr.CodeImportFailed, 2, "Import error")
 		}
 		return
 	}
@@ -550,10 +546,18 @@ func main() {
 		if err := runRetestVuln(cfg, targetVulnID, *retestTarget); err != nil {
 			var retestErr *retestExitError
 			if errors.As(err, &retestErr) {
+				// The retest already printed its detailed verdict; only the
+				// machine-readable mode adds a structured error object.
+				code := clierr.CodeRuntime
+				if retestErr.exitCode == 1 {
+					code = clierr.CodeRetestVulnerable
+				}
+				if *jsonErrors {
+					fail(err, code, retestErr.exitCode, "")
+				}
 				os.Exit(retestErr.exitCode)
 			}
-			fmt.Fprintf(os.Stderr, "Retest error: %v\n", err)
-			os.Exit(2)
+			fail(err, clierr.CodeRuntime, 2, "Retest error")
 		}
 		return
 	}
@@ -575,10 +579,12 @@ func main() {
 		if err := runDiffScans(cfg, base, target, format, outFile); err != nil {
 			var exitErr *diffExitError
 			if errors.As(err, &exitErr) {
+				if *jsonErrors {
+					fail(err, clierr.CodeRuntime, exitErr.code, "")
+				}
 				os.Exit(exitErr.code)
 			}
-			fmt.Fprintf(os.Stderr, "Diff error: %v\n", err)
-			os.Exit(2)
+			fail(err, clierr.CodeRuntime, 2, "Diff error")
 		}
 		return
 	}
@@ -587,16 +593,14 @@ func main() {
 		reason := *findingReasonFlag
 		actor := *findingActorFlag
 		if err := runFindingStatus(cfg, findingArgID, findingArgStatus, actor, reason); err != nil {
-			fmt.Fprintf(os.Stderr, "Finding status error: %v\n", err)
-			os.Exit(2)
+			fail(err, clierr.CodeNotFound, 2, "Finding status error")
 		}
 		return
 	}
 
 	if *reportShare != "" {
 		if err := runReportShare(cfg, *reportShare, *shareTTL, *sharePassphrase, *shareBaseURL); err != nil {
-			fmt.Fprintf(os.Stderr, "Report share error: %v\n", err)
-			os.Exit(1)
+			fail(err, clierr.CodeExportFailed, 1, "Report share error")
 		}
 		return
 	}

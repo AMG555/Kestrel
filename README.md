@@ -398,6 +398,14 @@ DELETE /api/vulnerabilities/:id/suppress
 GET    /api/vulnerabilities/suppressions
 ```
 
+### 12. Machine-Readable Errors (`kestrel -json-errors`)
+Every command failure can be emitted as a single JSON object on stderr with a stable error `code` and the process `exit_code`, so scripts and CI branch on a code instead of parsing prose:
+```bash
+./kestrel export sarif -sarif-fail-on high -json-errors
+# {"error":{"code":"quality_gate_failed","exit_code":2,"message":"..."},"ok":false}
+```
+Codes: `usage`, `config`, `database`, `not_found`, `export_failed`, `import_failed`, `init_failed`, `quality_gate_failed`, `assessment_incomplete`, `audit_chain_broken`, `retest_vulnerable`, `runtime`. Success output is unaffected — JSON errors only change how failures are reported on stderr.
+
 ---
 
 ## Architecture
