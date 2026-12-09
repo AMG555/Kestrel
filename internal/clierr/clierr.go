@@ -41,6 +41,13 @@ const (
 	// CodeRetestVulnerable indicates a retest confirmed the target is still
 	// vulnerable.
 	CodeRetestVulnerable Code = "retest_vulnerable"
+	// CodePreflightFailed indicates the validate-only preflight found a blocker
+	// (bad config, unreachable or forbidden target) so the run must not start.
+	CodePreflightFailed Code = "preflight_failed"
+	// CodeIntegrityFailed indicates a publication's content-addressed integrity
+	// could not be established: a divergent existing publication, or a manifest
+	// whose recorded hashes no longer match the files on disk.
+	CodeIntegrityFailed Code = "integrity_failed"
 	// CodeRuntime is the fallback for anything not otherwise classified.
 	CodeRuntime Code = "runtime"
 )

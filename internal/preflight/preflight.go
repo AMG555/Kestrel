@@ -1,0 +1,335 @@
+// Package preflight implements a cheapest-first, validate-only preflight.
+//
+// Its job is to prove that a run *can* proceed before anything is spent: the
+// configuration parses, the datastore opens, a model credential is present, the
+// expected tools are on PATH, and every declared target is reachable and is not
+// a link-local address or a cloud instance-metadata endpoint. It never contacts
+// a language model and never issues an exploit; a FAIL here means "do not
+// start", which is exactly the correction that prevents an expensive run from
+// discovering a missing key or an out-of-scope target only after the bill.
+package preflight
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/url"
+	"os/exec"
+	"strings"
+	"time"
+
+	"go.uber.org/zap"
+
+	"kestrel/internal/config"
+	"kestrel/internal/database"
+	"kestrel/internal/toolguard"
+)
+
+// Status is the outcome of a single preflight check.
+type Status string
+
+const (
+	// StatusOK means the check passed.
+	StatusOK Status = "ok"
+	// StatusWarn means the check found something to fix but the run may proceed.
+	StatusWarn Status = "warn"
+	// StatusFail means the run must not start.
+	StatusFail Status = "fail"
+)
+
+// Check is one preflight result.
+type Check struct {
+	Name        string `json:"name"`
+	Category    string `json:"category"`
+	Status      Status `json:"status"`
+	Details     string `json:"details,omitempty"`
+	Remediation string `json:"remediation,omitempty"`
+}
+
+// Report aggregates every preflight check.
+type Report struct {
+	Checks      []Check   `json:"checks"`
+	OK          bool      `json:"ok"`
+	HasWarnings bool      `json:"has_warnings"`
+	Targets     int       `json:"targets"`
+	CheckedAt   time.Time `json:"checked_at"`
+}
+
+func (r *Report) add(c Check) {
+	r.Checks = append(r.Checks, c)
+	switch c.Status {
+	case StatusFail:
+		r.OK = false
+	case StatusWarn:
+		r.HasWarnings = true
+	}
+}
+
+// Options configures a preflight run. Every field is optional; an omitted field
+// simply skips its check rather than inventing a result.
+type Options struct {
+	// Config, when set, drives the config, credential and scope checks.
+	Config *config.Config
+	// DBPath overrides Config.Database.Path for the datastore check.
+	DBPath string
+	// Targets are the declared engagement targets to validate and reach.
+	Targets []string
+	// Scope, when set, is evaluated in addition to the mandatory link-local /
+	// metadata block; targets outside it FAIL.
+	Scope *toolguard.ScopeFilePolicy
+	// RequiredPrograms are executables expected on PATH (missing => warn).
+	RequiredPrograms []string
+	// AllowLinkLocal permits link-local targets (e.g. a local lab). Cloud
+	// metadata endpoints stay blocked regardless.
+	AllowLinkLocal bool
+	// Timeout bounds each reachability probe. Defaults to 5s.
+	Timeout time.Duration
+}
+
+// KnownPrograms is a conservative default toolchain expectation. Absence is a
+// warning, never a failure: Kestrel's own tooling is sufficient for many runs.
+var KnownPrograms = []string{"nmap", "nuclei"}
+
+// Run executes the preflight and returns a report. It never returns nil.
+func Run(ctx context.Context, opts Options) *Report {
+	rep := &Report{OK: true, CheckedAt: time.Now().UTC()}
+	if opts.Timeout <= 0 {
+		opts.Timeout = 5 * time.Second
+	}
+
+	rep.add(checkConfig(opts.Config))
+	rep.add(checkCredential(opts.Config))
+
+	if opts.Config != nil {
+		rep.add(checkDatabase(opts))
+	} else {
+		rep.add(Check{
+			Name: "Datastore", Category: "data", Status: StatusWarn,
+			Details:     "no configuration loaded; datastore not checked",
+			Remediation: "Run with -config pointing at a valid config.yaml",
+		})
+	}
+
+	programs := opts.RequiredPrograms
+	if programs == nil {
+		programs = KnownPrograms
+	}
+	rep.add(checkToolchain(programs))
+
+	for _, target := range opts.Targets {
+		target = strings.TrimSpace(target)
+		if target == "" {
+			continue
+		}
+		rep.Targets++
+		rep.add(checkTarget(ctx, target, opts))
+	}
+
+	return rep
+}
+
+func checkConfig(cfg *config.Config) Check {
+	if cfg == nil {
+		return Check{
+			Name: "Configuration", Category: "config", Status: StatusFail,
+			Details:     "no configuration was loaded",
+			Remediation: "Pass -config <path> or create config.yaml (see config.example.yaml)",
+		}
+	}
+	return Check{
+		Name: "Configuration", Category: "config", Status: StatusOK,
+		Details: "configuration loaded and parsed",
+	}
+}
+
+// checkCredential verifies a model credential is configured without calling the
+// provider. A missing credential is a warning because some targets can be
+// assessed by the deterministic tool path alone.
+func checkCredential(cfg *config.Config) Check {
+	if cfg == nil {
+		return Check{Name: "Model Credential", Category: "llm", Status: StatusWarn, Details: "configuration not loaded; credential not checked"}
+	}
+
+	var configured []string
+	for name, ch := range cfg.AI.Channels {
+		if strings.TrimSpace(ch.APIKey) != "" || strings.TrimSpace(ch.BaseURL) != "" {
+			configured = append(configured, name)
+		}
+	}
+	if strings.TrimSpace(cfg.OpenAI.APIKey) != "" || strings.TrimSpace(cfg.OpenAI.BaseURL) != "" {
+		configured = append(configured, "openai (top-level)")
+	}
+
+	if len(configured) == 0 {
+		return Check{
+			Name: "Model Credential", Category: "llm", Status: StatusWarn,
+			Details:     "no model channel has an api_key or base_url configured",
+			Remediation: "Set ai.channels.<name>.api_key (or openai.api_key); required for LLM-driven modes",
+		}
+	}
+	return Check{
+		Name: "Model Credential", Category: "llm", Status: StatusOK,
+		Details: fmt.Sprintf("%d channel(s) configured: %s", len(configured), strings.Join(configured, ", ")),
+	}
+}
+
+func checkDatabase(opts Options) Check {
+	dbPath := strings.TrimSpace(opts.DBPath)
+	if dbPath == "" && opts.Config != nil {
+		dbPath = strings.TrimSpace(opts.Config.Database.Path)
+	}
+	if dbPath == "" {
+		dbPath = "data/conversations.db"
+	}
+
+	db, err := database.NewDB(dbPath, zap.NewNop())
+	if err != nil {
+		return Check{
+			Name: "Datastore", Category: "data", Status: StatusFail,
+			Details:     fmt.Sprintf("cannot open %s: %v", dbPath, err),
+			Remediation: "Ensure the path is writable and not locked by another process",
+		}
+	}
+	defer db.Close()
+	return Check{Name: "Datastore", Category: "data", Status: StatusOK, Details: fmt.Sprintf("opened %s", dbPath)}
+}
+
+func checkToolchain(programs []string) Check {
+	var missing []string
+	for _, p := range programs {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		if _, err := exec.LookPath(p); err != nil {
+			missing = append(missing, p)
+		}
+	}
+	if len(missing) == 0 {
+		return Check{Name: "Toolchain", Category: "tools", Status: StatusOK, Details: fmt.Sprintf("found on PATH: %s", strings.Join(programs, ", "))}
+	}
+	return Check{
+		Name: "Toolchain", Category: "tools", Status: StatusWarn,
+		Details:     fmt.Sprintf("not on PATH: %s", strings.Join(missing, ", ")),
+		Remediation: "Install the missing external tools or ignore if the run does not need them",
+	}
+}
+
+// checkTarget validates scope and reachability for one target. Order is
+// deliberate: scope and the mandatory metadata block run *before* any network
+// I/O so a forbidden destination is never even dialled.
+func checkTarget(ctx context.Context, target string, opts Options) Check {
+	host := toolguard.ExtractHost(target)
+	if host == "" {
+		return Check{Name: "Target " + target, Category: "target", Status: StatusFail, Details: "could not parse a host from the target", Remediation: "Use a URL, host:port, or bare hostname"}
+	}
+
+	if toolguard.IsCloudMetadataEndpoint(host) {
+		return Check{
+			Name: "Target " + target, Category: "target", Status: StatusFail,
+			Details:     fmt.Sprintf("%s is a cloud instance-metadata (IMDS) endpoint", host),
+			Remediation: "Metadata endpoints are never in scope; remove this target",
+		}
+	}
+
+	if ip := net.ParseIP(host); ip != nil && isLinkLocal(ip) && !opts.AllowLinkLocal {
+		return Check{
+			Name: "Target " + target, Category: "target", Status: StatusFail,
+			Details:     fmt.Sprintf("%s is link-local", ip),
+			Remediation: "Pass -preflight-allow-link-local only for an intentional local lab",
+		}
+	}
+
+	if opts.Scope != nil {
+		allowed, reason := opts.Scope.EvaluateDestination(ctx, host, nil)
+		if !allowed {
+			return Check{
+				Name: "Target " + target, Category: "target", Status: StatusFail,
+				Details:     reason,
+				Remediation: "Add the target to in_scope or correct the scope file",
+			}
+		}
+	} else if res := toolguard.ValidateTargetScope(target, toolguard.ProjectScope{}); !res.Allowed {
+		return Check{Name: "Target " + target, Category: "target", Status: StatusFail, Details: res.Reason, Remediation: "Remove the forbidden target"}
+	}
+
+	// Resolve first so every address is checked against the link-local / IMDS
+	// block before we connect (defends against DNS rebinding to metadata).
+	addrs, err := resolveHost(ctx, host)
+	if err != nil {
+		return Check{
+			Name: "Target " + target, Category: "target", Status: StatusFail,
+			Details:     fmt.Sprintf("cannot resolve %s: %v", host, err),
+			Remediation: "Confirm DNS/VPN reachability for the target",
+		}
+	}
+	for _, ip := range addrs {
+		if toolguard.IsCloudMetadataEndpoint(ip.String()) {
+			return Check{Name: "Target " + target, Category: "target", Status: StatusFail, Details: fmt.Sprintf("%s resolves to a metadata endpoint (%s)", host, ip), Remediation: "Metadata endpoints are never in scope"}
+		}
+		if isLinkLocal(ip) && !opts.AllowLinkLocal {
+			return Check{Name: "Target " + target, Category: "target", Status: StatusFail, Details: fmt.Sprintf("%s resolves to link-local %s", host, ip), Remediation: "Pass -preflight-allow-link-local only for an intentional local lab"}
+		}
+	}
+
+	addr := net.JoinHostPort(host, defaultPort(target))
+	dialer := net.Dialer{Timeout: opts.Timeout}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return Check{
+			Name: "Target " + target, Category: "target", Status: StatusFail,
+			Details:     fmt.Sprintf("tcp %s unreachable: %v", addr, err),
+			Remediation: "Confirm the service is up and the network path is open before starting a run",
+		}
+	}
+	_ = conn.Close()
+	return Check{Name: "Target " + target, Category: "target", Status: StatusOK, Details: fmt.Sprintf("tcp %s reachable", addr)}
+}
+
+// resolveHost resolves a host to its IPs, passing IP literals straight through.
+func resolveHost(ctx context.Context, host string) ([]net.IP, error) {
+	if ip := net.ParseIP(host); ip != nil {
+		return []net.IP{ip}, nil
+	}
+	return net.DefaultResolver.LookupIP(ctx, "ip", host)
+}
+
+// isLinkLocal reports whether an IP is in a link-local range (IPv4 169.254/16,
+// IPv6 fe80::/10) — the address range that hosts metadata services and other
+// host-only endpoints unreachable from the intended scope.
+func isLinkLocal(ip net.IP) bool {
+	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast()
+}
+
+// defaultPort picks a sensible probe port from the target's scheme.
+func defaultPort(target string) string {
+	target = strings.TrimSpace(target)
+	if u, err := url.Parse(target); err == nil && u.Scheme != "" && strings.Contains(target, "://") {
+		if u.Port() != "" {
+			return u.Port()
+		}
+		if strings.EqualFold(u.Scheme, "https") {
+			return "443"
+		}
+		return "80"
+	}
+	// Bare host:port (no scheme) — split on the last colon.
+	if i := strings.LastIndex(target, ":"); i >= 0 && !strings.Contains(target, "]") {
+		port := target[i+1:]
+		if port != "" && isNumeric(port) {
+			return port
+		}
+	}
+	if strings.HasPrefix(strings.ToLower(target), "https://") {
+		return "443"
+	}
+	return "80"
+}
+
+func isNumeric(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return len(s) > 0
+}

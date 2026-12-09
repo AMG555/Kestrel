@@ -3,11 +3,12 @@ import { api } from '../api.js'
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info']
 const STATUSES = ['open', 'confirmed', 'in_progress', 'fixed', 'resolved', 'accepted_risk', 'false_positive', 'ignored', 'out_of_scope', 'blocked_by_constraints']
+const CONFIDENCES = ['low', 'medium', 'high']
 
 export default function VulnsPage() {
   const [vulns, setVulns] = useState([])
   const [total, setTotal] = useState(0)
-  const [filters, setFilters] = useState({ severity: '', status: '' })
+  const [filters, setFilters] = useState({ severity: '', status: '', confidence: '' })
   const [error, setError] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ title: '', severity: 'medium', description: '', target: '', recommendation: '' })
@@ -21,7 +22,7 @@ export default function VulnsPage() {
       .catch(err => setError(err.message))
   }
 
-  useEffect(load, [filters.severity, filters.status])
+  useEffect(load, [filters.severity, filters.status, filters.confidence])
 
   const retest = async (id, title) => {
     setRetestingId(id)
@@ -73,11 +74,12 @@ export default function VulnsPage() {
       setError('No vulnerabilities to export')
       return
     }
-    const headers = ['ID', 'Title', 'Severity', 'Status', 'Target', 'Description', 'Recommendation', 'Created At']
+    const headers = ['ID', 'Title', 'Severity', 'Confidence', 'Status', 'Target', 'Description', 'Recommendation', 'Created At']
     const rows = vulns.map(v => [
       `"${v.id || ''}"`,
       `"${(v.title || '').replace(/"/g, '""')}"`,
       `"${v.severity || ''}"`,
+      `"${v.confidence || ''}"`,
       `"${v.status || ''}"`,
       `"${(v.target || '').replace(/"/g, '""')}"`,
       `"${(v.description || '').replace(/"/g, '""')}"`,
@@ -241,17 +243,22 @@ export default function VulnsPage() {
             <option value="">All statuses</option>
             {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
+          <select style={{ width: 140 }} value={filters.confidence} onChange={e => setFilters(f => ({ ...f, confidence: e.target.value }))}>
+            <option value="">All confidence</option>
+            {CONFIDENCES.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
         </div>
         <table>
           <thead>
-            <tr><th>Title</th><th>Severity</th><th>Status</th><th>Target</th><th>Created</th><th style={{ width: 220 }}>Actions</th></tr>
+            <tr><th>Title</th><th>Severity</th><th>Confidence</th><th>Status</th><th>Target</th><th>Created</th><th style={{ width: 220 }}>Actions</th></tr>
           </thead>
           <tbody>
-            {(vulns || []).length === 0 && <tr><td colSpan={6} style={{ color: 'var(--muted)', textAlign: 'center', padding: 24 }}>No vulnerabilities found.</td></tr>}
+            {(vulns || []).length === 0 && <tr><td colSpan={7} style={{ color: 'var(--muted)', textAlign: 'center', padding: 24 }}>No vulnerabilities found.</td></tr>}
             {(vulns || []).map(v => (
               <tr key={v.id}>
                 <td>{v.title}</td>
                 <td><span className={`badge badge-${v.severity}`}>{v.severity}</span></td>
+                <td>{v.confidence ? <span title="analysis-only confidence" style={{ fontSize: 12 }}>{v.confidence}</span> : <span style={{ color: 'var(--muted)' }}>—</span>}</td>
                 <td>
                   <select
                     value={v.status}

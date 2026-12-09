@@ -28,7 +28,7 @@ func Findings(vulns []*database.Vulnerability) []siem.Finding {
 			CVE:         v.CVE,
 			CWE:         strings.TrimSpace(firstNonEmpty(v.CWE, v.Type)),
 			Target:      v.Target,
-			Confidence:  v.Status,
+			Confidence:  strings.TrimSpace(firstNonEmpty(v.Confidence, v.Status)),
 			Discovered:  v.CreatedAt,
 		})
 	}

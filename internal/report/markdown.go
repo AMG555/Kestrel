@@ -110,6 +110,9 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 			if v.Status != "" {
 				sb.WriteString(fmt.Sprintf("- **Status:** `%s`\n", v.Status))
 			}
+			if v.Confidence != "" {
+				sb.WriteString(fmt.Sprintf("- **Confidence:** `%s` (analysis-only)\n", strings.ToUpper(v.Confidence)))
+			}
 			if v.Type != "" {
 				sb.WriteString(fmt.Sprintf("- **Type / Taxonomy:** `%s`\n", v.Type))
 			}

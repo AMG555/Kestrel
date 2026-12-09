@@ -310,6 +310,11 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 							"description": "status",
 							"enum":        []string{"open", "confirmed", "fixed", "false_positive", "ignored", "out_of_scope", "blocked_by_constraints"},
 						},
+						"confidence": map[string]interface{}{
+							"type":        "string",
+							"description": "analysis-only confidence that the finding is a true positive; empty means unspecified",
+							"enum":        []string{"low", "medium", "high", ""},
+						},
 						"target": map[string]interface{}{
 							"type":        "string",
 							"description": "Affected target",
@@ -588,6 +593,11 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 							"description": "status",
 							"enum":        []string{"open", "closed", "fixed"},
 						},
+						"confidence": map[string]interface{}{
+							"type":        "string",
+							"description": "analysis-only confidence that the finding is a true positive; empty means unspecified",
+							"enum":        []string{"low", "medium", "high", ""},
+						},
 						"type": map[string]interface{}{
 							"type":        "string",
 							"description": "vulnerability type",
@@ -630,6 +640,11 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 							"type":        "string",
 							"description": "status",
 							"enum":        []string{"open", "confirmed", "fixed", "false_positive", "ignored", "out_of_scope", "blocked_by_constraints"},
+						},
+						"confidence": map[string]interface{}{
+							"type":        "string",
+							"description": "analysis-only confidence that the finding is a true positive; empty means unspecified",
+							"enum":        []string{"low", "medium", "high", ""},
 						},
 						"type": map[string]interface{}{
 							"type":        "string",

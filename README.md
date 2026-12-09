@@ -404,7 +404,7 @@ Every command failure can be emitted as a single JSON object on stderr with a st
 ./kestrel export sarif -sarif-fail-on high -json-errors
 # {"error":{"code":"quality_gate_failed","exit_code":2,"message":"..."},"ok":false}
 ```
-Codes: `usage`, `config`, `database`, `not_found`, `export_failed`, `import_failed`, `init_failed`, `quality_gate_failed`, `assessment_incomplete`, `audit_chain_broken`, `retest_vulnerable`, `runtime`. Success output is unaffected — JSON errors only change how failures are reported on stderr.
+Codes: `usage`, `config`, `database`, `not_found`, `export_failed`, `import_failed`, `init_failed`, `quality_gate_failed`, `assessment_incomplete`, `audit_chain_broken`, `retest_vulnerable`, `preflight_failed`, `integrity_failed`, `runtime`. Success output is unaffected — JSON errors only change how failures are reported on stderr.
 
 ### 13. Non-LLM Verification Oracle (`kestrel verify`)
 Turns a *possible* finding into a *proven* one using signals that live entirely outside any model — differential response, timing, and out-of-band callbacks — run as a cost-ordered ladder. Verdicts are asymmetric: only an observed positive signal yields `verified`; the absence of a signal is always `inconclusive`, never `refuted`.
@@ -426,6 +426,32 @@ GET /badge/<project_id>?metric=verified    # SVG coverage badge
 A recipe names the injection point and payloads (`url` with a `{PAYLOAD}` placeholder, `exploit_payload`, `benign_payload`, `success_signature`, `delay_payload`, `oob_payload`, `oob_token`); without one, Kestrel derives a conservative differential-reflection plan from the finding's URL and never invents exploit-specific payloads.
 
 With `-sarif-verified-only`, CI gating follows a **"no exploit, no report"** policy: only findings the oracle actually proved can fail the build, and every unproven result is kept in the log but labelled `analysisOnly` — so an unverified guess neither fails nor silently passes a pipeline.
+
+### 14. Validate-Only Preflight (`kestrel preflight`)
+Proves a run *can* proceed **before anything is spent** — no model calls, no probes beyond a TCP reachability check. It verifies the config parses, the datastore opens, a model credential is present, the expected tools are on `PATH`, and every declared target is both in scope and reachable:
+```bash
+# Check readiness and probe declared targets
+./kestrel preflight --preflight-target "https://staging.example.com,api.example.com:8443"
+
+# Fail targets outside a scope file; emit the report as JSON for CI
+./kestrel preflight --preflight-target "https://staging.example.com" \
+  --preflight-scope-file scope.yaml --preflight-json
+```
+Targets that are link-local, or that resolve to a cloud instance-metadata (IMDS) endpoint, are rejected **before any dial**, so a misconfigured target can never be probed by accident. A blocking check exits `4` (`-json-errors` code `preflight_failed`).
+
+### 15. Content-Addressed Evidence Bundles (`kestrel export bundle`)
+Publishes a complete deliverable set — Markdown report, SARIF, CEF, coverage and assessment JSON — with a `PUBLICATION.json` manifest that records each artifact's SHA-256, size, and a whole-set digest:
+```bash
+# Publish (idempotent: a byte-identical re-drive is adopted, not rewritten)
+./kestrel export bundle ./deliverables --project="proj-acme-q4" --bundle-scrub
+
+# Re-hash an existing bundle against its manifest (fails on tampering)
+./kestrel export bundle ./deliverables --bundle-verify
+```
+A divergent existing bundle **conflict-fails** (exit `3`, code `integrity_failed`) rather than silently clobbering a good publication; pass `--bundle-force` to overwrite deliberately. `--bundle-scrub` strips producer identity (home directory, hostname, working directory) from every artifact — including URL-encoded and JSON-escaped forms — and hard-fails if any form survives. Bundles are never written through a symlink destination, and absolute or `..`-traversing artifact paths are rejected.
+
+### 16. Analysis-Only Confidence
+Findings carry a closed `low` / `medium` / `high` **confidence** (empty = unspecified) — the agent's self-assessment that a result is a true positive — kept deliberately distinct from the lifecycle `status`. It is settable via the API (`?confidence=` filter, the `confidence` field on create/update) and the `record_vulnerability` tool, and appears in the Markdown report, SARIF result properties, CEF (`cs1`) and STIX (`confidence`), and the findings UI/CSV. Unknown values are normalized to empty rather than stored as free text.
 
 ---
 
@@ -454,7 +480,9 @@ Kestrel/
 │   ├── monitor/            Run monitor, telemetry, task progress tracking
 │   ├── multiagent/         Plan-Execute / Supervisor orchestration via Eino ADK
 │   ├── openai/             OpenAI-compatible streaming client
+│   ├── preflight/          Validate-only readiness checks (config, datastore, credential, target reachability)
 │   ├── project/            Project-scoped context injection
+│   ├── publication/        Content-addressed, idempotent evidence-bundle publishing
 │   ├── report/             Markdown / SARIF 2.1.0 report and deliverable generator
 │   ├── robot/              Alert bot integrations (WeChat, WeCom, DingTalk, Lark, Telegram, Slack)
 │   ├── runstate/           Assessment-completeness contract + coverage ledger

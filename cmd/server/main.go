@@ -18,7 +18,9 @@ import (
 	"kestrel/internal/importer"
 	"kestrel/internal/initcmd"
 	"kestrel/internal/logger"
+	"kestrel/internal/preflight"
 	"kestrel/internal/processguard"
+	"kestrel/internal/publication"
 	"kestrel/internal/report"
 	"kestrel/internal/security"
 	"kestrel/internal/siemexport"
@@ -40,6 +42,7 @@ func main() {
 	isDoctorSubcommand := false
 	isDemoSubcommand := false
 	isEvalSubcommand := false
+	isPreflightSubcommand := false
 	isAuditCheckpointSubcommand := false
 	isAuditVerifySubcommand := false
 	isReplaySubcommand := false
@@ -49,6 +52,7 @@ func main() {
 	isExportSarifSubcommand := false
 	isExportCEFSubcommand := false
 	isExportSTIXSubcommand := false
+	isExportBundleSubcommand := false
 	isDiffSubcommand := false
 	isFindingStatusSubcommand := false
 	isVerifySubcommand := false
@@ -73,6 +77,7 @@ func main() {
 	var exportSarifArgOut string
 	var exportCEFArgOut string
 	var exportSTIXArgOut string
+	var exportBundleArgOut string
 	var diffArgBase string
 	var diffArgTarget string
 	var findingArgID string
@@ -81,6 +86,9 @@ func main() {
 		switch os.Args[1] {
 		case "doctor":
 			isDoctorSubcommand = true
+			os.Args = append(os.Args[:1], os.Args[2:]...)
+		case "preflight":
+			isPreflightSubcommand = true
 			os.Args = append(os.Args[:1], os.Args[2:]...)
 		case "demo":
 			isDemoSubcommand = true
@@ -148,8 +156,16 @@ func main() {
 					} else {
 						os.Args = append(os.Args[:1], os.Args[3:]...)
 					}
+				case "bundle":
+					isExportBundleSubcommand = true
+					if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
+						exportBundleArgOut = os.Args[3]
+						os.Args = append(os.Args[:1], os.Args[4:]...)
+					} else {
+						os.Args = append(os.Args[:1], os.Args[3:]...)
+					}
 				default:
-					usageFail(fmt.Sprintf("unknown export subcommand %q (supported: report, sarif, cef, stix)", os.Args[2]))
+					usageFail(fmt.Sprintf("unknown export subcommand %q (supported: report, sarif, cef, stix, bundle)", os.Args[2]))
 				}
 			} else {
 				usageFail("export requires a subcommand: report, sarif, cef, or stix (e.g. kestrel export report [out.md])")
@@ -246,6 +262,10 @@ func main() {
 	var reportOut = flag.String("report-out", "", "Output destination file path for Markdown report export (defaults to stdout)")
 	var projectFlag = flag.String("project", "", "Optional project ID filter for export/import operations")
 	var outFlag = flag.String("out", "", "Optional destination output file path for export operations")
+	var bundleProject = flag.String("bundle-project", "", "Project ID filter for the evidence bundle (falls back to -project)")
+	var bundleScrub = flag.Bool("bundle-scrub", false, "Scrub producer identity (home dir, hostname, working dir) from bundle artifacts before publishing")
+	var bundleForce = flag.Bool("bundle-force", false, "Overwrite a divergent existing bundle publication instead of conflict-failing")
+	var bundleVerify = flag.Bool("bundle-verify", false, "Verify an existing bundle's manifest and file hashes instead of publishing")
 	var retestVuln = flag.String("retest-vuln", "", "Vulnerability ID to automatically retest using PoC verification (exit 0=resolved/fixed, 1=vulnerable, 2=error)")
 	var retestTarget = flag.String("retest-target", "", "Optional target URL override for -retest-vuln")
 	var reportShare = flag.String("report-share", "", "Generate a signed read-only share permalink for project ID and exit")
@@ -253,6 +273,12 @@ func main() {
 	var sharePassphrase = flag.String("share-passphrase", "", "Optional passphrase protection for the generated share permalink")
 	var shareBaseURL = flag.String("share-base-url", "", "Base URL for share links and badges (default: http(s)://<host>:<port>)")
 	var doctorFlag = flag.Bool("doctor", false, "Run diagnostic health checks on runtime, storage, isolation, and tools")
+	var preflightFlag = flag.Bool("preflight", false, "Run validate-only preflight checks (config, datastore, credential, toolchain, target reachability) and exit")
+	var preflightTargets = flag.String("preflight-target", "", "Comma-separated target(s) to validate and probe for reachability")
+	var preflightScopeFile = flag.String("preflight-scope-file", "", "Optional scope file; targets outside it fail preflight")
+	var preflightAllowLinkLocal = flag.Bool("preflight-allow-link-local", false, "Allow link-local targets outside the IPv4 metadata subnet (IPv4 169.254/16 and cloud metadata stay blocked)")
+	var preflightTimeout = flag.Duration("preflight-timeout", 5*time.Second, "Per-target reachability timeout")
+	var preflightJSON = flag.Bool("preflight-json", false, "Emit the preflight report as JSON instead of text")
 	var demoFlag = flag.Bool("demo", false, "Run in one-command demo mode seeded with OWASP Juice Shop project, admin login, and findings")
 	var evalFlag = flag.Bool("eval", false, "Run the fixture self-test (simulated; no target, no network) and exit")
 	var scopeFilePath = flag.String("scope-file", "", "Path to engagement scope.yaml file to enforce network-layer egress filtering")
@@ -291,6 +317,8 @@ func main() {
 		switch strings.ToLower(strings.TrimSpace(arg)) {
 		case "doctor":
 			isDoctorSubcommand = true
+		case "preflight":
+			isPreflightSubcommand = true
 		case "demo":
 			isDemoSubcommand = true
 		case "eval":
@@ -340,6 +368,13 @@ func main() {
 	// ensure persistent jwt_secret is configured with 0600 file permissions
 	if err := config.EnsureJWTSecret(cp, cfg); err != nil {
 		fail(err, clierr.CodeConfig, 1, "Failed to configure JWT secret")
+	}
+
+	if isPreflightSubcommand || *preflightFlag {
+		if err := runPreflight(context.Background(), cfg, *preflightTargets, *preflightScopeFile, *preflightAllowLinkLocal, *preflightTimeout, *preflightJSON); err != nil {
+			fail(err, clierr.CodePreflightFailed, 4, "Preflight failed")
+		}
+		return
 	}
 
 	if isDoctorSubcommand || *doctorFlag {
@@ -500,6 +535,34 @@ func main() {
 		}
 		if err := runExportSIEM(cfg, *projectFlag, outFile, format); err != nil {
 			fail(err, clierr.CodeExportFailed, 1, "SIEM export error")
+		}
+		return
+	}
+
+	if isExportBundleSubcommand {
+		outDir := exportBundleArgOut
+		if outDir == "" {
+			outDir = *outFlag
+		}
+		if strings.TrimSpace(outDir) == "" {
+			fail(errors.New("export bundle requires an output directory (kestrel export bundle <dir>)"), clierr.CodeUsage, 2, "Bundle export error")
+		}
+		if *bundleVerify {
+			if err := runVerifyBundle(outDir); err != nil {
+				fail(err, clierr.CodeIntegrityFailed, 3, "Bundle verify error")
+			}
+			return
+		}
+		projID := *bundleProject
+		if projID == "" {
+			projID = *projectFlag
+		}
+		if err := runExportBundle(cfg, projID, outDir, *bundleScrub, *bundleForce); err != nil {
+			var conflict *publication.ConflictError
+			if errors.As(err, &conflict) {
+				fail(err, clierr.CodeIntegrityFailed, 3, "Bundle conflict")
+			}
+			fail(err, clierr.CodeExportFailed, 1, "Bundle export error")
 		}
 		return
 	}
@@ -1348,6 +1411,192 @@ func runExportSIEM(cfg *config.Config, projectID, outFile, format string) error 
 		fmt.Fprintf(os.Stderr, "Exported %d findings to %s: %s\n", len(vulns), strings.ToUpper(format), outFile)
 	} else {
 		fmt.Print(string(out))
+	}
+	return nil
+}
+
+// runExportBundle publishes a content-addressed evidence bundle (Markdown
+// report, SARIF, CEF, coverage and assessment JSON) into a directory, together
+// with a manifest that makes the publication idempotent and tamper-evident.
+func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force bool) error {
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		dbPath = "data/conversations.db"
+	}
+	if dir := filepath.Dir(dbPath); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("failed to create database directory: %w", err)
+		}
+	}
+
+	db, err := database.NewDB(dbPath, zap.NewNop())
+	if err != nil {
+		return fmt.Errorf("failed to open database: %w", err)
+	}
+	defer db.Close()
+
+	var proj *database.Project
+	if strings.TrimSpace(projectID) != "" {
+		proj, err = db.GetProject(strings.TrimSpace(projectID))
+		if err != nil {
+			return fmt.Errorf("project %q not found: %w", projectID, err)
+		}
+	}
+
+	filter := database.VulnerabilityListFilter{ProjectID: strings.TrimSpace(projectID)}
+	access := database.RBACListAccess{Scope: database.RBACScopeAll}
+
+	total, err := db.CountVulnerabilitiesForAccess(filter, access)
+	if err != nil {
+		return fmt.Errorf("failed to count vulnerabilities: %w", err)
+	}
+	vulns := make([]*database.Vulnerability, 0)
+	if total > 0 {
+		vulns, err = db.ListVulnerabilitiesForAccess(total, 0, filter, access)
+		if err != nil {
+			return fmt.Errorf("failed to list vulnerabilities: %w", err)
+		}
+	}
+
+	execs, _ := db.GetToolExecutionsForProject(strings.TrimSpace(projectID), 0)
+	decisions, _ := db.ListDecisions(database.DecisionLogFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
+	verdicts, _ := db.VerificationMap(strings.TrimSpace(projectID))
+	suppressions, _ := db.SuppressionMap(strings.TrimSpace(projectID))
+
+	assessment := report.BuildAssessment(execs)
+	coverage := report.BuildCoverage(execs)
+
+	markdown := report.RenderMarkdownReport(report.MarkdownReportOptions{
+		Project:        proj,
+		Vulns:          vulns,
+		ToolExecutions: execs,
+		GeneratedAt:    time.Now().UTC(),
+		Assessment:     assessment,
+		Coverage:       coverage,
+		Decisions:      decisions,
+		Verdicts:       verdicts,
+	})
+
+	sarifBytes, err := report.ToJSONReport(vulns, report.RunOptions{
+		Assessment:   assessment,
+		Coverage:     coverage,
+		CommandLine:  "kestrel export bundle",
+		StartTime:    time.Now().UTC(),
+		Suppressions: suppressions,
+		Verdicts:     verdicts,
+	}, true)
+	if err != nil {
+		return fmt.Errorf("failed to generate SARIF: %w", err)
+	}
+
+	cef, err := siemexport.RenderCEF(vulns)
+	if err != nil {
+		return fmt.Errorf("failed to render CEF: %w", err)
+	}
+
+	coverageJSON, _ := json.MarshalIndent(coverage.Map(), "", "  ")
+	assessmentJSON, _ := json.MarshalIndent(assessment.Map(), "", "  ")
+
+	artifacts := map[string][]byte{
+		"report.md":       []byte(markdown),
+		"findings.sarif":  sarifBytes,
+		"findings.cef":    cef,
+		"coverage.json":   append(coverageJSON, '\n'),
+		"assessment.json": append(assessmentJSON, '\n'),
+	}
+
+	if scrub {
+		needles := producerIdentityNeedles()
+		for name, data := range artifacts {
+			scrubbed, serr := publication.ScrubProducerIdentity(data, needles)
+			if serr != nil {
+				return fmt.Errorf("failed to scrub %s: %w", name, serr)
+			}
+			artifacts[name] = scrubbed
+		}
+	}
+
+	root := ""
+	if proj != nil {
+		root = proj.Name
+	}
+	manifest, adopted, err := publication.Publish(outDir, artifacts, publication.Options{Force: force, Root: root})
+	if err != nil {
+		return err
+	}
+
+	verb := "Published"
+	if adopted {
+		verb = "Adopted (byte-identical)"
+	}
+	fmt.Fprintf(os.Stdout, "%s evidence bundle: %s (%d artifacts)\n", verb, outDir, len(manifest.Entries))
+	fmt.Fprintf(os.Stdout, "  digest: %s\n", manifest.Digest)
+	return nil
+}
+
+// runVerifyBundle re-hashes an existing bundle against its manifest.
+func runVerifyBundle(dir string) error {
+	manifest, err := publication.Verify(dir)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "Bundle verified: %s (%d artifacts)\n", dir, len(manifest.Entries))
+	fmt.Fprintf(os.Stdout, "  digest: %s\n", manifest.Digest)
+	return nil
+}
+
+// producerIdentityNeedles returns host-local strings that should not travel in a
+// shared bundle: the producer's home directory, hostname and working directory.
+func producerIdentityNeedles() []string {
+	var needles []string
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		needles = append(needles, home)
+	}
+	if host, err := os.Hostname(); err == nil && strings.TrimSpace(host) != "" {
+		needles = append(needles, host)
+	}
+	if wd, err := os.Getwd(); err == nil && strings.TrimSpace(wd) != "" {
+		needles = append(needles, wd)
+	}
+	return needles
+}
+
+// runPreflight executes the validate-only preflight and returns an error when a
+// blocking check failed. It never contacts a model and never issues a probe
+// beyond a TCP reachability check.
+func runPreflight(ctx context.Context, cfg *config.Config, targetsCSV, scopeFile string, allowLinkLocal bool, timeout time.Duration, jsonOut bool) error {
+	var targets []string
+	for _, t := range strings.Split(targetsCSV, ",") {
+		if s := strings.TrimSpace(t); s != "" {
+			targets = append(targets, s)
+		}
+	}
+
+	var scope *toolguard.ScopeFilePolicy
+	if strings.TrimSpace(scopeFile) != "" {
+		s, err := toolguard.LoadScopeFile(scopeFile)
+		if err != nil {
+			return fmt.Errorf("failed to load scope file: %w", err)
+		}
+		scope = s
+	}
+
+	rep := preflight.Run(ctx, preflight.Options{
+		Config:         cfg,
+		Targets:        targets,
+		Scope:          scope,
+		AllowLinkLocal: allowLinkLocal,
+		Timeout:        timeout,
+	})
+
+	if jsonOut {
+		preflight.PrintJSON(os.Stdout, rep)
+	} else {
+		preflight.PrintReport(os.Stdout, rep)
+	}
+
+	if !rep.OK {
+		return fmt.Errorf("preflight found blocking issues (%s)", rep.Summary())
 	}
 	return nil
 }

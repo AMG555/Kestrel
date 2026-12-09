@@ -394,6 +394,9 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 		if v.ConversationID != "" {
 			resultProps["conversationId"] = v.ConversationID
 		}
+		if v.Confidence != "" {
+			resultProps["confidence"] = v.Confidence
+		}
 		if len(opts.Verdicts) > 0 {
 			if verdict, ok := opts.Verdicts[v.ID]; ok && verdict != "" {
 				resultProps["verification"] = verdict

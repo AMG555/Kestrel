@@ -74,7 +74,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 0.6 | **Per-run coverage ledger with provenance** (`machine_observed` vs `agent_reported`, gaps, caveats) | Proves what was *and wasn't* tested | M | ✅ done (`internal/runstate.Coverage`; wired from tool executions + report + SARIF) |
 | 0.7 | **Evidence-from-committed-state** rule | Strengthens the audit story | M | 🟡 |
 | 0.8 | **Atomic artifact writer** (temp-file + rename) | No half-written deliverables | S | ✅ done (`internal/atomicfile`; wired to SARIF/report/diff/audit-checkpoint/scope writes) |
-| 0.9 | **Publication manifest + lost-ack/conflict-safe writes** | Idempotent, resumable publishing | M/L | ❌ |
+| 0.9 | **Publication manifest + lost-ack/conflict-safe writes** | Idempotent, resumable publishing | M/L | ✅ done (`internal/publication`: content-addressed manifest, idempotent adopt of byte-identical re-drives, conflict-fail on divergent, `Verify` re-hashes, exact-partition + multi-pass producer-identity scrub; wired to `kestrel export bundle`) |
 | 0.10 | **CSV formula-injection guard** (prefix `= + - @ \t \r`) | A target's output must not become a spreadsheet macro on the analyst's machine | S | ✅ done (`internal/csvsafe`; wired into the audit-log CSV export) |
 | 0.11 | **Atomic writer refuses symlink destinations** | Publishing must not be redirected through a planted link | S | ✅ done (`internal/atomicfile` checks `Lstat` before rename) |
 
@@ -91,7 +91,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 1.7 | Model-tier reliability discount on inferential findings | Trust when mixing models | S | ❌ |
 | 1.8 | LLM-assisted **semantic dedupe** | Catches near-dupes | M | 🟡 |
 | 1.9 | **"No exploit, no report" gate** — only a demonstrated finding may fail CI; analysis-only results kept separate and labelled | Stops an unproven guess failing (or passing) a build | M | ✅ done (`-sarif-verified-only` restricts the gate to oracle-`verified` findings and labels the rest `analysisOnly` in SARIF) |
-| 1.10 | **Closed finding-lifecycle vocabulary** — add `out_of_scope` / `blocked_by_constraints` | A finding that was never in scope must not look "open" | S | 🟡 (states + transitions + UI/OpenAPI enum added; an explicit analysis-only `confidence` field is still open) |
+| 1.10 | **Closed finding-lifecycle vocabulary** — add `out_of_scope` / `blocked_by_constraints` | A finding that was never in scope must not look "open" | S | ✅ done (states + transitions + UI/OpenAPI enum; plus an explicit analysis-only `confidence` field `low`/`medium`/`high`, surfaced in DB, agent tool, HTTP API, report Markdown, SARIF, CEF and STIX, and the findings UI/CSV) |
 
 ### Tier 2 — Agent execution, cost & safety
 
@@ -114,6 +114,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 2.15 | Universal **bounded shell timeout** | No command hangs a run | S | 🟡 |
 | 2.16 | **Effort-model tiering** for sub-agents | Cost/quality without prompt changes | M | ❌ |
 | 2.17 | Ephemeral per-run **tool sandbox** (read-only mount, UID remap) | Isolation for live tooling | L | ❌ |
+| 2.18 | **Cheapest-first preflight** (validate-only: config/datastore/credential/toolchain + target reachability, rejecting link-local/cloud-metadata before any spend) | Never discover a missing key or an out-of-scope target after the bill | S–M | ✅ done (`internal/preflight`; `kestrel preflight` / `-preflight`, `-preflight-target`, `-preflight-scope-file`, `-preflight-json`; exit 4 on a blocking check) |
 
 ### Tier 3 — Interfaces, DX & distribution
 
