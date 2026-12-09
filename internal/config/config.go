@@ -49,6 +49,11 @@ type Config struct {
 	MultiAgent  MultiAgentConfig      `yaml:"multi_agent,omitempty" json:"multi_agent,omitempty"`
 	Project     ProjectConfig         `yaml:"project,omitempty" json:"project,omitempty"`
 	Vision      VisionConfig          `yaml:"vision,omitempty" json:"vision,omitempty"`
+	// FindingReliability annotates an inferential finding with a machine-derived
+	// confidence cap based on the model that produced it. It never overwrites the
+	// agent's own confidence; it records both, so a reader can tell a finding
+	// inferred by a cheap model from one a strong model stood behind.
+	FindingReliability FindingReliabilityConfig `yaml:"finding_reliability,omitempty" json:"finding_reliability,omitempty"`
 }
 
 type EnsureLocalConfigResult struct {
@@ -573,6 +578,31 @@ type MultiAgentAPIUpdate struct {
 	StrictLLM                                  *bool     `json:"strict_llm,omitempty"`
 	// pointer distinguishes "JSON field not passed" from "pass empty array to clear"; when omitted, should not overwrite the permanent tool whitelist in YAML.
 	ToolSearchAlwaysVisibleTools *[]string `json:"tool_search_always_visible_tools,omitempty"`
+}
+
+// ModelTierRule classifies a model id into a capability tier by a
+// case-insensitive substring match. The first matching rule wins, so put the
+// more specific patterns first.
+type ModelTierRule struct {
+	Pattern string `yaml:"pattern" json:"pattern"`
+	Tier    string `yaml:"tier" json:"tier"` // frontier | standard | economy
+}
+
+// FindingReliabilityConfig controls the machine-derived reliability annotation
+// for inferential findings. A discount is opt-out, not opt-in: when Enabled is
+// nil it is treated as true, so mixing a cheap sub-agent model into a run is
+// visible in the report by default. Rules replace the built-in heuristic table.
+type FindingReliabilityConfig struct {
+	Enabled *bool           `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	Rules   []ModelTierRule `yaml:"rules,omitempty" json:"rules,omitempty"`
+}
+
+// EnabledEffective returns whether reliability annotation is on (default true).
+func (c FindingReliabilityConfig) EnabledEffective() bool {
+	if c.Enabled == nil {
+		return true
+	}
+	return *c.Enabled
 }
 
 type ServerConfig struct {

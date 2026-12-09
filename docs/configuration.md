@@ -111,6 +111,25 @@ Common Web UI operations:
 
 When debugging, inspect both the child config and the fallback parent.
 
+## Finding reliability
+
+When models are mixed — for example a cheap sub-agent model (see `multi_agent.sub_agents[].model`) — a finding that model inferred should not read the same as one a strong model stood behind. Kestrel records the model id that produced each finding (`source_model`) and, at export time, classifies it into a coarse tier and derives a confidence cap.
+
+```yaml
+finding_reliability:
+  enabled: true # default true; set false to disable
+  # rules:                # optional; replaces the built-in heuristic table
+  #   - pattern: opus
+  #     tier: frontier
+  #   - pattern: mini
+  #     tier: economy
+```
+
+- The annotation is **separate from** the analysis-only `confidence` field: it never overwrites what the agent claimed. SARIF carries `reliability`, `modelTier`, `sourceModel` and (when the cap cut below the claim) `reliabilityDiscounted`; the Markdown report prints a `Reliability` line naming the source model and whether it was discounted.
+- A finding proven by the non-LLM verification oracle is exempt: evidence outranks model tier, so it is never discounted.
+- Only a model matched by a rule is annotated; an unrecognised or unrecorded model is left alone, so no noise is produced.
+- Custom `rules` replace the built-in table and are matched case-insensitively as substrings, first match wins.
+
 ## Recommended Values
 
 | Field | Conservative | Aggressive | Decide by |

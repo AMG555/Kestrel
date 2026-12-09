@@ -517,6 +517,9 @@ Point a coding agent at Kestrel's tools without hand-editing JSON. `kestrel mcp 
 ./kestrel mcp uninstall -client claude-desktop
 ```
 
+### 25. Model-Tier Finding Reliability
+When models are mixed — for example a sub-agent on a cheaper model — a finding that model inferred should not read the same as one a strong model stood behind. Kestrel records the model id that produced each finding, classifies it into a coarse tier (frontier/standard/economy) at export time, and derives a confidence cap. Crucially the cap is a **separate** signal: it never overwrites the agent's own analysis-only `confidence`. SARIF carries `reliability`, `modelTier`, `sourceModel` and (when the cap cut below the claim) `reliabilityDiscounted`; the Markdown report prints a `Reliability` line naming the source model and whether it was discounted. A finding proven by the non-LLM oracle is exempt — evidence outranks model tier — and an unrecognised or unrecorded model is left unannotated. Configure or disable it with `finding_reliability`.
+
 ---
 
 ## Architecture

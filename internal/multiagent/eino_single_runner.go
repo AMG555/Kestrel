@@ -79,7 +79,7 @@ func RunEinoSingleChatModelAgent(
 	toolInvokeNotify := einomcp.NewToolInvokeNotifyHolder()
 	einoExecBegin, einoExecAppendPartial, einoExecRegisterCancel, einoExecUnregisterCancel, einoExecFinish := newEinoExecuteMonitorCallbacks(ctx, ag, recorder)
 	mainDefs := ag.ToolsForRole(roleTools)
-	mainTools, err := einomcp.ToolsFromDefinitions(ag, holder, mainDefs, recorder, nil, toolInvokeNotify, einoSingleAgentName)
+	mainTools, err := einomcp.ToolsFromDefinitions(ag, holder, mainDefs, recorder, nil, toolInvokeNotify, einoSingleAgentName, appCfg.OpenAI.Model)
 	if err != nil {
 		return nil, err
 	}

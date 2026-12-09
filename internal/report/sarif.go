@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"kestrel/internal/database"
+	"kestrel/internal/modeltier"
 	"kestrel/internal/runstate"
 )
 
@@ -291,6 +292,10 @@ type RunOptions struct {
 	// fixed placeholder plus a content digest, so a shared SARIF log cannot be
 	// replayed as a working exploit. The finding is still reported in full.
 	RedactPoC bool
+	// Reliability, when enabled, annotates each inferential finding with a
+	// machine-derived confidence cap based on the model that produced it (see
+	// internal/modeltier). A zero-value policy annotates nothing.
+	Reliability modeltier.Policy
 }
 
 // GenerateSARIF transforms a slice of Kestrel database vulnerabilities into a
@@ -425,6 +430,20 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 		// demonstrated finding instead of treating every result alike.
 		if opts.VerifiedOnly && opts.Verdicts[v.ID] != "verified" {
 			resultProps["analysisOnly"] = true
+		}
+		// Machine-derived reliability: cap an inferential finding's confidence by
+		// the tier of the model that produced it, so a finding a cheap model
+		// inferred is not read the same as one a strong model stood behind. The
+		// agent's own confidence is left untouched; the cap is a separate field.
+		if ann, ok := opts.Reliability.EffectiveConfidence(v.Confidence, opts.Verdicts[v.ID] == "verified", v.SourceModel); ok {
+			resultProps["reliability"] = ann.Label
+			resultProps["modelTier"] = string(ann.Tier)
+			if v.SourceModel != "" {
+				resultProps["sourceModel"] = v.SourceModel
+			}
+			if ann.Discounted {
+				resultProps["reliabilityDiscounted"] = true
+			}
 		}
 
 		loc := ParseTargetLocation(v.Target)

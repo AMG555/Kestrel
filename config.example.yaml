@@ -653,3 +653,20 @@ project:
   fact_index_path_max_runes: 10000
   fact_summary_max_runes: 24000
   default_inject_deprecated: false
+# ============================================
+# Finding reliability (model-tier annotation)
+# ============================================
+# When models are mixed (e.g. a cheap sub-agent model), a finding that model
+# inferred should not read the same as one a strong model stood behind. Kestrel
+# classifies the model that recorded each finding into frontier/standard/economy
+# and derives a confidence cap, surfaced as a separate `reliability` property in
+# SARIF and a Reliability line in the Markdown report. It never overwrites the
+# agent's own confidence. A finding proven by a non-LLM oracle is exempt.
+finding_reliability:
+  enabled: true # set false to disable the annotation entirely
+  # rules: # Optional: replace the built-in heuristic table (first match wins)
+  #   - pattern: opus
+  #     tier: frontier
+  #   - pattern: mini
+  #     tier: economy
+

@@ -29,6 +29,7 @@ import (
 	"kestrel/internal/knowledge"
 	"kestrel/internal/logger"
 	"kestrel/internal/mcp"
+	"kestrel/internal/modeltier"
 	"kestrel/internal/monitor"
 	"kestrel/internal/multiagent"
 	"kestrel/internal/robot"
@@ -472,6 +473,11 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	workflowHandler.SetRuntime(agent, cfg)
 	vulnerabilityHandler.SetAudit(auditSvc)
 	vulnerabilityHandler.SetWebhookConfig(cfg.Security.WebhookURL, cfg.Security.WebhookMinSeverity)
+	// Machine-derived reliability: the same policy annotation is applied wherever
+	// a finding is exported (SARIF, Markdown, public share).
+	reliabilityPolicy := modeltier.FromConfig(cfg.FindingReliability)
+	vulnerabilityHandler.SetReliabilityPolicy(reliabilityPolicy)
+	projectHandler.SetReliabilityPolicy(reliabilityPolicy)
 	webshellHandler := handler.NewWebShellHandler(log.Logger, db)
 	webshellHandler.SetAudit(auditSvc)
 	chatUploadsHandler := handler.NewChatUploadsHandler(log.Logger, db)

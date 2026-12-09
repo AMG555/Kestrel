@@ -67,6 +67,54 @@ func TestC2ConfigDefaultOptIn(t *testing.T) {
 	}
 }
 
+// TestFindingReliabilityConfig covers the model-tier reliability annotation
+// switch: it defaults to enabled (so mixing in a cheap model is visible without
+// configuration) and is honoured when explicitly disabled, plus the YAML shape of
+// the custom rule table round-trips through Load.
+func TestFindingReliabilityConfig(t *testing.T) {
+	var c FindingReliabilityConfig
+	if !c.EnabledEffective() {
+		t.Fatal("finding reliability should default to enabled")
+	}
+	tFalse := false
+	c.Enabled = &tFalse
+	if c.EnabledEffective() {
+		t.Fatal("explicit enabled=false must be honoured")
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	initial := strings.Join([]string{
+		"server:",
+		"  host: 127.0.0.1",
+		"  port: 8080",
+		"finding_reliability:",
+		"  enabled: true",
+		"  rules:",
+		"    - pattern: opus",
+		"      tier: frontier",
+		"    - pattern: mini",
+		"      tier: economy",
+		"",
+	}, "\n")
+	if err := os.WriteFile(path, []byte(initial), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.FindingReliability.EnabledEffective() {
+		t.Fatal("loaded config should have reliability enabled")
+	}
+	if len(cfg.FindingReliability.Rules) != 2 {
+		t.Fatalf("rules = %d, want 2", len(cfg.FindingReliability.Rules))
+	}
+	if cfg.FindingReliability.Rules[0].Pattern != "opus" || cfg.FindingReliability.Rules[0].Tier != "frontier" {
+		t.Fatalf("first rule = %#v", cfg.FindingReliability.Rules[0])
+	}
+}
+
 func TestLoadIgnoresLegacyAuthPasswordField(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

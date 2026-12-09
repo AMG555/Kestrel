@@ -315,6 +315,11 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 							"description": "analysis-only confidence that the finding is a true positive; empty means unspecified",
 							"enum":        []string{"low", "medium", "high", ""},
 						},
+						"source_model": map[string]interface{}{
+							"type":        "string",
+							"description": "id of the model that produced this finding; write-once provenance used to derive a model-tier reliability annotation at export time. Empty when not recorded by a model-driven run.",
+							"readOnly":    true,
+						},
 						"target": map[string]interface{}{
 							"type":        "string",
 							"description": "Affected target",

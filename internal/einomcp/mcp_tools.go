@@ -34,6 +34,7 @@ func ToolsFromDefinitions(
 	toolOutputChunk func(toolName, toolCallID, chunk string),
 	invokeNotify *ToolInvokeNotifyHolder,
 	einoAgentName string,
+	sourceModel string,
 ) ([]tool.BaseTool, error) {
 	out := make([]tool.BaseTool, 0, len(defs))
 	for _, d := range defs {
@@ -53,6 +54,7 @@ func ToolsFromDefinitions(
 			chunk:         toolOutputChunk,
 			invokeNotify:  invokeNotify,
 			einoAgentName: strings.TrimSpace(einoAgentName),
+			sourceModel:   strings.TrimSpace(sourceModel),
 		})
 	}
 	return out, nil
@@ -89,6 +91,7 @@ type mcpBridgeTool struct {
 	chunk         func(toolName, toolCallID, chunk string)
 	invokeNotify  *ToolInvokeNotifyHolder
 	einoAgentName string
+	sourceModel   string
 }
 
 func (m *mcpBridgeTool) Info(ctx context.Context) (*schema.ToolInfo, error) {
@@ -117,6 +120,9 @@ func (m *mcpBridgeTool) InvokableRun(ctx context.Context, argumentsInJSON string
 		}
 		m.invokeNotify.Fire(tid, m.name, m.einoAgentName, success, body, err)
 	}()
+	if m.sourceModel != "" {
+		ctx = agent.WithSourceModel(ctx, m.sourceModel)
+	}
 	return runMCPToolInvocation(ctx, m.agent, m.holder, m.name, argumentsInJSON, m.record, m.chunk)
 }
 

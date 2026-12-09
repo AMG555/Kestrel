@@ -18,6 +18,7 @@ import (
 	"kestrel/internal/importer"
 	"kestrel/internal/initcmd"
 	"kestrel/internal/logger"
+	"kestrel/internal/modeltier"
 	"kestrel/internal/preflight"
 	"kestrel/internal/processguard"
 	"kestrel/internal/publication"
@@ -1277,6 +1278,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string) error {
 		Decisions:      decisions,
 		TestObjects:    testObjects,
 		Verdicts:       verdicts,
+		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
 	})
 
 	if outFile != "" {
@@ -1372,6 +1374,7 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 		Verdicts:     verdicts,
 		VerifiedOnly: verifiedOnly,
 		RedactPoC:    redactPoC,
+		Reliability:  modeltier.FromConfig(cfg.FindingReliability),
 	}, true)
 	if err != nil {
 		return fmt.Errorf("failed to generate SARIF: %w", err)
@@ -1549,6 +1552,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 		TestObjects:    testObjects,
 		Verdicts:       verdicts,
 		RedactPoC:      redactPoC,
+		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
 	})
 
 	sarifBytes, err := report.ToJSONReport(vulns, report.RunOptions{
@@ -1559,6 +1563,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 		Suppressions: suppressions,
 		Verdicts:     verdicts,
 		RedactPoC:    redactPoC,
+		Reliability:  modeltier.FromConfig(cfg.FindingReliability),
 	}, true)
 	if err != nil {
 		return fmt.Errorf("failed to generate SARIF: %w", err)

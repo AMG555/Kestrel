@@ -9,6 +9,7 @@ import (
 
 	"kestrel/internal/attackchain"
 	"kestrel/internal/database"
+	"kestrel/internal/modeltier"
 	"kestrel/internal/project"
 	"kestrel/internal/report"
 	"kestrel/internal/security"
@@ -34,6 +35,7 @@ type ProjectHandler struct {
 	logger        *zap.Logger
 	authManager   *security.AuthManager
 	unlockLimiter *security.RateLimiter
+	reliability   modeltier.Policy
 }
 
 // NewProjectHandler creates a project management handler.
@@ -43,6 +45,12 @@ func NewProjectHandler(db *database.DB, logger *zap.Logger) *ProjectHandler {
 		logger:        logger,
 		unlockLimiter: security.NewRateLimiter(5, 1*time.Minute),
 	}
+}
+
+// SetReliabilityPolicy wires the machine-derived finding reliability annotation
+// used when the public share renders a Markdown report.
+func (h *ProjectHandler) SetReliabilityPolicy(p modeltier.Policy) {
+	h.reliability = p
 }
 
 // SetAuthManager injects AuthManager for share token signing.
@@ -897,6 +905,7 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 			Decisions:      decisions,
 			TestObjects:    testObjects,
 			Verdicts:       verdicts,
+			Reliability:    h.reliability,
 		})
 		c.Data(http.StatusOK, "text/markdown; charset=utf-8", []byte(mdContent))
 		return

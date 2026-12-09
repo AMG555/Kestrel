@@ -8,6 +8,7 @@ import (
 
 	"kestrel/internal/database"
 	"kestrel/internal/mcp"
+	"kestrel/internal/modeltier"
 	"kestrel/internal/runstate"
 )
 
@@ -35,6 +36,11 @@ type MarkdownReportOptions struct {
 	// replaced with a placeholder and a content digest so a shared report cannot
 	// be replayed as an exploit. The finding is still reported in full.
 	RedactPoC bool
+	// Reliability, when enabled, annotates each inferential finding with a
+	// machine-derived confidence cap based on the model that produced it. The
+	// agent's own confidence is left intact. A zero-value policy annotates
+	// nothing.
+	Reliability modeltier.Policy
 }
 
 // RenderMarkdownReport generates a structured, audit-ready Markdown pentest assessment report.
@@ -120,6 +126,17 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 			}
 			if v.Confidence != "" {
 				sb.WriteString(fmt.Sprintf("- **Confidence:** `%s` (analysis-only)\n", strings.ToUpper(v.Confidence)))
+			}
+			if ann, ok := opts.Reliability.EffectiveConfidence(v.Confidence, opts.Verdicts[v.ID] == "verified", v.SourceModel); ok {
+				note := fmt.Sprintf("- **Reliability:** `%s` (model tier: %s", strings.ToUpper(ann.Label), ann.Tier)
+				if v.SourceModel != "" {
+					note += fmt.Sprintf("; source model: %s", v.SourceModel)
+				}
+				note += ")"
+				if ann.Discounted {
+					note += " — lower than the agent's own confidence"
+				}
+				sb.WriteString(note + "\n")
 			}
 			if v.Type != "" {
 				sb.WriteString(fmt.Sprintf("- **Type / Taxonomy:** `%s`\n", v.Type))

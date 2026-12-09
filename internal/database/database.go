@@ -535,6 +535,7 @@ func (db *DB) initTables() error {
 		severity TEXT NOT NULL,
 		status TEXT NOT NULL DEFAULT 'open',
 		confidence TEXT NOT NULL DEFAULT '',
+		source_model TEXT NOT NULL DEFAULT '',
 		vulnerability_type TEXT,
 		target TEXT,
 		preconditions TEXT,
@@ -1733,6 +1734,7 @@ func (db *DB) migrateVulnerabilitiesTable() error {
 		{name: "epss_score", stmt: "ALTER TABLE vulnerabilities ADD COLUMN epss_score REAL"},
 		{name: "known_exploited", stmt: "ALTER TABLE vulnerabilities ADD COLUMN known_exploited INTEGER NOT NULL DEFAULT 0"},
 		{name: "confidence", stmt: "ALTER TABLE vulnerabilities ADD COLUMN confidence TEXT NOT NULL DEFAULT ''"},
+		{name: "source_model", stmt: "ALTER TABLE vulnerabilities ADD COLUMN source_model TEXT NOT NULL DEFAULT ''"},
 	}
 
 	for _, col := range columns {
