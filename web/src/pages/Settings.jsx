@@ -159,9 +159,9 @@ export default function SettingsPage() {
             </table>
           </section>
 
-          {/* Built-in recon tools */}
+          {/* Built-in tools */}
           <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: 20 }}>
-            <h3 style={{ margin: '0 0 16px', fontSize: 15 }}>Built-in Recon Tools</h3>
+            <h3 style={{ margin: '0 0 16px', fontSize: 15 }}>Built-in Tools</h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 8 }}>
               {(info?.tools || []).map(t => (
                 <div key={t} style={{
@@ -169,7 +169,7 @@ export default function SettingsPage() {
                   fontSize: 12, border: '1px solid var(--border)',
                 }}>
                   <div style={{ fontWeight: 600, marginBottom: 2 }}>{t}</div>
-                  <div style={{ fontSize: 10, color: '#22c55e' }}>read-only</div>
+                  <div style={{ fontSize: 10, color: 'var(--muted)' }}>tool</div>
                 </div>
               ))}
             </div>

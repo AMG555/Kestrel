@@ -68,7 +68,7 @@ internal/
   handler/          — HTTP handlers per domain
   knowledge/        — RAG scaffold (ingest, chunk, search)
   logger/           — zap logger setup
-  mcp/              — MCP registry, worker pool, built-in recon tools
+  mcp/              — MCP registry, worker pool, built-in management tools
   middleware/        — auth, audit context, password-change guard
   workflow/         — graph-based workflow engine
 web/
