@@ -5,11 +5,22 @@
 ![Status](https://img.shields.io/badge/status-stable-brightgreen)
 ![Go](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go)
 ![Node](https://img.shields.io/badge/Node-22%2B-339933?logo=node.js)
+![Live Demo](https://img.shields.io/badge/demo-live-success?style=flat&logo=railway)
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue)
 ![SARIF](https://img.shields.io/badge/SARIF-2.1.0-blueviolet)
 ![CI](https://github.com/AMG555/Kestrel/actions/workflows/ci.yml/badge.svg)
 
 > **Kestrel is a self-hosted pentest workbench for small teams. Run your existing tools, capture evidence, prove you stayed in scope, and hand the client a report that survives scrutiny.**
+
+## 🚀 [Try Live Demo](https://kestrel-production-c9009f55.up.railway.app)
+
+Experience Kestrel in action with pre-seeded OWASP Juice Shop findings:
+- **Demo URL:** https://kestrel-production-c9009f55.up.railway.app
+- **Username:** `admin`
+- **Password:** `kestrel-demo-admin`
+
+*Note: Demo resets daily. Free tier may sleep after 15 minutes of inactivity.*
+
 
 </div>
 
