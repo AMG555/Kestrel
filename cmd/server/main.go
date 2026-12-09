@@ -24,6 +24,7 @@ import (
 	"kestrel/internal/siemexport"
 	"kestrel/internal/termout"
 	"kestrel/internal/toolguard"
+	"kestrel/internal/verify"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -50,6 +51,8 @@ func main() {
 	isExportSTIXSubcommand := false
 	isDiffSubcommand := false
 	isFindingStatusSubcommand := false
+	isVerifySubcommand := false
+	var verifyArgVulnID string
 	// Pre-scan for -json-errors so usage errors raised before flag.Parse can be
 	// reported in machine-readable form too.
 	jsonErrorsEarly := false
@@ -192,6 +195,14 @@ func main() {
 					os.Args = append(os.Args[:1], os.Args[2:]...)
 				}
 			}
+		case "verify":
+			isVerifySubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				verifyArgVulnID = os.Args[2]
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -261,6 +272,9 @@ func main() {
 	var diffOutFlag = flag.String("diff-out", "", "Optional destination file path for diff report")
 	var findingReasonFlag = flag.String("reason", "", "Optional rationale/notes for finding status transition")
 	var findingActorFlag = flag.String("actor", "cli-operator", "Actor user ID for audited finding status transition")
+	var verifyVulnFlag = flag.String("verify-vuln", "", "Vulnerability ID to verify with the non-LLM oracle (exit 0=verified, 1=not proven, 2=error)")
+	var verifyTargetFlag = flag.String("verify-target", "", "Optional target URL override for -verify-vuln verification")
+	var verifyRecipeFlag = flag.String("verify-recipe", "", "Optional JSON verification recipe file (url, exploit_payload, benign_payload, success_signature, delay_payload, oob_payload, oob_token)")
 	var strictLLM = flag.Bool("strict", false, "Strict LLM mode: disable silent degradation (no cross-model failover, no empty-response auto-continue, stream errors are fatal)")
 	var jsonErrors = flag.Bool("json-errors", false, "Emit command failures as a single JSON object on stderr with a stable machine-readable error code")
 	flag.Parse()
@@ -594,6 +608,24 @@ func main() {
 		actor := *findingActorFlag
 		if err := runFindingStatus(cfg, findingArgID, findingArgStatus, actor, reason); err != nil {
 			fail(err, clierr.CodeNotFound, 2, "Finding status error")
+		}
+		return
+	}
+
+	if isVerifySubcommand || *verifyVulnFlag != "" {
+		vulnID := verifyArgVulnID
+		if vulnID == "" {
+			vulnID = *verifyVulnFlag
+		}
+		if err := runVerifyVuln(cfg, vulnID, *verifyTargetFlag, *verifyRecipeFlag); err != nil {
+			var vErr *verifyExitError
+			if errors.As(err, &vErr) {
+				if *jsonErrors {
+					fail(err, clierr.CodeRuntime, vErr.exitCode, "")
+				}
+				os.Exit(vErr.exitCode)
+			}
+			fail(err, clierr.CodeRuntime, 2, "Verify error")
 		}
 		return
 	}
@@ -1100,6 +1132,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string) error {
 
 	execs, _ := db.GetToolExecutionsForProject(strings.TrimSpace(projectID), 200)
 	decisions, _ := db.ListDecisions(database.DecisionLogFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
+	verdicts, _ := db.VerificationMap(strings.TrimSpace(projectID))
 
 	mdContent := report.RenderMarkdownReport(report.MarkdownReportOptions{
 		Project:        proj,
@@ -1109,6 +1142,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string) error {
 		Assessment:     report.BuildAssessment(execs),
 		Coverage:       report.BuildCoverage(execs),
 		Decisions:      decisions,
+		Verdicts:       verdicts,
 	})
 
 	if outFile != "" {
@@ -1190,12 +1224,18 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 		return fmt.Errorf("failed to load finding suppressions: %w", err)
 	}
 
+	verdicts, err := db.VerificationMap(strings.TrimSpace(projectID))
+	if err != nil {
+		return fmt.Errorf("failed to load verification verdicts: %w", err)
+	}
+
 	sarifData, err := report.ToJSONReport(vulns, report.RunOptions{
 		Assessment:   assessment,
 		Coverage:     coverage,
 		CommandLine:  strings.Join(os.Args, " "),
 		StartTime:    time.Now().UTC(),
 		Suppressions: suppressions,
+		Verdicts:     verdicts,
 	}, true)
 	if err != nil {
 		return fmt.Errorf("failed to generate SARIF: %w", err)
@@ -1302,6 +1342,98 @@ func runExportSIEM(cfg *config.Config, projectID, outFile, format string) error 
 		fmt.Print(string(out))
 	}
 	return nil
+}
+
+// verifyExitError signals a completed-but-not-proven verification (exit 1).
+type verifyExitError struct{ exitCode int }
+
+func (e *verifyExitError) Error() string {
+	return fmt.Sprintf("finding not proven by verification oracle (exit %d)", e.exitCode)
+}
+
+// runVerifyVuln runs the non-LLM verification oracle against a stored finding
+// and persists the verdict. Exit 0 means verified; exit 1 means the oracle
+// reached no positive verdict (inconclusive or refuted, both honest non-proofs).
+func runVerifyVuln(cfg *config.Config, vulnID, targetOverride, recipeFile string) error {
+	vulnID = strings.TrimSpace(vulnID)
+	if vulnID == "" {
+		return errors.New("a vulnerability id is required (e.g. kestrel verify <vuln-id>)")
+	}
+
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		dbPath = "data/conversations.db"
+	}
+	db, err := database.NewDB(dbPath, zap.NewNop())
+	if err != nil {
+		return fmt.Errorf("failed to open database: %w", err)
+	}
+	defer db.Close()
+
+	vuln, err := db.GetVulnerability(vulnID)
+	if err != nil {
+		return fmt.Errorf("failed to load vulnerability: %w", err)
+	}
+	if vuln == nil {
+		return fmt.Errorf("vulnerability %s not found", vulnID)
+	}
+
+	fallbackURL := strings.TrimSpace(targetOverride)
+	if fallbackURL == "" {
+		fallbackURL = strings.TrimSpace(vuln.Target)
+	}
+
+	recipe := verify.DefaultRecipe(vuln.ID, fallbackURL)
+	if strings.TrimSpace(recipeFile) != "" {
+		data, readErr := os.ReadFile(recipeFile)
+		if readErr != nil {
+			return fmt.Errorf("failed to read verification recipe: %w", readErr)
+		}
+		var r verify.Recipe
+		if unmarshalErr := json.Unmarshal(data, &r); unmarshalErr != nil {
+			return fmt.Errorf("invalid verification recipe JSON: %w", unmarshalErr)
+		}
+		if strings.TrimSpace(r.URL) == "" {
+			r.URL = fallbackURL
+		}
+		recipe = r
+	}
+	if recipe.IsZero() {
+		return fmt.Errorf("no usable verification target: %s is not an http(s) URL and no recipe/target was supplied", vuln.Target)
+	}
+
+	recipeJSON, _ := json.Marshal(recipe)
+	candidate := recipe.Candidate(vuln.ID, fallbackURL)
+
+	prober := verify.NewHTTPProber(20 * time.Second)
+	oracle := &verify.Oracle{Checks: []verify.Check{
+		&verify.DifferentialCheck{Prober: prober},
+		&verify.TimingCheck{Prober: prober},
+	}}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	res := oracle.Verify(ctx, candidate)
+
+	if _, saveErr := db.SaveVerification(&database.FindingVerification{
+		VulnerabilityID: vuln.ID,
+		ProjectID:       vuln.ProjectID,
+		Verdict:         string(res.Verdict),
+		Method:          res.Method,
+		Evidence:        res.Evidence,
+		RecipeJSON:      string(recipeJSON),
+		ObservedAt:      res.ObservedAt,
+	}); saveErr != nil {
+		return fmt.Errorf("failed to persist verification: %w", saveErr)
+	}
+
+	out, _ := json.MarshalIndent(res, "", "  ")
+	fmt.Println(string(out))
+
+	if res.Verified() {
+		return nil
+	}
+	return &verifyExitError{exitCode: 1}
 }
 
 func meetsSeverityThreshold(severity, threshold string) (bool, error) {

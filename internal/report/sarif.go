@@ -277,6 +277,10 @@ type RunOptions struct {
 	// justification. Matching results are emitted with a SARIF suppression so
 	// downstream consumers treat them as accepted rather than new alerts.
 	Suppressions map[string]string
+	// Verdicts maps a vulnerability ID to a non-LLM verification verdict
+	// ("verified", "refuted", "inconclusive"). Matching results carry it as a
+	// property so consumers can distinguish proven findings from possibilities.
+	Verdicts map[string]string
 }
 
 // GenerateSARIF transforms a slice of Kestrel database vulnerabilities into a
@@ -384,6 +388,11 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 		}
 		if v.ConversationID != "" {
 			resultProps["conversationId"] = v.ConversationID
+		}
+		if len(opts.Verdicts) > 0 {
+			if verdict, ok := opts.Verdicts[v.ID]; ok && verdict != "" {
+				resultProps["verification"] = verdict
+			}
 		}
 
 		loc := ParseTargetLocation(v.Target)

@@ -23,6 +23,10 @@ type MarkdownReportOptions struct {
 	Coverage *runstate.Coverage
 	// Decisions, when set, is rendered as the structured decision-log appendix.
 	Decisions []*database.DecisionLogEntry
+	// Verdicts maps a vulnerability ID to its non-LLM verification verdict, so
+	// the report can mark a finding VERIFIED (proven outside any model) rather
+	// than leaving every finding as an unqualified "possible".
+	Verdicts map[string]string
 }
 
 // RenderMarkdownReport generates a structured, audit-ready Markdown pentest assessment report.
@@ -96,6 +100,11 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 				sevLabel = "INFO"
 			}
 			sb.WriteString(fmt.Sprintf("### %d. [%s] %s\n\n", i+1, sevLabel, v.Title))
+			if len(opts.Verdicts) > 0 {
+				if verdict := strings.TrimSpace(opts.Verdicts[v.ID]); verdict != "" {
+					sb.WriteString(fmt.Sprintf("- **Verification:** `%s` (non-LLM oracle)\n", strings.ToUpper(verdict)))
+				}
+			}
 			sb.WriteString(fmt.Sprintf("- **Finding ID:** `%s`\n", v.ID))
 			sb.WriteString(fmt.Sprintf("- **Severity:** `%s`\n", sevLabel))
 			if v.Status != "" {

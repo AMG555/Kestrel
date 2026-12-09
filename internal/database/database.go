@@ -493,6 +493,20 @@ func (db *DB) initTables() error {
 		UNIQUE(fingerprint, project_id)
 	);`
 
+	// non-LLM verification verdicts (verified / refuted / inconclusive)
+	createFindingVerificationsTable := `
+	CREATE TABLE IF NOT EXISTS finding_verifications (
+		id TEXT PRIMARY KEY,
+		vulnerability_id TEXT NOT NULL,
+		project_id TEXT NOT NULL DEFAULT '',
+		verdict TEXT NOT NULL,
+		method TEXT NOT NULL DEFAULT '',
+		evidence TEXT NOT NULL DEFAULT '',
+		recipe_json TEXT NOT NULL DEFAULT '',
+		observed_at DATETIME NOT NULL,
+		created_at DATETIME NOT NULL
+	);`
+
 	// create vulnerabilities table
 	createVulnerabilitiesTable := `
 	CREATE TABLE IF NOT EXISTS vulnerabilities (
@@ -904,6 +918,8 @@ func (db *DB) initTables() error {
 	CREATE INDEX IF NOT EXISTS idx_decision_log_project ON decision_log(project_id);
 	CREATE INDEX IF NOT EXISTS idx_decision_log_created_at ON decision_log(created_at);
 	CREATE INDEX IF NOT EXISTS idx_finding_suppressions_project ON finding_suppressions(project_id);
+	CREATE INDEX IF NOT EXISTS idx_finding_verifications_vuln ON finding_verifications(vulnerability_id);
+	CREATE INDEX IF NOT EXISTS idx_finding_verifications_project ON finding_verifications(project_id);
 	CREATE INDEX IF NOT EXISTS idx_project_fact_edges_project ON project_fact_edges(project_id);
 	CREATE INDEX IF NOT EXISTS idx_project_fact_edges_source ON project_fact_edges(project_id, source_fact_key);
 	CREATE INDEX IF NOT EXISTS idx_project_fact_edges_target ON project_fact_edges(project_id, target_fact_key);
@@ -982,6 +998,7 @@ func (db *DB) initTables() error {
 		{"project_fact_edges", createProjectFactEdgesTable},
 		{"decision_log", createDecisionLogTable},
 		{"finding_suppressions", createFindingSuppressionsTable},
+		{"finding_verifications", createFindingVerificationsTable},
 		{"vulnerabilities", createVulnerabilitiesTable},
 		{"assets", createAssetsTable},
 		{"batch_task_queues", createBatchTaskQueuesTable},

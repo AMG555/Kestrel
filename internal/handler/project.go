@@ -840,6 +840,7 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 		return
 	}
 	decisions, _ := h.db.ListDecisions(database.DecisionLogFilter{ProjectID: projectID}, 500, 0)
+	verdicts, _ := h.db.VerificationMap(projectID)
 
 	go func() {
 		_ = h.db.IncrementReportShareViews(share.ID)
@@ -854,6 +855,7 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 			Assessment:     report.BuildAssessment(execs),
 			Coverage:       report.BuildCoverage(execs),
 			Decisions:      decisions,
+			Verdicts:       verdicts,
 		})
 		c.Data(http.StatusOK, "text/markdown; charset=utf-8", []byte(mdContent))
 		return
@@ -928,6 +930,23 @@ func (h *ProjectHandler) RenderProjectBadge(c *gin.Context) {
 
 	access := database.RBACListAccess{Scope: database.RBACScopeAll}
 	vulns, _ := h.db.ListVulnerabilitiesForAccess(500, 0, database.VulnerabilityListFilter{ProjectID: projectID}, access)
+
+	// ?metric=verified renders a verification-coverage badge instead of the
+	// severity badge.
+	if strings.EqualFold(strings.TrimSpace(c.Query("metric")), "verified") {
+		verdicts, _ := h.db.VerificationMap(projectID)
+		verified := 0
+		for _, v := range vulns {
+			if verdicts[v.ID] == "verified" {
+				verified++
+			}
+		}
+		svgData := report.GenerateVerificationBadgeSVG(verified, len(vulns))
+		c.Header("Content-Type", "image/svg+xml; charset=utf-8")
+		c.Header("Cache-Control", "no-cache, max-age=60")
+		c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", svgData)
+		return
+	}
 
 	var critical, high, medium, low int
 	for _, v := range vulns {

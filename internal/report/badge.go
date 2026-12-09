@@ -27,6 +27,30 @@ func GenerateBadgeSVG(critical, high, medium, low int) []byte {
 		statusColor = "#10b981" // emerald green
 	}
 
+	return renderBadgeSVG(label, status, statusColor)
+}
+
+// GenerateVerificationBadgeSVG renders a "kestrel verified: N/M" badge from the
+// count of findings proven by the non-LLM verification oracle. The badge is
+// emerald only when every finding is verified, amber when some are, and neutral
+// when none are — a partial or absent verification is never shown as green.
+func GenerateVerificationBadgeSVG(verified, total int) []byte {
+	label := "kestrel verified"
+	status := fmt.Sprintf("%d/%d", verified, total)
+	var statusColor string
+	switch {
+	case total > 0 && verified == total:
+		statusColor = "#10b981" // emerald
+	case verified > 0:
+		statusColor = "#eab308" // amber
+	default:
+		statusColor = "#64748b" // slate
+	}
+	return renderBadgeSVG(label, status, statusColor)
+}
+
+// renderBadgeSVG renders a two-segment shields.io style badge.
+func renderBadgeSVG(label, status, statusColor string) []byte {
 	labelWidth := len(label)*7 + 16
 	statusWidth := len(status)*7 + 16
 	totalWidth := labelWidth + statusWidth

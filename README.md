@@ -406,6 +406,25 @@ Every command failure can be emitted as a single JSON object on stderr with a st
 ```
 Codes: `usage`, `config`, `database`, `not_found`, `export_failed`, `import_failed`, `init_failed`, `quality_gate_failed`, `assessment_incomplete`, `audit_chain_broken`, `retest_vulnerable`, `runtime`. Success output is unaffected — JSON errors only change how failures are reported on stderr.
 
+### 13. Non-LLM Verification Oracle (`kestrel verify`)
+Turns a *possible* finding into a *proven* one using signals that live entirely outside any model — differential response, timing, and out-of-band callbacks — run as a cost-ordered ladder. Verdicts are asymmetric: only an observed positive signal yields `verified`; the absence of a signal is always `inconclusive`, never `refuted`.
+```bash
+# Verify a stored finding against its target (exit 0 = verified, 1 = not proven)
+./kestrel verify <vuln-id> --target="https://staging.example.com/item?id=1"
+
+# Supply an explicit recipe (injection point + payloads + OOB callback)
+./kestrel verify <vuln-id> --verify-recipe recipe.json
+
+# Over HTTP
+curl -X POST http://127.0.0.1:8080/api/vulnerabilities/<id>/verify -d @recipe.json
+```
+Verdicts persist and surface as a SARIF result `verification` property, a line in the Markdown report, and a `kestrel verified: N/M` badge:
+```
+GET /api/vulnerabilities/export/sarif      # results carry "verification"
+GET /badge/<project_id>?metric=verified    # SVG coverage badge
+```
+A recipe names the injection point and payloads (`url` with a `{PAYLOAD}` placeholder, `exploit_payload`, `benign_payload`, `success_signature`, `delay_payload`, `oob_payload`, `oob_token`); without one, Kestrel derives a conservative differential-reflection plan from the finding's URL and never invents exploit-specific payloads.
+
 ---
 
 ## Architecture

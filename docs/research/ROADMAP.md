@@ -41,6 +41,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | Command-level scope extraction for subprocess targets | `internal/toolguard/cmdscope.go` |
 | Quote-aware command parser + executable allowlist | `internal/commandguard` |
 | Machine-readable CLI error codes | `internal/clierr`, `-json-errors` |
+| Non-LLM verification oracle (differential/timing/OOB) → VERIFIED | `internal/verify`, `kestrel verify`, `POST /api/vulnerabilities/:id/verify` |
 | Atomic artifact writer | `internal/atomicfile` |
 
 ### 1a. Honesty issues found in this pass (verified; same class as the ones already fixed)
@@ -75,7 +76,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 
 | # | Item | Why | Effort | Status |
 |---|---|---|---|---|
-| 1.1 | **Non-LLM verification oracle engine → VERIFIED badge** — OOB (interactsh), differential, timing; cost-ordered ladder; asymmetric verdicts (silence = Inconclusive) | Turns "possible" into "proven" with a signal outside any model | L | 🟡 |
+| 1.1 | **Non-LLM verification oracle engine → VERIFIED badge** — OOB (interactsh), differential, timing; cost-ordered ladder; asymmetric verdicts (silence = Inconclusive) | Turns "possible" into "proven" with a signal outside any model | L | 🟡 (`internal/verify`: differential + timing rungs, cost-ordered ladder, asymmetric verdicts, `kestrel verify`, `POST /vulnerabilities/:id/verify`, SARIF property, Markdown line, `?metric=verified` badge; OOB rung ships as a `CallbackSink` interface for embedders, not a bundled interactsh poller) |
 | 1.2 | **Structured decision log** `{hypothesis, action, why, result, tokens}` | Best explainability/audit primitive | S | ✅ done (`decision_log` table + `record_decision` tool + report section) |
 | 1.3 | **`--strict` LLM mode** (error ⇒ fatal; else degrade) | Makes automated gating trustworthy | S | ✅ done (no failover / no auto-continue / no partial degradation) |
 | 1.4 | **Weighted attack paths** `Prob = ∏ edge exploitability`, bounded best-first enumeration | Turns the DAG into a decision tool | M | ✅ done (`internal/attackchain/paths.go`; `Chain.Paths` annotated on load/build) |
