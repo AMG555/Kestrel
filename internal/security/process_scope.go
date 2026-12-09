@@ -29,6 +29,10 @@ type ProcessScope struct {
 	guard    processguard.Group
 	guardErr error
 	closeMu  sync.Mutex
+	// cleanups holds registered undos (see cleanup.go), run in reverse order by
+	// Close. cleanupSeq assigns each entry a stable id for unregister.
+	cleanups   []cleanupEntry
+	cleanupSeq uint64
 }
 
 func NewProcessScope() *ProcessScope {
@@ -127,21 +131,25 @@ func (s *ProcessScope) Close() error {
 		sessions = append(sessions, session)
 	}
 	s.mu.Unlock()
+	// Registered undos run regardless of how the task ended (success, failure,
+	// cancel or timeout), on a detached context, in reverse registration order.
 	if len(sessions) == 0 {
-		return s.closeGuard()
+		guardErr := s.closeGuard()
+		return errors.Join(guardErr, s.drainCleanups())
 	}
 	for _, session := range sessions {
 		session.signal(false)
 	}
 	if waitShellSessions(sessions, 3*time.Second) {
-		return s.closeGuard()
+		guardErr := s.closeGuard()
+		return errors.Join(guardErr, s.drainCleanups())
 	}
 	for _, session := range sessions {
 		session.Terminate()
 	}
 	guardErr := s.closeGuard()
 	if waitShellSessions(sessions, 3*time.Second) {
-		return guardErr
+		return errors.Join(guardErr, s.drainCleanups())
 	}
 	remaining := make([]int, 0, len(sessions))
 	for _, session := range sessions {
@@ -149,7 +157,8 @@ func (s *ProcessScope) Close() error {
 			remaining = append(remaining, session.rootPID)
 		}
 	}
-	return fmt.Errorf("task %s: process cleanup timed out (process groups %v)", s.ID, remaining)
+	timeoutErr := fmt.Errorf("task %s: process cleanup timed out (process groups %v)", s.ID, remaining)
+	return errors.Join(timeoutErr, s.drainCleanups())
 }
 
 func waitShellSessions(sessions []*ShellSession, timeout time.Duration) bool {

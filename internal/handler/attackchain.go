@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -116,6 +117,60 @@ func (h *AttackChainHandler) GetAttackChain(c *gin.Context) {
 	// After generation, optionally delete from the lock map (keeping it also prevents rapid re-generation).
 	// h.generatingLocks.Delete(conversationID)
 
+	c.JSON(http.StatusOK, chain)
+}
+
+// ListChainTemplates returns the built-in chain templates, optionally filtered
+// to those matching a finding type/title.
+// GET /api/attack-chain/templates?type=&title=
+func (h *AttackChainHandler) ListChainTemplates(c *gin.Context) {
+	vulnType := c.Query("type")
+	title := c.Query("title")
+	if strings.TrimSpace(vulnType) != "" || strings.TrimSpace(title) != "" {
+		c.JSON(http.StatusOK, gin.H{"templates": attackchain.MatchTemplates(vulnType, title)})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"templates": attackchain.BuiltinTemplates()})
+}
+
+// ApplyChainTemplate materialises a built-in chain template for a conversation,
+// replacing any existing chain, and returns the resulting chain.
+// POST /api/attack-chain/:conversationId/apply-template {"template_id":"...","seed_title":"..."}
+func (h *AttackChainHandler) ApplyChainTemplate(c *gin.Context) {
+	conversationID := c.Param("conversationId")
+	if conversationID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "conversationId is required"})
+		return
+	}
+	if _, err := h.db.GetConversation(conversationID); err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "conversation not found"})
+		return
+	}
+
+	var req struct {
+		TemplateID string `json:"template_id"`
+		SeedTitle  string `json:"seed_title"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body: " + err.Error()})
+		return
+	}
+	if strings.TrimSpace(req.TemplateID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "template_id is required"})
+		return
+	}
+
+	openAIConfig := h.getOpenAIConfig()
+	builder := attackchain.NewBuilder(h.db, openAIConfig, h.logger)
+	chain, err := builder.ApplyTemplate(conversationID, req.TemplateID, req.SeedTitle)
+	if err != nil {
+		h.logger.Warn("failed to apply chain template",
+			zap.String("conversationId", conversationID),
+			zap.String("templateId", req.TemplateID),
+			zap.Error(err))
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	c.JSON(http.StatusOK, chain)
 }
 

@@ -286,6 +286,11 @@ type RunOptions struct {
 	// machine-readable way to separate demonstrated findings from
 	// analysis-only ones, so a build cannot be failed by an unproven guess.
 	VerifiedOnly bool
+	// RedactPoC, when set, applies a "describe, don't embed" policy: the literal
+	// PoC-bearing fields (evidence and reproduction steps) are replaced with a
+	// fixed placeholder plus a content digest, so a shared SARIF log cannot be
+	// replayed as a working exploit. The finding is still reported in full.
+	RedactPoC bool
 }
 
 // GenerateSARIF transforms a slice of Kestrel database vulnerabilities into a
@@ -387,6 +392,19 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 			"cvss-vector":       cvss.Vector,
 			"impact":            v.Impact,
 			"preconditions":     v.Preconditions,
+		}
+		// "Describe, don't embed": replace the raw PoC text with a placeholder
+		// and record a digest of what was withheld. The result stays triageable
+		// but a shared log cannot be replayed as an exploit.
+		if opts.RedactPoC {
+			evidence, repro, digest, omitted := RedactPoC(v)
+			resultProps["evidence"] = evidence
+			resultProps["reproductionSteps"] = repro
+			if omitted > 0 {
+				resultProps["pocOmitted"] = true
+				resultProps["pocDigest"] = digest
+				resultProps["pocBytes"] = omitted
+			}
 		}
 		if v.ProjectID != "" {
 			resultProps["projectId"] = v.ProjectID

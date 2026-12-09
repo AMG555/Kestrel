@@ -18,6 +18,7 @@ import (
 	"kestrel/internal/database"
 	"kestrel/internal/mcp"
 	"kestrel/internal/monitor"
+	"kestrel/internal/multiagent"
 	"kestrel/internal/security"
 )
 
@@ -1104,6 +1105,14 @@ func (h *MonitorHandler) GetSystemStatus(c *gin.Context) {
 			"sessions":        sessionsCount,
 			"tool_executions": toolExecsCount,
 			"audit_logs":      auditLogsCount,
+		},
+		// Bounded provider-failure diagnostics: the recent-failure ring plus any
+		// active quota pause, so operators can see why model calls are failing
+		// without grepping server logs.
+		"provider": gin.H{
+			"quota_pause_seconds":  int(multiagent.ProviderQuotaPauseRemaining().Round(time.Second).Seconds()),
+			"failure_log_capacity": multiagent.ProviderFailureLogCapacity(),
+			"recent_failures":      multiagent.RecentProviderFailures(),
 		},
 	})
 }

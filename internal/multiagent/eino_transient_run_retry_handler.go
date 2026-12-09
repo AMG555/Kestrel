@@ -55,9 +55,21 @@ func (h *einoTransientRunRetryHandler) Prepare(
 	accumulated []adk.Message,
 	baseCount int,
 ) einoTransientRunRetryResult {
-	if h == nil || !isEinoTransientRunError(runErr) {
+	if h == nil || runErr == nil {
 		return einoTransientRunRetryResult{}
 	}
+	if !isEinoTransientRunError(runErr) {
+		return einoTransientRunRetryResult{}
+	}
+	// A recent quota exhaustion arms a pause: retrying now would only hammer a
+	// provider that is refusing on quota. Fail fast with a clear message.
+	if remaining := ProviderQuotaPauseRemaining(); remaining > 0 {
+		if h.cfg.Pending != nil {
+			h.cfg.Pending.FlushAsFailed(runErr)
+		}
+		return einoTransientRunRetryResult{Handled: true, Fatal: providerQuotaPauseError(remaining, runErr)}
+	}
+	RecordProviderFailure(runErr)
 	restarted, restartMsgs, ctxSource, backoff, retErr := h.retrier.tryRetry(
 		h.cfg.Context, runErr, h.cfg.Args, h.cfg.BaseMsgs, accumulated, baseCount,
 	)

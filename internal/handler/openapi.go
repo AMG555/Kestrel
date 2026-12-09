@@ -3895,6 +3895,38 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 					},
 				},
 			},
+			"/api/attack-chain/templates": map[string]interface{}{
+				"get": map[string]interface{}{
+					"tags":        []string{"attack chain"},
+					"summary":     "list attack-chain templates",
+					"description": "list built-in chain templates, optionally filtered to those matching a finding type/title",
+					"operationId": "listAttackChainTemplates",
+					"parameters": []map[string]interface{}{
+						{
+							"name":        "type",
+							"in":          "query",
+							"required":    false,
+							"description": "finding type/CWE to match templates against",
+							"schema":      map[string]interface{}{"type": "string"},
+						},
+						{
+							"name":        "title",
+							"in":          "query",
+							"required":    false,
+							"description": "finding title to match templates against",
+							"schema":      map[string]interface{}{"type": "string"},
+						},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{
+							"description": "retrieved successfully",
+						},
+						"401": map[string]interface{}{
+							"description": "Unauthorized",
+						},
+					},
+				},
+			},
 			"/api/attack-chain/{conversationId}": map[string]interface{}{
 				"get": map[string]interface{}{
 					"tags":        []string{"attack chain"},
@@ -3959,6 +3991,61 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 									},
 								},
 							},
+						},
+						"404": map[string]interface{}{
+							"description": "conversation not found",
+						},
+						"401": map[string]interface{}{
+							"description": "Unauthorized",
+						},
+					},
+				},
+			},
+			"/api/attack-chain/{conversationId}/apply-template": map[string]interface{}{
+				"post": map[string]interface{}{
+					"tags":        []string{"attack chain"},
+					"summary":     "apply an attack-chain template",
+					"description": "materialise a built-in chain template for a conversation, replacing any existing chain",
+					"operationId": "applyAttackChainTemplate",
+					"parameters": []map[string]interface{}{
+						{
+							"name":        "conversationId",
+							"in":          "path",
+							"required":    true,
+							"description": "conversation ID",
+							"schema": map[string]interface{}{
+								"type": "string",
+							},
+						},
+					},
+					"requestBody": map[string]interface{}{
+						"required": true,
+						"content": map[string]interface{}{
+							"application/json": map[string]interface{}{
+								"schema": map[string]interface{}{
+									"type": "object",
+									"properties": map[string]interface{}{
+										"template_id": map[string]interface{}{"type": "string", "description": "built-in template ID (e.g. sql-injection)"},
+										"seed_title":  map[string]interface{}{"type": "string", "description": "label for the materialised finding step"},
+									},
+									"required": []string{"template_id"},
+								},
+							},
+						},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{
+							"description": "applied successfully",
+							"content": map[string]interface{}{
+								"application/json": map[string]interface{}{
+									"schema": map[string]interface{}{
+										"$ref": "#/components/schemas/AttackChain",
+									},
+								},
+							},
+						},
+						"400": map[string]interface{}{
+							"description": "unknown template or invalid body",
 						},
 						"404": map[string]interface{}{
 							"description": "conversation not found",

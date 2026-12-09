@@ -44,6 +44,11 @@ func isEinoTransientRunError(err error) bool {
 		return false
 	}
 	err = unwrapEinoRetryExhausted(err)
+	// Out-of-quota and billing failures arrive as 429 too, but retrying them is
+	// pointless. Classify before the status check so they fail fast.
+	if IsProviderQuotaExhausted(err) {
+		return false
+	}
 	var apiErr *einoopenai.APIError
 	if errors.As(err, &apiErr) && apiErr.HTTPStatusCode > 0 {
 		return isRetryableHTTPStatus(apiErr.HTTPStatusCode)
@@ -114,6 +119,10 @@ func isRetryableHTTPStatus(status int) bool {
 func einoTransientRunErrorUserDetail(err error) (kind, summary string) {
 	if err == nil {
 		return "", ""
+	}
+	if IsProviderQuotaExhausted(err) {
+		_, _, quotaSummary := ClassifyProviderFailure(err)
+		return string(providerFailureQuota), quotaSummary
 	}
 	msg := strings.TrimSpace(err.Error())
 	lower := strings.ToLower(msg)

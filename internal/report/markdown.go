@@ -27,6 +27,11 @@ type MarkdownReportOptions struct {
 	// the report can mark a finding VERIFIED (proven outside any model) rather
 	// than leaving every finding as an unqualified "possible".
 	Verdicts map[string]string
+	// RedactPoC applies a "describe, don't embed" policy to the report: the
+	// literal PoC-bearing fields (reproduction steps and verbatim evidence) are
+	// replaced with a placeholder and a content digest so a shared report cannot
+	// be replayed as an exploit. The finding is still reported in full.
+	RedactPoC bool
 }
 
 // RenderMarkdownReport generates a structured, audit-ready Markdown pentest assessment report.
@@ -151,13 +156,21 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 				sb.WriteString("#### Preconditions\n\n")
 				sb.WriteString(v.Preconditions + "\n\n")
 			}
-			if v.ReproSteps != "" {
-				sb.WriteString("#### Steps to Reproduce\n\n")
-				sb.WriteString(v.ReproSteps + "\n\n")
+			reproText, evidenceText := v.ReproSteps, v.Evidence
+			if opts.RedactPoC {
+				redEvidence, redRepro, digest, omitted := RedactPoC(v)
+				evidenceText, reproText = redEvidence, redRepro
+				if omitted > 0 {
+					sb.WriteString(fmt.Sprintf("\n> 🛡️ **PoC redacted by policy** — %d bytes withheld (SHA-256 `%s`). Full evidence remains available in Kestrel.\n\n", omitted, digest))
+				}
 			}
-			if v.Evidence != "" {
+			if reproText != "" {
+				sb.WriteString("#### Steps to Reproduce\n\n")
+				sb.WriteString(reproText + "\n\n")
+			}
+			if evidenceText != "" {
 				sb.WriteString("#### Verbatim Evidence / Proof of Concept\n\n")
-				sb.WriteString("```\n" + v.Evidence + "\n```\n\n")
+				sb.WriteString("```\n" + evidenceText + "\n```\n\n")
 			}
 			if v.Recommendation != "" {
 				sb.WriteString("#### Remediation Recommendation\n\n")

@@ -257,6 +257,7 @@ func main() {
 	var sarifSeedFixture = flag.Bool("sarif-seed-fixture", false, "Seed database with a test vulnerability fixture before SARIF export")
 	var sarifRequireComplete = flag.Bool("sarif-require-complete", true, "CI gate: exit with code 3 if the assessment is incomplete (findings-free runs are not reported as clean). Set false to always exit 0 when no finding meets the threshold")
 	var sarifVerifiedOnly = flag.Bool("sarif-verified-only", false, "CI gate policy \"no exploit, no report\": only findings proven by the non-LLM verification oracle can trip -sarif-fail-on; unproven results are labelled analysisOnly. Requires first running `kestrel verify`")
+	var sarifRedactPoC = flag.Bool("sarif-redact-poc", false, "Describe-don't-embed: replace literal PoC evidence/reproduction text in the SARIF with a placeholder and a content digest so a shared log cannot be replayed as an exploit (the finding is still reported)")
 	var exportReport = flag.Bool("export-report", false, "Export assessment report as Markdown to stdout or -report-out file and exit")
 	var reportProject = flag.String("report-project", "", "Filter findings for specific project ID in Markdown report export")
 	var reportOut = flag.String("report-out", "", "Output destination file path for Markdown report export (defaults to stdout)")
@@ -265,6 +266,7 @@ func main() {
 	var bundleProject = flag.String("bundle-project", "", "Project ID filter for the evidence bundle (falls back to -project)")
 	var bundleScrub = flag.Bool("bundle-scrub", false, "Scrub producer identity (home dir, hostname, working dir) from bundle artifacts before publishing")
 	var bundleForce = flag.Bool("bundle-force", false, "Overwrite a divergent existing bundle publication instead of conflict-failing")
+	var bundleRedactPoC = flag.Bool("bundle-redact-poc", false, "Describe-don't-embed: redact literal PoC evidence/reproduction text in the bundle's SARIF so a shared deliverable cannot be replayed as an exploit")
 	var bundleVerify = flag.Bool("bundle-verify", false, "Verify an existing bundle's manifest and file hashes instead of publishing")
 	var retestVuln = flag.String("retest-vuln", "", "Vulnerability ID to automatically retest using PoC verification (exit 0=resolved/fixed, 1=vulnerable, 2=error)")
 	var retestTarget = flag.String("retest-target", "", "Optional target URL override for -retest-vuln")
@@ -509,7 +511,7 @@ func main() {
 		if projID == "" && *projectFlag != "" {
 			projID = *projectFlag
 		}
-		if err := runExportSarif(cfg, projID, outFile, *sarifFailOn, *sarifSeedFixture, *sarifRequireComplete, *sarifVerifiedOnly); err != nil {
+		if err := runExportSarif(cfg, projID, outFile, *sarifFailOn, *sarifSeedFixture, *sarifRequireComplete, *sarifVerifiedOnly, *sarifRedactPoC); err != nil {
 			var qgErr *qualityGateFailedError
 			if errors.As(err, &qgErr) {
 				fail(err, clierr.CodeQualityGate, 2, "")
@@ -557,7 +559,7 @@ func main() {
 		if projID == "" {
 			projID = *projectFlag
 		}
-		if err := runExportBundle(cfg, projID, outDir, *bundleScrub, *bundleForce); err != nil {
+		if err := runExportBundle(cfg, projID, outDir, *bundleScrub, *bundleForce, *bundleRedactPoC); err != nil {
 			var conflict *publication.ConflictError
 			if errors.As(err, &conflict) {
 				fail(err, clierr.CodeIntegrityFailed, 3, "Bundle conflict")
@@ -1220,7 +1222,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string) error {
 	return nil
 }
 
-func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedFixture bool, requireComplete, verifiedOnly bool) error {
+func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedFixture bool, requireComplete, verifiedOnly, redactPoC bool) error {
 	dbPath := strings.TrimSpace(cfg.Database.Path)
 	if dbPath == "" {
 		dbPath = "data/conversations.db"
@@ -1301,6 +1303,7 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 		Suppressions: suppressions,
 		Verdicts:     verdicts,
 		VerifiedOnly: verifiedOnly,
+		RedactPoC:    redactPoC,
 	}, true)
 	if err != nil {
 		return fmt.Errorf("failed to generate SARIF: %w", err)
@@ -1418,7 +1421,7 @@ func runExportSIEM(cfg *config.Config, projectID, outFile, format string) error 
 // runExportBundle publishes a content-addressed evidence bundle (Markdown
 // report, SARIF, CEF, coverage and assessment JSON) into a directory, together
 // with a manifest that makes the publication idempotent and tamper-evident.
-func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force bool) error {
+func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force, redactPoC bool) error {
 	dbPath := strings.TrimSpace(cfg.Database.Path)
 	if dbPath == "" {
 		dbPath = "data/conversations.db"
@@ -1475,6 +1478,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force 
 		Coverage:       coverage,
 		Decisions:      decisions,
 		Verdicts:       verdicts,
+		RedactPoC:      redactPoC,
 	})
 
 	sarifBytes, err := report.ToJSONReport(vulns, report.RunOptions{
@@ -1484,6 +1488,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force 
 		StartTime:    time.Now().UTC(),
 		Suppressions: suppressions,
 		Verdicts:     verdicts,
+		RedactPoC:    redactPoC,
 	}, true)
 	if err != nil {
 		return fmt.Errorf("failed to generate SARIF: %w", err)

@@ -453,6 +453,30 @@ A divergent existing bundle **conflict-fails** (exit `3`, code `integrity_failed
 ### 16. Analysis-Only Confidence
 Findings carry a closed `low` / `medium` / `high` **confidence** (empty = unspecified) — the agent's self-assessment that a result is a true positive — kept deliberately distinct from the lifecycle `status`. It is settable via the API (`?confidence=` filter, the `confidence` field on create/update) and the `record_vulnerability` tool, and appears in the Markdown report, SARIF result properties, CEF (`cs1`) and STIX (`confidence`), and the findings UI/CSV. Unknown values are normalized to empty rather than stored as free text.
 
+### 17. Describe-Don't-Embed PoC Redaction
+A shared SARIF log or Markdown report should not double as a working exploit. With redaction enabled, the literal PoC fields (verbatim evidence and reproduction steps) are replaced with a placeholder plus the SHA-256 digest and byte count of what was withheld — the finding stays triageable and can be correlated against the copy held in Kestrel, but the payload cannot be replayed from the artifact:
+```bash
+./kestrel -export-sarif -sarif-redact-poc -sarif-out findings.sarif   # SARIF
+./kestrel export bundle ./deliverables --bundle-redact-poc           # whole bundle
+```
+The HTTP export honours `GET /api/vulnerabilities/export/sarif?redact_poc=true`. Short, payload-free strings are left untouched so a redacted log stays readable.
+
+### 18. Chain Templates
+Attack chains are normally drawn by a model, which is powerful but non-deterministic. Chain **templates** encode the shape of a disciplined chain for a class of finding — fingerprint → detect → verify → report — as a fixed, reviewed sequence, giving deterministic chains for CI and a starting graph for a human. Six class templates ship (SQL injection, XSS, SSRF, broken access control, RCE, authentication bypass); every template reserves a non-LLM `verified` step.
+```bash
+# Match templates to a finding (by type/title), most specific first
+curl "/api/attack-chain/templates?type=CWE-89"
+# Materialise a template for a conversation (stable node IDs, re-appliable)
+curl -X POST "/api/attack-chain/<conversationId>/apply-template" \
+  -d '{"template_id":"sql-injection","seed_title":"SQLi in /item"}'
+```
+
+### 19. Reverse-Order Cleanup Registry
+A run changes state it does not own — listeners, files, provisioned objects. Kestrel records the **undo before the action**, then runs every undo in reverse order when the task ends (success, failure, cancel or timeout), on a detached, deadline-bounded context so cancellation never skips teardown. Entries are panic-safe and idempotent, their errors are joined rather than swallowed, and a whole-registry budget keeps one hung undo from holding a finished task open. As a concrete use, a C2 listener started by a tool call registers a real undo so no live listener outlives its run.
+
+### 20. Provider-Failure Classification & Quota Pause
+"Retryable rate limit" and "out of quota" often arrive as the same HTTP status, but they demand opposite responses. Kestrel classifies every provider failure into a closed vocabulary (`quota_exhausted`, `auth`, `rate_limit`, `upstream`, `network`, `stream`, `timeout`, `cancelled`, `unknown`). Out-of-quota and billing failures are terminal: they are **not retried**, they arm a short pause so a burst of runs fails fast with a clear "top up / fix billing" message instead of hammering the provider, and they surface `quotaExhausted: true`. A bounded, newest-first ring of recent failures is available for diagnostics at `GET /api/system/info` under `provider`.
+
 ---
 
 ## Architecture
@@ -464,7 +488,7 @@ Kestrel/
 │   ├── agent/              ReAct loop — LLM-driven or rule-based fallback
 │   ├── agentfinalizer/     Post-run cleanup and summary emission
 │   ├── app/                Gin router, TLS, system role seeding
-│   ├── attackchain/        DAG builder — nodes, edges, risk scoring, SVG render
+│   ├── attackchain/        DAG builder — nodes, edges, risk scoring, SVG render, class templates
 │   ├── audit/              Append-only audit service, failure throttle, sanitization
 │   ├── authctx/            Request-scoped auth context helpers
 │   ├── config/             YAML loader with ${ENV_VAR} expansion
@@ -478,7 +502,7 @@ Kestrel/
 │   ├── mcp/                Tool registry + built-in management tools + external federation
 │   ├── middleware/         Auth, audit context, security headers, rate-limit
 │   ├── monitor/            Run monitor, telemetry, task progress tracking
-│   ├── multiagent/         Plan-Execute / Supervisor orchestration via Eino ADK
+│   ├── multiagent/         Plan-Execute / Supervisor orchestration via Eino ADK; provider-failure classification
 │   ├── openai/             OpenAI-compatible streaming client
 │   ├── preflight/          Validate-only readiness checks (config, datastore, credential, target reachability)
 │   ├── project/            Project-scoped context injection
@@ -486,7 +510,7 @@ Kestrel/
 │   ├── report/             Markdown / SARIF 2.1.0 report and deliverable generator
 │   ├── robot/              Alert bot integrations (WeChat, WeCom, DingTalk, Lark, Telegram, Slack)
 │   ├── runstate/           Assessment-completeness contract + coverage ledger
-│   ├── security/           RBAC middleware, password generation, shell executor
+│   ├── security/           RBAC middleware, shell executor, task-scoped cleanup registry
 │   ├── termout/            Terminal output formatting and streaming
 │   ├── typesafe/           Generic type-safe helpers
 │   ├── vision/             Vision model client (image preprocessing, multi-provider)
@@ -565,6 +589,12 @@ GET                /api/projects/:id/attack-chain
 POST               /api/projects/:id/attack-chain/nodes
 POST               /api/projects/:id/attack-chain/edges
 GET                /api/projects/:id/report?format=markdown|json|csv
+
+# Attack Chain
+GET                /api/attack-chain/templates?type=&title=
+GET                /api/attack-chain/:conversationId
+POST               /api/attack-chain/:conversationId/regenerate
+POST               /api/attack-chain/:conversationId/apply-template
 
 # Assets & Vulnerabilities
 GET|POST           /api/assets

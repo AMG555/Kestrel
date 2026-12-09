@@ -367,8 +367,10 @@ func setupRoutes(
 		protected.POST("/external-mcp/:name/stop", externalMCPHandler.StopExternalMCP)
 
 		// attack chain visualization
+		protected.GET("/attack-chain/templates", attackChainHandler.ListChainTemplates)
 		protected.GET("/attack-chain/:conversationId", attackChainHandler.GetAttackChain)
 		protected.POST("/attack-chain/:conversationId/regenerate", attackChainHandler.RegenerateAttackChain)
+		protected.POST("/attack-chain/:conversationId/apply-template", attackChainHandler.ApplyChainTemplate)
 
 		// knowledge base management (always register routes; dynamically retrieve handler via App instance)
 		knowledgeRoutes := protected.Group("/knowledge")

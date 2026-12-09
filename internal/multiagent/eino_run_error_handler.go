@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/cloudwego/eino/adk"
 )
@@ -70,6 +71,15 @@ func (h *einoRunErrorHandler) Handle(runErr error) error {
 		return runErr
 	}
 	h.flushPending(runErr)
+	// Terminal provider failures (quota, auth, ...) are recorded in the bounded
+	// log. Transient ones were recorded by the retry handler as they occurred.
+	if !isEinoTransientRunError(runErr) {
+		RecordProviderFailure(runErr)
+	}
+	if IsProviderQuotaExhausted(runErr) {
+		h.emitError(runErr, string(providerFailureQuota))
+		return runErr
+	}
 	h.emitError(runErr, "")
 	return runErr
 }
@@ -94,6 +104,15 @@ func (h *einoRunErrorHandler) emitError(err error, kind string) {
 		data["errorKind"] = kind
 	} else if userErr.kind != "" {
 		data["errorKind"] = userErr.kind
+	}
+	if kind == string(providerFailureQuota) || userErr.kind == string(providerFailureQuota) {
+		// Machine-readable so the UI can offer "resume after top-up" rather than
+		// a generic retry, and so operators can alert on quota specifically.
+		data["quotaExhausted"] = true
+		data["retryable"] = false
+		if remaining := ProviderQuotaPauseRemaining(); remaining > 0 {
+			data["quotaPauseSeconds"] = int(remaining.Round(time.Second).Seconds())
+		}
 	}
 	if userErr.summary != "" {
 		data["errorSummary"] = userErr.summary
@@ -263,6 +282,13 @@ func EinoClientRunErrorFields(err error) map[string]interface{} {
 	userErr := einoUserFacingRunError(err)
 	if userErr.kind != "" {
 		fields["errorKind"] = userErr.kind
+	}
+	if userErr.kind == string(providerFailureQuota) || IsProviderQuotaExhausted(err) {
+		fields["quotaExhausted"] = true
+		fields["retryable"] = false
+		if remaining := ProviderQuotaPauseRemaining(); remaining > 0 {
+			fields["quotaPauseSeconds"] = int(remaining.Round(time.Second).Seconds())
+		}
 	}
 	if userErr.summary != "" {
 		fields["errorSummary"] = userErr.summary

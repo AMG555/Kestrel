@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"kestrel/internal/database"
 	"kestrel/internal/mcp"
 	"kestrel/internal/mcp/builtin"
+	"kestrel/internal/security"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -45,6 +47,33 @@ func makeC2Result(data interface{}, err error) (*mcp.ToolResult, error) {
 	return &mcp.ToolResult{
 		Content: []mcp.Content{{Type: "text", Text: string(text)}},
 	}, nil
+}
+
+// registerListenerCleanup records a task-scoped undo that stops a listener the
+// agent started through a tool call, so an interrupted or finished run never
+// leaves a live listener behind. It is best-effort: outside a managed task (for
+// example a direct MCP session) there is nothing to attach the undo to, and the
+// caller-visible result is unaffected either way.
+func registerListenerCleanup(ctx context.Context, m *c2.Manager, l *zap.Logger, listenerID string) {
+	if m == nil || strings.TrimSpace(listenerID) == "" {
+		return
+	}
+	_, err := security.RegisterCleanup(ctx, "c2-listener:"+listenerID, func(context.Context) error {
+		if !m.IsListenerRunning(listenerID) {
+			return nil
+		}
+		if stopErr := m.StopListener(listenerID); stopErr != nil {
+			return stopErr
+		}
+		if l != nil {
+			l.Info("stopped C2 listener at task teardown", zap.String("listenerId", listenerID))
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, security.ErrCleanupNeedsTask) && l != nil {
+		l.Debug("could not register C2 listener cleanup",
+			zap.String("listenerId", listenerID), zap.Error(err))
+	}
 }
 
 // ============================================================================
@@ -212,6 +241,10 @@ Port constraint: bind_port for create/update must not equal the Web/API port use
 			if err != nil {
 				return makeC2Result(nil, err)
 			}
+			// Register the undo: if this task ends without stopping the
+			// listener, its teardown does so. Idempotent — if the agent stops
+			// or deletes it first, the cleanup is a no-op.
+			registerListenerCleanup(ctx, m, l, listener.ID)
 			listener.EncryptionKey = ""
 			listener.ImplantToken = ""
 			return makeC2Result(map[string]interface{}{"listener": listener}, nil)
