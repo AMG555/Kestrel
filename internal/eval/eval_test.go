@@ -3,25 +3,26 @@ package eval
 import (
 	"bytes"
 	"context"
+	"strings"
 	"testing"
 )
 
 func TestRunEvalSuite(t *testing.T) {
-	rep := RunEvalSuite(context.Background(), "juice-shop-benchmark")
+	rep := RunEvalSuite(context.Background(), "juice-shop-fixtures")
 	if rep == nil {
 		t.Fatal("expected non-nil suite report")
 	}
 	if rep.TotalCases != 5 {
-		t.Fatalf("expected 5 test cases, got %d", rep.TotalCases)
+		t.Fatalf("expected 5 fixtures, got %d", rep.TotalCases)
 	}
-	if rep.Precision != 1.0 {
-		t.Errorf("expected 100%% precision on golden suite, got %.2f", rep.Precision)
+	if rep.Passed != 5 {
+		t.Errorf("expected all 5 fixtures to pass the self-test, got %d", rep.Passed)
 	}
-	if rep.Recall != 1.0 {
-		t.Errorf("expected 100%% recall on golden suite, got %.2f", rep.Recall)
+	if rep.Failed != 0 {
+		t.Errorf("expected 0 failures, got %d", rep.Failed)
 	}
-	if rep.F1Score != 1.0 {
-		t.Errorf("expected 1.0 F1 score on golden suite, got %.2f", rep.F1Score)
+	if rep.NegativeControls != 1 {
+		t.Errorf("expected 1 negative control, got %d", rep.NegativeControls)
 	}
 
 	var buf bytes.Buffer
@@ -30,11 +31,18 @@ func TestRunEvalSuite(t *testing.T) {
 	if len(out) == 0 {
 		t.Fatal("expected non-empty formatted eval output")
 	}
+	// The output must not present itself as a detection benchmark.
+	if strings.Contains(out, "Precision") || strings.Contains(out, "Recall") {
+		t.Errorf("self-test output should not report precision/recall:\n%s", out)
+	}
+	if !strings.Contains(out, "SELF-TEST") {
+		t.Errorf("expected output to describe a self-test:\n%s", out)
+	}
 
 	md := rep.ToMarkdownTable()
 	if len(md) == 0 {
 		t.Fatal("expected non-empty markdown table")
 	}
-	t.Logf("Benchmark Output:\n%s", out)
+	t.Logf("Self-test output:\n%s", out)
 	t.Logf("Markdown:\n%s", md)
 }

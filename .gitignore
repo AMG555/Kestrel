@@ -5,11 +5,16 @@
 /server.exe
 *.exe
 *.out
+/build/
 
 # ── Runtime data ─────────────────────────────────────────────
 data/
 tmp/
 scratch/
+
+# ── Generated engagement artifacts (per-run, not source) ─────
+/scope.yaml
+/audit-checkpoint.json
 
 # ── Logs ────────────────────────────────────────────────────
 *.log

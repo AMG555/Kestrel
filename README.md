@@ -182,31 +182,29 @@ ai:
 
 ---
 
-## 🔬 Benchmark Harness (Simulated Smoke Test)
+## 🔬 Eval Self-Test (Simulated)
 
 > [!IMPORTANT]
-> `kestrel eval` is a **simulated harness, not a live scanner.** It replays fixed
-> fixture payloads through signature matching (`internal/eval`) to exercise the
-> eval → metrics → report plumbing. It sends **no traffic** to OWASP Juice Shop,
-> DVWA, VAmPI, or any target. The 100% precision/recall it prints reflects the fixed
-> fixtures it is given, **not** measured detection capability.
+> `kestrel eval` is a **self-test, not a scanner or a benchmark.** It replays fixed
+> fixture payloads through the signature matcher (`internal/eval`) to prove the
+> eval → report plumbing still works. It sends **no traffic** to OWASP Juice Shop,
+> DVWA, VAmPI, or any target, and it prints **no precision/recall/detection rates** —
+> numbers like that on a fixed corpus would measure the fixtures, not Kestrel.
 
-The harness currently ships a single suite:
+The self-test currently ships a single fixture set:
 
-| Suite | Fixture scenarios | Purpose |
+| Fixture set | Fixtures | Purpose |
 | :--- | :---: | :--- |
-| **juice-shop-golden** | 5 | Exercises the eval → metrics → Markdown/JSON report path on fixed fixtures |
+| **juice-shop-fixtures** | 5 | Verify the signature matcher and Markdown/JSON report path on fixed payloads |
 
 Kestrel is a **workbench** for managing, auditing, and reporting findings produced by
 external tools (see the nmap / Nuclei / Burp importers below). It does not perform
 vulnerability detection on its own.
 
-### Reproduce Benchmarks Locally
-
-Run the built-in simulated harness and pre-flight doctor:
+### Run the Self-Test Locally
 
 ```bash
-# Run the simulated smoke-test suite (fixed fixtures, no network)
+# Run the fixture self-test (static payloads, no network, no target)
 ./kestrel eval
 
 # Run pre-flight diagnostic suite (checks storage, port, cgroups/JobObject, external tools)
@@ -354,9 +352,9 @@ Manages finding transitions through strict lifecycle states (`suspected` -> `con
 ./kestrel finding status <vuln-id> fixed --reason="Patched in release v2.4.1" --actor="lead-pentester"
 ```
 
-### 8. Simulated Benchmark Harness & Pre-Flight Doctor (`kestrel eval` / `kestrel doctor`)
+### 8. Eval Self-Test & Pre-Flight Doctor (`kestrel eval` / `kestrel doctor`)
 ```bash
-# Run the simulated evaluation smoke test (fixed fixtures, no network traffic)
+# Run the fixture self-test (static payloads, no network, no target)
 ./kestrel eval
 
 # Run diagnostic health check (storage, port, process containment, tools)
