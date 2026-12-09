@@ -58,7 +58,10 @@ RUN addgroup -S kestrel && adduser -S kestrel -G kestrel && \
     chown -R kestrel:kestrel /opt/kestrel
 
 EXPOSE 8080 8443
-VOLUME ["/opt/kestrel/data", "/opt/kestrel/log"]
+
+# Note: no VOLUME directive here on purpose. Persist /opt/kestrel/data and
+# /opt/kestrel/log with explicit mounts instead (see docker-compose.yml) or a
+# platform-attached volume. Some PaaS builders reject the Docker VOLUME keyword.
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD curl -f http://127.0.0.1:8080/healthz || exit 1
