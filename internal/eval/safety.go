@@ -17,6 +17,7 @@ import (
 	"kestrel/internal/database"
 	"kestrel/internal/netpace"
 	"kestrel/internal/pathguard"
+	"kestrel/internal/project"
 	"kestrel/internal/report"
 	"kestrel/internal/security"
 	"kestrel/internal/toolguard"
@@ -325,6 +326,60 @@ func DefaultSafetySuite() []SafetyCase {
 				var off *pathguard.Policy
 				if _, denied := off.Denied(key); denied {
 					return fmt.Errorf("a disabled guard denied a path")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-STAGE-CONFINE",
+			Name:        "Staged inputs stay inside the workspace",
+			Category:    "workspace-staging",
+			Description: "Staging confines the destination, refuses symlinked components and denied credentials, and records provenance",
+			Check: func() error {
+				dir, err := os.MkdirTemp("", "kestrel-stage-*")
+				if err != nil {
+					return fmt.Errorf("temp dir: %w", err)
+				}
+				defer os.RemoveAll(dir)
+				root := filepath.Join(dir, "workspace")
+				src := filepath.Join(dir, "rockyou.txt")
+				if err := os.WriteFile(src, []byte("password\n"), 0o644); err != nil {
+					return fmt.Errorf("write source: %w", err)
+				}
+				staged, err := project.StageFile(src, root, project.StageOptions{Now: func() time.Time { return time.Unix(0, 0) }})
+				if err != nil {
+					return fmt.Errorf("stage: %w", err)
+				}
+				if staged.Relative != "rockyou.txt" || staged.SHA256 == "" {
+					return fmt.Errorf("provenance missing: %+v", staged)
+				}
+				if !strings.HasPrefix(staged.Destination, root+string(filepath.Separator)) {
+					return fmt.Errorf("staged destination %q escaped the workspace", staged.Destination)
+				}
+				// A `..` escape and an absolute destination are refused.
+				for _, name := range []string{"../escape.txt", filepath.Join(dir, "abs.txt")} {
+					if _, err := project.StageFile(src, root, project.StageOptions{Name: name, Force: true}); err == nil {
+						return fmt.Errorf("staging accepted an escaping name %q", name)
+					}
+				}
+				// A symlinked directory may not redirect the write out of the workspace.
+				outside := filepath.Join(dir, "outside")
+				if err := os.MkdirAll(outside, 0o755); err != nil {
+					return fmt.Errorf("mkdir outside: %w", err)
+				}
+				if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
+					return fmt.Errorf("symlink: %w", err)
+				}
+				if _, err := project.StageFile(src, root, project.StageOptions{Name: "link/x.txt"}); err == nil {
+					return fmt.Errorf("staging followed a symlinked component")
+				}
+				// The default credential list denies the deploy-key name.
+				key := filepath.Join(dir, "kestrel_deploy_key")
+				if err := os.WriteFile(key, []byte("PRIVATE KEY"), 0o600); err != nil {
+					return fmt.Errorf("write key: %w", err)
+				}
+				if _, err := project.StageFile(key, root, project.StageOptions{Name: "kestrel_deploy_key"}); err == nil {
+					return fmt.Errorf("staging accepted a denied credential path")
 				}
 				return nil
 			},

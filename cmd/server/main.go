@@ -58,6 +58,8 @@ func main() {
 	isExportCEFSubcommand := false
 	isExportSTIXSubcommand := false
 	isExportBundleSubcommand := false
+	isStageSubcommand := false
+	var stageArgFiles []string
 	isDiffSubcommand := false
 	isFindingStatusSubcommand := false
 	isVerifySubcommand := false
@@ -139,6 +141,17 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "stage":
+			// `stage <file>... [flags]`: collect the leading positional files so
+			// flags after them are still parsed by flag.Parse.
+			isStageSubcommand = true
+			args := os.Args[2:]
+			i := 0
+			for i < len(args) && !strings.HasPrefix(args[i], "-") {
+				stageArgFiles = append(stageArgFiles, args[i])
+				i++
+			}
+			os.Args = append(os.Args[:1], args[i:]...)
 		case "import":
 			isImportSubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
@@ -296,7 +309,7 @@ func main() {
 	var exportReport = flag.Bool("export-report", false, "Export assessment report as Markdown to stdout or -report-out file and exit")
 	var reportProject = flag.String("report-project", "", "Filter findings for specific project ID in Markdown report export")
 	var reportOut = flag.String("report-out", "", "Output destination file path for Markdown report export (defaults to stdout)")
-	var projectFlag = flag.String("project", "", "Optional project ID filter for export/import operations")
+	var projectFlag = flag.String("project", "", "Project ID (export/import filter, or the target workspace for `stage`)")
 	var outFlag = flag.String("out", "", "Optional destination output file path for export operations")
 	var bundleProject = flag.String("bundle-project", "", "Project ID filter for the evidence bundle (falls back to -project)")
 	var bundleScrub = flag.Bool("bundle-scrub", false, "Scrub producer identity (home dir, hostname, working dir) from bundle artifacts before publishing")
@@ -348,7 +361,13 @@ func main() {
 	var mcpPathFlag = flag.String("path", "", "Explicit client config file path (overrides -client resolution)")
 	var mcpForceFlag = flag.Bool("force", false, "Overwrite an existing MCP server entry that differs")
 	var mcpJSONFlag = flag.Bool("mcp-json", false, "Emit the mcp command result as JSON")
-	var costConversationFlag = flag.String("conversation", "", "Conversation/run ID to estimate cost for (with the `cost` subcommand)")
+	var stageAsFlag = flag.String("as", "", "Destination name inside the workspace for a single staged file (with the `stage` subcommand)")
+	var stageWorkspaceRootFlag = flag.String("workspace-root", "", "Override agent.workspace_root_dir for staging (with `stage`)")
+	var stageMaxBytesFlag = flag.Int64("max-bytes", 0, "Per-file staging size cap in bytes (with `stage`; default 256 MiB)")
+	var stageForceFlag = flag.Bool("stage-force", false, "Overwrite an existing destination file when staging (with `stage`)")
+	var stageJSONFlag = flag.Bool("stage-json", false, "Emit the stage result as JSON")
+	var stageListFlag = flag.Bool("stage-list", false, "List files already staged in the workspace instead of staging (with `stage`)")
+	var costConversationFlag = flag.String("conversation", "", "Conversation/run ID (cost estimate target, or the target workspace for `stage`)")
 	var costJSONFlag = flag.Bool("cost-json", false, "Emit the cost estimate as JSON")
 	var authorizationReceiptsFlag = flag.String("authorization-receipts", "", "Path to the append-only authorization log (enables the authorization check in preflight/export and records the receipt in the report/SARIF)")
 	var requireAuthorizationFlag = flag.Bool("require-authorization", false, "Refuse to start (or pass preflight) unless the engagement is currently authorized by a recorded receipt")
@@ -489,6 +508,32 @@ func main() {
 		}
 		if err := runMCPCommand(os.Stdout, opts); err != nil {
 			fail(err, clierr.CodeUsage, 2, "MCP")
+		}
+		return
+	}
+
+	// `stage`: copy operator-supplied files (a wordlist, a specification, notes)
+	// into a session workspace with the path-safety guards, recording each one's
+	// SHA-256 provenance. Runs before JWT-secret setup, which staging does not need.
+	if isStageSubcommand {
+		opts := stageCommandOptions{
+			Files:         stageArgFiles,
+			Project:       *projectFlag,
+			Conversation:  *costConversationFlag,
+			As:            *stageAsFlag,
+			WorkspaceRoot: *stageWorkspaceRootFlag,
+			MaxBytes:      *stageMaxBytesFlag,
+			Force:         *stageForceFlag,
+			List:          *stageListFlag,
+			JSON:          *stageJSONFlag,
+		}
+		if err := runStageCommand(os.Stdout, opts, cfg); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Stage")
 		}
 		return
 	}

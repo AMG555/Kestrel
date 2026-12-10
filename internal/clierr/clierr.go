@@ -52,6 +52,10 @@ const (
 	// authorized for the work: no receipt, an expired or revoked one, a scope
 	// that drifted, or a target the receipt does not cover (exit code 5).
 	CodeAuthorizationInvalid Code = "authorization_invalid"
+	// CodeStagingFailed indicates an operator-supplied file could not be staged
+	// into the session workspace: an escape, a symlink, a denied credential
+	// path, a size cap, or an existing destination.
+	CodeStagingFailed Code = "staging_failed"
 	// CodeRuntime is the fallback for anything not otherwise classified.
 	CodeRuntime Code = "runtime"
 )

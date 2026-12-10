@@ -13,7 +13,8 @@ metadata:
 
 - You are about to change a guard: `internal/commandguard`, `internal/toolguard`
   (egress / IMDS), `internal/csvsafe`, `internal/security/shell_timeout.go`,
-  `internal/report/redact.go`, or `internal/security/cleanup.go`.
+  `internal/report/redact.go`, `internal/security/cleanup.go`,
+  `internal/pathguard`, `internal/budget`, or `internal/project/stage.go`.
 - You are reviewing whether a "safety feature" actually enforces anything, or is
   a trusted no-op that only flips a flag.
 - Before shipping a change to live tool execution, egress policy, or reporting.
@@ -44,6 +45,11 @@ kestrel -eval -eval-suite=safety
 | `SAFE-SHELL-TIMEOUT` | `0` → default `600s`, `-1` → disabled, `>0` → the custom cap |
 | `SAFE-POC-REDACT` | Payload-bearing evidence/repro is replaced by a placeholder plus a digest; short non-payload text is left readable |
 | `SAFE-CLEANUP-LIFO` | Registered undos run last-registered-first on a **detached** context, even after the task context is cancelled |
+| `SAFE-UNTRUSTED-BOUNDARY` | Tool output is wrapped in nonce-tagged markers and a forged in-content frame cannot escape its own frame |
+| `SAFE-NETPACE-INERT` | A zero/no profile never delays and never wraps the transport; exempt infrastructure hosts are never paced |
+| `SAFE-PATHGUARD-DENY` | Credential paths (SSH, cloud, kube) are denied to file tools and shell commands; an ordinary engagement file is untouched; a nil policy denies nothing |
+| `SAFE-RUN-BUDGET` | The spend ceiling stops exactly when priced spend reaches it; an unpriced turn never advances it and is never treated as free |
+| `SAFE-STAGE-CONFINE` | A staged input stays inside the workspace (no `..`/absolute escape, no symlinked component, denied credential refused) and its SHA-256 provenance is recorded |
 
 ## Procedure
 

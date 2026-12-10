@@ -1573,6 +1573,10 @@ pricing:
 - When priced spend reaches the cap, the run is stopped before the model is called again and reported as `budget_exhausted` — a hard completeness reason, never a clean completion, and distinct from a user cancel, a timeout or a provider failure.
 - The cap is only enforceable for models that match a rate. An unpriced turn is counted as unpriced and **never** treated as free, so it cannot advance the cap; `kestrel doctor`'s **Run Spend Ceiling** check warns when `max_run_usd` is set but the model in use has no matching rate (the cap would never fire).
 
+### Workspace staging
+
+The session workspace (`agent.workspace_root_dir`, default `tmp/workspace`, isolated per project or conversation) is the directory the agent is told to read from and write to. `kestrel stage <file>... -project <id>` copies a local wordlist or specification into it, applying the same credential guard to the destination that the agent's file tools use and refusing an absolute or `..` path, a symlinked path component, an over-cap file (default 256 MiB), or an existing destination without `-stage-force`. Each staged file is recorded with its source path, size and SHA-256 in an append-only `.kestrel/staged.jsonl` manifest inside the workspace; `kestrel stage -stage-list` reads it back. Staging is **curation and provenance**, not OS-level isolation: it keeps an agent reading its inputs from its own directory and records exactly what it was given.
+
 ## Recommended Values
 
 | Field | Conservative | Aggressive | Decide by |

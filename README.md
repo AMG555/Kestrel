@@ -61,6 +61,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🔐 **RBAC & Auth** | JWT HS256, bcrypt cost=12, forced password change, session revocation, 4 built-in system roles |
 | 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path; test-object registry records stateful objects created on a target and their teardown status |
 | 📁 **Projects** | Scoped work items with facts, attack chains, stats, and linked vulnerabilities |
+| 📥 **Workspace Staging** | `kestrel stage` copies operator wordlists/specs into the session workspace with path-safety guards (workspace confinement, symlink refusal, credential-path denial, size cap) and records SHA-256 provenance |
 | 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates) |
 | ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
@@ -68,7 +69,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
-| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO) and fails if one has become a trusted no-op |
+| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
@@ -201,7 +202,7 @@ The self-test ships two suites:
 | Suite | Cases | Purpose |
 | :--- | :---: | :--- |
 | **juice-shop-fixtures** (`fixtures`) | 5 | Verify the signature matcher and Markdown/JSON report path on fixed payloads |
-| **safety** | 7 | Run each safety guard for real (command, egress/IMDS, CSV, shell timeout, PoC redaction, cleanup) and fail if one stopped guarding |
+| **safety** | 12 | Run each safety guard for real (command, egress/IMDS, CSV, shell timeout, PoC redaction, cleanup, untrusted framing, egress politeness, credential path guard, run budget, workspace staging) and fail if one stopped guarding |
 
 Kestrel is a **workbench** for managing, auditing, and reporting findings produced by
 external tools (see the nmap / Nuclei / Burp importers below). It does not perform
@@ -393,7 +394,7 @@ Manages finding transitions through strict lifecycle states (`suspected` -> `con
 # Run diagnostic health check (storage, port, process containment, tools, MCP wiring)
 ./kestrel doctor
 ```
-`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction and the reverse-order cleanup registry — a failing case means a safety control became a trusted no-op.
+`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling and workspace staging — a failing case means a safety control became a trusted no-op.
 
 ### 9. CI Quality Gate & SARIF Export (`kestrel -export-sarif`)
 Exports an OASIS SARIF 2.1.0 document whose run metadata states honestly whether the assessment completed. Exit codes are three-way so a findings-free run is never mistaken for a clean one:
@@ -437,7 +438,7 @@ Every command failure can be emitted as a single JSON object on stderr with a st
 ./kestrel export sarif -sarif-fail-on high -json-errors
 # {"error":{"code":"quality_gate_failed","exit_code":2,"message":"..."},"ok":false}
 ```
-Codes: `usage`, `config`, `database`, `not_found`, `export_failed`, `import_failed`, `init_failed`, `quality_gate_failed`, `assessment_incomplete`, `audit_chain_broken`, `retest_vulnerable`, `preflight_failed`, `integrity_failed`, `authorization_invalid` (exit 5), `runtime`. Success output is unaffected — JSON errors only change how failures are reported on stderr.
+Codes: `usage`, `config`, `database`, `not_found`, `export_failed`, `import_failed`, `init_failed`, `quality_gate_failed`, `assessment_incomplete`, `audit_chain_broken`, `retest_vulnerable`, `preflight_failed`, `integrity_failed`, `authorization_invalid` (exit 5), `staging_failed`, `runtime`. Success output is unaffected — JSON errors only change how failures are reported on stderr.
 
 ### 13. Non-LLM Verification Oracle (`kestrel verify`)
 Turns a *possible* finding into a *proven* one using signals that live entirely outside any model — differential response, timing, and out-of-band callbacks — run as a cost-ordered ladder. Verdicts are asymmetric: only an observed positive signal yields `verified`; the absence of a signal is always `inconclusive`, never `refuted`.
@@ -586,6 +587,16 @@ Kestrel already prices every run's token usage against an operator-supplied rate
 
 ### 38. Provider Model References (`<provider>:<model-id>`)
 Multi-provider deployments are easy to misconfigure because the request dialect and the model id are set in different fields, so a Claude model id paired with the OpenAI-compatible path (or vice versa) fails at request time with an opaque provider error. A model field may now carry an explicit provider prefix: `model: claude:claude-sonnet-4-5` selects the Anthropic Messages dialect and sends `claude-sonnet-4-5`, while `model: openai:gpt-4o` selects the OpenAI-compatible path — one string pins both, and it is resolved at the request edge in `internal/config` (`ParseModelReference`) rather than in each client. The prefix is a **closed set** (`openai`, `openai_compatible`, `claude`, `anthropic`), so a colon that is genuinely part of a model id (an Ollama tag such as `llama3:8b`, or a gateway-local `namespace:model`) is never mistaken for a provider. An explicit `provider:` field always wins and leaves the model byte-for-byte: if both are set the prefix is *not* stripped, and `kestrel doctor` (the **Model References** check) warns, because that prefix would otherwise be sent to the API as part of the model id. When a prefix selects the dialect and `api_key` is left empty, the credential is read from that provider's canonical environment variable (`OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) — request-time only, never written back to `config.yaml`, so a secret can stay in the environment. Resolution is idempotent, so a resumed, re-normalized or re-saved config resolves the same way.
+
+### 39. Workspace File Staging (`kestrel stage`)
+An agent needs an operator's wordlist, API specification or notes file, but the agent is told to work inside its session workspace — pointing it at a host path outside that workspace is how a "hand the agent a wordlist" step turns into an unbounded directory read. `kestrel stage` copies local files **into** the workspace with the same guards the credential path guard uses:
+```bash
+./kestrel stage ./wordlists/rockyou.txt -project proj-123
+./kestrel stage ./openapi.json -conversation conv-456 -as spec/openapi.json
+./kestrel stage -project proj-123 -stage-list          # what is already staged
+./kestrel stage ./rockyou.txt -project proj-123 -stage-json
+```
+The destination is confined to the workspace — an absolute name or a `..` escape is refused, and no path component from the workspace root to the destination may be a **symlink**, so a planted link cannot redirect the write outside the workspace. The resolved destination is checked against `security.denied_paths` (the credential set is denied by default, so a file named `kestrel_deploy_key` is refused; `security.path_guard: false` opts out), a per-file size cap (default 256 MiB) stops a mistaken path filling the disk, and an existing destination is not overwritten without `-stage-force`. The copy is written to a temporary file and renamed into place, so a crash never leaves a half-written input the agent might read. Every staged file is recorded in an append-only workspace manifest (`.kestrel/staged.jsonl`) with its source path, size and **SHA-256**, so a delivered artifact can be correlated with the exact input an operator supplied. The session working-directory block points the agent at the workspace and at that manifest, so staged inputs are discoverable without changing the operator's system prompt.
 
 ---
 

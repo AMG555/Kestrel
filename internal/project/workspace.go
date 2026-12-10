@@ -63,6 +63,7 @@ func BuildWorkspaceBlock(absPath string) string {
 `+"`%s`"+`
 
 - **Do not** use the system `+"`/tmp`"+` or any other global temporary directory (multiple projects/sessions will interfere with each other's leftover files).
+- Operator-supplied inputs (wordlists, specifications, notes) may be staged here before a run; list them with `+"`glob`"+` under this directory, and their provenance (source and SHA-256) is recorded in `+"`.kestrel/staged.jsonl`"+`.
 - Download example: `+"`curl -o '%s/page.html' 'https://target/'`"+`; when using exec you can set `+"`workdir`"+` to this directory.
 - Before reading downloaded artefacts or temporary analysis files, use glob/grep/read_file **scoped to this directory** — do not search blindly under `+"`/tmp`"+`.
 - When the user asks about the "current directory", "project root directory", or the application's own files, interpret it as the service process's current working directory; do not mistake an empty session working directory for the project root directory.`, absPath, absPath)
