@@ -968,6 +968,21 @@ type SecurityConfig struct {
 	// CommandGuardAllowedPrograms, when non-empty, restricts `exec` commands to
 	// these executables (base name or path suffix, case-insensitive).
 	CommandGuardAllowedPrograms []string `yaml:"command_guard_allowed_programs,omitempty" json:"command_guard_allowed_programs,omitempty"`
+
+	// EgressNoiseProfile is the outbound politeness profile for traffic Kestrel
+	// itself sends to a target: off (default), quiet, balanced or aggressive.
+	// It paces platform-owned target HTTP clients and connections with a
+	// per-host token bucket, jitter, in-flight caps and a bounded 429/503
+	// backoff. Exempt infrastructure hosts (model providers, alert bots) are
+	// never paced, and the timing-based verifier is excluded so measurements
+	// stay accurate. An unknown value is treated as off.
+	EgressNoiseProfile string `yaml:"egress_noise_profile,omitempty" json:"egress_noise_profile,omitempty"`
+}
+
+// EgressNoiseProfileEffective returns the configured outbound politeness
+// profile, lower-cased and trimmed; empty means "off".
+func (c SecurityConfig) EgressNoiseProfileEffective() string {
+	return strings.ToLower(strings.TrimSpace(c.EgressNoiseProfile))
 }
 
 type DatabaseConfig struct {

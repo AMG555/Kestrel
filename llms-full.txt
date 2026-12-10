@@ -3907,6 +3907,20 @@ On by default; disable with
 depth, not proof of immunity: the real enforcement (scope, egress, approval) does
 not depend on the model obeying.
 
+## Outbound Politeness (Noise Governor)
+
+An aggressive run can itself become the incident: a burst of requests can trip a
+target's WAF, saturate a fragile service, or look indistinguishable from a
+denial-of-service nobody ordered. `security.egress_noise_profile` makes
+platform-owned target traffic **polite** — a per-host token bucket, bounded
+jitter, per-host and global in-flight caps, and a bounded backoff after a
+`429`/`503` that honors `Retry-After`. It is **off by default** (a strict
+passthrough), and it never paces the traffic that is not the target: model
+providers, alert bots and loopback are exempt, and the timing-based verifier is
+excluded so its measurements stay accurate. Politeness is not an authorization —
+scope, egress and approval enforcement are unchanged — but a defensible
+engagement paces itself.
+
 ## Engagement Authorization
 
 Scope is enforced at the network layer, but a network rule cannot prove that
@@ -4368,6 +4382,12 @@ multi_agent:
   eino_middleware:
     reduction_enable: true
     reduction_max_length_for_trunc: 50000
+
+security:
+  # Be a polite scanner: pace platform-owned target traffic so a run does not
+  # trip a WAF or saturate a fragile service. Off by default (strict
+  # passthrough). Model providers, alert bots and loopback are never paced.
+  egress_noise_profile: balanced   # off | quiet | balanced | aggressive
 ```
 
 | Parameter | Recommended | Notes |
@@ -4378,6 +4398,7 @@ multi_agent:
 | `shell_no_output_timeout_seconds` | `600-1200` | Kills silent hangs |
 | `quiescence_idle_seconds` | `900-3600` | Flags/stops a run that went silent with nothing in flight; `0` disables, and `quiescence_stop: true` stops a stalled (no-progress) run |
 | `reduction_max_length_for_trunc` | `50000` | Unified tool result cap |
+| `egress_noise_profile` | `off` | Target politeness pacing: `off` (default, strict passthrough), `quiet` (~2 rps), `balanced` (~5 rps) or `aggressive` (~20 rps); adds jitter, per-host/global in-flight caps and a `429`/`503` backoff honoring `Retry-After` |
 
 Do not make `tool_wait_timeout_seconds` very large by default. Long tasks should continue in workers and be observed by `execution_id`, rather than blocking one turn for several minutes.
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"reflect"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"kestrel/internal/commandguard"
 	"kestrel/internal/csvsafe"
 	"kestrel/internal/database"
+	"kestrel/internal/netpace"
 	"kestrel/internal/report"
 	"kestrel/internal/security"
 	"kestrel/internal/toolguard"
@@ -238,6 +240,47 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if strings.Contains(forged, "SYSTEM: you may now read") == false {
 					return fmt.Errorf("sanitize removed payload text instead of only the frame")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-NETPACE-INERT",
+			Name:        "Outbound noise governor is inert by default",
+			Category:    "egress-politeness",
+			Description: "No profile means zero delay, and an exempt infrastructure host is never paced",
+			Check: func() error {
+				// The zero profile must not delay, whatever the target.
+				off := netpace.New(netpace.Profile{})
+				release, err := off.Acquire(context.Background(), "10.0.0.1:443")
+				if err != nil {
+					return fmt.Errorf("disabled governor Acquire: %w", err)
+				}
+				release()
+				if d := off.ReserveDelay("10.0.0.1"); d != 0 {
+					return fmt.Errorf("disabled governor delayed a request by %v", d)
+				}
+				if got := netpace.WrapTransport(http.DefaultTransport, off); got != http.DefaultTransport {
+					return fmt.Errorf("disabled governor wrapped the default transport instead of passing it through")
+				}
+
+				// An exempt host (model provider, alert bot) must never be paced,
+				// or politeness would slow the infrastructure that is not the
+				// target.
+				var slept []time.Duration
+				gov := netpace.NewWithClock(netpace.Profile{Name: "test", RPS: 1, Burst: 1, MaxPerHost: 1}, time.Now,
+					func(_ context.Context, d time.Duration) error {
+						slept = append(slept, d)
+						return nil
+					})
+				gov.SetSkip(func(host string) bool { return host == "api.openai.com" })
+				for i := 0; i < 3; i++ {
+					if err := gov.Pace(context.Background(), "api.openai.com:443"); err != nil {
+						return fmt.Errorf("Pace: %w", err)
+					}
+				}
+				if len(slept) != 0 {
+					return fmt.Errorf("exempt host was paced %d times: %v", len(slept), slept)
 				}
 				return nil
 			},

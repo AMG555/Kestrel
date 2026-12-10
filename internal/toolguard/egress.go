@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"kestrel/internal/netpace"
 )
 
 var (
@@ -316,12 +318,24 @@ func WrapDialContextWithGlobal(baseDial func(ctx context.Context, network, addr 
 		baseDial = dialer.DialContext
 	}
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		// Pace by the original host (before the guard pins an IP) so the
+		// exemption list can recognize infrastructure hosts by name.
+		paceHost := netpace.CanonicalHost(addr)
 		if g := GetGlobalEgressGuard(); g != nil {
 			targetAddr, err := g.checkAndPinDestination(ctx, addr)
 			if err != nil {
 				return nil, err
 			}
-			return baseDial(ctx, network, targetAddr)
+			addr = targetAddr
+		}
+		// Politeness governor: pace connections to a target so a run is not a
+		// burst. It is inert (zero profile) unless an operator opts in, and it
+		// skips exempt infrastructure hosts (model providers, alert bots), so
+		// it never slows the traffic that is not the target.
+		if pace := netpace.Global(); pace != nil {
+			if err := pace.Pace(ctx, paceHost); err != nil {
+				return nil, err
+			}
 		}
 		return baseDial(ctx, network, addr)
 	}

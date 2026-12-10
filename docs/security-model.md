@@ -54,6 +54,20 @@ On by default; disable with
 depth, not proof of immunity: the real enforcement (scope, egress, approval) does
 not depend on the model obeying.
 
+## Outbound Politeness (Noise Governor)
+
+An aggressive run can itself become the incident: a burst of requests can trip a
+target's WAF, saturate a fragile service, or look indistinguishable from a
+denial-of-service nobody ordered. `security.egress_noise_profile` makes
+platform-owned target traffic **polite** — a per-host token bucket, bounded
+jitter, per-host and global in-flight caps, and a bounded backoff after a
+`429`/`503` that honors `Retry-After`. It is **off by default** (a strict
+passthrough), and it never paces the traffic that is not the target: model
+providers, alert bots and loopback are exempt, and the timing-based verifier is
+excluded so its measurements stay accurate. Politeness is not an authorization —
+scope, egress and approval enforcement are unchanged — but a defensible
+engagement paces itself.
+
 ## Engagement Authorization
 
 Scope is enforced at the network layer, but a network rule cannot prove that

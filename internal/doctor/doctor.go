@@ -16,6 +16,7 @@ import (
 	"kestrel/internal/config"
 	"kestrel/internal/database"
 	"kestrel/internal/mcpinstall"
+	"kestrel/internal/netpace"
 	"kestrel/internal/processguard"
 	"kestrel/web"
 )
@@ -76,7 +77,46 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 	// 8. MCP client wiring
 	rep.addCheck(checkMCPWiring())
 
+	// 9. Outbound politeness governor
+	rep.addCheck(checkNetPace(cfg))
+
 	return rep
+}
+
+// checkNetPace reports the outbound politeness profile and, when one is active,
+// whether it resolves to a known profile. An unknown value is treated as off at
+// runtime, so it is reported as a warning (the operator asked for pacing the
+// platform is not applying).
+func checkNetPace(cfg *config.Config) CheckResult {
+	profileName := ""
+	if cfg != nil {
+		profileName = cfg.Security.EgressNoiseProfileEffective()
+	}
+	if profileName == "" || profileName == "off" {
+		return CheckResult{
+			Name:        "Outbound Noise Governor",
+			Status:      StatusOK,
+			Description: "Target politeness pacing",
+			Details:     "off (strict passthrough; set security.egress_noise_profile to quiet, balanced or aggressive)",
+		}
+	}
+	profile, ok := netpace.ProfileByName(profileName)
+	if !ok {
+		return CheckResult{
+			Name:        "Outbound Noise Governor",
+			Status:      StatusWarn,
+			Description: "Target politeness pacing",
+			Details:     fmt.Sprintf("unknown security.egress_noise_profile %q; pacing is disabled (valid: off, quiet, balanced, aggressive)", profileName),
+			Remediation: "Set security.egress_noise_profile to one of: off, quiet, balanced, aggressive",
+		}
+	}
+	return CheckResult{
+		Name:        "Outbound Noise Governor",
+		Status:      StatusOK,
+		Description: "Target politeness pacing",
+		Details: fmt.Sprintf("profile %q (rps=%.1f burst=%d max_per_host=%d max_global=%d jitter=%.2f); model providers and alert bots are exempt",
+			profile.Name, profile.RPS, profile.Burst, profile.MaxPerHost, profile.MaxGlobal, profile.Jitter),
+	}
 }
 
 func (r *Report) addCheck(res CheckResult) {

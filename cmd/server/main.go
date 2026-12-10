@@ -20,6 +20,7 @@ import (
 	"kestrel/internal/initcmd"
 	"kestrel/internal/logger"
 	"kestrel/internal/modeltier"
+	"kestrel/internal/netpace"
 	"kestrel/internal/preflight"
 	"kestrel/internal/pricing"
 	"kestrel/internal/processguard"
@@ -584,6 +585,22 @@ func main() {
 			*scopeFilePath, scopePolicy.TargetName, len(scopePolicy.InScopeCIDRs), len(scopePolicy.InScopeDomains), len(scopePolicy.OutOfScopeCIDRs), scopePolicy.FailClosed, *allowIMDS)
 	} else {
 		fmt.Fprintf(os.Stderr, "[EGRESS GUARD] Enforcing baseline network protection (cloud metadata IMDS blocked, allow_imds=%v)\n", *allowIMDS)
+	}
+
+	// Outbound politeness governor: keep a run from being a burst against the
+	// target. Default off (strict passthrough); an unknown profile is reported
+	// and treated as off so a typo can never make it stricter than intended.
+	if profileName := cfg.Security.EgressNoiseProfileEffective(); profileName != "" && profileName != "off" {
+		profile, ok := netpace.ProfileByName(profileName)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "[NET PACE] unknown security.egress_noise_profile %q; pacing disabled (valid: off, quiet, balanced, aggressive)\n", profileName)
+		} else {
+			gov := netpace.New(profile)
+			gov.SetSkip(func(host string) bool { return egressGuard.IsExempt(host) })
+			netpace.SetGlobal(gov)
+			fmt.Fprintf(os.Stderr, "[NET PACE] Outbound politeness profile %q active (rps=%.1f burst=%d max_per_host=%d max_global=%d jitter=%.2f)\n",
+				profile.Name, profile.RPS, profile.Burst, profile.MaxPerHost, profile.MaxGlobal, profile.Jitter)
+		}
 	}
 
 	if isAuditCheckpointSubcommand || *auditCheckpointFlag != "" {
