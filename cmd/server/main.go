@@ -454,6 +454,18 @@ func main() {
 		termout.PrintConfigCreated()
 	}
 
+	// A key YAML does not recognise is silently ignored, so a mistyped guard
+	// becomes a no-op with no error. Surface it once at start-up.
+	if unknown, uerr := config.UnknownKeys(cp); uerr == nil && len(unknown) > 0 {
+		shown := unknown
+		suffix := ""
+		if len(shown) > 8 {
+			suffix = fmt.Sprintf(" (+%d more)", len(shown)-8)
+			shown = shown[:8]
+		}
+		fmt.Fprintf(os.Stderr, "[CONFIG] %d unrecognised key(s) in %s are ignored: %s%s\n", len(unknown), cp, strings.Join(shown, ", "), suffix)
+	}
+
 	// --strict: disable silent LLM degradation (no cross-model failover, no
 	// empty-response auto-continue, stream errors become fatal).
 	if *strictLLM {
@@ -493,7 +505,7 @@ func main() {
 	}
 
 	if isDoctorSubcommand || *doctorFlag {
-		rep := doctor.RunDiagnostics(context.Background(), cfg)
+		rep := doctor.RunDiagnosticsWithConfig(context.Background(), cfg, cp)
 		doctor.PrintReport(os.Stdout, rep)
 		if rep.HasErrors {
 			fail(errors.New("doctor detected one or more errors"), clierr.CodeRuntime, 1, "Doctor")

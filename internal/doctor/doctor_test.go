@@ -3,6 +3,8 @@ package doctor
 import (
 	"bytes"
 	"context"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,4 +36,37 @@ func TestRunDiagnostics(t *testing.T) {
 		t.Fatal("expected non-empty formatted report")
 	}
 	t.Logf("Doctor output:\n%s", out)
+}
+
+func TestCheckUnknownConfigKeys(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	clean := dir + "/clean.yaml"
+	if err := os.WriteFile(clean, []byte("server:\n  host: 127.0.0.1\nsecurity:\n  enforce_command_guard: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if res := checkUnknownConfigKeys(clean); res.Status != StatusOK {
+		t.Fatalf("clean config reported as %s: %+v", res.Status, res)
+	}
+
+	bad := dir + "/bad.yaml"
+	if err := os.WriteFile(bad, []byte("server:\n  host: 127.0.0.1\nsecurity:\n  enforce_command_guards: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := checkUnknownConfigKeys(bad)
+	if res.Status != StatusWarn {
+		t.Fatalf("typoed config reported as %s, want WARN: %+v", res.Status, res)
+	}
+	if !strings.Contains(res.Details, "security.enforce_command_guards") {
+		t.Fatalf("details do not name the key: %q", res.Details)
+	}
+	if res.Remediation == "" {
+		t.Fatal("a warning must carry remediation")
+	}
+
+	// A missing path is not an error (embeddable without a config file).
+	if res := checkUnknownConfigKeys(""); res.Status != StatusOK {
+		t.Fatalf("empty path reported as %s, want OK", res.Status)
+	}
 }

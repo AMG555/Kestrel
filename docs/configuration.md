@@ -31,6 +31,8 @@ agent:
 
 Change the initial `admin` password from the Web UI after first login. Use HTTPS or a trusted reverse proxy in any shared environment.
 
+Unknown keys: YAML ignores a key it does not recognise, so a typo (or a key nested one level too deep) silently does nothing. Kestrel reports every such key as a `[CONFIG]` warning at start-up and in the **Config Keys** check of `kestrel doctor`, with the dot-path of each key so it can be corrected.
+
 Valid Chromium `chrome-extension://<32-character-extension-id>` origins are recognized automatically. The extension must still obtain host permission and authenticate with a password and Bearer token. `server.cors_allowed_origins` remains available as an exact allowlist for other trusted Web integrations; wildcards are not accepted, and changing it requires a restart.
 
 ## AI Channels

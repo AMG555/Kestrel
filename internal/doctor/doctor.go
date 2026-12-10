@@ -83,6 +83,16 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 	return rep
 }
 
+// RunDiagnosticsWithConfig runs the standard diagnostics and additionally
+// checks the config file itself for keys YAML silently ignored. It is used by
+// the CLI, which knows the config file path; RunDiagnostics stays path-free for
+// embedders that only hold a *Config.
+func RunDiagnosticsWithConfig(ctx context.Context, cfg *config.Config, configPath string) *Report {
+	rep := RunDiagnostics(ctx, cfg)
+	rep.addCheck(checkUnknownConfigKeys(configPath))
+	return rep
+}
+
 // checkNetPace reports the outbound politeness profile and, when one is active,
 // whether it resolves to a known profile. An unknown value is treated as off at
 // runtime, so it is reported as a warning (the operator asked for pacing the
@@ -116,6 +126,46 @@ func checkNetPace(cfg *config.Config) CheckResult {
 		Description: "Target politeness pacing",
 		Details: fmt.Sprintf("profile %q (rps=%.1f burst=%d max_per_host=%d max_global=%d jitter=%.2f); model providers and alert bots are exempt",
 			profile.Name, profile.RPS, profile.Burst, profile.MaxPerHost, profile.MaxGlobal, profile.Jitter),
+	}
+}
+
+// checkUnknownConfigKeys warns about config keys that YAML silently ignored.
+// YAML drops any key it does not recognise, so a typo or a key nested one level
+// too deep turns a guard into a no-op with no error — this surfaces it.
+func checkUnknownConfigKeys(configPath string) CheckResult {
+	const name = "Config Keys"
+	p := strings.TrimSpace(configPath)
+	if p == "" {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Configuration keys",
+			Details:     "no config file to check",
+		}
+	}
+	unknown, err := config.UnknownKeys(p)
+	if err != nil {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusWarn,
+			Description: "Configuration keys",
+			Details:     fmt.Sprintf("could not parse %s for the unknown-key check: %v", p, err),
+		}
+	}
+	if len(unknown) == 0 {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Configuration keys",
+			Details:     "every key maps to a known field",
+		}
+	}
+	return CheckResult{
+		Name:        name,
+		Status:      StatusWarn,
+		Description: "Configuration keys",
+		Details:     fmt.Sprintf("%d key(s) are not recognised and were ignored: %s", len(unknown), strings.Join(unknown, ", ")),
+		Remediation: "Correct or remove these keys: YAML ignores an unknown key, so the setting silently does nothing.",
 	}
 }
 

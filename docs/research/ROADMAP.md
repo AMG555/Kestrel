@@ -138,7 +138,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 3.13 | **Authenticated testing**: one real login → saved state; `--validate-auth` | Real post-auth coverage | M | ❌ |
 | 3.14 | API-spec ingestion that **authorizes declared base URLs** | Test the declared surface | M | 🟡 |
 | 3.15 | Machine-readable error codes + `--json` errors | Scriptable CLI | S | ✅ done (`internal/clierr`; `-json-errors` emits a stable `code`/`exit_code` object) |
-| 3.16 | Single **JSON-Schema-validated config** | Fewer misconfigs | M | 🟡 |
+| 3.16 | Single **JSON-Schema-validated config** | Fewer misconfigs | M | 🟡 (unknown-key detection shipped: `config.UnknownKeys` walks the YAML against the `Config` struct and reports keys with no matching field — a `[CONFIG]` start-up warning plus a **Config Keys** `doctor` check; `config.example.yaml` is asserted clean by a test. Full JSON-Schema validation of values is still open) |
 | 3.17 | Provider layer `<provider>:<model-id>` selects dialect + creds | Predictable multi-provider behaviour | S–M | 🟡 |
 | 3.18 | Per-agent crash-safe logging | Robust concurrent logging | S–M | 🟡 |
 
