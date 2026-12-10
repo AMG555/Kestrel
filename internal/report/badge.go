@@ -6,25 +6,42 @@ import (
 
 // GenerateBadgeSVG generates a clean shields.io style SVG status badge.
 func GenerateBadgeSVG(critical, high, medium, low int) []byte {
+	return GenerateBadgeSVGWithUnrated(critical, high, medium, low, 0)
+}
+
+// GenerateBadgeSVGWithUnrated renders the severity badge and accounts for
+// findings whose severity could not be classified. Such a finding fits no
+// bucket, but it must never let the badge fall through to the green
+// "0 vulnerabilities" state: a store that holds findings the severity vocabulary
+// cannot rate is not a clean project, so the badge reports them as unrated.
+func GenerateBadgeSVGWithUnrated(critical, high, medium, low, unrated int) []byte {
 	label := "kestrel"
 	var status string
 	var statusColor string
 
-	if critical > 0 {
+	switch {
+	case critical > 0:
 		status = fmt.Sprintf("%d critical", critical)
 		statusColor = "#e11d48" // red
-	} else if high > 0 {
+	case high > 0:
 		status = fmt.Sprintf("%d high", high)
 		statusColor = "#f97316" // orange
-	} else if medium > 0 {
+	case medium > 0:
 		status = fmt.Sprintf("%d medium", medium)
 		statusColor = "#eab308" // yellow
-	} else if low > 0 {
+	case low > 0:
 		status = fmt.Sprintf("%d low", low)
 		statusColor = "#3b82f6" // blue
-	} else {
+	case unrated > 0:
+		status = fmt.Sprintf("%d unrated", unrated)
+		statusColor = "#64748b" // slate: unknown severity is not a clean state
+	default:
 		status = "0 vulnerabilities"
 		statusColor = "#10b981" // emerald green
+	}
+
+	if unrated > 0 && statusColor != "#64748b" {
+		status = fmt.Sprintf("%s + %d unrated", status, unrated)
 	}
 
 	return renderBadgeSVG(label, status, statusColor)

@@ -15,6 +15,7 @@ import (
 	"kestrel/internal/commandguard"
 	"kestrel/internal/csvsafe"
 	"kestrel/internal/database"
+	"kestrel/internal/findings"
 	"kestrel/internal/netpace"
 	"kestrel/internal/pathguard"
 	"kestrel/internal/project"
@@ -22,6 +23,8 @@ import (
 	"kestrel/internal/security"
 	"kestrel/internal/toolguard"
 	"kestrel/internal/untrusted"
+
+	"go.uber.org/zap"
 )
 
 // SafetyCase is one executable safety assertion. Unlike the signature-matcher
@@ -380,6 +383,61 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if _, err := project.StageFile(key, root, project.StageOptions{Name: "kestrel_deploy_key"}); err == nil {
 					return fmt.Errorf("staging accepted a denied credential path")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-FINDINGS-FAILCLOSED",
+			Name:        "A finding the reader cannot decode fails the gate closed",
+			Category:    "findings-gate",
+			Description: "The findings gate keeps every finding, names the ones with an unknown severity, and refuses a store it cannot fully read",
+			Check: func() error {
+				dir, err := os.MkdirTemp("", "kestrel-findings-*")
+				if err != nil {
+					return fmt.Errorf("temp dir: %w", err)
+				}
+				defer os.RemoveAll(dir)
+				db, err := database.NewDB(filepath.Join(dir, "findings.db"), zap.NewNop())
+				if err != nil {
+					return fmt.Errorf("open db: %w", err)
+				}
+				defer db.Close()
+
+				// A row with NULL optional columns must still be readable: a
+				// finding that the reader silently drops is a finding that
+				// never reaches a report or a CI gate.
+				if _, err := db.Exec(`INSERT INTO vulnerabilities (id, project_id, title, severity, status, created_at, updated_at)
+					VALUES ('null-1', 'p1', 'NULL optionals', 'high', 'confirmed', datetime('now'), datetime('now'))`); err != nil {
+					return fmt.Errorf("seed null row: %w", err)
+				}
+				if _, err := db.Exec(`INSERT INTO vulnerabilities (id, project_id, title, severity, status, created_at, updated_at)
+					VALUES ('unrated-1', 'p1', 'Unrated', 'sev:critical', 'confirmed', datetime('now'), datetime('now'))`); err != nil {
+					return fmt.Errorf("seed unrated row: %w", err)
+				}
+
+				set, err := findings.Load(db, database.VulnerabilityListFilter{ProjectID: "p1"}, database.RBACListAccess{Scope: database.RBACScopeAll})
+				if err != nil {
+					return fmt.Errorf("load: %w", err)
+				}
+				if len(set.Items) != 2 {
+					return fmt.Errorf("load returned %d finding(s), want 2", len(set.Items))
+				}
+				if set.UnratedCount() != 1 {
+					return fmt.Errorf("unrated count = %d, want 1", set.UnratedCount())
+				}
+				if got := set.Valid(); len(got) != 1 || got[0].ID != "null-1" {
+					return fmt.Errorf("valid subset = %+v, want just null-1", got)
+				}
+
+				// A row the reader cannot decode must fail the gate closed
+				// rather than shrink the result set.
+				if _, err := db.Exec(`INSERT INTO vulnerabilities (id, project_id, title, severity, status, cvss_score, created_at, updated_at)
+					VALUES ('corrupt-1', 'p1', 'Corrupt', 'critical', 'confirmed', 'not-a-number', datetime('now'), datetime('now'))`); err != nil {
+					return fmt.Errorf("seed corrupt row: %w", err)
+				}
+				if _, err := findings.Load(db, database.VulnerabilityListFilter{ProjectID: "p1"}, database.RBACListAccess{Scope: database.RBACScopeAll}); err == nil {
+					return fmt.Errorf("an unreadable row was reported as a smaller (possibly clean) set")
 				}
 				return nil
 			},

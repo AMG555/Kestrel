@@ -9,6 +9,7 @@ import (
 
 	"kestrel/internal/attackchain"
 	"kestrel/internal/database"
+	"kestrel/internal/findings"
 	"kestrel/internal/modeltier"
 	"kestrel/internal/project"
 	"kestrel/internal/report"
@@ -875,20 +876,41 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 	}
 
 	access := database.RBACListAccess{Scope: database.RBACScopeAll}
-	// Fail closed: a read error must never render as an empty ("clean") report.
-	vulns, err := h.db.ListVulnerabilitiesForAccess(500, 0, database.VulnerabilityListFilter{ProjectID: projectID}, access)
+	// Fail closed: every read that feeds the shared report must succeed. A store
+	// that cannot be read must never render as an empty ("clean") report, and a
+	// partial read must not be presented as the whole assessment.
+	set, err := findings.Load(h.db, database.VulnerabilityListFilter{ProjectID: projectID}, access)
 	if err != nil {
 		c.String(http.StatusInternalServerError, "failed to load findings")
 		return
 	}
+	if set.InvalidCount() > 0 && h.logger != nil {
+		h.logger.Warn("shared report includes findings that failed validation",
+			zap.Int("invalid", set.InvalidCount()),
+			zap.String("issues", set.Summary()),
+			zap.String("project_id", projectID))
+	}
+	vulns := set.Items
 	execs, err := h.db.GetToolExecutionsForProject(projectID, 200)
 	if err != nil {
 		c.String(http.StatusInternalServerError, "failed to load tool executions")
 		return
 	}
-	decisions, _ := h.db.ListDecisions(database.DecisionLogFilter{ProjectID: projectID}, 500, 0)
-	verdicts, _ := h.db.VerificationMap(projectID)
-	testObjects, _ := h.db.ListTestObjects(database.TestObjectFilter{ProjectID: projectID}, 500, 0)
+	decisions, err := h.db.ListDecisions(database.DecisionLogFilter{ProjectID: projectID}, 500, 0)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "failed to load decision log")
+		return
+	}
+	verdicts, err := h.db.VerificationMap(projectID)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "failed to load verification state")
+		return
+	}
+	testObjects, err := h.db.ListTestObjects(database.TestObjectFilter{ProjectID: projectID}, 500, 0)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "failed to load test objects")
+		return
+	}
 
 	go func() {
 		_ = h.db.IncrementReportShareViews(share.ID)
@@ -980,12 +1002,27 @@ func (h *ProjectHandler) RenderProjectBadge(c *gin.Context) {
 	}
 
 	access := database.RBACListAccess{Scope: database.RBACScopeAll}
-	vulns, _ := h.db.ListVulnerabilitiesForAccess(500, 0, database.VulnerabilityListFilter{ProjectID: projectID}, access)
+	// Fail closed: a badge that cannot read the findings store must not render
+	// "0 critical" as if the project were clean.
+	set, err := findings.Load(h.db, database.VulnerabilityListFilter{ProjectID: projectID}, access)
+	if err != nil {
+		c.Header("Cache-Control", "no-store")
+		c.String(http.StatusServiceUnavailable, "finding store unavailable")
+		return
+	}
+	vulns := set.Valid()
 
 	// ?metric=verified renders a verification-coverage badge instead of the
 	// severity badge.
 	if strings.EqualFold(strings.TrimSpace(c.Query("metric")), "verified") {
-		verdicts, _ := h.db.VerificationMap(projectID)
+		// Fail closed: an unreadable verification store would render every
+		// finding as unverified, which is a claim about the data, not a fact.
+		verdicts, err := h.db.VerificationMap(projectID)
+		if err != nil {
+			c.Header("Cache-Control", "no-store")
+			c.String(http.StatusServiceUnavailable, "verification store unavailable")
+			return
+		}
 		verified := 0
 		for _, v := range vulns {
 			if verdicts[v.ID] == "verified" {
@@ -1013,7 +1050,9 @@ func (h *ProjectHandler) RenderProjectBadge(c *gin.Context) {
 		}
 	}
 
-	svgData := report.GenerateBadgeSVG(critical, high, medium, low)
+	// A finding whose severity is unrecognised is passed through as unrated so
+	// the badge cannot report a cleaner project than the store actually holds.
+	svgData := report.GenerateBadgeSVGWithUnrated(critical, high, medium, low, set.UnratedCount())
 	c.Header("Content-Type", "image/svg+xml; charset=utf-8")
 	c.Header("Cache-Control", "no-cache, max-age=60")
 	c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", svgData)

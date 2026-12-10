@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"kestrel/internal/app"
 	"kestrel/internal/atomicfile"
 	"kestrel/internal/authorization"
@@ -16,6 +17,7 @@ import (
 	"kestrel/internal/diff"
 	"kestrel/internal/doctor"
 	"kestrel/internal/eval"
+	"kestrel/internal/findings"
 	"kestrel/internal/importer"
 	"kestrel/internal/initcmd"
 	"kestrel/internal/logger"
@@ -1559,23 +1561,29 @@ func runExportReport(cfg *config.Config, projectID, outFile string, evidence *re
 	}
 	access := database.RBACListAccess{Scope: database.RBACScopeAll}
 
-	total, err := db.CountVulnerabilitiesForAccess(filter, access)
+	set, err := findings.Load(db, filter, access)
 	if err != nil {
-		return fmt.Errorf("failed to count vulnerabilities: %w", err)
+		return fmt.Errorf("failed to load findings: %w", err)
 	}
+	vulns := set.Items
+	reportFindingValidation(os.Stderr, set)
 
-	vulns := make([]*database.Vulnerability, 0)
-	if total > 0 {
-		vulns, err = db.ListVulnerabilitiesForAccess(total, 0, filter, access)
-		if err != nil {
-			return fmt.Errorf("failed to list vulnerabilities: %w", err)
-		}
+	execs, err := db.GetToolExecutionsForProject(strings.TrimSpace(projectID), 200)
+	if err != nil {
+		return fmt.Errorf("failed to load tool executions: %w", err)
 	}
-
-	execs, _ := db.GetToolExecutionsForProject(strings.TrimSpace(projectID), 200)
-	decisions, _ := db.ListDecisions(database.DecisionLogFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
-	verdicts, _ := db.VerificationMap(strings.TrimSpace(projectID))
-	testObjects, _ := db.ListTestObjects(database.TestObjectFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
+	decisions, err := db.ListDecisions(database.DecisionLogFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
+	if err != nil {
+		return fmt.Errorf("failed to load decision log: %w", err)
+	}
+	verdicts, err := db.VerificationMap(strings.TrimSpace(projectID))
+	if err != nil {
+		return fmt.Errorf("failed to load verification state: %w", err)
+	}
+	testObjects, err := db.ListTestObjects(database.TestObjectFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
+	if err != nil {
+		return fmt.Errorf("failed to load test objects: %w", err)
+	}
 
 	mdContent := report.RenderMarkdownReport(report.MarkdownReportOptions{
 		Project:        proj,
@@ -1641,19 +1649,19 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 	}
 	access := database.RBACListAccess{Scope: database.RBACScopeAll}
 
-	total, err := db.CountVulnerabilitiesForAccess(filter, access)
+	set, err := findings.Load(db, filter, access)
 	if err != nil {
-		return fmt.Errorf("failed to count vulnerabilities: %w", err)
+		return fmt.Errorf("failed to load findings: %w", err)
 	}
-
-	vulns := make([]*database.Vulnerability, 0)
-	if total > 0 {
-		vulns, err = db.ListVulnerabilitiesForAccess(total, 0, filter, access)
-		if err != nil {
-			return fmt.Errorf("failed to list vulnerabilities: %w", err)
-		}
+	vulns := set.Items
+	reportFindingValidation(os.Stderr, set)
+	if failOn != "" && set.InvalidCount() > 0 {
+		// Fail closed: a gate that cannot validate its input must not pass. An
+		// invalid finding may be the very finding that should fail the build, and
+		// silently ignoring it would launder a failure into a green build.
+		return fmt.Errorf("refusing to gate on findings that failed validation (%d: %s); fix the findings or export without -sarif-fail-on",
+			set.InvalidCount(), set.Summary())
 	}
-
 	// Coverage and completeness are derived from recorded execution state, so an
 	// empty findings list can never be silently exported as a clean run.
 	execs, err := db.GetToolExecutionsForProject(strings.TrimSpace(projectID), 0)
@@ -1766,17 +1774,12 @@ func runExportSIEM(cfg *config.Config, projectID, outFile, format string) error 
 	filter := database.VulnerabilityListFilter{ProjectID: strings.TrimSpace(projectID)}
 	access := database.RBACListAccess{Scope: database.RBACScopeAll}
 
-	total, err := db.CountVulnerabilitiesForAccess(filter, access)
+	set, err := findings.Load(db, filter, access)
 	if err != nil {
-		return fmt.Errorf("failed to count vulnerabilities: %w", err)
+		return fmt.Errorf("failed to load findings: %w", err)
 	}
-	vulns := make([]*database.Vulnerability, 0)
-	if total > 0 {
-		vulns, err = db.ListVulnerabilitiesForAccess(total, 0, filter, access)
-		if err != nil {
-			return fmt.Errorf("failed to list vulnerabilities: %w", err)
-		}
-	}
+	vulns := set.Items
+	reportFindingValidation(os.Stderr, set)
 
 	var out []byte
 	switch format {
@@ -2105,6 +2108,17 @@ func runVerifyVuln(cfg *config.Config, vulnID, targetOverride, recipeFile string
 		return nil
 	}
 	return &verifyExitError{exitCode: 1}
+}
+
+// reportFindingValidation prints a bounded, actionable warning when findings
+// failed validation, so an invalid finding is surfaced rather than silently
+// excluded from a count or a gate.
+func reportFindingValidation(w io.Writer, set findings.Set) {
+	if set.InvalidCount() == 0 {
+		return
+	}
+	fmt.Fprintf(w, "[FINDINGS] %d finding(s) failed validation: %s — they are still reported, but are excluded from severity counts and cannot be gated.\n",
+		set.InvalidCount(), set.Summary())
 }
 
 func meetsSeverityThreshold(severity, threshold string) (bool, error) {

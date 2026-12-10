@@ -4005,6 +4005,26 @@ Avoid long-term storage of:
 
 Project closeout should include cleanup of uploads, WebShell connections, C2 payloads, temporary workspaces, and bulky execution logs.
 
+## Fail-Closed Findings
+
+A finding must never disappear between the store and the deliverable, and a
+store that cannot be read must never look clean.
+
+- `internal/findings.Load` is the single read path for surfaces that count,
+  render or gate findings. A read error is returned as an error, never an empty
+  slice: the public report share and the project badge return `500`/`503`
+  instead of an empty report or a green `0 vulnerabilities` image, and
+  `export report` / `sarif` / `siem` error instead of exporting a clean-looking
+  artifact.
+- If the store reports a finding the reader cannot decode, the load fails
+  closed rather than presenting a smaller (possibly clean) set.
+- A finding whose severity is outside the closed vocabulary
+  (`critical`/`high`/`medium`/`low`/`info`) is still reported, is named
+  **Unrated** in the severity summary and on the badge, and makes
+  `-sarif-fail-on` **refuse** rather than pass a build it could not evaluate.
+- Every nullable column is coalesced on read, so an imported or hand-authored
+  row with `NULL` optionals is read instead of silently dropped.
+
 ## Production Baseline
 
 - Strong password and HTTPS.
@@ -4025,6 +4045,7 @@ Project closeout should include cleanup of uploads, WebShell connections, C2 pay
 - Audit service: `internal/audit/service.go`
 - Authorization receipts: `internal/authorization/`
 - Scope egress guard: `internal/toolguard/`
+- Finding-validation gate: `internal/findings/`
 
 ---
 

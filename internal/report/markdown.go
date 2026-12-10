@@ -68,7 +68,7 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 		genTime = time.Now().UTC()
 	}
 
-	var critical, high, medium, low, info int
+	var critical, high, medium, low, info, unrated int
 	for _, v := range opts.Vulns {
 		switch strings.ToLower(strings.TrimSpace(v.Severity)) {
 		case "critical":
@@ -79,8 +79,13 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 			medium++
 		case "low":
 			low++
-		default:
+		case "info":
 			info++
+		default:
+			// An unrecognised severity is never folded into "Informational":
+			// that would launder an unrated finding into a rated one. It is
+			// counted and named separately so the buckets still sum to the total.
+			unrated++
 		}
 	}
 	total := len(opts.Vulns)
@@ -119,7 +124,14 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 	sb.WriteString(fmt.Sprintf("| 🟡 Medium | %d |\n", medium))
 	sb.WriteString(fmt.Sprintf("| 🔵 Low | %d |\n", low))
 	sb.WriteString(fmt.Sprintf("| ⚪ Informational | %d |\n", info))
+	if unrated > 0 {
+		sb.WriteString(fmt.Sprintf("| ⚫ Unrated | %d |\n", unrated))
+	}
 	sb.WriteString(fmt.Sprintf("| **Total** | **%d** |\n\n", total))
+
+	if unrated > 0 {
+		sb.WriteString(fmt.Sprintf("> ⚠️ **%d finding(s) have a severity outside the recognised vocabulary** and are listed as Unrated. They are included in the total but cannot be ranked against a severity threshold.\n\n", unrated))
+	}
 
 	sb.WriteString("## Detailed Findings\n\n")
 	if total == 0 {

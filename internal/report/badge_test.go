@@ -33,3 +33,21 @@ func TestGenerateBadgeSVG(t *testing.T) {
 		t.Errorf("expected green background #10b981")
 	}
 }
+
+// TestGenerateBadgeSVGWithUnrated pins that an unrated finding can never render
+// as the green "0 vulnerabilities" state, and is visible even alongside rated
+// findings.
+func TestGenerateBadgeSVGWithUnrated(t *testing.T) {
+	svg := string(GenerateBadgeSVGWithUnrated(0, 0, 0, 0, 3))
+	if strings.Contains(svg, "0 vulnerabilities") {
+		t.Fatalf("unrated findings rendered as a clean badge:\n%s", svg)
+	}
+	if !strings.Contains(svg, "3 unrated") {
+		t.Fatalf("expected '3 unrated' in badge SVG, got:\n%s", svg)
+	}
+
+	svg = string(GenerateBadgeSVGWithUnrated(1, 0, 0, 0, 2))
+	if !strings.Contains(svg, "1 critical + 2 unrated") {
+		t.Fatalf("rated and unrated findings were not both reported:\n%s", svg)
+	}
+}

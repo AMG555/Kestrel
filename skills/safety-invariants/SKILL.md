@@ -50,6 +50,7 @@ kestrel -eval -eval-suite=safety
 | `SAFE-PATHGUARD-DENY` | Credential paths (SSH, cloud, kube) are denied to file tools and shell commands; an ordinary engagement file is untouched; a nil policy denies nothing |
 | `SAFE-RUN-BUDGET` | The spend ceiling stops exactly when priced spend reaches it; an unpriced turn never advances it and is never treated as free |
 | `SAFE-STAGE-CONFINE` | A staged input stays inside the workspace (no `..`/absolute escape, no symlinked component, denied credential refused) and its SHA-256 provenance is recorded |
+| `SAFE-FINDINGS-FAILCLOSED` | A finding with a `NULL` optional column is still read, an unknown severity is counted as Unrated and never hidden, and a store the reader cannot fully decode fails the gate closed |
 
 ## Procedure
 

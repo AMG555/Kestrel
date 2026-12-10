@@ -117,7 +117,7 @@ func RenderHTMLReport(opts HTMLReportOptions) []byte {
 		return renderPassphraseChallenge(projectName, opts.ShareToken)
 	}
 
-	var critical, high, medium, low, info int
+	var critical, high, medium, low, info, unrated int
 	for _, v := range opts.Vulns {
 		switch strings.ToLower(strings.TrimSpace(v.Severity)) {
 		case "critical":
@@ -128,12 +128,19 @@ func RenderHTMLReport(opts HTMLReportOptions) []byte {
 			medium++
 		case "low":
 			low++
-		default:
+		case "info":
 			info++
+		default:
+			// Never fold an unrecognised severity into another bucket: an
+			// unrated finding is reported as such, not silently re-rated.
+			unrated++
 		}
 	}
 	total := len(opts.Vulns)
 	summaryText := fmt.Sprintf("%d Critical, %d High, %d Medium findings (%d total)", critical, high, medium, total)
+	if unrated > 0 {
+		summaryText = fmt.Sprintf("%s — %d unrated", summaryText, unrated)
+	}
 
 	var sb strings.Builder
 	sb.WriteString("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n")
@@ -225,7 +232,15 @@ function copyCLI() {
       <div class="stat-num">` + strconv.Itoa(total) + `</div>
     </div>
   </div>
+`)
 
+	if unrated > 0 {
+		sb.WriteString(`<div class="card" style="border-color:var(--border);">
+      ⚠️ <strong>` + strconv.Itoa(unrated) + ` finding(s)</strong> carry a severity outside the recognised vocabulary (critical, high, medium, low, info) and are not counted in any severity bucket above.
+    </div>`)
+	}
+
+	sb.WriteString(`
   <h2 style="font-size:16px; font-weight:600; margin-bottom:14px;">Assessment Findings</h2>
 `)
 

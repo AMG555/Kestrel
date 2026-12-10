@@ -69,7 +69,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
-| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging) and fails if one has become a trusted no-op |
+| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging, finding-validation gate) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
@@ -296,6 +296,8 @@ Live status badges can be embedded in your project README:
 ./kestrel replay <vuln-id> --retest-target=https://staging.example.com
 ```
 
+Exports fail closed: a store that cannot be read, or a finding whose severity is outside the closed vocabulary while a `--sarif-fail-on` gate is set, makes the export error rather than pass a build it could not actually evaluate (see [Finding-Validation Gate](#40-finding-validation-gate-no-finding-silently-disappears)).
+
 Pre-configured CI workflows:
 - [GitHub Actions Security Scan](.github/workflows/kestrel-scan.yml)
 - [GitLab CI Pipeline](.gitlab-ci.yml)
@@ -394,7 +396,7 @@ Manages finding transitions through strict lifecycle states (`suspected` -> `con
 # Run diagnostic health check (storage, port, process containment, tools, MCP wiring)
 ./kestrel doctor
 ```
-`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling and workspace staging — a failing case means a safety control became a trusted no-op.
+`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling, workspace staging and the finding-validation gate — a failing case means a safety control became a trusted no-op.
 
 ### 9. CI Quality Gate & SARIF Export (`kestrel -export-sarif`)
 Exports an OASIS SARIF 2.1.0 document whose run metadata states honestly whether the assessment completed. Exit codes are three-way so a findings-free run is never mistaken for a clean one:
@@ -597,6 +599,23 @@ An agent needs an operator's wordlist, API specification or notes file, but the 
 ./kestrel stage ./rockyou.txt -project proj-123 -stage-json
 ```
 The destination is confined to the workspace — an absolute name or a `..` escape is refused, and no path component from the workspace root to the destination may be a **symlink**, so a planted link cannot redirect the write outside the workspace. The resolved destination is checked against `security.denied_paths` (the credential set is denied by default, so a file named `kestrel_deploy_key` is refused; `security.path_guard: false` opts out), a per-file size cap (default 256 MiB) stops a mistaken path filling the disk, and an existing destination is not overwritten without `-stage-force`. The copy is written to a temporary file and renamed into place, so a crash never leaves a half-written input the agent might read. Every staged file is recorded in an append-only workspace manifest (`.kestrel/staged.jsonl`) with its source path, size and **SHA-256**, so a delivered artifact can be correlated with the exact input an operator supplied. The session working-directory block points the agent at the workspace and at that manifest, so staged inputs are discoverable without changing the operator's system prompt.
+
+### 40. Finding-Validation Gate (No Finding Silently Disappears)
+
+A security deliverable is only as trustworthy as its reading of the findings store, and there are two ways a finding can vanish without anyone noticing. The first is a **read error rendered as "no findings"**: a store that cannot be read looks clean, and a clean run passes CI. The second is quieter — a finding whose **severity is outside the closed vocabulary** (`critical`/`high`/`medium`/`low`/`info`) still appears in a report, but no severity bucket and no `-sarif-fail-on` threshold can see it, so the very finding that should fail a build silently fails to. The **finding-validation gate** (`internal/findings`) is one fail-closed seam between the store and every surface that counts, renders or gates findings.
+
+- **Reads fail closed.** `findings.Load` reads a filter+access scope once and returns a typed error rather than an empty slice. Every surface that summarises findings now uses it: the public report share returns `500` instead of rendering an empty assessment, the project badge returns `503` instead of a green "0 vulnerabilities" image, and the `export report` / `export sarif` / `export siem` commands error instead of exporting a clean-looking report. The share's reader also no longer truncates at a fixed row cap: it exports the whole set.
+- **An unreadable row is an error, not a smaller set.** A finding the reader cannot decode (a corrupted or drifted value) used to be skipped with only a log line, so the report quietly shrank; the list reader now returns an error, and every fail-closed surface above turns that into a failure rather than a smaller — possibly empty — set.
+- **Validation never hides a finding.** Each finding is classified against the closed severity vocabulary. Reported-but-unrated findings stay in every report and export, are named as **Unrated** in the Markdown/HTML severity summary (never folded into Informational) and on the badge (`N unrated`, slate — never the green zero state), and with `-sarif-fail-on` a single invalid finding makes the export **refuse**, because a gate that cannot validate its input must not pass. A bounded warning (`[FINDINGS] …`) is printed to stderr when findings fail validation, so the problem is visible instead of silent.
+
+```bash
+# Warn (and still report every finding): exit 0
+./kestrel export sarif -project proj-123 -out report.sarif
+# Gate: refuses if any finding's severity is outside the closed vocabulary
+./kestrel export sarif -project proj-123 -sarif-fail-on high -out report.sarif
+```
+
+The same gate reads a finding whose optional columns are `NULL` rather than dropping it, so an imported or hand-authored row is never lost to the reader. A `SAFE-FINDINGS-FAILCLOSED` case in `kestrel eval safety` fails if the gate ever starts hiding a finding or stops refusing a store it cannot fully read.
 
 ---
 
