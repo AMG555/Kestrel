@@ -88,6 +88,9 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 	// 11. Per-run spend ceiling
 	rep.addCheck(checkRunBudget(cfg))
 
+	// 12. Model provider references
+	rep.addCheck(checkModelReferences(cfg))
+
 	return rep
 }
 
@@ -214,6 +217,77 @@ func checkNetPace(cfg *config.Config) CheckResult {
 		Description: "Target politeness pacing",
 		Details: fmt.Sprintf("profile %q (rps=%.1f burst=%d max_per_host=%d max_global=%d jitter=%.2f); model providers and alert bots are exempt",
 			profile.Name, profile.RPS, profile.Burst, profile.MaxPerHost, profile.MaxGlobal, profile.Jitter),
+	}
+}
+
+// checkModelReferences reports how configured model references resolve. A
+// "<provider>:<model-id>" model field selects the provider dialect; when the
+// provider is also set explicitly the prefix is not stripped and would be sent
+// to the API as part of the model id, which is a common misconfiguration, so it
+// is surfaced as a warning.
+func checkModelReferences(cfg *config.Config) CheckResult {
+	const name = "Model References"
+	if cfg == nil {
+		return CheckResult{Name: name, Status: StatusOK, Description: "Provider/model dialect resolution", Details: "off (no config)"}
+	}
+	type pair struct {
+		label    string
+		provider string
+		model    string
+		apiKey   string
+	}
+	pairs := []pair{{label: "openai", provider: cfg.OpenAI.Provider, model: cfg.OpenAI.Model, apiKey: cfg.OpenAI.APIKey}}
+	for id, ch := range cfg.AI.Channels {
+		pairs = append(pairs, pair{label: "ai.channels." + id, provider: ch.Provider, model: ch.Model, apiKey: ch.APIKey})
+	}
+
+	var conflicts, resolved []string
+	for _, p := range pairs {
+		model := strings.TrimSpace(p.model)
+		prefix := config.ModelReferencePrefix(model)
+		if prefix == "" {
+			continue
+		}
+		if strings.TrimSpace(p.provider) != "" {
+			conflicts = append(conflicts, fmt.Sprintf("%s (model %q, provider %q)", p.label, model, p.provider))
+			continue
+		}
+		ref := config.ParseModelReference("", model)
+		line := fmt.Sprintf("%s -> provider %s, model %s", p.label, ref.Provider, ref.Model)
+		if strings.TrimSpace(p.apiKey) == "" {
+			if env := config.ProviderAPIKeyEnv(ref.Provider); env != "" {
+				state := "unset"
+				if strings.TrimSpace(os.Getenv(env)) != "" {
+					state = "set"
+				}
+				line += fmt.Sprintf(" (api_key from $%s: %s)", env, state)
+			}
+		}
+		resolved = append(resolved, line)
+	}
+
+	if len(conflicts) > 0 {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusWarn,
+			Description: "Provider/model dialect resolution",
+			Details:     "model id carries a provider prefix that an explicit provider overrides, so the prefix is sent to the API: " + strings.Join(conflicts, "; "),
+			Remediation: "Drop the \"<provider>:\" prefix from model, or clear the channel provider so the prefix selects the dialect.",
+		}
+	}
+	if len(resolved) > 0 {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Provider/model dialect resolution",
+			Details:     "resolved: " + strings.Join(resolved, "; "),
+		}
+	}
+	return CheckResult{
+		Name:        name,
+		Status:      StatusOK,
+		Description: "Provider/model dialect resolution",
+		Details:     "no <provider>:<model-id> references (provider and model are set separately)",
 	}
 }
 

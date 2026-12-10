@@ -123,3 +123,37 @@ func TestCheckRunBudget(t *testing.T) {
 		t.Fatal("a warning must carry remediation")
 	}
 }
+
+func TestCheckModelReferences(t *testing.T) {
+	t.Parallel()
+
+	// No notation: inert OK.
+	plain := &config.Config{}
+	plain.OpenAI = config.OpenAIConfig{Provider: "openai_compatible", Model: "qwen3-max"}
+	if res := checkModelReferences(plain); res.Status != StatusOK {
+		t.Fatalf("plain models reported as %s: %+v", res.Status, res)
+	}
+
+	// A prefix that selects the dialect resolves: OK.
+	resolved := &config.Config{}
+	resolved.AI.Channels = map[string]config.AIChannelConfig{
+		"claude-main": {Model: "claude:claude-sonnet-4-5"},
+	}
+	res := checkModelReferences(resolved)
+	if res.Status != StatusOK || !strings.Contains(res.Details, "provider claude") {
+		t.Fatalf("resolved reference = %+v", res)
+	}
+
+	// A prefix with an explicit provider is a misconfiguration: warn.
+	conflict := &config.Config{}
+	conflict.AI.Channels = map[string]config.AIChannelConfig{
+		"bad": {Provider: "openai", Model: "claude:claude-sonnet-4-5"},
+	}
+	res = checkModelReferences(conflict)
+	if res.Status != StatusWarn {
+		t.Fatalf("conflicting reference reported as %s, want WARN: %+v", res.Status, res)
+	}
+	if res.Remediation == "" {
+		t.Fatal("a warning must carry remediation")
+	}
+}

@@ -54,7 +54,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 
 | Domain | Capability |
 |--------|-----------|
-| 🤖 **AI Orchestration** | Single / Plan-Execute / Supervisor agent modes; real LLM integration (OpenAI, Anthropic, Ollama) with rule-based fallback; per-sub-agent `model`/`effort` tiering |
+| 🤖 **AI Orchestration** | Single / Plan-Execute / Supervisor agent modes; real LLM integration (OpenAI, Anthropic, Ollama) with rule-based fallback; per-sub-agent `model`/`effort` tiering; `<provider>:<model-id>` dialect pinning |
 | 🔧 **MCP Tool Registry** | Built-in asset/vulnerability/fact management tools + external MCP server federation; worker pool; output caps; per-role allowlists |
 | 🔌 **MCP Client Wiring** | `kestrel mcp` install / uninstall / list / print writes the stdio server into Claude Code / Claude Desktop / Cursor configs — idempotent, non-destructive, `doctor`-checked |
 | ✋ **Human-in-the-Loop** | DB-backed approval queue; agents block on `require_approval` mode until operator decides |
@@ -182,6 +182,8 @@ ai:
       base_url: http://localhost:11434
       model: llama3.2
 ```
+
+A `model:` may carry a `<provider>:` prefix — `model: openai:gpt-6`, `model: claude:claude-5-5-sonnet` — to pin the request dialect from one string. When the prefix selects the dialect and `api_key` is empty, the credential is read from that provider's canonical environment variable (`OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) at request time and is never written back to `config.yaml`; an explicit `provider:` field always wins and leaves the model untouched.
 
 ---
 
@@ -581,6 +583,9 @@ A pentest agent reads attacker-controlled text with tools in hand, so a prompt-i
 
 ### 37. Run Spend Ceiling (Stop the Run That Is Burning the Budget)
 Kestrel already prices every run's token usage against an operator-supplied rate table (`internal/pricing`), but a cost report read after the fact cannot stop the run that is spending the money. Setting `pricing.max_run_usd` turns that same priced usage into a live ceiling (`internal/budget`): one `*budget.Guard` is threaded through a run's supervisor, every sub-agent and the plan-execute executor, so all of their turns count against a single cap rather than each getting its own. A model turn's real usage is priced at the one point it is available (`AfterModelRewriteState`); a run warns once as it approaches the cap (default 80%, `pricing.warn_fraction`) and, when it reaches it, the middleware returns `budget.ErrExceeded` — which Eino treats as fail-fast, aborting the run before it feeds the model another turn. The stop is recorded as `budget_exhausted` (a hard `runstate` reason and an `agentfinalizer` status), never a clean completion, and it is reported distinctly from a user cancel, a timeout or a provider failure; the batch executor and both the streaming and JSON handlers all report it the same way. An **unpriced turn is never treated as free**: a model with no matching rate is counted as unpriced and never advances the cap, so a ceiling that cannot be priced is a visible warning in `kestrel doctor` (the **Run Spend Ceiling** check) rather than a silent no-op. 0 (the default) disables the cap; a `SAFE-RUN-BUDGET` case in `kestrel eval safety` fails if the guard ever stops stopping a priced run or starts stopping an unpriced one.
+
+### 38. Provider Model References (`<provider>:<model-id>`)
+Multi-provider deployments are easy to misconfigure because the request dialect and the model id are set in different fields, so a Claude model id paired with the OpenAI-compatible path (or vice versa) fails at request time with an opaque provider error. A model field may now carry an explicit provider prefix: `model: claude:claude-sonnet-4-5` selects the Anthropic Messages dialect and sends `claude-sonnet-4-5`, while `model: openai:gpt-4o` selects the OpenAI-compatible path — one string pins both, and it is resolved at the request edge in `internal/config` (`ParseModelReference`) rather than in each client. The prefix is a **closed set** (`openai`, `openai_compatible`, `claude`, `anthropic`), so a colon that is genuinely part of a model id (an Ollama tag such as `llama3:8b`, or a gateway-local `namespace:model`) is never mistaken for a provider. An explicit `provider:` field always wins and leaves the model byte-for-byte: if both are set the prefix is *not* stripped, and `kestrel doctor` (the **Model References** check) warns, because that prefix would otherwise be sent to the API as part of the model id. When a prefix selects the dialect and `api_key` is left empty, the credential is read from that provider's canonical environment variable (`OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) — request-time only, never written back to `config.yaml`, so a secret can stay in the environment. Resolution is idempotent, so a resumed, re-normalized or re-saved config resolves the same way.
 
 ---
 

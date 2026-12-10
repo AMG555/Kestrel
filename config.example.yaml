@@ -97,6 +97,10 @@ storage:
 #   - Other OpenAI-compatible API providers
 # Common models: gpt-4, gpt-3.5-turbo, deepseek-chat, claude-3-opus, etc.
 # provider: options: openai_compatible (default) | claude (Eino native Anthropic Messages API)
+# model may carry a "<provider>:<model-id>" prefix (e.g. claude:claude-sonnet-4-5) to pin the
+# dialect from one string; the recognised prefixes are openai / openai_compatible / claude /
+# anthropic, an explicit provider always wins, and an empty api_key then falls back to that
+# provider's canonical environment variable (OPENAI_API_KEY / ANTHROPIC_API_KEY) at request time.
 ai:
   default_channel: qwen-max
   channels:

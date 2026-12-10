@@ -633,3 +633,192 @@ func TestLatestUserMessageRunesEffective(t *testing.T) {
 		t.Fatalf("custom latest user tail runes = %d", got)
 	}
 }
+
+func TestParseModelReference(t *testing.T) {
+	cases := []struct {
+		name           string
+		provider       string
+		model          string
+		wantProvider   string
+		wantModel      string
+		wantFromPrefix bool
+	}{
+		{"plain model leaves provider empty", "", "gpt-4o", "", "gpt-4o", false},
+		{"openai prefix selects dialect", "", "openai:gpt-4o", "openai", "gpt-4o", true},
+		{"claude prefix selects dialect", "", "claude:claude-sonnet-4-5", "claude", "claude-sonnet-4-5", true},
+		{"anthropic alias selects dialect", "", "anthropic:claude-3-5-haiku", "anthropic", "claude-3-5-haiku", true},
+		{"openai_compatible prefix kept", "", "openai_compatible:gpt-4o-mini", "openai_compatible", "gpt-4o-mini", true},
+		{"prefix is case-insensitive", "", "OpenAI:gpt-4o", "openai", "gpt-4o", true},
+		{"colon in unknown model is untouched", "", "llama3:8b", "", "llama3:8b", false},
+		{"explicit provider wins and model untouched", "claude", "openai:gpt-4o", "claude", "openai:gpt-4o", false},
+		{"empty model id after prefix ignored", "", "openai:", "", "openai:", false},
+		{"surrounding spaces trimmed", "  claude  ", "  claude-sonnet-4-5  ", "claude", "claude-sonnet-4-5", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ParseModelReference(tc.provider, tc.model)
+			if got.Provider != tc.wantProvider || got.Model != tc.wantModel || got.ProviderFromPrefix != tc.wantFromPrefix {
+				t.Fatalf("ParseModelReference(%q, %q) = %+v, want provider %q model %q fromPrefix %v",
+					tc.provider, tc.model, got, tc.wantProvider, tc.wantModel, tc.wantFromPrefix)
+			}
+			// Idempotent: re-parsing the resolved pair changes nothing.
+			again := ParseModelReference(got.Provider, got.Model)
+			if again.Provider != got.Provider || again.Model != got.Model || again.ProviderFromPrefix {
+				t.Fatalf("ParseModelReference not idempotent: %+v -> %+v", got, again)
+			}
+		})
+	}
+}
+
+func TestModelReferencePrefix(t *testing.T) {
+	cases := map[string]string{
+		"openai:gpt-4o":          "openai",
+		"CLAUDE:claude-3":        "claude",
+		"gpt-4o":                 "",
+		"llama3:8b":              "",
+		"openai:":                "",
+		"openai/gpt-oss":         "",
+		"  anthropic:claude-3  ": "anthropic",
+	}
+	for model, want := range cases {
+		if got := ModelReferencePrefix(model); got != want {
+			t.Fatalf("ModelReferencePrefix(%q) = %q, want %q", model, got, want)
+		}
+	}
+}
+
+func TestProviderAPIKeyEnv(t *testing.T) {
+	cases := map[string]string{
+		"openai":            "OPENAI_API_KEY",
+		"openai_compatible": "OPENAI_API_KEY",
+		"claude":            "ANTHROPIC_API_KEY",
+		"anthropic":         "ANTHROPIC_API_KEY",
+		"deepseek":          "",
+		"":                  "",
+	}
+	for provider, want := range cases {
+		if got := ProviderAPIKeyEnv(provider); got != want {
+			t.Fatalf("ProviderAPIKeyEnv(%q) = %q, want %q", provider, got, want)
+		}
+	}
+}
+
+func TestToOpenAIConfigAppliesModelReference(t *testing.T) {
+	ch := AIChannelConfig{
+		Provider: "",
+		BaseURL:  "https://api.anthropic.com",
+		Model:    "claude:claude-sonnet-4-5",
+		APIKey:   "sk-ant-explicit",
+	}
+	oa := ch.ToOpenAIConfig()
+	if oa.Provider != "claude" || oa.Model != "claude-sonnet-4-5" {
+		t.Fatalf("ToOpenAIConfig dialect split = provider %q model %q", oa.Provider, oa.Model)
+	}
+	// An explicit api_key is never overridden by the environment.
+	if oa.APIKey != "sk-ant-explicit" {
+		t.Fatalf("explicit api key overwritten: %q", oa.APIKey)
+	}
+}
+
+func TestToOpenAIConfigEnvCredentialFallback(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-from-env")
+	t.Setenv("OPENAI_API_KEY", "sk-openai-from-env")
+
+	// The fallback only fires for a credential the model reference selected.
+	claude := AIChannelConfig{Model: "claude:claude-sonnet-4-5"}.ToOpenAIConfig()
+	if claude.Provider != "claude" || claude.APIKey != "sk-ant-from-env" {
+		t.Fatalf("claude fallback = provider %q key %q", claude.Provider, claude.APIKey)
+	}
+	oai := AIChannelConfig{Model: "openai:gpt-4o"}.ToOpenAIConfig()
+	if oai.Provider != "openai" || oai.APIKey != "sk-openai-from-env" {
+		t.Fatalf("openai fallback = provider %q key %q", oai.Provider, oai.APIKey)
+	}
+	// No prefix: an ambient key must not be picked up implicitly.
+	plain := AIChannelConfig{Provider: "claude", Model: "claude-sonnet-4-5"}.ToOpenAIConfig()
+	if plain.APIKey != "" {
+		t.Fatalf("ambient key leaked into an explicit provider: %q", plain.APIKey)
+	}
+}
+
+func TestNormalizeAIProviderProfilesAppliesModelReference(t *testing.T) {
+	cfg := &Config{
+		OpenAI: OpenAIConfig{Model: "openai:gpt-4o"},
+		AI: AIConfig{
+			Channels: map[string]AIChannelConfig{
+				"claude-main": {Model: "claude:claude-sonnet-4-5"},
+				"explicit":    {Provider: "openai", Model: "openai:gpt-4o"},
+				"plain":       {Provider: "openai_compatible", Model: "qwen3-max"},
+			},
+		},
+	}
+
+	cfg.NormalizeAIProviderProfiles()
+
+	if cfg.OpenAI.Provider != "openai" || cfg.OpenAI.Model != "gpt-4o" {
+		t.Fatalf("runtime openai = provider %q model %q", cfg.OpenAI.Provider, cfg.OpenAI.Model)
+	}
+	// Channel notation is preserved (not flattened) so it keeps selecting the
+	// dialect at every resolve; the resolved channel still yields claude.
+	if ch := cfg.AI.Channels["claude-main"]; ch.Provider != "" || ch.Model != "claude:claude-sonnet-4-5" {
+		t.Fatalf("claude channel rewritten: provider %q model %q", ch.Provider, ch.Model)
+	}
+	if oa := cfg.AI.Channels["claude-main"].ToOpenAIConfig(); oa.Provider != "claude" || oa.Model != "claude-sonnet-4-5" {
+		t.Fatalf("claude channel resolve = provider %q model %q", oa.Provider, oa.Model)
+	}
+	// Explicit provider: the prefix stays in the model (a doctor warning) and the
+	// channel is not rewritten.
+	if ch := cfg.AI.Channels["explicit"]; ch.Provider != "openai" || ch.Model != "openai:gpt-4o" {
+		t.Fatalf("explicit channel rewritten: provider %q model %q", ch.Provider, ch.Model)
+	}
+	if ch := cfg.AI.Channels["plain"]; ch.Provider != "openai_compatible" || ch.Model != "qwen3-max" {
+		t.Fatalf("plain channel changed: provider %q model %q", ch.Provider, ch.Model)
+	}
+
+	// Idempotent: a second pass changes nothing.
+	cfg.NormalizeAIProviderProfiles()
+	if cfg.OpenAI.Provider != "openai" || cfg.AI.Channels["claude-main"].Model != "claude:claude-sonnet-4-5" {
+		t.Fatalf("second normalization pass drifted: %+v", cfg)
+	}
+}
+
+func TestLoadResolvesModelReferenceWithoutPersistingEnvCredential(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-from-env")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	initial := strings.Join([]string{
+		"ai:",
+		"  default_channel: claude-main",
+		"  channels:",
+		"    claude-main:",
+		"      name: Claude",
+		"      model: claude:claude-sonnet-4-5",
+		"      base_url: https://api.anthropic.com",
+		"server:",
+		"  host: 127.0.0.1",
+		"  port: 8080",
+		"",
+	}, "\n")
+	if err := os.WriteFile(path, []byte(initial), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	// The notation selects the dialect and, at request time, the credential.
+	if cfg.OpenAI.Provider != "claude" || cfg.OpenAI.Model != "claude-sonnet-4-5" {
+		t.Fatalf("runtime openai = provider %q model %q", cfg.OpenAI.Provider, cfg.OpenAI.Model)
+	}
+	if cfg.OpenAI.APIKey != "sk-ant-from-env" {
+		t.Fatalf("runtime openai key = %q, want env fallback", cfg.OpenAI.APIKey)
+	}
+	// The stored channel keeps the notation and never absorbs the env secret.
+	ch := cfg.AI.Channels["claude-main"]
+	if ch.Model != "claude:claude-sonnet-4-5" {
+		t.Fatalf("channel model = %q, want the notation preserved", ch.Model)
+	}
+	if ch.APIKey != "" {
+		t.Fatalf("env credential was written back to the channel: %q", ch.APIKey)
+	}
+}

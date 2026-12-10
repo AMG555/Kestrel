@@ -751,16 +751,108 @@ type AIChannelConfig struct {
 	PromptCache         *bool                 `yaml:"prompt_cache,omitempty" json:"prompt_cache,omitempty"`
 }
 
+// modelReferenceProviders maps a "<provider>:" model prefix to the provider
+// dialect it selects. It is deliberately limited to the dialects Kestrel
+// implements, so a colon that is part of a model id (an Ollama tag such as
+// "llama3:8b", or a gateway-local "namespace:model") is never mistaken for a
+// provider and left alone.
+var modelReferenceProviders = map[string]string{
+	"openai":            "openai",
+	"openai_compatible": "openai_compatible",
+	"claude":            "claude",
+	"anthropic":         "anthropic",
+}
+
+// ModelReference is the result of resolving a "<provider>:<model-id>" model
+// field into a concrete provider dialect and model id.
+type ModelReference struct {
+	Provider string
+	Model    string
+	// ProviderFromPrefix records that the provider was inferred from the model
+	// prefix rather than set explicitly. Callers use it to tell an intentional
+	// "<provider>:<model-id>" opt-in from an ordinary model id.
+	ProviderFromPrefix bool
+}
+
+// ParseModelReference resolves a "<provider>:<model-id>" model field. An explicit
+// provider always wins and leaves the model byte-for-byte, so a caller can never
+// be surprised by having a leg of a model id silently removed. When provider is
+// empty and the model carries a recognised provider prefix, the prefix selects
+// the dialect and is stripped from the model id. The result is idempotent:
+// parsing it again returns the same provider and model.
+func ParseModelReference(provider, model string) ModelReference {
+	explicit := strings.TrimSpace(provider)
+	m := strings.TrimSpace(model)
+	if explicit != "" {
+		return ModelReference{Provider: explicit, Model: m}
+	}
+	if idx := strings.Index(m, ":"); idx > 0 {
+		if canonical, ok := modelReferenceProviders[strings.ToLower(strings.TrimSpace(m[:idx]))]; ok {
+			if rest := strings.TrimSpace(m[idx+1:]); rest != "" {
+				return ModelReference{Provider: canonical, Model: rest, ProviderFromPrefix: true}
+			}
+		}
+	}
+	return ModelReference{Provider: explicit, Model: m}
+}
+
+// ProviderAPIKeyEnv returns the canonical environment variable that holds an API
+// key for a known provider dialect, or "" when none applies. It is only used to
+// resolve a credential at request time; the value is never written back to the
+// configuration file.
+func ProviderAPIKeyEnv(provider string) string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "openai", "openai_compatible":
+		return "OPENAI_API_KEY"
+	case "claude", "anthropic":
+		return "ANTHROPIC_API_KEY"
+	}
+	return ""
+}
+
+// ModelReferencePrefix returns the known provider token a model field starts
+// with (the text before ":" when it names a known dialect and is followed by a
+// non-empty model id), or "" when the model carries no provider prefix. It lets
+// callers detect a prefix that ParseModelReference would not strip because an
+// explicit provider took precedence.
+func ModelReferencePrefix(model string) string {
+	m := strings.TrimSpace(model)
+	idx := strings.Index(m, ":")
+	if idx <= 0 {
+		return ""
+	}
+	prefix := strings.ToLower(strings.TrimSpace(m[:idx]))
+	if _, ok := modelReferenceProviders[prefix]; !ok {
+		return ""
+	}
+	if strings.TrimSpace(m[idx+1:]) == "" {
+		return ""
+	}
+	return prefix
+}
+
+// ToOpenAIConfig resolves a channel into the concrete runtime profile. It applies
+// the "<provider>:<model-id>" dialect split and, when the provider was selected
+// by a model prefix and no api_key is set on the channel, falls back to that
+// provider's canonical environment variable. The fallback is request-time only
+// and is never persisted, so an operator can keep the secret in the environment.
 func (c AIChannelConfig) ToOpenAIConfig() OpenAIConfig {
-	provider := strings.TrimSpace(c.Provider)
+	ref := ParseModelReference(c.Provider, c.Model)
+	provider := ref.Provider
 	if provider == "" || provider == "openai_compatible" {
 		provider = "openai"
 	}
+	apiKey := strings.TrimSpace(c.APIKey)
+	if apiKey == "" && ref.ProviderFromPrefix {
+		if env := ProviderAPIKeyEnv(provider); env != "" {
+			apiKey = strings.TrimSpace(os.Getenv(env))
+		}
+	}
 	return OpenAIConfig{
 		Provider:            provider,
-		APIKey:              c.APIKey,
+		APIKey:              apiKey,
 		BaseURL:             c.BaseURL,
-		Model:               c.Model,
+		Model:               ref.Model,
 		MaxTotalTokens:      c.MaxTotalTokens,
 		MaxCompletionTokens: c.MaxCompletionTokens,
 		Reasoning:           c.Reasoning,
@@ -920,6 +1012,13 @@ func NormalizeOpenAIProviderProfile(oa *OpenAIConfig) {
 	if oa == nil {
 		return
 	}
+	// Apply the "<provider>:<model-id>" dialect split so a profile written with
+	// the prefix resolves to the same concrete provider/model a channel does.
+	// An explicit provider is left untouched, which keeps the split idempotent.
+	if ref := ParseModelReference(oa.Provider, oa.Model); ref.ProviderFromPrefix {
+		oa.Provider = ref.Provider
+		oa.Model = ref.Model
+	}
 	if oa.IsDeepSeekOfficialEndpoint() {
 		oa.Reasoning.Profile = "deepseek"
 	}
@@ -934,6 +1033,11 @@ func (c *Config) NormalizeAIProviderProfiles() {
 		for id, ch := range c.AI.Channels {
 			oa := ch.ToOpenAIConfig()
 			NormalizeOpenAIProviderProfile(&oa)
+			// Only the reasoning profile is written back. A channel's provider and
+			// model keep whatever the operator wrote, so the
+			// "<provider>:<model-id>" notation still selects the dialect (and its
+			// request-time credential) on every resolve instead of being flattened
+			// once and losing the opt-in.
 			ch.Reasoning = oa.Reasoning
 			c.AI.Channels[id] = ch
 		}

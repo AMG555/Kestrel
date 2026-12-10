@@ -70,12 +70,24 @@ ai:
 | `ai.default_channel` | Default channel ID for new conversations and requests without an explicit channel. |
 | `ai.channels.<id>` | Channel config. IDs are normalized to lowercase letters, digits, and hyphens. |
 | `name` | Display name in the Web UI; falls back to the ID. |
-| `provider` | `openai_compatible` or `claude`. OpenAI-compatible channels map to runtime `openai`; Claude channels use Eino's native Anthropic Messages API component. |
+| `provider` | `openai_compatible` or `claude`. OpenAI-compatible channels map to runtime `openai`; Claude channels use Eino's native Anthropic Messages API component. May be left empty when `model` carries a `<provider>:` prefix (see below). |
 | `base_url/api_key/model` | Required. Base URL usually includes a version path such as `/v1`. |
 | `max_total_tokens` | Shared context budget for compression, attack-chain generation, multi-agent summaries, and similar paths. |
 | `max_completion_tokens` | Per-response output cap; default is used when empty. |
 | `reasoning` | Default reasoning fields for the channel. Gateway support varies; try `mode: off` first when a provider rejects requests. |
 | `prompt_cache` | Anthropic message caching: mark the stable system+tools prefix so a run pays for it once instead of every turn. Unset = automatic (on for `provider: claude`, off for a DeepSeek endpoint); set `true`/`false` to force. Adds `cache_control` breakpoints only and never changes what is sent, so it is inert for providers that ignore them. |
+
+`model` may carry an explicit provider prefix, `<provider>:<model-id>`, so one string pins both the request dialect and the model id:
+
+```yaml
+channels:
+  anthropic:
+    model: claude:claude-sonnet-4-5   # dialect = claude, model = claude-sonnet-4-5
+  openai:
+    model: openai:gpt-4.1             # dialect = openai, model = gpt-4.1
+```
+
+The recognised prefixes are `openai`, `openai_compatible`, `claude` and `anthropic`; any other colon (an Ollama tag such as `llama3:8b`, or a gateway-local `namespace:model`) is left in the model id. An explicit `provider` always wins and leaves the model byte-for-byte, so setting both is a misconfiguration — the prefix is then *not* stripped and would be sent to the API as part of the model id; `kestrel doctor`'s **Model References** check warns about it. When the prefix selects the dialect and `api_key` is empty, the credential is read from that provider's canonical environment variable (`OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) at request time; it is never written back to `config.yaml`, so the secret can stay in the environment.
 
 The chat page reads saved channels into the “AI Channel” selector. A non-empty request `aiChannelId` selects a channel for that run/session without sending API credentials through the prompt path. Empty `aiChannelId` follows `ai.default_channel`.
 
