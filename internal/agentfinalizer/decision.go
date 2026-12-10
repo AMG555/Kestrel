@@ -14,6 +14,7 @@ const (
 	StatusBlocked      = "blocked"
 	StatusFailed       = "failed"
 	StatusCancelled    = "cancelled"
+	StatusStalled      = "stalled"
 	StatusAwaitingHITL = "awaiting_hitl"
 
 	ReasonVerified        = "verified"
@@ -22,6 +23,7 @@ const (
 	ReasonAwaitingHITL    = "awaiting_hitl"
 	ReasonFailed          = "failed"
 	ReasonCancelled       = "cancelled"
+	ReasonStalled         = "run_stalled"
 	ReasonMissingEvidence = "missing_execution_evidence"
 )
 
@@ -54,6 +56,7 @@ type Input struct {
 	Status                   string
 	CompletionReason         string
 	AwaitingHITL             bool
+	Stalled                  bool
 	RequireExecutionEvidence bool
 }
 
@@ -108,6 +111,15 @@ func Decide(db *database.DB, in Input) Decision {
 		d.MissingChecks = append(d.MissingChecks, "workflow is awaiting HITL approval")
 		return d
 	}
+	if in.Stalled {
+		// A run stopped by the quiescence watcher never produced a trustworthy
+		// conclusion: it went silent before completing its planned work.
+		d.Status = StatusStalled
+		d.CompletionReason = ReasonStalled
+		d.EvidenceVerified = false
+		d.MissingChecks = append(d.MissingChecks, "run went silent (quiescence idle window) without completing planned work")
+		return d
+	}
 	if isEmptyCandidate(text) {
 		d.Status = StatusBlocked
 		d.CompletionReason = ReasonEmptyResponse
@@ -116,7 +128,7 @@ func Decide(db *database.DB, in Input) Decision {
 		return d
 	}
 	switch status {
-	case StatusInProgress, StatusBlocked, StatusFailed, StatusCancelled, StatusAwaitingHITL:
+	case StatusInProgress, StatusBlocked, StatusFailed, StatusCancelled, StatusStalled, StatusAwaitingHITL:
 		d.Status = status
 		d.EvidenceVerified = false
 		if d.CompletionReason == ReasonVerified {

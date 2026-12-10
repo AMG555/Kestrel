@@ -151,3 +151,32 @@ func TestFromRunResultDoesNotReusePreviousFinalizationStatusAsRunStatus(t *testi
 		t.Fatalf("second decision should ignore previous result status after pending cleanup: decision=%+v result=%+v", second, result)
 	}
 }
+
+func TestDecideStalledWinsOverCandidateText(t *testing.T) {
+	d := Decide(nil, Input{Response: "everything looks fine, no vulnerabilities found.", Stalled: true})
+	if d.Finalizable || d.Finalized {
+		t.Fatalf("a stalled run must never be finalizable: %+v", d)
+	}
+	if d.Status != StatusStalled || d.CompletionReason != ReasonStalled {
+		t.Fatalf("status/reason = %q/%q, want %q/%q", d.Status, d.CompletionReason, StatusStalled, ReasonStalled)
+	}
+	if d.EvidenceVerified {
+		t.Fatalf("a stalled run's evidence must not be marked verified")
+	}
+	if len(d.MissingChecks) == 0 {
+		t.Fatalf("a stalled run must explain why it is not finalizable")
+	}
+	if _, ok := ResponsePayload(d, nil)["completionReason"]; !ok {
+		t.Fatalf("the stalled reason must be surfaced in the response payload")
+	}
+}
+
+func TestDecideStalledStatusWithoutFlagIsNotFinalizable(t *testing.T) {
+	d := Decide(nil, Input{Response: "partial results", Status: StatusStalled})
+	if d.Finalizable {
+		t.Fatalf("an explicit stalled status must not finalize: %+v", d)
+	}
+	if d.CompletionReason != StatusStalled {
+		t.Fatalf("reason = %q, want %q", d.CompletionReason, StatusStalled)
+	}
+}

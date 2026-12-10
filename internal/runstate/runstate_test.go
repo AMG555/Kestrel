@@ -116,3 +116,29 @@ func TestCoverageMapJSON(t *testing.T) {
 		t.Fatalf("ledger with an entry must not be empty")
 	}
 }
+
+func TestCodeVocabularyIsClosedAndOrdered(t *testing.T) {
+	codes := AllCodes()
+	if len(codes) == 0 {
+		t.Fatalf("expected a populated vocabulary")
+	}
+	seen := make(map[Code]struct{}, len(codes))
+	for _, c := range codes {
+		if !c.Valid() {
+			t.Fatalf("code %q in AllCodes must be Valid", c)
+		}
+		if _, dup := seen[c]; dup {
+			t.Fatalf("duplicate code %q", c)
+		}
+		seen[c] = struct{}{}
+		if strings.TrimSpace(c.SafeMessage()) == "" {
+			t.Fatalf("code %q has no safe message", c)
+		}
+	}
+	if _, ok := seen[CodeRunStalled]; !ok {
+		t.Fatalf("run_stalled must be part of the closed vocabulary")
+	}
+	if !CodeRunStalled.Hard() {
+		t.Fatalf("run_stalled must be a hard reason")
+	}
+}

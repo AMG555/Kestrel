@@ -32,6 +32,9 @@ const (
 	CodeOperationBlocked Code = "operation_blocked"
 	// CodeRunNotCompleted — an agent run did not reach a terminal state.
 	CodeRunNotCompleted Code = "run_not_completed"
+	// CodeRunStalled — an agent run went silent (no activity and no work in
+	// flight) for its configured idle window without completing planned work.
+	CodeRunStalled Code = "run_stalled"
 	// CodeCoverageGap — one or more intended test surfaces were not assessed.
 	CodeCoverageGap Code = "coverage_gap"
 	// CodeManual — an operator or agent explicitly recorded incompleteness.
@@ -84,14 +87,19 @@ var codeMetaTable = map[Code]codeMeta{
 		order:    4,
 		message:  "One or more agent runs did not reach a terminal state, so their planned work may be unfinished.",
 	},
-	CodeCoverageGap: {
+	CodeRunStalled: {
 		severity: Hard,
 		order:    5,
+		message:  "One or more agent runs went silent without completing their planned work, so the target surface may not have been assessed.",
+	},
+	CodeCoverageGap: {
+		severity: Hard,
+		order:    6,
 		message:  "One or more intended test surfaces were not assessed.",
 	},
 	CodeManual: {
 		severity: Hard,
-		order:    6,
+		order:    7,
 		message:  "An explicit record marks this assessment as incomplete.",
 	},
 }

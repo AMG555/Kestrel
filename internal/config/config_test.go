@@ -162,6 +162,46 @@ func TestPricingConfig(t *testing.T) {
 	}
 }
 
+func TestQuiescenceConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	initial := strings.Join([]string{
+		"server:",
+		"  host: 127.0.0.1",
+		"  port: 8080",
+		"agent:",
+		"  quiescence_idle_seconds: 900",
+		"  quiescence_stop: true",
+		"",
+	}, "\n")
+	if err := os.WriteFile(path, []byte(initial), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Agent.QuiescenceIdleSeconds != 900 {
+		t.Fatalf("quiescence_idle_seconds = %d, want 900", cfg.Agent.QuiescenceIdleSeconds)
+	}
+	if !cfg.Agent.QuiescenceStop {
+		t.Fatalf("quiescence_stop must be honoured")
+	}
+
+	// Omitted keys leave the watchdog disabled and non-stopping.
+	minimalPath := filepath.Join(dir, "minimal.yaml")
+	if err := os.WriteFile(minimalPath, []byte("server:\n  host: 127.0.0.1\n  port: 8080\n"), 0644); err != nil {
+		t.Fatalf("write minimal config: %v", err)
+	}
+	defaults, err := Load(minimalPath)
+	if err != nil {
+		t.Fatalf("Load defaults: %v", err)
+	}
+	if defaults.Agent.QuiescenceIdleSeconds != 0 || defaults.Agent.QuiescenceStop {
+		t.Fatalf("quiescence must default to off, got %d/%v", defaults.Agent.QuiescenceIdleSeconds, defaults.Agent.QuiescenceStop)
+	}
+}
+
 func TestLoadIgnoresLegacyAuthPasswordField(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

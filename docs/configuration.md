@@ -160,6 +160,7 @@ pricing:
 | --- | --- | --- | --- |
 | `agent.tool_timeout_minutes` | 10-30 | 60+ | long scanners |
 | `shell_no_output_timeout_seconds` | 300-600 | 1200+ | quiet tools |
+| `agent.quiescence_idle_seconds` | 0 (off) | slowest model turn x2 | silent/stalled runs |
 | `knowledge.indexing.batch_size` | 5-10 | 20+ | embedding API limits |
 | `knowledge.indexing.rate_limit_delay_ms` | 300-800 | 0-100 | 429 frequency |
 | `retrieval.top_k` | 3-5 | 8-12 | context budget |

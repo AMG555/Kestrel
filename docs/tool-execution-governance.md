@@ -174,6 +174,9 @@ agent:
   external_mcp_circuit_failure_threshold: 3
   external_mcp_circuit_cooldown_seconds: 60
   shell_no_output_timeout_seconds: 1200
+  # Report a run that has been silent with nothing in flight for 30 minutes.
+  # Add `quiescence_stop: true` to stop such a stalled run automatically.
+  quiescence_idle_seconds: 1800
 
 multi_agent:
   eino_middleware:
@@ -187,6 +190,7 @@ multi_agent:
 | `tool_timeout_minutes` | `60` | Hard timeout for tools such as sqlmap |
 | `tool_wait_timeout_seconds` | `30-60` | Agent wait bound before returning `execution_id` |
 | `shell_no_output_timeout_seconds` | `600-1200` | Kills silent hangs |
+| `quiescence_idle_seconds` | `900-3600` | Flags/stops a run that went silent with nothing in flight; `0` disables, and `quiescence_stop: true` stops a stalled (no-progress) run |
 | `reduction_max_length_for_trunc` | `50000` | Unified tool result cap |
 
 Do not make `tool_wait_timeout_seconds` very large by default. Long tasks should continue in workers and be observed by `execution_id`, rather than blocking one turn for several minutes.

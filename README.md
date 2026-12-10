@@ -555,6 +555,9 @@ Cached prompt tokens are billed at the cached rate and the remainder at the inpu
 ### 28. Machine-Readable Docs (`llms.txt`)
 Coding agents ingest documentation faster from a single file than by crawling. Kestrel ships a concise `llms.txt` index and an `llms-full.txt` that concatenates the docs, generated deterministically from `README.md` and `docs/`. Regenerate after editing docs with `go run ./cmd/llmsgen -root .`; a test fails CI if the committed files drift from a fresh generation.
 
+### 29. Quiescence Watchdog (Idle Auto-Complete)
+A long run can go silent without finishing — a wedged model call, a deadlocked orchestration, a worker that slipped past its timeout. The **quiescence watchdog** answers "when do we stop?": when a run has had no activity *and* nothing in flight for `agent.quiescence_idle_seconds` (default `0`, disabled — set it above your slowest expected model turn, e.g. `600`), the run is declared quiescent. Kestrel records two independent facts — *quiescent* (silent) and *progress* (whether any tool call completed) — so a run that went quiet after doing work is reported as idle, while one that went quiet **without completing any work** is marked stalled with the runstate reason `run_stalled` and is never rendered as clean. With `agent.quiescence_stop: true` a stalled run is stopped automatically instead of only being reported; a run that made progress is reported but never stopped. The signal surfaces as a `quiescence` task event, a `quiescence`/`lastActivityAt` field on the tasks API, a `quiescence` entry in the task history, and a `stalled` terminal status on the run.
+
 ---
 
 ## Architecture
@@ -587,6 +590,7 @@ Kestrel/
 │   ├── preflight/          Validate-only readiness checks (config, datastore, credential, target reachability)
 │   ├── project/            Project-scoped context injection
 │   ├── publication/        Content-addressed, idempotent evidence-bundle publishing
+│   ├── quiescence/         Run-level idle auto-complete watchdog (stalled vs complete)
 │   ├── report/             Markdown / SARIF 2.1.0 report and deliverable generator
 │   ├── robot/              Alert bot integrations (WeChat, WeCom, DingTalk, Lark, Telegram, Slack)
 │   ├── runstate/           Assessment-completeness contract + coverage ledger

@@ -47,7 +47,7 @@ func (h *AgentHandler) EinoSingleAgentLoopStream(c *gin.Context) {
 	sendEvent := func(eventType, message string, data interface{}) {
 		if eventType == "error" && baseCtx != nil {
 			cause := context.Cause(baseCtx)
-			if errors.Is(cause, ErrTaskCancelled) || errors.Is(cause, multiagent.ErrInterruptContinue) {
+			if errors.Is(cause, ErrTaskCancelled) || errors.Is(cause, multiagent.ErrInterruptContinue) || errors.Is(cause, ErrTaskQuiescent) {
 				return
 			}
 		}
@@ -356,6 +356,14 @@ func (h *AgentHandler) EinoSingleAgentLoopStream(c *gin.Context) {
 			return
 		}
 
+		if errors.Is(cause, ErrTaskQuiescent) {
+			taskStatus = h.handleQuiescenceStop(conversationID, assistantMessageID, result, sendEvent)
+			h.tasks.UpdateTaskStatus(conversationID, taskStatus)
+			sendEvent("done", "", map[string]interface{}{"conversationId": conversationID})
+			timeoutCancel()
+			return
+		}
+
 		if errors.Is(runErr, context.DeadlineExceeded) || errors.Is(context.Cause(taskCtx), context.DeadlineExceeded) {
 			taskStatus = "timeout"
 			h.tasks.UpdateTaskStatus(conversationID, taskStatus)
@@ -516,6 +524,19 @@ func (h *AgentHandler) EinoSingleAgentLoop(c *gin.Context) {
 		if runErr != nil {
 			if shouldPersistEinoAgentTraceAfterRunError(baseCtx) {
 				h.persistEinoAgentTraceForResume(prep.ConversationID, result)
+			}
+			if errors.Is(context.Cause(baseCtx), ErrTaskQuiescent) {
+				jsonTaskStatus = h.handleQuiescenceStop(prep.ConversationID, prep.AssistantMessageID, result, nil)
+				respond(http.StatusOK, gin.H{
+					"response":           quiescenceStopNotice,
+					"conversationId":     prep.ConversationID,
+					"assistantMessageId": prep.AssistantMessageID,
+					"agentMode":          "eino_single",
+					"status":             jsonTaskStatus,
+					"stalled":            true,
+					"completionReason":   agentfinalizer.ReasonStalled,
+				})
+				return
 			}
 			respond(http.StatusInternalServerError, gin.H{"error": runErr.Error()})
 			return

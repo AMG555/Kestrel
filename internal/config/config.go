@@ -974,6 +974,10 @@ type AgentConfig struct {
 	ShellNoOutputTimeoutSeconds int `yaml:"shell_no_output_timeout_seconds" json:"shell_no_output_timeout_seconds"`
 	// ShellTimeoutSeconds is the absolute wall-clock cap for a single exec/shell/tool execution, enforced in the executor itself so no command hangs a run even when the caller supplies an unbounded context (a direct MCP session or a raw HTTP tool call). 0=default 600 (10 minutes, matching the tool-timeout default); -1=disable; >0=custom. It complements the idle ShellNoOutputTimeoutSeconds: idle catches a silent hang, this catches a busy-but-endless one.
 	ShellTimeoutSeconds int `yaml:"shell_timeout_seconds" json:"shell_timeout_seconds"`
+	// QuiescenceIdleSeconds is the run-level quiescence (idle auto-complete) window: a run with no activity and no work in flight for this many seconds is reported as quiescent. 0 (default) disables the watchdog; a sensible operator value is well above the slowest expected model turn (e.g. 600).
+	QuiescenceIdleSeconds int `yaml:"quiescence_idle_seconds" json:"quiescence_idle_seconds"`
+	// QuiescenceStop makes a stalled run stop automatically (cancelled with a quiescence cause) once the idle window elapses with no progress, instead of only being reported. A run that completed work is reported but never stopped. Default false.
+	QuiescenceStop bool `yaml:"quiescence_stop" json:"quiescence_stop"`
 	// WorkspaceRootDir is the session working directory root path (for curl/wget downloads, local read_file/glob/grep); empty=tmp/workspace, isolated by projects/{id} or conversations/{id}.
 	WorkspaceRootDir string `yaml:"workspace_root_dir,omitempty" json:"workspace_root_dir,omitempty"`
 	// SystemPromptPath is the single-agent system prompt Markdown/text file path (relative to config.yaml directory, or absolute). When non-empty and readable, replaces built-in single-agent prompt; leave empty to use built-in.

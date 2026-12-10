@@ -380,19 +380,30 @@ func (h *AgentHandler) handleBatchSubTaskRunError(
 	if resultMA != nil {
 		partialResp = resultMA.Response
 	}
-	isCancelled := errors.Is(context.Cause(baseCtx), ErrTaskCancelled) ||
+	isQuiescent := errors.Is(context.Cause(baseCtx), ErrTaskQuiescent)
+	isCancelled := !isQuiescent && (errors.Is(context.Cause(baseCtx), ErrTaskCancelled) ||
 		errors.Is(runErr, context.Canceled) ||
 		strings.Contains(strings.ToLower(errStr), "context canceled") ||
 		strings.Contains(strings.ToLower(errStr), "context cancelled") ||
-		(partialResp != "" && (strings.Contains(partialResp, "task has been cancelled") || strings.Contains(partialResp, "task execution interrupted")))
+		(partialResp != "" && (strings.Contains(partialResp, "task has been cancelled") || strings.Contains(partialResp, "task execution interrupted"))))
 	isTimeout := errors.Is(runErr, context.DeadlineExceeded) || errors.Is(context.Cause(taskCtx), context.DeadlineExceeded)
 
 	if isTimeout {
 		*finishStatus = "timeout"
+	} else if isQuiescent {
+		*finishStatus = "stalled"
 	} else if isCancelled {
 		*finishStatus = "cancelled"
 	} else {
 		*finishStatus = "failed"
+	}
+
+	if isQuiescent {
+		// The quiescence watchdog stopped a stalled run: report it as stalled
+		// (never a clean completion) and keep the batch task vocabulary.
+		h.handleQuiescenceStop(conversationID, assistantMessageID, resultMA, nil)
+		h.batchTaskManager.UpdateTaskStatusWithConversationID(queueID, task.ID, BatchTaskStatusFailed, quiescenceStopNotice, "", conversationID)
+		return
 	}
 
 	if isCancelled {

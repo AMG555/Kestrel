@@ -11,12 +11,19 @@ import (
 	"time"
 
 	"kestrel/internal/multiagent"
+	"kestrel/internal/quiescence"
 	"kestrel/internal/runlease"
+	"kestrel/internal/runstate"
 	"kestrel/internal/security"
 )
 
 // ErrTaskCancelled is the error returned when a user cancels a task
 var ErrTaskCancelled = errors.New("agent task cancelled by user")
+
+// ErrTaskQuiescent is the cancellation cause recorded when the quiescence
+// watchdog stops a run that went silent without making progress. It is distinct
+// from a user cancellation so the run can be reported as stalled, never clean.
+var ErrTaskQuiescent = errors.New("agent task stopped: run went quiescent without progress")
 
 // ErrTaskAlreadyRunning indicates a task is already running in the conversation
 var ErrTaskAlreadyRunning = errors.New("agent task already running for conversation")
@@ -45,6 +52,19 @@ type AgentTask struct {
 	StartedAt        time.Time `json:"startedAt"`
 	Status           string    `json:"status"`
 	CancellingAt     time.Time `json:"-"` // time of entering cancelling status; used to clean up tasks stuck for too long
+
+	// quiescence tracks this run's activity and in-flight work so the watchdog
+	// can declare it quiescent after an idle window (see checkQuiescence).
+	quiescence        *quiescence.Watcher
+	quiescenceFired   bool   // the watcher already reported/acted for this run
+	quiescenceReason  string // reason code of the (last) quiescence report
+	quiescenceStopped bool   // the watchdog actually stopped the run
+
+	// Quiescence is exposed to API consumers: the reason code when the run was
+	// stopped by the quiescence watchdog (empty while running normally).
+	Quiescence string `json:"quiescence,omitempty"`
+	// LastActivityAt is the most recent recorded run activity (best-effort).
+	LastActivityAt time.Time `json:"lastActivityAt,omitempty"`
 
 	// ActiveMCPExecutionID is the executionId of the currently executing MCP tool (in-memory only; used for "interrupt and continue" = cancel only the current tool)
 	ActiveMCPExecutionID string `json:"-"`
@@ -82,6 +102,7 @@ func (m *AgentTaskManager) RegisterRunningTool(conversationID, executionID strin
 	defer m.mu.Unlock()
 	if t, ok := m.tasks[conversationID]; ok && t != nil {
 		t.ActiveMCPExecutionID = executionID
+		t.quiescence.Begin("mcp:" + executionID)
 	}
 }
 
@@ -98,6 +119,7 @@ func (m *AgentTaskManager) UnregisterRunningTool(conversationID, executionID str
 		if t.ActiveMCPExecutionID == executionID {
 			t.ActiveMCPExecutionID = ""
 		}
+		t.quiescence.End("mcp:" + executionID)
 	}
 }
 
@@ -112,6 +134,7 @@ func (m *AgentTaskManager) RegisterActiveEinoExecute(conversationID string, canc
 	if t, ok := m.tasks[conversationID]; ok && t != nil {
 		t.activeEinoExecuteCancel = cancel
 		t.activeEinoExecuteAbortNote = ""
+		t.quiescence.Begin(einoExecuteWorkID)
 	}
 }
 
@@ -126,6 +149,7 @@ func (m *AgentTaskManager) UnregisterActiveEinoExecute(conversationID string) {
 	if t, ok := m.tasks[conversationID]; ok && t != nil {
 		t.activeEinoExecuteCancel = nil
 		t.activeEinoExecuteAbortNote = ""
+		t.quiescence.End(einoExecuteWorkID)
 	}
 }
 
@@ -319,6 +343,9 @@ type CompletedTask struct {
 	StartedAt        time.Time `json:"startedAt"`
 	CompletedAt      time.Time `json:"completedAt"`
 	Status           string    `json:"status"`
+	// Quiescence is the reason code when the run was stopped by the quiescence
+	// watchdog (e.g. run_stalled); empty for a normally finished run.
+	Quiescence string `json:"quiescence,omitempty"`
 }
 
 // AgentTaskManager manages currently running Agent tasks
@@ -331,9 +358,13 @@ type AgentTaskManager struct {
 	eventBus         *TaskEventBus    // optional: close mirrored SSE subscriptions when task ends
 	// toolCanceler terminates any still-running MCP tools for the session when the user stops the whole task or the session ends (not for 'interrupt and continue').
 	toolCanceler func(conversationID string)
-	shuttingDown bool
-	shutdown     chan struct{}
-	shutdownOnce sync.Once
+	// quiescenceWindow is the idle window for the run-level quiescence watchdog
+	// (0 disables it); quiescenceStop makes a stalled run stop automatically.
+	quiescenceWindow time.Duration
+	quiescenceStop   bool
+	shuttingDown     bool
+	shutdown         chan struct{}
+	shutdownOnce     sync.Once
 }
 
 const (
@@ -343,6 +374,9 @@ const (
 	// cancellingStuckThresholdLegacy is the fallback duration using StartedAt when CancellingAt is not recorded
 	cancellingStuckThresholdLegacy = 2 * time.Minute
 	cleanupInterval                = 15 * time.Second // paired with the threshold above; removes within approximately 60s
+	// einoExecuteWorkID is the stable work-unit id for the at-most-one in-progress
+	// Eino filesystem execute per conversation, used by the quiescence watchdog.
+	einoExecuteWorkID = "eino:execute"
 )
 
 // NewAgentTaskManager creates a task manager
@@ -372,6 +406,72 @@ func (m *AgentTaskManager) SetToolCanceler(fn func(conversationID string)) {
 	m.toolCanceler = fn
 }
 
+// SetQuiescence configures the run-level quiescence watchdog. A window <= 0
+// disables it. stop, when true, makes a stalled (quiescent, no-progress) run
+// stop automatically instead of only being reported.
+func (m *AgentTaskManager) SetQuiescence(window time.Duration, stop bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if window < 0 {
+		window = 0
+	}
+	m.quiescenceWindow = window
+	m.quiescenceStop = stop
+}
+
+// NoteActivity records that the run for conversationID did something (a model
+// turn, a streamed token, a tool-call notification). It is a no-op when no task
+// is running or the watchdog is disabled.
+func (m *AgentTaskManager) NoteActivity(conversationID string) {
+	if m == nil {
+		return
+	}
+	conversationID = strings.TrimSpace(conversationID)
+	if conversationID == "" {
+		return
+	}
+	m.mu.RLock()
+	task := m.tasks[conversationID]
+	m.mu.RUnlock()
+	if task != nil {
+		task.quiescence.Touch()
+	}
+}
+
+// NoteCompletedWork records that the run for conversationID completed one unit
+// of work. It is what turns a quiescent run from "stalled" into "complete".
+func (m *AgentTaskManager) NoteCompletedWork(conversationID string) {
+	if m == nil {
+		return
+	}
+	conversationID = strings.TrimSpace(conversationID)
+	if conversationID == "" {
+		return
+	}
+	m.mu.RLock()
+	task := m.tasks[conversationID]
+	m.mu.RUnlock()
+	if task != nil {
+		task.quiescence.Done()
+	}
+}
+
+// QuiescenceStalled reports whether the run for conversationID was stopped by
+// the quiescence watchdog (rather than finishing or being cancelled by a user).
+func (m *AgentTaskManager) QuiescenceStalled(conversationID string) bool {
+	if m == nil {
+		return false
+	}
+	conversationID = strings.TrimSpace(conversationID)
+	if conversationID == "" {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	task := m.tasks[conversationID]
+	return task != nil && task.quiescenceStopped
+}
+
 // GetTask returns the running task (nil if none).
 func (m *AgentTaskManager) GetTask(conversationID string) *AgentTask {
 	m.mu.RLock()
@@ -389,6 +489,11 @@ func (m *AgentTaskManager) GetTaskSnapshot(conversationID string) *AgentTask {
 	}
 	snapshot := *task
 	snapshot.IsolationBackend = task.processes.IsolationBackend()
+	if task.quiescence != nil {
+		snap := task.quiescence.Snapshot()
+		snapshot.LastActivityAt = snap.LastActivity
+	}
+	snapshot.Quiescence = task.quiescenceReason
 	return &snapshot
 }
 
@@ -402,6 +507,7 @@ func (m *AgentTaskManager) runStuckCancellingCleanup() {
 			return
 		case <-ticker.C:
 			m.cleanupStuckCancelling()
+			m.checkQuiescence()
 		}
 	}
 }
@@ -439,6 +545,91 @@ func (m *AgentTaskManager) cleanupStuckCancelling() {
 	}
 }
 
+// checkQuiescence evaluates every running task's quiescence watchdog. A run that
+// has been silent for its idle window with nothing in flight is reported once;
+// when the stop policy is enabled it is also stopped, so it can never hang the
+// conversation. Runs that never completed any work are flagged as stalled so the
+// outcome is never presented as clean.
+func (m *AgentTaskManager) checkQuiescence() {
+	type quiescentTask struct {
+		conversationID string
+		snapshot       quiescence.Snapshot
+		reason         string
+	}
+	var fire []quiescentTask
+
+	m.mu.Lock()
+	stop := m.quiescenceStop
+	for id, task := range m.tasks {
+		if task == nil || task.quiescence == nil || task.quiescenceFired {
+			continue
+		}
+		if task.Status != "running" {
+			continue
+		}
+		if !task.quiescence.Enabled() {
+			continue
+		}
+		snap := task.quiescence.Snapshot()
+		if !snap.Quiescent() {
+			continue
+		}
+		task.quiescenceFired = true
+		task.LastActivityAt = snap.LastActivity
+		reason := string(snap.Verdict)
+		if code, ok := snap.IncompleteReason(); ok {
+			reason = string(code)
+		}
+		task.quiescenceReason = reason
+		task.Quiescence = reason
+		fire = append(fire, quiescentTask{conversationID: id, snapshot: snap, reason: reason})
+	}
+	bus := m.eventBus
+	m.mu.Unlock()
+
+	for _, f := range fire {
+		m.publishQuiescenceEvent(bus, f.conversationID, f.snapshot, f.reason)
+		if stop && f.reason == string(runstate.CodeRunStalled) {
+			_, _ = m.CancelTask(f.conversationID, ErrTaskQuiescent)
+		}
+	}
+}
+
+// publishQuiescenceEvent mirrors a quiescence report to the task event bus so a
+// live subscriber (UI, robot) learns the run has gone silent. It is best-effort:
+// a dropped frame is acceptable because the terminal task record keeps the fact.
+func (m *AgentTaskManager) publishQuiescenceEvent(bus *TaskEventBus, conversationID string, snap quiescence.Snapshot, reason string) {
+	if bus == nil {
+		return
+	}
+	payload, err := json.Marshal(StreamEvent{
+		Type:    "quiescence",
+		Message: quiescenceMessage(snap),
+		Data: map[string]interface{}{
+			"conversationId": conversationID,
+			"verdict":        string(snap.Verdict),
+			"progress":       string(snap.Progress),
+			"reason":         reason,
+			"inFlight":       snap.InFlight,
+			"completed":      snap.Completed,
+			"idleSeconds":    int64(snap.IdleFor / time.Second),
+			"idleWindowSecs": int64(snap.IdleWindow / time.Second),
+		},
+	})
+	if err != nil {
+		return
+	}
+	bus.Publish(conversationID, append(append([]byte("data: "), payload...), '\n', '\n'))
+}
+
+// quiescenceMessage is a bounded, client-safe sentence describing a quiescent run.
+func quiescenceMessage(snap quiescence.Snapshot) string {
+	if snap.Stalled() {
+		return "Run went silent without completing planned work; it is reported as stalled (not clean)."
+	}
+	return "Run went silent after making progress."
+}
+
 // StartTask registers and starts a new task
 func (m *AgentTaskManager) StartTask(conversationID, message string, cancel context.CancelCauseFunc) (*AgentTask, error) {
 	m.mu.Lock()
@@ -458,6 +649,8 @@ func (m *AgentTaskManager) StartTask(conversationID, message string, cancel cont
 		Message:        message,
 		StartedAt:      time.Now(),
 		Status:         "running",
+		quiescence:     quiescence.New(quiescence.Options{IdleWindow: m.quiescenceWindow}),
+		LastActivityAt: time.Now(),
 		cancel: func(err error) {
 			if cancel != nil {
 				cancel(err)
@@ -488,6 +681,17 @@ func (m *AgentTaskManager) CancelTask(conversationID string, cause error) (bool,
 	if cause == nil || errors.Is(cause, ErrTaskCancelled) {
 		task.cancelRequested = true
 		task.finalStatus = "cancelled"
+	}
+
+	// A quiescence stop is not a user cancellation: keep cancelRequested false
+	// and record the stalled reason so completion is reported as stalled, never
+	// clean, even if the run loop reports a generic cancellation.
+	if cause != nil && errors.Is(cause, ErrTaskQuiescent) {
+		if task.quiescenceReason == "" {
+			task.quiescenceReason = string(runstate.CodeRunStalled)
+			task.Quiescence = task.quiescenceReason
+		}
+		task.quiescenceStopped = true
 	}
 
 	// ErrInterruptContinue: only interrupts the current reasoning step, then the handler resumes; does not enter a long-lasting 'cancelling' state.
@@ -705,7 +909,7 @@ func (m *AgentTaskManager) FinishTaskRun(conversationID, runID, finalStatus stri
 	task.Status = finalStatus
 	m.completedTasks = append(m.completedTasks, &CompletedTask{
 		RunID: task.RunID, CleanupError: task.CleanupError, IsolationBackend: task.processes.IsolationBackend(), ConversationID: task.ConversationID, Message: task.Message,
-		StartedAt: task.StartedAt, CompletedAt: time.Now(), Status: finalStatus,
+		StartedAt: task.StartedAt, CompletedAt: time.Now(), Status: finalStatus, Quiescence: task.quiescenceReason,
 	})
 	m.cleanupHistory()
 	delete(m.tasks, conversationID)

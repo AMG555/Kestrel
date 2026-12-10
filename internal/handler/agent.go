@@ -297,6 +297,9 @@ func NewAgentHandler(agent *agent.Agent, db *database.DB, cfg *config.Config, lo
 		auditLLM:         openai.NewClient(llmCfg, llmHTTP, logger),
 	}
 	tm.SetToolCanceler(handler.cancelRunningMCPToolsForConversation)
+	if cfg != nil {
+		tm.SetQuiescence(time.Duration(cfg.Agent.QuiescenceIdleSeconds)*time.Second, cfg.Agent.QuiescenceStop)
+	}
 	if err := handler.hitlManager.EnsureSchema(); err != nil {
 		logger.Warn("failed to initialize HITL table", zap.Error(err))
 	}
@@ -1150,6 +1153,16 @@ func (h *AgentHandler) createProgressCallback(runCtx context.Context, cancelRun 
 	}
 
 	return func(eventType, message string, data interface{}) {
+		// Feed the run-level quiescence watchdog before taking the progress lock:
+		// any model/tool activity counts, and a completed tool call counts as
+		// progress so a productive run is never reported as stalled.
+		if h.tasks != nil {
+			h.tasks.NoteActivity(conversationID)
+			if eventType == "tool_result" {
+				h.tasks.NoteCompletedWork(conversationID)
+			}
+		}
+
 		progressMu.Lock()
 		defer progressMu.Unlock()
 

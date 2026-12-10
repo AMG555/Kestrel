@@ -7,6 +7,7 @@ import (
 
 	"kestrel/internal/agentfinalizer"
 	"kestrel/internal/multiagent"
+	"kestrel/internal/runstate"
 
 	"go.uber.org/zap"
 )
@@ -37,9 +38,48 @@ func (h *AgentHandler) finalizeAgentRunForDeliveryWithPolicy(
 		AgentMode:                agentMode,
 		MCPExecutionIDs:          mcpExecutionIDs,
 		RequireExecutionEvidence: requireExecutionEvidence,
+		Stalled:                  h.runStalledByQuiescence(conversationID),
 	})
 	h.persistFinalizationDecision(conversationID, assistantMessageID, agentMode, mcpExecutionIDs, reasoningContent, decision)
 	return decision
+}
+
+// runStalledByQuiescence reports whether the quiescence watchdog stopped the run
+// for this conversation, so the finalizer can mark it stalled rather than clean.
+func (h *AgentHandler) runStalledByQuiescence(conversationID string) bool {
+	return h != nil && h.tasks != nil && h.tasks.QuiescenceStalled(conversationID)
+}
+
+// quiescenceStopNotice is the bounded, client-safe sentence shown when a run was
+// stopped by the quiescence watchdog.
+const quiescenceStopNotice = "The run went silent without completing its planned work, so it was stopped and reported as stalled (not clean)."
+
+// handleQuiescenceStop records and reports a run that the quiescence watchdog
+// stopped. It preserves any partial reply, appends a durable notice, emits a
+// quiescence event, and returns the terminal task status ("stalled").
+func (h *AgentHandler) handleQuiescenceStop(conversationID, assistantMessageID string, result *multiagent.RunResult, sendEvent func(string, string, interface{})) string {
+	if result != nil && assistantMessageID != "" {
+		if err := h.mergeAssistantMessagePartialOnCancel(assistantMessageID, result.Response); err != nil && h.logger != nil {
+			h.logger.Warn("failed to merge partial reply before quiescence stop", zap.Error(err), zap.String("conversationId", conversationID))
+		}
+	}
+	if assistantMessageID != "" {
+		if err := h.appendAssistantMessageNotice(assistantMessageID, quiescenceStopNotice); err != nil && h.logger != nil {
+			h.logger.Warn("failed to update assistant message after quiescence stop", zap.Error(err), zap.String("conversationId", conversationID))
+		}
+		if h.db != nil {
+			_ = h.db.AddProcessDetail(assistantMessageID, conversationID, "quiescence", quiescenceStopNotice, nil)
+		}
+	}
+	if sendEvent != nil {
+		sendEvent("quiescence", quiescenceStopNotice, map[string]interface{}{
+			"conversationId": conversationID,
+			"messageId":      assistantMessageID,
+			"reason":         string(runstate.CodeRunStalled),
+			"stalled":        true,
+		})
+	}
+	return agentfinalizer.StatusStalled
 }
 
 func (h *AgentHandler) decideAgentRunForDeliveryWithPolicy(
@@ -56,6 +96,7 @@ func (h *AgentHandler) decideAgentRunForDeliveryWithPolicy(
 		AgentMode:                agentMode,
 		MCPExecutionIDs:          mcpExecutionIDs,
 		RequireExecutionEvidence: requireExecutionEvidence,
+		Stalled:                  h.runStalledByQuiescence(conversationID),
 	})
 }
 
@@ -126,6 +167,7 @@ func (h *AgentHandler) finalizeCandidateForDeliveryWithPolicy(
 		MCPExecutionIDs:          mcpExecutionIDs,
 		AwaitingHITL:             awaitingHITL,
 		RequireExecutionEvidence: requireExecutionEvidence,
+		Stalled:                  h.runStalledByQuiescence(conversationID),
 	})
 	if assistantMessageID == "" || h.db == nil {
 		return decision
