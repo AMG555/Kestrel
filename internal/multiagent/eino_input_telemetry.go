@@ -4,9 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"kestrel/internal/agent"
-
-	"github.com/bytedance/sonic"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
 	"go.uber.org/zap"
@@ -45,13 +42,21 @@ func (m *einoModelInputTelemetryMiddleware) BeforeModelRewriteState(
 	if m == nil || m.logger == nil || state == nil {
 		return ctx, state, nil
 	}
-	tokens := estimateTokensForMessagesAndTools(ctx, m.modelName, state.Messages, mcTools(mc))
+	tools := mcTools(mc)
+	comp := EstimateInputComposition(m.modelName, state.Messages, tools)
 	m.logger.Info("eino model input estimated",
 		zap.String("phase", m.phase),
 		zap.String("conversation_id", m.conversationID),
 		zap.Int("messages", len(state.Messages)),
-		zap.Int("tools", len(mcTools(mc))),
-		zap.Int("input_tokens_estimated", tokens),
+		zap.Int("tools", len(tools)),
+		zap.Int("input_tokens_estimated", comp.TotalTokens),
+		zap.Int("input_bytes", comp.TotalBytes),
+		zap.Int("system_static_tokens", comp.SystemStaticTokens),
+		zap.Int("system_dynamic_tokens", comp.SystemDynamicTokens),
+		zap.Int("tools_tokens", comp.ToolsTokens),
+		zap.Int("tool_result_tokens", comp.ToolResultTokens),
+		zap.Int("tool_result_bytes", comp.ToolResultBytes),
+		zap.Any("messages_tokens_by_role", comp.MessagesTokensByRole),
 	)
 	return ctx, state, nil
 }
@@ -61,54 +66,6 @@ func mcTools(mc *adk.ModelContext) []*schema.ToolInfo {
 		return nil
 	}
 	return mc.Tools
-}
-
-func estimateTokensForMessagesAndTools(
-	_ context.Context,
-	modelName string,
-	messages []adk.Message,
-	tools []*schema.ToolInfo,
-) int {
-	var sb strings.Builder
-	for _, msg := range messages {
-		if msg == nil {
-			continue
-		}
-		sb.WriteString(string(msg.Role))
-		sb.WriteByte('\n')
-		sb.WriteString(msg.Content)
-		sb.WriteByte('\n')
-		if msg.ReasoningContent != "" {
-			sb.WriteString(msg.ReasoningContent)
-			sb.WriteByte('\n')
-		}
-		if len(msg.ToolCalls) > 0 {
-			if b, err := sonic.Marshal(msg.ToolCalls); err == nil {
-				sb.Write(b)
-				sb.WriteByte('\n')
-			}
-		}
-	}
-	for _, tl := range tools {
-		if tl == nil {
-			continue
-		}
-		cp := *tl
-		cp.Extra = nil
-		if text, err := sonic.MarshalString(cp); err == nil {
-			sb.WriteString(text)
-			sb.WriteByte('\n')
-		}
-	}
-	text := sb.String()
-	if text == "" {
-		return 0
-	}
-	tc := agent.NewTikTokenCounter()
-	if n, err := tc.Count(modelName, text); err == nil {
-		return n
-	}
-	return (len(text) + 3) / 4
 }
 
 func logPlanExecuteModelInputEstimate(
@@ -121,12 +78,17 @@ func logPlanExecuteModelInputEstimate(
 	if logger == nil {
 		return
 	}
-	tokens := estimateTokensForMessagesAndTools(context.Background(), modelName, msgs, nil)
+	comp := EstimateInputComposition(modelName, msgs, nil)
 	logger.Info("eino model input estimated",
 		zap.String("phase", phase),
 		zap.String("conversation_id", strings.TrimSpace(conversationID)),
 		zap.Int("messages", len(msgs)),
 		zap.Int("tools", 0),
-		zap.Int("input_tokens_estimated", tokens),
+		zap.Int("input_tokens_estimated", comp.TotalTokens),
+		zap.Int("input_bytes", comp.TotalBytes),
+		zap.Int("system_static_tokens", comp.SystemStaticTokens),
+		zap.Int("system_dynamic_tokens", comp.SystemDynamicTokens),
+		zap.Int("tool_result_tokens", comp.ToolResultTokens),
+		zap.Any("messages_tokens_by_role", comp.MessagesTokensByRole),
 	)
 }
