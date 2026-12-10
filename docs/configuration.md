@@ -60,6 +60,7 @@ ai:
       base_url: https://api.anthropic.com/v1
       api_key: sk-ant-...
       model: claude-sonnet-4-5
+      # prompt_cache defaults to on for provider: claude
 ```
 
 | Field | Meaning |
@@ -72,6 +73,7 @@ ai:
 | `max_total_tokens` | Shared context budget for compression, attack-chain generation, multi-agent summaries, and similar paths. |
 | `max_completion_tokens` | Per-response output cap; default is used when empty. |
 | `reasoning` | Default reasoning fields for the channel. Gateway support varies; try `mode: off` first when a provider rejects requests. |
+| `prompt_cache` | Anthropic message caching: mark the stable system+tools prefix so a run pays for it once instead of every turn. Unset = automatic (on for `provider: claude`, off for a DeepSeek endpoint); set `true`/`false` to force. Adds `cache_control` breakpoints only and never changes what is sent, so it is inert for providers that ignore them. |
 
 The chat page reads saved channels into the “AI Channel” selector. A non-empty request `aiChannelId` selects a channel for that run/session without sending API credentials through the prompt path. Empty `aiChannelId` follows `ai.default_channel`.
 

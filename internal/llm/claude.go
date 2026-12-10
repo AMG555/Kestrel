@@ -30,6 +30,13 @@ func NewClaudeAgenticModel(
 	if cfg.IsDeepSeekEndpointOrModel() {
 		httpClient = newDeepSeekAnthropicCompatibleClient(httpClient)
 	}
+	// Prompt caching: mark the stable system+tools prefix so it is written once
+	// and then billed at the cached rate for the rest of a run. Default on for
+	// the Anthropic family, off for the DeepSeek compatibility endpoint (whose
+	// cache_control support lags); overridable with `openai.prompt_cache`.
+	if cfg.PromptCacheEffective() {
+		httpClient = newAnthropicPromptCacheClient(httpClient)
+	}
 	return agenticclaude.New(ctx, &agenticclaude.Config{
 		APIKey:      strings.TrimSpace(cfg.APIKey),
 		BaseURL:     strings.TrimSuffix(strings.TrimSpace(cfg.BaseURL), "/"),

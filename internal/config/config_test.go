@@ -238,6 +238,56 @@ func TestEgressNoiseProfileConfig(t *testing.T) {
 	}
 }
 
+func TestPromptCacheEffective(t *testing.T) {
+	tr := true
+	fa := false
+	cases := []struct {
+		name string
+		cfg  OpenAIConfig
+		want bool
+	}{
+		{"anthropic default on", OpenAIConfig{Provider: "claude"}, true},
+		{"anthropic alias default on", OpenAIConfig{Provider: "Anthropic"}, true},
+		{"openai default off", OpenAIConfig{Provider: "openai"}, false},
+		{"deepseek endpoint default off even as claude", OpenAIConfig{Provider: "claude", BaseURL: "https://api.deepseek.com/anthropic"}, false},
+		{"explicit on wins", OpenAIConfig{Provider: "openai", PromptCache: &tr}, true},
+		{"explicit off wins", OpenAIConfig{Provider: "claude", PromptCache: &fa}, false},
+	}
+	for _, tc := range cases {
+		if got := tc.cfg.PromptCacheEffective(); got != tc.want {
+			t.Errorf("%s: PromptCacheEffective = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestPromptCacheYAMLRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	initial := strings.Join([]string{
+		"server:",
+		"  host: 127.0.0.1",
+		"  port: 8080",
+		"openai:",
+		"  provider: claude",
+		"  model: claude-x",
+		"  prompt_cache: false",
+		"",
+	}, "\n")
+	if err := os.WriteFile(path, []byte(initial), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.OpenAI.PromptCache == nil || *cfg.OpenAI.PromptCache {
+		t.Fatalf("prompt_cache not loaded: %#v", cfg.OpenAI.PromptCache)
+	}
+	if cfg.OpenAI.PromptCacheEffective() {
+		t.Fatal("explicit prompt_cache=false must win over the anthropic default")
+	}
+}
+
 func TestLoadIgnoresLegacyAuthPasswordField(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

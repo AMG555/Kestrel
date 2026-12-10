@@ -697,6 +697,13 @@ type OpenAIConfig struct {
 	MaxCompletionTokens int    `yaml:"max_completion_tokens,omitempty" json:"max_completion_tokens,omitempty"`
 	// Reasoning controls Eino ChatModel's thinking / reasoning_effort / output_config etc. (takes effect for Eino single/multi-agent paths).
 	Reasoning OpenAIReasoningConfig `yaml:"reasoning,omitempty" json:"reasoning,omitempty"`
+	// PromptCache marks the stable system+tools prefix of an Anthropic Messages
+	// request as cacheable, so Kestrel's agent loop pays for that prefix once
+	// per run instead of once per turn. nil = automatic (on for the Anthropic
+	// family, off for the DeepSeek compatibility endpoint); set explicitly to
+	// force it on or off. It only ever adds cache_control breakpoints and never
+	// changes what is sent, so it is inert for providers that ignore them.
+	PromptCache *bool `yaml:"prompt_cache,omitempty" json:"prompt_cache,omitempty"`
 }
 
 // AIConfig stores first-class model channels. Runtime callers resolve a channel
@@ -715,6 +722,7 @@ type AIChannelConfig struct {
 	MaxTotalTokens      int                   `yaml:"max_total_tokens,omitempty" json:"max_total_tokens,omitempty"`
 	MaxCompletionTokens int                   `yaml:"max_completion_tokens,omitempty" json:"max_completion_tokens,omitempty"`
 	Reasoning           OpenAIReasoningConfig `yaml:"reasoning,omitempty" json:"reasoning,omitempty"`
+	PromptCache         *bool                 `yaml:"prompt_cache,omitempty" json:"prompt_cache,omitempty"`
 }
 
 func (c AIChannelConfig) ToOpenAIConfig() OpenAIConfig {
@@ -730,6 +738,7 @@ func (c AIChannelConfig) ToOpenAIConfig() OpenAIConfig {
 		MaxTotalTokens:      c.MaxTotalTokens,
 		MaxCompletionTokens: c.MaxCompletionTokens,
 		Reasoning:           c.Reasoning,
+		PromptCache:         c.PromptCache,
 	}
 }
 
@@ -746,6 +755,7 @@ func AIChannelFromOpenAI(id, name string, oa OpenAIConfig) AIChannelConfig {
 		MaxTotalTokens:      oa.MaxTotalTokens,
 		MaxCompletionTokens: oa.MaxCompletionTokens,
 		Reasoning:           oa.Reasoning,
+		PromptCache:         oa.PromptCache,
 	}
 }
 
@@ -830,6 +840,25 @@ func (c OpenAIConfig) MaxCompletionTokensEffective() int {
 		return c.MaxCompletionTokens
 	}
 	return DefaultMaxCompletionTokens
+}
+
+// PromptCacheEffective resolves the prompt-caching setting. An explicit value
+// always wins. Otherwise it is on for the Anthropic family (whose prefix cache
+// is opt-in per request) and off for the DeepSeek Anthropic-compatibility
+// endpoint, whose cache_control support lags behind the official API.
+func (c OpenAIConfig) PromptCacheEffective() bool {
+	if c.PromptCache != nil {
+		return *c.PromptCache
+	}
+	if c.IsDeepSeekEndpointOrModel() {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Provider)) {
+	case "claude", "anthropic":
+		return true
+	default:
+		return false
+	}
 }
 
 // IsDeepSeekEndpointOrModel reports whether the channel targets DeepSeek's

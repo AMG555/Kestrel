@@ -108,6 +108,11 @@ ai:
       model: qwen3-max
       max_total_tokens: 120000
       max_completion_tokens: 32768
+      # prompt_cache: marks the stable system+tools prefix of an Anthropic Messages
+      # request as cacheable so an agent loop pays for it once per run instead of
+      # once per turn. Leave unset for automatic (on for provider: claude, off for
+      # the DeepSeek compatibility endpoint); set true/false to force it.
+      # prompt_cache: true
       # Eino path model reasoning: DeepSeek/OpenAI use thinking / reasoning_effort; Claude 4.6+ uses adaptive + output_config.effort (only sent when effort is explicitly configured); 3.7 uses enabled+budget_tokens:10000 (doc example), effort is not mapped, use extra_request_fields for custom budget
       reasoning:
         mode: on # auto | on | off; off: OpenAI/Claude do not attach reasoning fields; DeepSeek sends thinking.type=disabled (thinking is on by default)
