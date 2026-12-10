@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"kestrel/internal/budget"
 	"kestrel/internal/pathguard"
 	"kestrel/internal/termout"
 	"kestrel/internal/toolguard"
@@ -643,6 +644,16 @@ type PricingConfig struct {
 	Enabled  *bool       `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 	Currency string      `yaml:"currency,omitempty" json:"currency,omitempty"` // ISO code; defaults to USD
 	Rates    []ModelRate `yaml:"rates,omitempty" json:"rates,omitempty"`
+	// MaxRunUSD caps the estimated spend of a single agent run: the run is
+	// stopped (with a bounded, client-safe message and a budget_exhausted
+	// reason) once the priced cost of its model turns reaches the cap. 0
+	// (default) disables the cap. The cap is only enforceable for models that
+	// match a rate; an unpriced turn is never treated as free, and the doctor
+	// check flags a configured cap that no rate can price.
+	MaxRunUSD float64 `yaml:"max_run_usd,omitempty" json:"max_run_usd,omitempty"`
+	// WarnFraction is the fraction of MaxRunUSD at which the run emits a single
+	// warning before it stops. Defaults to 0.8 when unset or out of range.
+	WarnFraction float64 `yaml:"warn_fraction,omitempty" json:"warn_fraction,omitempty"`
 }
 
 // EnabledEffective returns whether cost estimation is on (default true; an
@@ -652,6 +663,20 @@ func (c PricingConfig) EnabledEffective() bool {
 		return true
 	}
 	return *c.Enabled
+}
+
+// RunBudgetPolicy returns the per-run spend ceiling policy. An unset or
+// non-positive MaxRunUSD yields a disabled (inert) policy.
+func (c PricingConfig) RunBudgetPolicy() budget.Policy {
+	currency := strings.ToUpper(strings.TrimSpace(c.Currency))
+	if currency == "" {
+		currency = "USD"
+	}
+	return budget.Policy{
+		LimitUSD:     c.MaxRunUSD,
+		WarnFraction: c.WarnFraction,
+		Currency:     currency,
+	}.Normalized()
 }
 
 type ServerConfig struct {

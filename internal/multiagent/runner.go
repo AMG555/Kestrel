@@ -84,6 +84,10 @@ func RunDeepAgent(
 		return nil, fmt.Errorf("multiagent: config or Agent is nil")
 	}
 
+	// One spend ceiling for the whole run: the deep/supervisor orchestrators, every
+	// sub-agent and the plan-execute executor all observe this same guard.
+	budgetGuard, pricingTable := newRunBudgetGuard(appCfg)
+
 	runtimeUserMessage := prepareLatestUserMessageForModel(userMessage, appCfg, &ma.EinoMiddleware, conversationID, logger)
 
 	effectiveSubs := ma.SubAgents
@@ -251,6 +255,8 @@ func RunDeepAgent(
 				toolMaxBytes:         toolMaxBytesFromMW(&ma.EinoMiddleware),
 				conversationID:       conversationID,
 				middlewareConfig:     &ma.EinoMiddleware,
+				budgetGuard:          budgetGuard,
+				pricingTable:         pricingTable,
 			})
 
 			subInstrFinal := project.AppendVisionImageAnalysisIfReady(instr, appCfg.Vision.Ready())
@@ -431,6 +437,8 @@ func RunDeepAgent(
 		conversationID:       conversationID,
 		trace:                modelFacingTrace,
 		middlewareConfig:     &ma.EinoMiddleware,
+		budgetGuard:          budgetGuard,
+		pricingTable:         pricingTable,
 	})
 
 	supHandlers := []adk.TypedChatModelAgentMiddleware[*schema.AgenticMessage]{}
@@ -450,6 +458,8 @@ func RunDeepAgent(
 		conversationID:       conversationID,
 		trace:                modelFacingTrace,
 		middlewareConfig:     &ma.EinoMiddleware,
+		budgetGuard:          budgetGuard,
+		pricingTable:         pricingTable,
 	})
 
 	mainToolsCfg := adk.ToolsConfig{
@@ -529,9 +539,13 @@ func RunDeepAgent(
 				conversationID:   conversationID,
 				skipTrace:        true,
 				middlewareConfig: &ma.EinoMiddleware,
+				budgetGuard:      budgetGuard,
+				pricingTable:     pricingTable,
 			}),
 			AgenticModelRetryConfig:    agenticModelRetryCfg,
 			AgenticModelFailoverConfig: agenticModelFailoverCfg,
+			BudgetGuard:                budgetGuard,
+			PricingTable:               pricingTable,
 		})
 		if perr != nil {
 			return nil, perr

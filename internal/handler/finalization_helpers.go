@@ -1,11 +1,13 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"kestrel/internal/agentfinalizer"
+	"kestrel/internal/budget"
 	"kestrel/internal/multiagent"
 	"kestrel/internal/runstate"
 
@@ -39,6 +41,7 @@ func (h *AgentHandler) finalizeAgentRunForDeliveryWithPolicy(
 		MCPExecutionIDs:          mcpExecutionIDs,
 		RequireExecutionEvidence: requireExecutionEvidence,
 		Stalled:                  h.runStalledByQuiescence(conversationID),
+		BudgetExhausted:          h.runBudgetExceeded(conversationID),
 	})
 	h.persistFinalizationDecision(conversationID, assistantMessageID, agentMode, mcpExecutionIDs, reasoningContent, decision)
 	return decision
@@ -82,6 +85,52 @@ func (h *AgentHandler) handleQuiescenceStop(conversationID, assistantMessageID s
 	return agentfinalizer.StatusStalled
 }
 
+// runBudgetExceeded reports whether the run for conversationID was stopped by
+// its per-run spend ceiling, so the finalizer marks it budget_exhausted.
+func (h *AgentHandler) runBudgetExceeded(conversationID string) bool {
+	return h != nil && h.tasks != nil && h.tasks.BudgetExceeded(conversationID)
+}
+
+// isBudgetExceededStop reports whether a run error is the per-run spend-ceiling
+// stop, so callers can report it distinctly from a generic execution failure.
+func isBudgetExceededStop(runErr error) bool {
+	return runErr != nil && errors.Is(runErr, budget.ErrExceeded)
+}
+
+// budgetStopNotice is the bounded, client-safe sentence shown when a run was
+// stopped because it reached its configured per-run spend ceiling.
+const budgetStopNotice = "The run reached its configured spend ceiling and was stopped before completing its planned work, so it is reported as incomplete (not clean)."
+
+// handleBudgetStop records and reports a run the spend ceiling stopped. It
+// preserves any partial reply, appends a durable notice, emits a
+// budget_exhausted event, and returns the terminal task status.
+func (h *AgentHandler) handleBudgetStop(conversationID, assistantMessageID string, result *multiagent.RunResult, sendEvent func(string, string, interface{})) string {
+	if h.tasks != nil {
+		h.tasks.MarkBudgetExceeded(conversationID)
+	}
+	if result != nil && assistantMessageID != "" {
+		if err := h.mergeAssistantMessagePartialOnCancel(assistantMessageID, result.Response); err != nil && h.logger != nil {
+			h.logger.Warn("failed to merge partial reply before budget stop", zap.Error(err), zap.String("conversationId", conversationID))
+		}
+	}
+	if assistantMessageID != "" {
+		if err := h.appendAssistantMessageNotice(assistantMessageID, budgetStopNotice); err != nil && h.logger != nil {
+			h.logger.Warn("failed to update assistant message after budget stop", zap.Error(err), zap.String("conversationId", conversationID))
+		}
+		if h.db != nil {
+			_ = h.db.AddProcessDetail(assistantMessageID, conversationID, "budget", budgetStopNotice, nil)
+		}
+	}
+	if sendEvent != nil {
+		sendEvent("budget_exhausted", budgetStopNotice, map[string]interface{}{
+			"conversationId": conversationID,
+			"messageId":      assistantMessageID,
+			"reason":         string(runstate.CodeBudgetExhausted),
+		})
+	}
+	return agentfinalizer.StatusBudgetExhausted
+}
+
 func (h *AgentHandler) decideAgentRunForDeliveryWithPolicy(
 	conversationID string,
 	assistantMessageID string,
@@ -97,6 +146,7 @@ func (h *AgentHandler) decideAgentRunForDeliveryWithPolicy(
 		MCPExecutionIDs:          mcpExecutionIDs,
 		RequireExecutionEvidence: requireExecutionEvidence,
 		Stalled:                  h.runStalledByQuiescence(conversationID),
+		BudgetExhausted:          h.runBudgetExceeded(conversationID),
 	})
 }
 
@@ -168,6 +218,7 @@ func (h *AgentHandler) finalizeCandidateForDeliveryWithPolicy(
 		AwaitingHITL:             awaitingHITL,
 		RequireExecutionEvidence: requireExecutionEvidence,
 		Stalled:                  h.runStalledByQuiescence(conversationID),
+		BudgetExhausted:          h.runBudgetExceeded(conversationID),
 	})
 	if assistantMessageID == "" || h.db == nil {
 		return decision

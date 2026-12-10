@@ -696,6 +696,14 @@ finding_reliability:
 pricing:
   enabled: true
   currency: USD
+  # max_run_usd caps the estimated spend of one agent run: the run warns once as
+  # it approaches the cap (warn_fraction, default 0.8) and is stopped with a
+  # `budget_exhausted` reason when its priced spend reaches it. 0 disables the cap.
+  # The cap is only enforceable for models that match a rate, so an unpriced
+  # model is reported (never treated as free) and `kestrel doctor` warns when a
+  # configured cap cannot price the model in use.
+  max_run_usd: 0
+  warn_fraction: 0.8
   # rates:
   #   - model: gpt-4o-mini
   #     input_per_mtok: 0.15

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"kestrel/internal/budget"
+
 	"github.com/cloudwego/eino/adk"
 )
 
@@ -68,6 +70,14 @@ func (h *einoRunErrorHandler) Handle(runErr error) error {
 			})
 		}
 		h.emitError(runErr, "iteration_limit")
+		return runErr
+	}
+	if errors.Is(runErr, budget.ErrExceeded) {
+		// A spend-ceiling stop is deliberate, not a provider failure: flush the
+		// pending tool calls and let the caller report it as budget_exhausted
+		// without recording it in the provider-failure log or emitting a
+		// generic error event.
+		h.flushPending(runErr)
 		return runErr
 	}
 	h.flushPending(runErr)

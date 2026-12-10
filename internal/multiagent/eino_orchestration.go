@@ -6,8 +6,10 @@ import (
 	"strings"
 
 	"kestrel/internal/agent"
+	"kestrel/internal/budget"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/pricing"
 
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/adk/prebuilt/planexecute"
@@ -44,6 +46,11 @@ type PlanExecuteRootArgs struct {
 	ModelFacingTrace           *modelFacingTraceHolder
 	AgenticModelRetryConfig    *adk.TypedModelRetryConfig[*schema.AgenticMessage]
 	AgenticModelFailoverConfig *adk.ModelFailoverConfig[*schema.AgenticMessage]
+	// BudgetGuard/PricingTable are the shared per-run spend ceiling and its rate
+	// table, threaded from the run entry so the executor counts against the same
+	// ceiling as the rest of the run.
+	BudgetGuard  *budget.Guard
+	PricingTable pricing.Table
 }
 
 // NewPlanExecuteRoot returns the plan → execute → replan preset orchestration root node (parallel with Deep / Supervisor).
@@ -132,6 +139,8 @@ func buildPlanExecuteAgenticExecutorHandlers(ctx context.Context, a *PlanExecute
 			conversationID:       a.ConversationID,
 			trace:                a.ModelFacingTrace,
 			middlewareConfig:     a.MwCfg,
+			budgetGuard:          a.BudgetGuard,
+			pricingTable:         a.PricingTable,
 		})
 	}
 	return execHandlers, nil

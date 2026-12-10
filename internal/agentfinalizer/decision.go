@@ -9,13 +9,14 @@ import (
 )
 
 const (
-	StatusCompleted    = "completed"
-	StatusInProgress   = "in_progress"
-	StatusBlocked      = "blocked"
-	StatusFailed       = "failed"
-	StatusCancelled    = "cancelled"
-	StatusStalled      = "stalled"
-	StatusAwaitingHITL = "awaiting_hitl"
+	StatusCompleted       = "completed"
+	StatusInProgress      = "in_progress"
+	StatusBlocked         = "blocked"
+	StatusFailed          = "failed"
+	StatusCancelled       = "cancelled"
+	StatusStalled         = "stalled"
+	StatusBudgetExhausted = "budget_exhausted"
+	StatusAwaitingHITL    = "awaiting_hitl"
 
 	ReasonVerified        = "verified"
 	ReasonPendingTools    = "pending_tool_executions"
@@ -24,6 +25,7 @@ const (
 	ReasonFailed          = "failed"
 	ReasonCancelled       = "cancelled"
 	ReasonStalled         = "run_stalled"
+	ReasonBudgetExhausted = "budget_exhausted"
 	ReasonMissingEvidence = "missing_execution_evidence"
 )
 
@@ -57,6 +59,7 @@ type Input struct {
 	CompletionReason         string
 	AwaitingHITL             bool
 	Stalled                  bool
+	BudgetExhausted          bool
 	RequireExecutionEvidence bool
 }
 
@@ -120,6 +123,15 @@ func Decide(db *database.DB, in Input) Decision {
 		d.MissingChecks = append(d.MissingChecks, "run went silent (quiescence idle window) without completing planned work")
 		return d
 	}
+	if in.BudgetExhausted {
+		// A run stopped by its spend ceiling also never produced a trustworthy
+		// conclusion: the ceiling cut it short before it finished planned work.
+		d.Status = StatusBudgetExhausted
+		d.CompletionReason = ReasonBudgetExhausted
+		d.EvidenceVerified = false
+		d.MissingChecks = append(d.MissingChecks, "run reached its configured spend ceiling before completing planned work")
+		return d
+	}
 	if isEmptyCandidate(text) {
 		d.Status = StatusBlocked
 		d.CompletionReason = ReasonEmptyResponse
@@ -128,7 +140,7 @@ func Decide(db *database.DB, in Input) Decision {
 		return d
 	}
 	switch status {
-	case StatusInProgress, StatusBlocked, StatusFailed, StatusCancelled, StatusStalled, StatusAwaitingHITL:
+	case StatusInProgress, StatusBlocked, StatusFailed, StatusCancelled, StatusStalled, StatusBudgetExhausted, StatusAwaitingHITL:
 		d.Status = status
 		d.EvidenceVerified = false
 		if d.CompletionReason == ReasonVerified {

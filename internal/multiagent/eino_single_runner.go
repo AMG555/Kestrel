@@ -45,6 +45,7 @@ func RunEinoSingleChatModelAgent(
 	if ma == nil {
 		return nil, fmt.Errorf("eino single: multi_agent config is nil")
 	}
+	budgetGuard, pricingTable := newRunBudgetGuard(appCfg)
 	runtimeUserMessage := prepareLatestUserMessageForModel(userMessage, appCfg, &ma.EinoMiddleware, conversationID, logger)
 
 	einoLoc, einoSkillMW, einoFSTools, skillsRoot, einoErr := prepareEinoAgenticSkills(ctx, appCfg.SkillsDir, ma, logger)
@@ -138,6 +139,8 @@ func RunEinoSingleChatModelAgent(
 		conversationID:       conversationID,
 		trace:                modelFacingTrace,
 		middlewareConfig:     &ma.EinoMiddleware,
+		budgetGuard:          budgetGuard,
+		pricingTable:         pricingTable,
 	})
 
 	maxIter := agentMaxIterations(appCfg)

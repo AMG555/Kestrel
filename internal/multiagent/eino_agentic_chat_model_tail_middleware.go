@@ -30,6 +30,9 @@ func appendEinoAgenticChatModelTailMiddlewares(
 	if b := newAgenticUntrustedBoundaryMiddleware(cfg.logger, cfg.phase, cfg.conversationID, untrustedBoundaryEnabled(cfg)); b != nil {
 		handlers = append(handlers, b)
 	}
+	if bm := newAgenticRunBudgetMiddleware(cfg.logger, cfg.phase, cfg.modelName, cfg.budgetGuard, cfg.pricingTable); bm != nil {
+		handlers = append(handlers, bm)
+	}
 	if !cfg.skipTrace && cfg.trace != nil {
 		if capMw := newAgenticModelFacingTraceMiddleware(cfg.trace); capMw != nil {
 			handlers = append(handlers, capMw)

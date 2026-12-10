@@ -18,6 +18,7 @@ import (
 	"kestrel/internal/mcpinstall"
 	"kestrel/internal/netpace"
 	"kestrel/internal/pathguard"
+	"kestrel/internal/pricing"
 	"kestrel/internal/processguard"
 	"kestrel/web"
 )
@@ -84,6 +85,9 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 	// 10. Credential path guard
 	rep.addCheck(checkPathGuard(cfg))
 
+	// 11. Per-run spend ceiling
+	rep.addCheck(checkRunBudget(cfg))
+
 	return rep
 }
 
@@ -132,6 +136,48 @@ func checkPathGuard(cfg *config.Config) CheckResult {
 		Status:      StatusOK,
 		Description: "Operator credential path deny list",
 		Details:     fmt.Sprintf("%d pattern(s): %s", len(pol.Rules()), strings.Join(pol.Rules(), ", ")),
+	}
+}
+
+// checkRunBudget reports the per-run spend ceiling. A configured ceiling is only
+// enforceable for models that match a rate in the pricing table, so a ceiling
+// that no rate can price is reported as a warning (the cap would never stop a
+// run).
+func checkRunBudget(cfg *config.Config) CheckResult {
+	const name = "Run Spend Ceiling"
+	if cfg == nil {
+		return CheckResult{Name: name, Status: StatusOK, Description: "Per-run spend ceiling", Details: "off (no config)"}
+	}
+	policy := cfg.Pricing.RunBudgetPolicy()
+	if !policy.Enabled() {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Per-run spend ceiling",
+			Details:     "off (set pricing.max_run_usd to stop a run once its priced spend reaches the cap)",
+		}
+	}
+	table := pricing.FromConfig(cfg.Pricing)
+	model := strings.TrimSpace(cfg.OpenAI.Model)
+	_, priced := table.Cost(model, 0, 0, 0)
+	if model == "" || !priced {
+		subject := model
+		if subject == "" {
+			subject = "(no openai.model configured)"
+		}
+		return CheckResult{
+			Name:        name,
+			Status:      StatusWarn,
+			Description: "Per-run spend ceiling",
+			Details:     fmt.Sprintf("pricing.max_run_usd=%.4f %s is configured but %s has no matching rate, so the ceiling can never stop a run", policy.LimitUSD, policy.Currency, subject),
+			Remediation: "Add a pricing.rates entry whose model pattern matches the model in use, or unset pricing.max_run_usd.",
+		}
+	}
+	return CheckResult{
+		Name:        name,
+		Status:      StatusOK,
+		Description: "Per-run spend ceiling",
+		Details:     fmt.Sprintf("%.4f %s per run (warn at %.0f%%); enforced against pricing.rates", policy.LimitUSD, policy.Currency, policy.WarnFraction*100),
 	}
 }
 

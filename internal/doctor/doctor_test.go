@@ -91,3 +91,35 @@ func TestCheckPathGuard(t *testing.T) {
 		t.Fatalf("empty deny list reported as %s, want WARN", res.Status)
 	}
 }
+
+func TestCheckRunBudget(t *testing.T) {
+	t.Parallel()
+
+	// No ceiling: OK, inert.
+	off := &config.Config{}
+	if res := checkRunBudget(off); res.Status != StatusOK {
+		t.Fatalf("no ceiling reported as %s: %+v", res.Status, res)
+	}
+
+	// A ceiling the rate table can price: OK.
+	priced := &config.Config{}
+	priced.OpenAI.Model = "gpt-4o-mini"
+	priced.Pricing.MaxRunUSD = 5
+	priced.Pricing.Rates = []config.ModelRate{{ModelPattern: "gpt-4o", InputPerMTok: 1, OutputPerMTok: 2}}
+	if res := checkRunBudget(priced); res.Status != StatusOK {
+		t.Fatalf("priced ceiling reported as %s: %+v", res.Status, res)
+	}
+
+	// A ceiling no rate can price: the cap would never stop a run, so warn.
+	unpriced := &config.Config{}
+	unpriced.OpenAI.Model = "gpt-4o-mini"
+	unpriced.Pricing.MaxRunUSD = 5
+	unpriced.Pricing.Rates = []config.ModelRate{{ModelPattern: "claude", InputPerMTok: 1, OutputPerMTok: 2}}
+	res := checkRunBudget(unpriced)
+	if res.Status != StatusWarn {
+		t.Fatalf("unenforceable ceiling reported as %s, want WARN: %+v", res.Status, res)
+	}
+	if res.Remediation == "" {
+		t.Fatal("a warning must carry remediation")
+	}
+}

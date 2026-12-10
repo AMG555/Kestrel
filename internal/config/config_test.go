@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"kestrel/internal/budget"
 )
 
 func TestEnsureLocalConfigCreatesFromExample(t *testing.T) {
@@ -159,6 +161,40 @@ func TestPricingConfig(t *testing.T) {
 	r := cfg.Pricing.Rates[0]
 	if r.ModelPattern != "gpt-4o" || r.InputPerMTok != 2.5 || r.OutputPerMTok != 10 || r.CachedInputPerMTok != 1.25 {
 		t.Fatalf("rate = %#v", r)
+	}
+}
+
+// TestRunBudgetPolicy covers the mapping from pricing config to the spend-ceiling
+// policy, including the default (inert) case and the warn-fraction clamp.
+func TestRunBudgetPolicy(t *testing.T) {
+	t.Parallel()
+
+	// No cap: the zero policy must be inert.
+	if p := (PricingConfig{}).RunBudgetPolicy(); p.Enabled() {
+		t.Fatalf("no max_run_usd must yield a disabled policy: %+v", p)
+	}
+
+	p := PricingConfig{MaxRunUSD: 5}.RunBudgetPolicy()
+	if !p.Enabled() || p.LimitUSD != 5 {
+		t.Fatalf("policy = %+v, want an enabled 5 USD cap", p)
+	}
+	if p.Currency != "USD" {
+		t.Fatalf("currency = %q, want the default USD", p.Currency)
+	}
+	if p.WarnFraction != budget.DefaultWarnFraction {
+		t.Fatalf("warn fraction = %v, want the default %v", p.WarnFraction, budget.DefaultWarnFraction)
+	}
+
+	// An explicit currency is normalized to upper case and a valid warn
+	// fraction is preserved.
+	p = PricingConfig{MaxRunUSD: 5, Currency: "eur", WarnFraction: 0.5}.RunBudgetPolicy()
+	if p.Currency != "EUR" || p.WarnFraction != 0.5 {
+		t.Fatalf("policy = %+v, want EUR at 0.5", p)
+	}
+
+	// A negative cap is treated as no cap.
+	if p := (PricingConfig{MaxRunUSD: -1}).RunBudgetPolicy(); p.Enabled() {
+		t.Fatalf("a negative cap must be disabled: %+v", p)
 	}
 }
 

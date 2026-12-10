@@ -25,6 +25,12 @@ var ErrTaskCancelled = errors.New("agent task cancelled by user")
 // from a user cancellation so the run can be reported as stalled, never clean.
 var ErrTaskQuiescent = errors.New("agent task stopped: run went quiescent without progress")
 
+// ErrTaskBudgetExceeded is the sentinel surfaced when a run is stopped because it
+// reached its configured per-run spend ceiling (pricing.max_run_usd). It is
+// distinct from a user cancellation and from a provider failure so the run can be
+// reported as budget_exhausted, never clean.
+var ErrTaskBudgetExceeded = errors.New("agent task stopped: run spend ceiling reached")
+
 // ErrTaskAlreadyRunning indicates a task is already running in the conversation
 var ErrTaskAlreadyRunning = errors.New("agent task already running for conversation")
 
@@ -65,6 +71,12 @@ type AgentTask struct {
 	Quiescence string `json:"quiescence,omitempty"`
 	// LastActivityAt is the most recent recorded run activity (best-effort).
 	LastActivityAt time.Time `json:"lastActivityAt,omitempty"`
+
+	// budgetReason records the reason code when the run was stopped by its
+	// per-run spend ceiling (empty while running normally). Budget is the same
+	// value exposed to API consumers.
+	budgetReason string
+	Budget       string `json:"budget,omitempty"`
 
 	// ActiveMCPExecutionID is the executionId of the currently executing MCP tool (in-memory only; used for "interrupt and continue" = cancel only the current tool)
 	ActiveMCPExecutionID string `json:"-"`
@@ -472,6 +484,44 @@ func (m *AgentTaskManager) QuiescenceStalled(conversationID string) bool {
 	return task != nil && task.quiescenceStopped
 }
 
+// MarkBudgetExceeded records that the run for conversationID was stopped by its
+// per-run spend ceiling. The handler calls it when the run returns
+// budget.ErrExceeded, so a later finalization reports budget_exhausted rather
+// than a clean completion.
+func (m *AgentTaskManager) MarkBudgetExceeded(conversationID string) {
+	if m == nil {
+		return
+	}
+	conversationID = strings.TrimSpace(conversationID)
+	if conversationID == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if task := m.tasks[conversationID]; task != nil {
+		if task.budgetReason == "" {
+			task.budgetReason = string(runstate.CodeBudgetExhausted)
+			task.Budget = task.budgetReason
+		}
+	}
+}
+
+// BudgetExceeded reports whether the run for conversationID was stopped by its
+// per-run spend ceiling.
+func (m *AgentTaskManager) BudgetExceeded(conversationID string) bool {
+	if m == nil {
+		return false
+	}
+	conversationID = strings.TrimSpace(conversationID)
+	if conversationID == "" {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	task := m.tasks[conversationID]
+	return task != nil && task.budgetReason != ""
+}
+
 // GetTask returns the running task (nil if none).
 func (m *AgentTaskManager) GetTask(conversationID string) *AgentTask {
 	m.mu.RLock()
@@ -494,6 +544,7 @@ func (m *AgentTaskManager) GetTaskSnapshot(conversationID string) *AgentTask {
 		snapshot.LastActivityAt = snap.LastActivity
 	}
 	snapshot.Quiescence = task.quiescenceReason
+	snapshot.Budget = task.budgetReason
 	return &snapshot
 }
 

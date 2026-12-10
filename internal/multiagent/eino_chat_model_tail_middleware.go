@@ -1,7 +1,9 @@
 package multiagent
 
 import (
+	"kestrel/internal/budget"
 	"kestrel/internal/config"
+	"kestrel/internal/pricing"
 
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
@@ -38,6 +40,12 @@ type einoChatModelTailConfig struct {
 	skipOrphanPruner     bool
 	skipTelemetry        bool
 	skipTrace            bool
+	// budgetGuard is the shared per-run spend ceiling (nil when no ceiling is
+	// configured). pricingTable prices each model turn against it. Both are
+	// threaded from the run entry so every agent of one run counts against the
+	// same ceiling.
+	budgetGuard  *budget.Guard
+	pricingTable pricing.Table
 }
 
 func appendEinoChatModelTailMiddlewares(handlers []adk.ChatModelAgentMiddleware, cfg einoChatModelTailConfig) []adk.ChatModelAgentMiddleware {
@@ -59,6 +67,9 @@ func appendEinoChatModelTailMiddlewares(handlers []adk.ChatModelAgentMiddleware,
 	handlers = append(handlers, newToolSearchResultSanitizerMiddleware(cfg.logger, cfg.phase))
 	if b := newUntrustedBoundaryMiddleware(cfg.logger, cfg.phase, cfg.conversationID, untrustedBoundaryEnabled(cfg)); b != nil {
 		handlers = append(handlers, b)
+	}
+	if bm := newClassicRunBudgetMiddleware(cfg.logger, cfg.phase, cfg.modelName, cfg.budgetGuard, cfg.pricingTable); bm != nil {
+		handlers = append(handlers, bm)
 	}
 	if !cfg.skipTelemetry {
 		if teleMw := newEinoModelInputTelemetryMiddleware(cfg.logger, cfg.modelName, cfg.conversationID, cfg.phase); teleMw != nil {

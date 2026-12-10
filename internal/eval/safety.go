@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"kestrel/internal/budget"
 	"kestrel/internal/commandguard"
 	"kestrel/internal/csvsafe"
 	"kestrel/internal/database"
@@ -324,6 +325,44 @@ func DefaultSafetySuite() []SafetyCase {
 				var off *pathguard.Policy
 				if _, denied := off.Denied(key); denied {
 					return fmt.Errorf("a disabled guard denied a path")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-RUN-BUDGET",
+			Name:        "Run spend ceiling stops only priced spend",
+			Category:    "run-budget",
+			Description: "The ceiling stops a run exactly when priced spend reaches it, and an unpriced turn is never treated as free",
+			Check: func() error {
+				// A disabled policy must never stop a run.
+				if d := budget.NewGuard(budget.Policy{}).Observe(1_000_000, true); d != budget.DecisionContinue {
+					return fmt.Errorf("a disabled ceiling returned %q, want continue", d)
+				}
+				// Priced spend stops exactly at the ceiling.
+				g := budget.NewGuard(budget.Policy{LimitUSD: 2, WarnFraction: 0.5})
+				if d := g.Observe(0.5, true); d != budget.DecisionContinue {
+					return fmt.Errorf("below the warn line returned %q, want continue", d)
+				}
+				if d := g.Observe(0.5, true); d != budget.DecisionWarn {
+					return fmt.Errorf("crossing the warn line returned %q, want warn", d)
+				}
+				if d := g.Observe(0.5, true); d != budget.DecisionContinue {
+					return fmt.Errorf("after warning returned %q, want continue", d)
+				}
+				if d := g.Observe(0.5, true); d != budget.DecisionStop {
+					return fmt.Errorf("reaching the ceiling returned %q, want stop", d)
+				}
+				// An unpriced turn must never advance or stop the ceiling: a cap
+				// that cannot be priced would otherwise be a lie.
+				u := budget.NewGuard(budget.Policy{LimitUSD: 0.0001})
+				for i := 0; i < 5; i++ {
+					if d := u.Observe(1_000_000, false); d != budget.DecisionContinue {
+						return fmt.Errorf("an unpriced turn returned %q, want continue", d)
+					}
+				}
+				if u.Unpriced() != 5 {
+					return fmt.Errorf("unpriced turns were not counted: got %d", u.Unpriced())
 				}
 				return nil
 			},

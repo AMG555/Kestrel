@@ -141,4 +141,10 @@ func TestCodeVocabularyIsClosedAndOrdered(t *testing.T) {
 	if !CodeRunStalled.Hard() {
 		t.Fatalf("run_stalled must be a hard reason")
 	}
+	if _, ok := seen[CodeBudgetExhausted]; !ok {
+		t.Fatalf("budget_exhausted must be part of the closed vocabulary")
+	}
+	if !CodeBudgetExhausted.Hard() {
+		t.Fatalf("budget_exhausted must be a hard reason")
+	}
 }

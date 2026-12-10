@@ -180,3 +180,22 @@ func TestDecideStalledStatusWithoutFlagIsNotFinalizable(t *testing.T) {
 		t.Fatalf("reason = %q, want %q", d.CompletionReason, StatusStalled)
 	}
 }
+
+func TestDecideBudgetExhaustedWinsOverCandidateText(t *testing.T) {
+	d := Decide(nil, Input{Response: "everything looks fine, no vulnerabilities found.", BudgetExhausted: true})
+	if d.Finalizable || d.Finalized {
+		t.Fatalf("a budget-exhausted run must never be finalizable: %+v", d)
+	}
+	if d.Status != StatusBudgetExhausted || d.CompletionReason != ReasonBudgetExhausted {
+		t.Fatalf("status/reason = %q/%q, want %q/%q", d.Status, d.CompletionReason, StatusBudgetExhausted, ReasonBudgetExhausted)
+	}
+	if d.EvidenceVerified {
+		t.Fatalf("a budget-exhausted run's evidence must not be marked verified")
+	}
+	if len(d.MissingChecks) == 0 {
+		t.Fatalf("a budget-exhausted run must explain why it is not finalizable")
+	}
+	if _, ok := ResponsePayload(d, nil)["completionReason"]; !ok {
+		t.Fatalf("the budget reason must be surfaced in the response payload")
+	}
+}

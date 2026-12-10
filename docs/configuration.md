@@ -142,6 +142,8 @@ Kestrel already records token usage per run, model and orchestration (including 
 pricing:
   enabled: true
   currency: USD
+  max_run_usd: 0        # per-run spend ceiling; 0 disables it
+  warn_fraction: 0.8    # warn once priced spend reaches this fraction of max_run_usd
   rates:
     - model: gpt-4o-mini        # case-insensitive substring match, first match wins
       input_per_mtok: 0.15
@@ -158,6 +160,14 @@ pricing:
 - A model with no matching rate is reported as **unpriced** and excluded from the total — never guessed. An estimate therefore never silently under- or over-states spend. Failed runs are still counted, because usage is recorded independently of run success.
 - The token-usage API (`GET /api/conversations/token-usage` and `/api/conversations/:id/token-usage`) carries a `cost` block with the same estimate.
 
+### Run spend ceiling
+
+`max_run_usd` turns the same priced usage into a live cap. One guard is shared by a run's supervisor, its sub-agents and the plan-execute executor, so all of their turns count against a single ceiling:
+
+- A run emits a single warning as its priced spend crosses `warn_fraction` (default `0.8`) of the cap.
+- When priced spend reaches the cap, the run is stopped before the model is called again and reported as `budget_exhausted` — a hard completeness reason, never a clean completion, and distinct from a user cancel, a timeout or a provider failure.
+- The cap is only enforceable for models that match a rate. An unpriced turn is counted as unpriced and **never** treated as free, so it cannot advance the cap; `kestrel doctor`'s **Run Spend Ceiling** check warns when `max_run_usd` is set but the model in use has no matching rate (the cap would never fire).
+
 ## Recommended Values
 
 | Field | Conservative | Aggressive | Decide by |
@@ -165,6 +175,7 @@ pricing:
 | `agent.tool_timeout_minutes` | 10-30 | 60+ | long scanners |
 | `shell_no_output_timeout_seconds` | 300-600 | 1200+ | quiet tools |
 | `agent.quiescence_idle_seconds` | 0 (off) | slowest model turn x2 | silent/stalled runs |
+| `pricing.max_run_usd` | 0 (off) | a few USD per engagement | cost blow-ups on a runaway run |
 | `knowledge.indexing.batch_size` | 5-10 | 20+ | embedding API limits |
 | `knowledge.indexing.rate_limit_delay_ms` | 300-800 | 0-100 | 429 frequency |
 | `retrieval.top_k` | 3-5 | 8-12 | context budget |

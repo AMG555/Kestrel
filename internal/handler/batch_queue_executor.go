@@ -381,7 +381,8 @@ func (h *AgentHandler) handleBatchSubTaskRunError(
 		partialResp = resultMA.Response
 	}
 	isQuiescent := errors.Is(context.Cause(baseCtx), ErrTaskQuiescent)
-	isCancelled := !isQuiescent && (errors.Is(context.Cause(baseCtx), ErrTaskCancelled) ||
+	isBudget := isBudgetExceededStop(runErr)
+	isCancelled := !isQuiescent && !isBudget && (errors.Is(context.Cause(baseCtx), ErrTaskCancelled) ||
 		errors.Is(runErr, context.Canceled) ||
 		strings.Contains(strings.ToLower(errStr), "context canceled") ||
 		strings.Contains(strings.ToLower(errStr), "context cancelled") ||
@@ -392,6 +393,8 @@ func (h *AgentHandler) handleBatchSubTaskRunError(
 		*finishStatus = "timeout"
 	} else if isQuiescent {
 		*finishStatus = "stalled"
+	} else if isBudget {
+		*finishStatus = "budget_exhausted"
 	} else if isCancelled {
 		*finishStatus = "cancelled"
 	} else {
@@ -403,6 +406,14 @@ func (h *AgentHandler) handleBatchSubTaskRunError(
 		// (never a clean completion) and keep the batch task vocabulary.
 		h.handleQuiescenceStop(conversationID, assistantMessageID, resultMA, nil)
 		h.batchTaskManager.UpdateTaskStatusWithConversationID(queueID, task.ID, BatchTaskStatusFailed, quiescenceStopNotice, "", conversationID)
+		return
+	}
+
+	if isBudget {
+		// The run reached its spend ceiling: report it as budget_exhausted
+		// (never a clean completion) and keep the batch task vocabulary.
+		h.handleBudgetStop(conversationID, assistantMessageID, resultMA, nil)
+		h.batchTaskManager.UpdateTaskStatusWithConversationID(queueID, task.ID, BatchTaskStatusFailed, budgetStopNotice, "", conversationID)
 		return
 	}
 

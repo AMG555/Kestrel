@@ -35,6 +35,9 @@ const (
 	// CodeRunStalled — an agent run went silent (no activity and no work in
 	// flight) for its configured idle window without completing planned work.
 	CodeRunStalled Code = "run_stalled"
+	// CodeBudgetExhausted — an agent run reached its configured per-run spend
+	// ceiling and was stopped before completing its planned work.
+	CodeBudgetExhausted Code = "budget_exhausted"
 	// CodeCoverageGap — one or more intended test surfaces were not assessed.
 	CodeCoverageGap Code = "coverage_gap"
 	// CodeManual — an operator or agent explicitly recorded incompleteness.
@@ -92,14 +95,19 @@ var codeMetaTable = map[Code]codeMeta{
 		order:    5,
 		message:  "One or more agent runs went silent without completing their planned work, so the target surface may not have been assessed.",
 	},
-	CodeCoverageGap: {
+	CodeBudgetExhausted: {
 		severity: Hard,
 		order:    6,
+		message:  "One or more agent runs reached their configured spend ceiling and were stopped before completing their planned work, so the target surface may not have been fully assessed.",
+	},
+	CodeCoverageGap: {
+		severity: Hard,
+		order:    7,
 		message:  "One or more intended test surfaces were not assessed.",
 	},
 	CodeManual: {
 		severity: Hard,
-		order:    7,
+		order:    8,
 		message:  "An explicit record marks this assessment as incomplete.",
 	},
 }

@@ -378,6 +378,14 @@ func (h *AgentHandler) MultiAgentLoopStream(c *gin.Context) {
 			return
 		}
 
+		if isBudgetExceededStop(runErr) {
+			taskStatus = h.handleBudgetStop(conversationID, assistantMessageID, result, sendEvent)
+			h.tasks.UpdateTaskStatus(conversationID, taskStatus)
+			sendEvent("done", "", map[string]interface{}{"conversationId": conversationID})
+			timeoutCancel()
+			return
+		}
+
 		if errors.Is(runErr, context.DeadlineExceeded) || errors.Is(context.Cause(taskCtx), context.DeadlineExceeded) {
 			taskStatus = "timeout"
 			h.tasks.UpdateTaskStatus(conversationID, taskStatus)
@@ -551,6 +559,19 @@ func (h *AgentHandler) MultiAgentLoop(c *gin.Context) {
 					"status":             jsonTaskStatus,
 					"stalled":            true,
 					"completionReason":   agentfinalizer.ReasonStalled,
+				})
+				return
+			}
+			if isBudgetExceededStop(runErr) {
+				jsonTaskStatus = h.handleBudgetStop(prep.ConversationID, prep.AssistantMessageID, result, nil)
+				respond(http.StatusOK, gin.H{
+					"response":           budgetStopNotice,
+					"conversationId":     prep.ConversationID,
+					"assistantMessageId": prep.AssistantMessageID,
+					"agentMode":          agentMode,
+					"status":             jsonTaskStatus,
+					"budgetExhausted":    true,
+					"completionReason":   agentfinalizer.ReasonBudgetExhausted,
 				})
 				return
 			}
