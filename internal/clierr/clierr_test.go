@@ -84,3 +84,14 @@ func TestReport_NilIsNoop(t *testing.T) {
 		t.Fatalf("nil error should write nothing, wrote %q", buf.String())
 	}
 }
+
+func TestWrapPreservesDetails(t *testing.T) {
+	inner := New(CodeAuthorizationInvalid, "not authorized").WithDetails(map[string]any{"status": "expired"})
+	outer := Wrap(CodeAuthorizationInvalid, inner)
+	if got := DetailsOf(outer); got["status"] != "expired" {
+		t.Fatalf("details = %v, want the inner details preserved", got)
+	}
+	if got := CodeOf(outer); got != CodeAuthorizationInvalid {
+		t.Fatalf("code = %q", got)
+	}
+}

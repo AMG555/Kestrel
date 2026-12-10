@@ -250,6 +250,25 @@ Unlike advisory string filters, Kestrel enforces target authorization boundaries
 
 See [`scope.example.yaml`](scope.example.yaml) for full configuration (in-scope CIDRs, domain wildcards, excluded production subnets, cloud metadata blocking, and fail-closed policies).
 
+The scope file says *where* the work may go. A recorded **authorization receipt** says *who* allowed it, over *which byte-exact scope document*, and until when — and a run can be made to refuse to start without one:
+
+```bash
+# Record permission (targets may be hosts, *.wildcards or CIDRs; the scope and
+# terms-of-engagement files are referenced by SHA-256, never copied)
+./kestrel authorize record -authorized-by "jane@client.example" -organization "Client Ltd" \
+  -engagement "SOW-2026-14" -target example.com -target "*.example.org" \
+  -scope-file scope.yaml -terms-file roe.pdf -expires 720h
+
+# Verify the engagement is authorized for a target and the scope text in force
+./kestrel authorize verify -target api.example.com -scope-file scope.yaml   # exit 5 if not
+
+# Refuse to start (or pass preflight) without a valid receipt
+./kestrel --http -require-authorization -authorization-receipts authorization-receipts.jsonl
+./kestrel preflight --preflight-target api.example.com -authorization-receipts authorization-receipts.jsonl
+```
+
+A single receipt must cover every target of a run (list them all, or use a wildcard/CIDR), so the artifact always names one governing authorization. Receipts are append-only and content-addressed: any edit changes the id, a malformed line makes the log fail closed, and a revocation is another appended record (`kestrel authorize revoke -receipt <id>`). A receipt that expired, was revoked, or was granted against different scope bytes is a distinct status — never quietly treated as authorized — and the governing receipt (with its real state) is printed in the Markdown report's **Authorization** section and on the SARIF invocation.
+
 ### 🔗 Signed Read-Only Report Permalinks & Status Badges
 
 Generate cryptographic HMAC-signed read-only assessment links with OpenGraph unfurl cards and Shields.io status badges:
@@ -416,7 +435,7 @@ Every command failure can be emitted as a single JSON object on stderr with a st
 ./kestrel export sarif -sarif-fail-on high -json-errors
 # {"error":{"code":"quality_gate_failed","exit_code":2,"message":"..."},"ok":false}
 ```
-Codes: `usage`, `config`, `database`, `not_found`, `export_failed`, `import_failed`, `init_failed`, `quality_gate_failed`, `assessment_incomplete`, `audit_chain_broken`, `retest_vulnerable`, `preflight_failed`, `integrity_failed`, `runtime`. Success output is unaffected — JSON errors only change how failures are reported on stderr.
+Codes: `usage`, `config`, `database`, `not_found`, `export_failed`, `import_failed`, `init_failed`, `quality_gate_failed`, `assessment_incomplete`, `audit_chain_broken`, `retest_vulnerable`, `preflight_failed`, `integrity_failed`, `authorization_invalid` (exit 5), `runtime`. Success output is unaffected — JSON errors only change how failures are reported on stderr.
 
 ### 13. Non-LLM Verification Oracle (`kestrel verify`)
 Turns a *possible* finding into a *proven* one using signals that live entirely outside any model — differential response, timing, and out-of-band callbacks — run as a cost-ordered ladder. Verdicts are asymmetric: only an observed positive signal yields `verified`; the absence of a signal is always `inconclusive`, never `refuted`.
@@ -520,7 +539,10 @@ Point a coding agent at Kestrel's tools without hand-editing JSON. `kestrel mcp 
 ### 25. Model-Tier Finding Reliability
 When models are mixed — for example a sub-agent on a cheaper model — a finding that model inferred should not read the same as one a strong model stood behind. Kestrel records the model id that produced each finding, classifies it into a coarse tier (frontier/standard/economy) at export time, and derives a confidence cap. Crucially the cap is a **separate** signal: it never overwrites the agent's own analysis-only `confidence`. SARIF carries `reliability`, `modelTier`, `sourceModel` and (when the cap cut below the claim) `reliabilityDiscounted`; the Markdown report prints a `Reliability` line naming the source model and whether it was discounted. A finding proven by the non-LLM oracle is exempt — evidence outranks model tier — and an unrecognised or unrecorded model is left unannotated. Configure or disable it with `finding_reliability`.
 
-### 26. Per-Run Cost Accounting (`kestrel cost`)
+### 26. Authorization Receipts & Gate (`kestrel authorize`)
+The network-layer scope guard enforces *where* traffic may go; authorization receipts record *who said it was allowed* and over *which exact scope document*. `kestrel authorize record|verify|list|revoke` writes an append-only, content-addressed log (`authorization-receipts.jsonl`), and `-require-authorization` turns a missing, expired, revoked or scope-drifted receipt into a start-up/preflight failure (exit `5`, `-json-errors` code `authorization_invalid`). Exports attach the governing receipt to the Markdown report and the SARIF invocation. See the scope-guard section above for the commands.
+
+### 27. Per-Run Cost Accounting (`kestrel cost`)
 Kestrel already records token usage per run, model and orchestration — including every sub-agent. Supply per-million-token rates and it turns that usage into a cost estimate:
 ```bash
 ./kestrel cost                          # all recorded usage
@@ -530,7 +552,7 @@ Kestrel already records token usage per run, model and orchestration — includi
 ```
 Cached prompt tokens are billed at the cached rate and the remainder at the input rate, so no prompt is double-billed. A model with no matching rate is reported **unpriced** and excluded from the total — never guessed — so an estimate never silently misstates spend. Failed runs are counted too, because usage is recorded independently of run success. Rates live under `pricing.rates`, and the token-usage API returns the same rollup as a `cost` block.
 
-### 27. Machine-Readable Docs (`llms.txt`)
+### 28. Machine-Readable Docs (`llms.txt`)
 Coding agents ingest documentation faster from a single file than by crawling. Kestrel ships a concise `llms.txt` index and an `llms-full.txt` that concatenates the docs, generated deterministically from `README.md` and `docs/`. Regenerate after editing docs with `go run ./cmd/llmsgen -root .`; a test fails CI if the committed files drift from a fresh generation.
 
 ---

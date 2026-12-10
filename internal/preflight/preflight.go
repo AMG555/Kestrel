@@ -20,6 +20,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"kestrel/internal/authorization"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
 	"kestrel/internal/toolguard"
@@ -84,6 +85,23 @@ type Options struct {
 	AllowLinkLocal bool
 	// Timeout bounds each reachability probe. Defaults to 5s.
 	Timeout time.Duration
+	// Authorization, when set, checks that the engagement is currently
+	// authorized for the requested targets before the run is allowed to start.
+	Authorization *AuthorizationOptions
+}
+
+// AuthorizationOptions asks preflight to prove the engagement is authorized.
+type AuthorizationOptions struct {
+	// Log is the parsed append-only authorization log. Nil means "no
+	// authorization evidence was supplied".
+	Log *authorization.Log
+	// ScopeDigest is the SHA-256 of the scope document in force. When the
+	// receipt pinned a different digest, the check fails: the work drifted from
+	// what was authorized.
+	ScopeDigest string
+	// Required makes a missing authorization a blocking failure instead of a
+	// warning.
+	Required bool
 }
 
 // KnownPrograms is a conservative default toolchain expectation. Absence is a
@@ -116,6 +134,8 @@ func Run(ctx context.Context, opts Options) *Report {
 	}
 	rep.add(checkToolchain(programs))
 
+	rep.add(checkAuthorization(opts))
+
 	for _, target := range opts.Targets {
 		target = strings.TrimSpace(target)
 		if target == "" {
@@ -126,6 +146,73 @@ func Run(ctx context.Context, opts Options) *Report {
 	}
 
 	return rep
+}
+
+// checkAuthorization proves that the engagement is currently authorized for the
+// targets about to be touched. It is the legal counterpart to the scope check:
+// scope says where the work may go, the authorization receipt says who allowed
+// it and over which exact scope text. A supplied log that does not authorize the
+// run is a failure — the operator asked for the check — while an absent log is a
+// warning unless authorization was declared required.
+func checkAuthorization(opts Options) Check {
+	ao := opts.Authorization
+	if ao == nil || ao.Log == nil {
+		if ao != nil && ao.Required {
+			return Check{
+				Name: "Authorization", Category: "legal", Status: StatusFail,
+				Details:     "authorization is required but no authorization receipt was supplied",
+				Remediation: "Record one with `kestrel authorize record -authorized-by <person> -target <host> -scope-file <scope.yaml>`",
+			}
+		}
+		return Check{
+			Name: "Authorization", Category: "legal", Status: StatusWarn,
+			Details:     "no authorization receipt supplied; permission to test was not independently recorded",
+			Remediation: "Add -authorization-receipts <log> (record one with `kestrel authorize record`)",
+		}
+	}
+
+	var targets []string
+	for _, t := range opts.Targets {
+		if s := strings.TrimSpace(t); s != "" {
+			targets = append(targets, s)
+		}
+	}
+
+	var v authorization.Verdict
+	if len(targets) == 0 {
+		v = authorization.CheckAny(ao.Log, ao.ScopeDigest, time.Now())
+	} else {
+		v = authorization.Check(ao.Log, authorization.Request{
+			Targets:     targets,
+			ScopeDigest: ao.ScopeDigest,
+			Now:         time.Now(),
+		})
+	}
+	if v.OK {
+		details := fmt.Sprintf("authorized by %s (receipt %s", v.AuthorizedBy, shortReceipt(v.ReceiptID))
+		if v.ExpiresAt != "" {
+			details += ", expires " + v.ExpiresAt
+		}
+		details += ")"
+		if !v.ScopePinned {
+			details += "; the receipt does not pin a scope digest"
+		}
+		return Check{Name: "Authorization", Category: "legal", Status: StatusOK, Details: details}
+	}
+
+	return Check{
+		Name: "Authorization", Category: "legal", Status: StatusFail,
+		Details:     "not authorized: " + v.Reason,
+		Remediation: "Record a matching authorization (kestrel authorize record ...) or correct -scope-file / the target list",
+	}
+}
+
+func shortReceipt(id string) string {
+	id = strings.TrimSpace(id)
+	if len(id) > 16 {
+		return id[:16] + "…"
+	}
+	return id
 }
 
 func checkConfig(cfg *config.Config) Check {

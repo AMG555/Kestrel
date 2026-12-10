@@ -48,6 +48,10 @@ const (
 	// could not be established: a divergent existing publication, or a manifest
 	// whose recorded hashes no longer match the files on disk.
 	CodeIntegrityFailed Code = "integrity_failed"
+	// CodeAuthorizationInvalid indicates the engagement is not demonstrably
+	// authorized for the work: no receipt, an expired or revoked one, a scope
+	// that drifted, or a target the receipt does not cover (exit code 5).
+	CodeAuthorizationInvalid Code = "authorization_invalid"
 	// CodeRuntime is the fallback for anything not otherwise classified.
 	CodeRuntime Code = "runtime"
 )
@@ -71,7 +75,14 @@ func Wrap(code Code, err error) *Error {
 	if err == nil {
 		return nil
 	}
-	return &Error{Code: code, Message: err.Error(), err: err}
+	e := &Error{Code: code, Message: err.Error(), err: err}
+	// Preserve structured details from an already-classified error so a caller
+	// can attach context once and still have it reported after re-classifying.
+	var inner *Error
+	if errors.As(err, &inner) && len(inner.Details) > 0 {
+		e.Details = inner.Details
+	}
+	return e
 }
 
 // WithDetails attaches structured context to an error.

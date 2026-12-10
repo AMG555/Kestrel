@@ -53,6 +53,7 @@ type Invocation struct {
 	CommandLine                string         `json:"commandLine,omitempty"`
 	StartTimeUtc               string         `json:"startTimeUtc,omitempty"`
 	EndTimeUtc                 string         `json:"endTimeUtc,omitempty"`
+	Properties                 map[string]any `json:"properties,omitempty"`
 }
 
 // Notification reports a condition during a run. Level is one of
@@ -296,6 +297,10 @@ type RunOptions struct {
 	// machine-derived confidence cap based on the model that produced it (see
 	// internal/modeltier). A zero-value policy annotates nothing.
 	Reliability modeltier.Policy
+	// Authorization, when set, records the receipt that authorized the
+	// engagement (and its verdict) on the invocation, so a consumer can see that
+	// the run was performed under a recorded permission rather than assumed one.
+	Authorization *AuthorizationEvidence
 }
 
 // GenerateSARIF transforms a slice of Kestrel database vulnerabilities into a
@@ -495,6 +500,21 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 	if opts.Assessment != nil {
 		runProps["assessment"] = opts.Assessment.Map()
 	}
+	if a := opts.Authorization; a != nil && a.Receipt != nil {
+		invocation.Properties = map[string]any{
+			"authorization": map[string]any{
+				"receiptId":    a.Receipt.ID,
+				"authorizedBy": a.Receipt.AuthorizedBy,
+				"targets":      a.Receipt.Targets,
+				"validFrom":    a.Receipt.ValidFrom.UTC().Format(time.RFC3339),
+				"expiresAt":    formatOptionalTime(a.Receipt.ExpiresAt),
+				"scopeDigest":  a.Receipt.ScopeDigest,
+				"termsDigest":  a.Receipt.TermsDigest,
+				"status":       string(a.Verdict.Status),
+				"verdictOk":    a.Verdict.OK,
+			},
+		}
+	}
 
 	run := Run{
 		Tool: Tool{
@@ -558,4 +578,11 @@ func ToJSONReport(vulns []*database.Vulnerability, opts RunOptions, pretty bool)
 		return json.MarshalIndent(sarifReport, "", "  ")
 	}
 	return json.Marshal(sarifReport)
+}
+
+func formatOptionalTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }

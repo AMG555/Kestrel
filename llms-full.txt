@@ -3891,6 +3891,32 @@ HITL sees a tool name, arguments, and context. It does not always see real-world
 
 Audit Agent is useful for routine checks, not for replacing humans on destructive operations.
 
+## Engagement Authorization
+
+Scope is enforced at the network layer, but a network rule cannot prove that
+anyone agreed to the test. Kestrel therefore records an **authorization
+receipt**: who granted permission, which targets, which exact scope document
+(SHA-256), which terms file (SHA-256), and the validity window.
+
+- `kestrel authorize record` appends a content-addressed receipt to
+  `authorization-receipts.jsonl`. Any later edit changes the id, so a modified
+  record is rejected when the log is read.
+- One receipt must cover every target of a run; a set covered only by separate
+  receipts is `target_mismatch`, so a report always names one governing grant.
+- `kestrel authorize verify` reports a closed status: `authorized`, `missing`,
+  `expired`, `revoked`, `not_yet_valid`, `scope_mismatch` or
+  `target_mismatch`. Only `authorized` passes (exit `5` otherwise).
+- `-require-authorization` makes a non-authorized engagement a hard start-up
+  and preflight failure instead of a warning.
+- Exported artifacts carry the governing receipt: the Markdown report prints an
+  **Authorization** section and SARIF stores it on the invocation. An expired or
+  revoked receipt is shown as such — never dropped to make the report look
+  cleaner.
+
+A receipt is evidence of *recorded* permission. It does not replace the signed
+contract; it binds the artifact to the fact that one was recorded and still
+matches the scope in force.
+
 ## Data Minimization
 
 Avoid long-term storage of:
@@ -3921,6 +3947,8 @@ Project closeout should include cleanup of uploads, WebShell connections, C2 pay
 - Shell execution: `internal/security/executor.go`
 - HITL execution: `internal/handler/hitl_execution.go`
 - Audit service: `internal/audit/service.go`
+- Authorization receipts: `internal/authorization/`
+- Scope egress guard: `internal/toolguard/`
 
 ---
 

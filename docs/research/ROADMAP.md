@@ -148,7 +148,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 4.3 | **FP suppression cache** | Tiny, real operator value | S | ✅ done (`finding_suppressions` table; SARIF `suppressions`; CLI/HTTP export + gate; `POST/DELETE /vulnerabilities/:id/suppress`) |
 | 4.4 | Anonymized FP-sharing export | Only if a corpus is wanted | S | ❌ |
 | 4.5 | Named **"playbook" presets** over the workflow engine | One-command jobs | M | 🟡 |
-| 4.6 | **Authorization terms/receipt/log** gate | Legal artifact paired with the scope guard | S | 🟡 |
+| 4.6 | **Authorization terms/receipt/log** gate | Legal artifact paired with the scope guard | S | ✅ done (`internal/authorization` + `kestrel authorize record\|verify\|list\|revoke`: append-only, content-addressed receipts binding an authorizing party to covered targets, the SHA-256 of the exact scope document and terms file, and a validity window; revocation is an appended record, tampering is rejected on load, and drift (expired / revoked / different scope bytes / uncovered target) is a distinct non-pass status. `-require-authorization` fails start-up and preflight (exit 5, `authorization_invalid`), and the governing receipt is printed in the Markdown report and attached to the SARIF invocation) |
 | 4.7 | Non-LLM **cheap scorer** for FP/path ranking (fails open; labelled heuristic) | Different cost/latency point. Kestrel **already runs a TypeSafe/Jev HITL judge** | M | 🟡 |
 | 4.8 | **CEF/STIX emitters** | Wider SIEM reach | S | ✅ done (`internal/siem` emitters + `internal/siemexport`; `export cef`/`export stix` CLI + `/vulnerabilities/export/siem`) |
 | 4.9 | One canonical **report JSON → versioned deterministic renderers** | Avoids drift between formats | M | 🟡 |

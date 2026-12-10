@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"kestrel/internal/app"
 	"kestrel/internal/atomicfile"
+	"kestrel/internal/authorization"
 	"kestrel/internal/clierr"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
@@ -60,7 +61,9 @@ func main() {
 	isVerifySubcommand := false
 	isMCPSubcommand := false
 	isCostSubcommand := false
+	isAuthorizeSubcommand := false
 	var mcpActionArg string
+	var authorizeActionArg string
 	var verifyArgVulnID string
 	var evalSuiteArg string
 	// Pre-scan for -json-errors so usage errors raised before flag.Parse can be
@@ -102,6 +105,14 @@ func main() {
 		case "cost":
 			isCostSubcommand = true
 			os.Args = append(os.Args[:1], os.Args[2:]...)
+		case "authorize":
+			isAuthorizeSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				authorizeActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "eval":
 			isEvalSubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
@@ -337,6 +348,22 @@ func main() {
 	var mcpJSONFlag = flag.Bool("mcp-json", false, "Emit the mcp command result as JSON")
 	var costConversationFlag = flag.String("conversation", "", "Conversation/run ID to estimate cost for (with the `cost` subcommand)")
 	var costJSONFlag = flag.Bool("cost-json", false, "Emit the cost estimate as JSON")
+	var authorizationReceiptsFlag = flag.String("authorization-receipts", "", "Path to the append-only authorization log (enables the authorization check in preflight/export and records the receipt in the report/SARIF)")
+	var requireAuthorizationFlag = flag.Bool("require-authorization", false, "Refuse to start (or pass preflight) unless the engagement is currently authorized by a recorded receipt")
+	var authorizedByFlag = flag.String("authorized-by", "", "Person or role granting permission to test (with `authorize record`)")
+	var authorizeOrgFlag = flag.String("organization", "", "Organization the authorizing party belongs to (with `authorize record`)")
+	var authorizeEngagementFlag = flag.String("engagement", "", "Engagement name or ticket reference (with `authorize record`)")
+	var authorizeTargetFlag stringList
+	flag.Var(&authorizeTargetFlag, "target", "Target host, wildcard (*.example.com) or CIDR the authorization covers; repeatable (with `authorize`)")
+	var authorizeTermsFlag = flag.String("terms-file", "", "Contract or rules-of-engagement file; only its SHA-256 and path are recorded (with `authorize record`)")
+	var authorizeValidFromFlag = flag.String("valid-from", "", "Start of the validity window: RFC3339, YYYY-MM-DD, or a duration like 720h (with `authorize record`)")
+	var authorizeExpiresFlag = flag.String("expires", "", "End of the validity window: RFC3339, YYYY-MM-DD, or a duration like 720h (with `authorize record`)")
+	var authorizeNoteFlag = flag.String("note", "", "Free-text note recorded verbatim in the receipt (with `authorize record`)")
+	var authorizeRecordedByFlag = flag.String("recorded-by", "", "Operator recording the authorization (default: the current OS user)")
+	var authorizeRevokeFlag = flag.String("receipt", "", "Receipt ID to revoke (with `authorize revoke`)")
+	var authorizeRevokeReasonFlag = flag.String("revoke-reason", "", "Reason for the revocation, recorded verbatim (with `authorize revoke`)")
+	var authorizeJSONFlag = flag.Bool("authorize-json", false, "Emit the authorize command result as JSON")
+	var authorizationTargetFlag = flag.String("authorization-target", "", "Comma-separated target(s) used to select the governing receipt for an export")
 	flag.Parse()
 
 	// fail reports a command error (text or JSON per -json-errors) and exits.
@@ -357,6 +384,41 @@ func main() {
 		case "eval":
 			isEvalSubcommand = true
 		}
+	}
+
+	// `authorize`: record, verify, list or revoke the engagement's recorded
+	// permission to test. Deliberately runs before config load: recording
+	// authorization must not depend on the rest of the deployment.
+	if isAuthorizeSubcommand {
+		opts := authorizeOptions{
+			Action:       authorizeActionArg,
+			Receipts:     *authorizationReceiptsFlag,
+			AuthorizedBy: *authorizedByFlag,
+			Organization: *authorizeOrgFlag,
+			Engagement:   *authorizeEngagementFlag,
+			Targets:      []string(authorizeTargetFlag),
+			ScopeFile:    *scopeFilePath,
+			TermsFile:    *authorizeTermsFlag,
+			ValidFrom:    *authorizeValidFromFlag,
+			Expires:      *authorizeExpiresFlag,
+			Note:         *authorizeNoteFlag,
+			RecordedBy:   *authorizeRecordedByFlag,
+			RevokeID:     *authorizeRevokeFlag,
+			RevokeReason: *authorizeRevokeReasonFlag,
+			JSON:         *authorizeJSONFlag,
+		}
+		if err := runAuthorizeCommand(os.Stdout, opts); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			switch code {
+			case clierr.CodeUsage:
+				exit = 2
+			case clierr.CodeAuthorizationInvalid:
+				exit = 5
+			}
+			fail(err, code, exit, "Authorization")
+		}
+		return
 	}
 
 	// environment variable compatibility (for systemd/docker scenarios where args are not passed)
@@ -423,7 +485,7 @@ func main() {
 	}
 
 	if isPreflightSubcommand || *preflightFlag {
-		if err := runPreflight(context.Background(), cfg, *preflightTargets, *preflightScopeFile, *preflightAllowLinkLocal, *preflightTimeout, *preflightJSON); err != nil {
+		if err := runPreflight(context.Background(), cfg, *preflightTargets, *preflightScopeFile, *authorizationReceiptsFlag, *preflightAllowLinkLocal, *requireAuthorizationFlag, *preflightTimeout, *preflightJSON); err != nil {
 			fail(err, clierr.CodePreflightFailed, 4, "Preflight failed")
 		}
 		return
@@ -518,10 +580,10 @@ func main() {
 
 	toolguard.SetGlobalEgressGuard(egressGuard)
 	if scopePolicy != nil {
-		fmt.Printf("[SCOPE GUARD] Enforcing network-layer egress policy from %s (target=%q, in_scope_cidrs=%d, in_scope_domains=%d, out_of_scope_cidrs=%d, fail_closed=%v, allow_imds=%v)\n",
+		fmt.Fprintf(os.Stderr, "[SCOPE GUARD] Enforcing network-layer egress policy from %s (target=%q, in_scope_cidrs=%d, in_scope_domains=%d, out_of_scope_cidrs=%d, fail_closed=%v, allow_imds=%v)\n",
 			*scopeFilePath, scopePolicy.TargetName, len(scopePolicy.InScopeCIDRs), len(scopePolicy.InScopeDomains), len(scopePolicy.OutOfScopeCIDRs), scopePolicy.FailClosed, *allowIMDS)
 	} else {
-		fmt.Printf("[EGRESS GUARD] Enforcing baseline network protection (cloud metadata IMDS blocked, allow_imds=%v)\n", *allowIMDS)
+		fmt.Fprintf(os.Stderr, "[EGRESS GUARD] Enforcing baseline network protection (cloud metadata IMDS blocked, allow_imds=%v)\n", *allowIMDS)
 	}
 
 	if isAuditCheckpointSubcommand || *auditCheckpointFlag != "" {
@@ -579,7 +641,11 @@ func main() {
 		if projID == "" && *projectFlag != "" {
 			projID = *projectFlag
 		}
-		if err := runExportReport(cfg, projID, outFile); err != nil {
+		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, *scopeFilePath, *authorizationTargetFlag)
+		if authErr != nil {
+			fail(authErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
+		}
+		if err := runExportReport(cfg, projID, outFile, evidence); err != nil {
 			fail(err, clierr.CodeExportFailed, 1, "Report export error")
 		}
 		return
@@ -597,7 +663,11 @@ func main() {
 		if projID == "" && *projectFlag != "" {
 			projID = *projectFlag
 		}
-		if err := runExportSarif(cfg, projID, outFile, *sarifFailOn, *sarifSeedFixture, *sarifRequireComplete, *sarifVerifiedOnly, *sarifRedactPoC); err != nil {
+		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, *scopeFilePath, *authorizationTargetFlag)
+		if authErr != nil {
+			fail(authErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
+		}
+		if err := runExportSarif(cfg, projID, outFile, *sarifFailOn, *sarifSeedFixture, *sarifRequireComplete, *sarifVerifiedOnly, *sarifRedactPoC, evidence); err != nil {
 			var qgErr *qualityGateFailedError
 			if errors.As(err, &qgErr) {
 				fail(err, clierr.CodeQualityGate, 2, "")
@@ -645,7 +715,11 @@ func main() {
 		if projID == "" {
 			projID = *projectFlag
 		}
-		if err := runExportBundle(cfg, projID, outDir, *bundleScrub, *bundleForce, *bundleRedactPoC); err != nil {
+		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, *scopeFilePath, *authorizationTargetFlag)
+		if authErr != nil {
+			fail(authErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
+		}
+		if err := runExportBundle(cfg, projID, outDir, *bundleScrub, *bundleForce, *bundleRedactPoC, evidence); err != nil {
 			var conflict *publication.ConflictError
 			if errors.As(err, &conflict) {
 				fail(err, clierr.CodeIntegrityFailed, 3, "Bundle conflict")
@@ -847,6 +921,33 @@ func main() {
 	// listen for system signals
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+
+	// Authorization gate: the scope guard says where the work may go; a recorded
+	// authorization receipt says who allowed it. `-require-authorization` makes
+	// a missing/expired/revoked/scope-drifted receipt a hard start-up failure.
+	if *requireAuthorizationFlag && strings.TrimSpace(*authorizationReceiptsFlag) == "" {
+		fail(errors.New("-require-authorization needs -authorization-receipts <log>"),
+			clierr.CodeUsage, 2, "Authorization")
+	}
+	if strings.TrimSpace(*authorizationReceiptsFlag) != "" {
+		authLog, err := authorization.Load(strings.TrimSpace(*authorizationReceiptsFlag))
+		if err != nil {
+			fail(err, clierr.CodeAuthorizationInvalid, 5, "Authorization")
+		}
+		scopeDigest, digestErr := digestIfSet(*scopeFilePath)
+		if digestErr != nil {
+			fail(digestErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
+		}
+		verdict := authorization.CheckAny(authLog, scopeDigest, time.Now())
+		if !verdict.OK {
+			if *requireAuthorizationFlag {
+				fail(errors.New(verdict.Reason), clierr.CodeAuthorizationInvalid, 5, "Authorization")
+			}
+			fmt.Fprintf(os.Stderr, "Authorization: %s (%s)\n", verdict.Status, verdict.Reason)
+		} else {
+			fmt.Fprintf(os.Stderr, "Authorization: authorized by %s (receipt %s)\n", verdict.AuthorizedBy, verdict.ReceiptID)
+		}
+	}
 
 	// create application
 	application, err := app.New(cfg, log, cp)
@@ -1321,7 +1422,20 @@ func runCost(cfg *config.Config, projectID, conversationID string, asJSON bool) 
 	return nil
 }
 
-func runExportReport(cfg *config.Config, projectID, outFile string) error {
+// loadExportAuthorization resolves the receipt that governs an exported
+// artifact from the -authorization-receipts log. No log means no evidence, which
+// is honest: the export simply carries no authorization block.
+func loadExportAuthorization(receiptsPath, scopeFile, targetsCSV string) (*report.AuthorizationEvidence, error) {
+	var targets []string
+	for _, t := range strings.Split(targetsCSV, ",") {
+		if s := strings.TrimSpace(t); s != "" {
+			targets = append(targets, s)
+		}
+	}
+	return loadAuthorizationEvidence(receiptsPath, scopeFile, targets)
+}
+
+func runExportReport(cfg *config.Config, projectID, outFile string, evidence *report.AuthorizationEvidence) error {
 	dbPath := strings.TrimSpace(cfg.Database.Path)
 	if dbPath == "" {
 		dbPath = "data/conversations.db"
@@ -1381,6 +1495,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string) error {
 		TestObjects:    testObjects,
 		Verdicts:       verdicts,
 		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
+		Authorization:  evidence,
 	})
 
 	if outFile != "" {
@@ -1394,7 +1509,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string) error {
 	return nil
 }
 
-func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedFixture bool, requireComplete, verifiedOnly, redactPoC bool) error {
+func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedFixture bool, requireComplete, verifiedOnly, redactPoC bool, evidence *report.AuthorizationEvidence) error {
 	dbPath := strings.TrimSpace(cfg.Database.Path)
 	if dbPath == "" {
 		dbPath = "data/conversations.db"
@@ -1468,15 +1583,16 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 	}
 
 	sarifData, err := report.ToJSONReport(vulns, report.RunOptions{
-		Assessment:   assessment,
-		Coverage:     coverage,
-		CommandLine:  strings.Join(os.Args, " "),
-		StartTime:    time.Now().UTC(),
-		Suppressions: suppressions,
-		Verdicts:     verdicts,
-		VerifiedOnly: verifiedOnly,
-		RedactPoC:    redactPoC,
-		Reliability:  modeltier.FromConfig(cfg.FindingReliability),
+		Assessment:    assessment,
+		Coverage:      coverage,
+		CommandLine:   strings.Join(os.Args, " "),
+		StartTime:     time.Now().UTC(),
+		Suppressions:  suppressions,
+		Verdicts:      verdicts,
+		VerifiedOnly:  verifiedOnly,
+		RedactPoC:     redactPoC,
+		Reliability:   modeltier.FromConfig(cfg.FindingReliability),
+		Authorization: evidence,
 	}, true)
 	if err != nil {
 		return fmt.Errorf("failed to generate SARIF: %w", err)
@@ -1594,7 +1710,7 @@ func runExportSIEM(cfg *config.Config, projectID, outFile, format string) error 
 // runExportBundle publishes a content-addressed evidence bundle (Markdown
 // report, SARIF, CEF, coverage and assessment JSON) into a directory, together
 // with a manifest that makes the publication idempotent and tamper-evident.
-func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force, redactPoC bool) error {
+func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force, redactPoC bool, evidence *report.AuthorizationEvidence) error {
 	dbPath := strings.TrimSpace(cfg.Database.Path)
 	if dbPath == "" {
 		dbPath = "data/conversations.db"
@@ -1655,17 +1771,19 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 		Verdicts:       verdicts,
 		RedactPoC:      redactPoC,
 		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
+		Authorization:  evidence,
 	})
 
 	sarifBytes, err := report.ToJSONReport(vulns, report.RunOptions{
-		Assessment:   assessment,
-		Coverage:     coverage,
-		CommandLine:  "kestrel export bundle",
-		StartTime:    time.Now().UTC(),
-		Suppressions: suppressions,
-		Verdicts:     verdicts,
-		RedactPoC:    redactPoC,
-		Reliability:  modeltier.FromConfig(cfg.FindingReliability),
+		Assessment:    assessment,
+		Coverage:      coverage,
+		CommandLine:   "kestrel export bundle",
+		StartTime:     time.Now().UTC(),
+		Suppressions:  suppressions,
+		Verdicts:      verdicts,
+		RedactPoC:     redactPoC,
+		Reliability:   modeltier.FromConfig(cfg.FindingReliability),
+		Authorization: evidence,
 	}, true)
 	if err != nil {
 		return fmt.Errorf("failed to generate SARIF: %w", err)
@@ -1746,7 +1864,7 @@ func producerIdentityNeedles() []string {
 // runPreflight executes the validate-only preflight and returns an error when a
 // blocking check failed. It never contacts a model and never issues a probe
 // beyond a TCP reachability check.
-func runPreflight(ctx context.Context, cfg *config.Config, targetsCSV, scopeFile string, allowLinkLocal bool, timeout time.Duration, jsonOut bool) error {
+func runPreflight(ctx context.Context, cfg *config.Config, targetsCSV, scopeFile, receiptsPath string, allowLinkLocal, requireAuthorization bool, timeout time.Duration, jsonOut bool) error {
 	var targets []string
 	for _, t := range strings.Split(targetsCSV, ",") {
 		if s := strings.TrimSpace(t); s != "" {
@@ -1763,12 +1881,33 @@ func runPreflight(ctx context.Context, cfg *config.Config, targetsCSV, scopeFile
 		scope = s
 	}
 
+	authOpts := &preflight.AuthorizationOptions{Required: requireAuthorization}
+	if strings.TrimSpace(receiptsPath) != "" {
+		log, err := authorization.Load(receiptsPath)
+		if err != nil {
+			return fmt.Errorf("failed to load authorization log: %w", err)
+		}
+		authOpts.Log = log
+		if d, derr := digestIfSet(scopeFile); derr == nil {
+			authOpts.ScopeDigest = d
+		} else {
+			return fmt.Errorf("failed to digest scope file: %w", derr)
+		}
+	} else if scopeFile != "" {
+		// The authorization check must see the same scope bytes as the target
+		// check, even when no receipt log was supplied (it then warns).
+		if d, derr := digestIfSet(scopeFile); derr == nil {
+			authOpts.ScopeDigest = d
+		}
+	}
+
 	rep := preflight.Run(ctx, preflight.Options{
 		Config:         cfg,
 		Targets:        targets,
 		Scope:          scope,
 		AllowLinkLocal: allowLinkLocal,
 		Timeout:        timeout,
+		Authorization:  authOpts,
 	})
 
 	if jsonOut {

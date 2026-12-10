@@ -3,9 +3,11 @@ package preflight
 import (
 	"context"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
+	"kestrel/internal/authorization"
 	"kestrel/internal/config"
 )
 
@@ -107,5 +109,78 @@ func TestCheckCredential(t *testing.T) {
 	cfg.AI.Channels = map[string]config.AIChannelConfig{"default": {APIKey: "sk-xxx"}}
 	if got := checkCredential(cfg); got.Status != StatusOK {
 		t.Fatalf("configured channel should be OK, got %s (%s)", got.Status, got.Details)
+	}
+}
+
+func TestCheckAuthorization(t *testing.T) {
+	// No authorization evidence: a warning by default, a blocker when required.
+	opts := Options{Targets: []string{"example.com"}}
+	if c := checkAuthorization(opts); c.Status != StatusWarn {
+		t.Fatalf("missing authorization should warn, got %s", c.Status)
+	}
+	opts.Authorization = &AuthorizationOptions{Required: true}
+	if c := checkAuthorization(opts); c.Status != StatusFail {
+		t.Fatalf("required authorization should FAIL when absent, got %s", c.Status)
+	}
+
+	now := time.Now().UTC().Truncate(time.Second)
+	r, err := authorization.New(authorization.NewOptions{
+		AuthorizedBy: "ciso@example.com",
+		Targets:      []string{"example.com"},
+		ValidFrom:    now.Add(-time.Hour),
+		ExpiresAt:    now.Add(24 * time.Hour),
+		Now:          now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := &authorization.Log{Receipts: []*authorization.Receipt{r}}
+
+	c := checkAuthorization(Options{
+		Targets:       []string{"example.com"},
+		Authorization: &AuthorizationOptions{Log: log},
+	})
+	if c.Status != StatusOK {
+		t.Fatalf("authorized target should be OK, got %s (%s)", c.Status, c.Details)
+	}
+
+	// A supplied log that does not cover the run is a failure, not a warning.
+	c = checkAuthorization(Options{
+		Targets:       []string{"other.example.net"},
+		Authorization: &AuthorizationOptions{Log: log},
+	})
+	if c.Status != StatusFail {
+		t.Fatalf("uncovered target should FAIL, got %s (%s)", c.Status, c.Details)
+	}
+
+	// Scope drift is a failure too: the authorization covered different bytes.
+	c = checkAuthorization(Options{
+		Targets:       []string{"example.com"},
+		Authorization: &AuthorizationOptions{Log: log, ScopeDigest: strings.Repeat("00", 32)},
+	})
+	if c.Status != StatusOK {
+		t.Fatalf("an unpinned receipt must not fail on a scope digest, got %s", c.Status)
+	}
+	r2, _ := authorization.New(authorization.NewOptions{
+		AuthorizedBy: "ciso@example.com",
+		Targets:      []string{"example.com"},
+		ScopeDigest:  strings.Repeat("11", 32),
+		ValidFrom:    now.Add(-time.Hour),
+		ExpiresAt:    now.Add(24 * time.Hour),
+		Now:          now,
+	})
+	log2 := &authorization.Log{Receipts: []*authorization.Receipt{r2}}
+	c = checkAuthorization(Options{
+		Targets:       []string{"example.com"},
+		Authorization: &AuthorizationOptions{Log: log2, ScopeDigest: strings.Repeat("22", 32)},
+	})
+	if c.Status != StatusFail {
+		t.Fatalf("scope drift should FAIL, got %s (%s)", c.Status, c.Details)
+	}
+
+	// With no target list, any active receipt makes the engagement authorized.
+	c = checkAuthorization(Options{Authorization: &AuthorizationOptions{Log: log}})
+	if c.Status != StatusOK {
+		t.Fatalf("no-target check should pass with an active receipt, got %s (%s)", c.Status, c.Details)
 	}
 }
