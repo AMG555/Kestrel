@@ -15,6 +15,7 @@ import (
 	"kestrel/internal/commandguard"
 	"kestrel/internal/csvsafe"
 	"kestrel/internal/database"
+	"kestrel/internal/decay"
 	"kestrel/internal/findings"
 	"kestrel/internal/netpace"
 	"kestrel/internal/pathguard"
@@ -438,6 +439,61 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if _, err := findings.Load(db, database.VulnerabilityListFilter{ProjectID: "p1"}, database.RBACListAccess{Scope: database.RBACScopeAll}); err == nil {
 					return fmt.Errorf("an unreadable row was reported as a smaller (possibly clean) set")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-RELEVANCE-DECAY",
+			Name:        "Age-based decay flags stale findings without hiding or re-rating them",
+			Category:    "finding-relevance",
+			Description: "A stale finding is marked stale and keeps its severity; a fresh one is unflagged; a disabled policy is inert",
+			Check: func() error {
+				now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+				p := decay.Policy{Enabled: true, HalfLife: 90 * 24 * time.Hour, StaleAfter: 180 * 24 * time.Hour}
+
+				staleAt := now.Add(-400 * 24 * time.Hour)
+				if !p.IsStale(staleAt, now) {
+					return fmt.Errorf("a 400-day-old finding was not marked stale")
+				}
+				if p.IsStale(now.Add(-1*24*time.Hour), now) {
+					return fmt.Errorf("a one-day-old finding was marked stale")
+				}
+				// The score is a claim in (0,1] and never inflates on a future date.
+				if r := p.Relevance(staleAt, now); r <= 0 || r > 1 {
+					return fmt.Errorf("relevance out of range: %v", r)
+				}
+				if r := p.Relevance(now.Add(24*time.Hour), now); r != 1 {
+					return fmt.Errorf("a future timestamp inflated relevance to %v", r)
+				}
+				// A disabled policy must never annotate.
+				if (decay.Policy{}).IsStale(staleAt, now) || (decay.Policy{}).Annotates() {
+					return fmt.Errorf("a disabled decay policy annotated something")
+				}
+
+				// Rendered: the stale finding is flagged, is still present, and
+				// keeps the severity it was recorded with.
+				vulns := []*database.Vulnerability{
+					{ID: "old-1", Title: "Stale", Severity: "critical", Status: "confirmed", UpdatedAt: staleAt},
+					{ID: "new-1", Title: "Fresh", Severity: "low", Status: "confirmed", UpdatedAt: now.Add(-2 * 24 * time.Hour)},
+				}
+				md := report.RenderMarkdownReport(report.MarkdownReportOptions{
+					Project:   &database.Project{ID: "p1", Name: "Decay"},
+					Vulns:     vulns,
+					Now:       now,
+					Relevance: p,
+				})
+				if !strings.Contains(md, "**Staleness:**") {
+					return fmt.Errorf("the stale finding was not flagged in the report")
+				}
+				if strings.Count(md, "**Staleness:**") != 1 {
+					return fmt.Errorf("staleness was flagged on the wrong number of findings")
+				}
+				if !strings.Contains(md, "Stale") || !strings.Contains(md, "Fresh") {
+					return fmt.Errorf("decay hid a finding from the report")
+				}
+				if !strings.Contains(md, "[CRITICAL] Stale") {
+					return fmt.Errorf("decay re-rated the finding's severity")
 				}
 				return nil
 			},

@@ -690,6 +690,19 @@ finding_reliability:
   #   - pattern: mini
   #     tier: economy
 # ============================================
+# Finding relevance decay (age-based freshness)
+# ============================================
+# A finding recorded months ago reads exactly like one confirmed yesterday. This
+# attaches a deterministic, age-based freshness signal to every finding: a
+# half-life relevance score (0-100) and a staleness flag. Like finding_reliability
+# it is a *separate* signal: it never changes severity and never removes a finding
+# from a report. A stale finding is flagged, not hidden; with -sarif-ignore-stale
+# an operator can additionally choose to let stale evidence stop gating CI.
+finding_relevance:
+  enabled: true # set false to disable the annotation entirely
+  half_life_days: 90 # age at which the relevance score halves; negative disables the score
+  stale_after_days: 180 # age at which a finding is marked stale; negative disables staleness
+# ============================================
 # Cost estimate (pricing rates)
 # ============================================
 # Kestrel already records token usage per run, model and orchestration. Add rates

@@ -298,6 +298,8 @@ Live status badges can be embedded in your project README:
 
 Exports fail closed: a store that cannot be read, or a finding whose severity is outside the closed vocabulary while a `--sarif-fail-on` gate is set, makes the export error rather than pass a build it could not actually evaluate (see [Finding-Validation Gate](#40-finding-validation-gate-no-finding-silently-disappears)).
 
+Findings also carry an age-based freshness signal — a half-life relevance score and a staleness flag — and a stale finding can be exempted from the CI gate with `--sarif-ignore-stale` while still being exported (see [Finding Relevance Decay](#41-finding-relevance-decay-a-stale-lead-is-not-a-fresh-one)).
+
 Pre-configured CI workflows:
 - [GitHub Actions Security Scan](.github/workflows/kestrel-scan.yml)
 - [GitLab CI Pipeline](.gitlab-ci.yml)
@@ -616,6 +618,25 @@ A security deliverable is only as trustworthy as its reading of the findings sto
 ```
 
 The same gate reads a finding whose optional columns are `NULL` rather than dropping it, so an imported or hand-authored row is never lost to the reader. A `SAFE-FINDINGS-FAILCLOSED` case in `kestrel eval safety` fails if the gate ever starts hiding a finding or stops refusing a store it cannot fully read.
+
+### 41. Finding Relevance Decay (A Stale Lead Is Not a Fresh One)
+
+A pentest deliverable drifts out of date: a finding recorded months ago and never re-checked still reads exactly like one confirmed yesterday, so an operator cannot tell a live lead from a stale note. **Relevance decay** (`internal/decay`) attaches a deterministic, age-based freshness signal to every finding — a half-life relevance score and a staleness flag — so that drift is visible.
+
+Like the machine-derived reliability cap it is a **separate** signal and follows the same two rules: it **never changes** a finding's severity, status or the agent's own confidence, and it **never removes** a finding from a report. A stale finding is flagged as stale, not hidden.
+
+- **The score is a pure function of timestamps.** Relevance is `0.5^(age / half-life)`, rendered `0-100`. The default half-life is 90 days and the default staleness threshold is 180 days. A missing or future timestamp yields `1` (no decay is claimed when it cannot be computed, and age is never invented), and the whole feature is off with `finding_relevance.enabled: false`.
+- **Where it surfaces.** The Markdown report adds a `Staleness` line to a stale finding (with the date and score) and a one-line summary; SARIF carries `relevance` (0-100), `observedAt` and `stale: true` as result properties, so a consumer can gate on freshness deliberately.
+- **Gating is explicit.** A stale finding still trips `-sarif-fail-on` by default. `-sarif-ignore-stale` lets age stop a finding gating CI — but the finding is still exported and flagged `stale`, and if `finding_relevance` is disabled the flag is refused rather than silently ignored, because a gate must not pass under a policy that was never applied.
+
+```bash
+# Report + SARIF both flag stale evidence; the finding is never removed
+./kestrel export report -project proj-123 -out report.md
+# Let age exempt stale findings from the CI gate (they are still exported, flagged stale)
+./kestrel export sarif -project proj-123 -sarif-fail-on high -sarif-ignore-stale -out report.sarif
+```
+
+A `SAFE-RELEVANCE-DECAY` case in `kestrel eval safety` fails if a stale finding is hidden, re-rated, or a future timestamp is allowed to inflate its score.
 
 ---
 

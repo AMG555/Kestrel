@@ -9,6 +9,7 @@ import (
 
 	"kestrel/internal/attackchain"
 	"kestrel/internal/database"
+	"kestrel/internal/decay"
 	"kestrel/internal/findings"
 	"kestrel/internal/modeltier"
 	"kestrel/internal/project"
@@ -37,6 +38,7 @@ type ProjectHandler struct {
 	authManager   *security.AuthManager
 	unlockLimiter *security.RateLimiter
 	reliability   modeltier.Policy
+	relevance     decay.Policy
 }
 
 // NewProjectHandler creates a project management handler.
@@ -52,6 +54,13 @@ func NewProjectHandler(db *database.DB, logger *zap.Logger) *ProjectHandler {
 // used when the public share renders a Markdown report.
 func (h *ProjectHandler) SetReliabilityPolicy(p modeltier.Policy) {
 	h.reliability = p
+}
+
+// SetRelevancePolicy wires the age-based finding freshness annotation used when
+// the public share renders a Markdown report. It is a separate signal: a stale
+// finding is flagged, never removed.
+func (h *ProjectHandler) SetRelevancePolicy(p decay.Policy) {
+	h.relevance = p
 }
 
 // SetAuthManager injects AuthManager for share token signing.
@@ -928,6 +937,7 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 			TestObjects:    testObjects,
 			Verdicts:       verdicts,
 			Reliability:    h.reliability,
+			Relevance:      h.relevance,
 		})
 		c.Data(http.StatusOK, "text/markdown; charset=utf-8", []byte(mdContent))
 		return

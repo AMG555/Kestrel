@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"kestrel/internal/database"
+	"kestrel/internal/decay"
 	"kestrel/internal/modeltier"
 	"kestrel/internal/runstate"
 )
@@ -297,6 +298,15 @@ type RunOptions struct {
 	// machine-derived confidence cap based on the model that produced it (see
 	// internal/modeltier). A zero-value policy annotates nothing.
 	Reliability modeltier.Policy
+	// Relevance, when enabled, annotates each result with an age-based freshness
+	// signal: a `relevance` score (0-100, half-life decay) and `stale: true` once
+	// the evidence is older than the staleness threshold. It is a separate
+	// property — severity is untouched — so a consumer can gate on freshness
+	// deliberately while the result itself is still exported in full.
+	Relevance decay.Policy
+	// Now is the reference time for age-based annotations. Zero means
+	// time.Now().UTC().
+	Now time.Time
 	// Authorization, when set, records the receipt that authorized the
 	// engagement (and its verdict) on the invocation, so a consumer can see that
 	// the run was performed under a recorded permission rather than assumed one.
@@ -322,6 +332,16 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 	assessment := opts.Assessment
 	if assessment != nil && opts.Coverage != nil {
 		ObserveCoverage(assessment, opts.Coverage)
+	}
+
+	// One reference instant for every age-based annotation, so results in a
+	// single log age against the same clock.
+	now := opts.Now
+	if now.IsZero() {
+		now = opts.StartTime
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
 	}
 
 	rules := make([]Rule, 0)
@@ -448,6 +468,18 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 			}
 			if ann.Discounted {
 				resultProps["reliabilityDiscounted"] = true
+			}
+		}
+		// Age-based freshness: a separate property, never a severity change, so a
+		// consumer can gate on staleness deliberately while the result stays.
+		if opts.Relevance.Annotates() {
+			observedAt := decay.Since(v.UpdatedAt, v.CreatedAt)
+			if !observedAt.IsZero() {
+				resultProps["relevance"] = opts.Relevance.Percent(observedAt, now)
+				resultProps["observedAt"] = observedAt.UTC().Format(time.RFC3339)
+				if opts.Relevance.IsStale(observedAt, now) {
+					resultProps["stale"] = true
+				}
 			}
 		}
 

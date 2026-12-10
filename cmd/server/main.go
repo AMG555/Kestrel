@@ -13,6 +13,7 @@ import (
 	"kestrel/internal/clierr"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/decay"
 	"kestrel/internal/demo"
 	"kestrel/internal/diff"
 	"kestrel/internal/doctor"
@@ -308,6 +309,7 @@ func main() {
 	var sarifRequireComplete = flag.Bool("sarif-require-complete", true, "CI gate: exit with code 3 if the assessment is incomplete (findings-free runs are not reported as clean). Set false to always exit 0 when no finding meets the threshold")
 	var sarifVerifiedOnly = flag.Bool("sarif-verified-only", false, "CI gate policy \"no exploit, no report\": only findings proven by the non-LLM verification oracle can trip -sarif-fail-on; unproven results are labelled analysisOnly. Requires first running `kestrel verify`")
 	var sarifRedactPoC = flag.Bool("sarif-redact-poc", false, "Describe-don't-embed: replace literal PoC evidence/reproduction text in the SARIF with a placeholder and a content digest so a shared log cannot be replayed as an exploit (the finding is still reported)")
+	var sarifIgnoreStale = flag.Bool("sarif-ignore-stale", false, "CI gate policy: findings whose evidence is older than the configured staleness threshold (finding_relevance.stale_after_days) are still exported and flagged stale, but do not trip -sarif-fail-on")
 	var exportReport = flag.Bool("export-report", false, "Export assessment report as Markdown to stdout or -report-out file and exit")
 	var reportProject = flag.String("report-project", "", "Filter findings for specific project ID in Markdown report export")
 	var reportOut = flag.String("report-out", "", "Output destination file path for Markdown report export (defaults to stdout)")
@@ -762,7 +764,7 @@ func main() {
 		if authErr != nil {
 			fail(authErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
 		}
-		if err := runExportSarif(cfg, projID, outFile, *sarifFailOn, *sarifSeedFixture, *sarifRequireComplete, *sarifVerifiedOnly, *sarifRedactPoC, evidence); err != nil {
+		if err := runExportSarif(cfg, projID, outFile, *sarifFailOn, *sarifSeedFixture, *sarifRequireComplete, *sarifVerifiedOnly, *sarifRedactPoC, *sarifIgnoreStale, evidence); err != nil {
 			var qgErr *qualityGateFailedError
 			if errors.As(err, &qgErr) {
 				fail(err, clierr.CodeQualityGate, 2, "")
@@ -1596,6 +1598,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string, evidence *re
 		TestObjects:    testObjects,
 		Verdicts:       verdicts,
 		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
+		Relevance:      decay.FromConfig(cfg.FindingRelevance),
 		Authorization:  evidence,
 	})
 
@@ -1610,7 +1613,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string, evidence *re
 	return nil
 }
 
-func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedFixture bool, requireComplete, verifiedOnly, redactPoC bool, evidence *report.AuthorizationEvidence) error {
+func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedFixture bool, requireComplete, verifiedOnly, redactPoC, ignoreStale bool, evidence *report.AuthorizationEvidence) error {
 	dbPath := strings.TrimSpace(cfg.Database.Path)
 	if dbPath == "" {
 		dbPath = "data/conversations.db"
@@ -1662,6 +1665,20 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 		return fmt.Errorf("refusing to gate on findings that failed validation (%d: %s); fix the findings or export without -sarif-fail-on",
 			set.InvalidCount(), set.Summary())
 	}
+	// The reference instant for staleness and the policy that defines it. When
+	// the operator asks to ignore stale evidence but decay is off, the request
+	// cannot be honoured — say so rather than pass a build under a policy that
+	// was never applied.
+	relevancePolicy := decay.FromConfig(cfg.FindingRelevance)
+	gateNow := time.Now().UTC()
+	if ignoreStale && failOn != "" {
+		if !relevancePolicy.Enabled {
+			return fmt.Errorf("cannot honour -sarif-ignore-stale: finding_relevance is disabled; enable it or drop the flag")
+		}
+		if relevancePolicy.StaleAfter <= 0 {
+			return fmt.Errorf("cannot honour -sarif-ignore-stale: finding_relevance.stale_after_days is not a positive threshold; set it or drop the flag")
+		}
+	}
 	// Coverage and completeness are derived from recorded execution state, so an
 	// empty findings list can never be silently exported as a clean run.
 	execs, err := db.GetToolExecutionsForProject(strings.TrimSpace(projectID), 0)
@@ -1693,6 +1710,7 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 		VerifiedOnly:  verifiedOnly,
 		RedactPoC:     redactPoC,
 		Reliability:   modeltier.FromConfig(cfg.FindingReliability),
+		Relevance:     decay.FromConfig(cfg.FindingRelevance),
 		Authorization: evidence,
 	}, true)
 	if err != nil {
@@ -1723,6 +1741,13 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 			// finding the non-LLM oracle proved may fail the build. Unproven
 			// results stay in the report (labelled analysisOnly) but do not gate.
 			if verifiedOnly && verdicts[v.ID] != "verified" {
+				continue
+			}
+			// Stale evidence: only an explicit operator policy lets age stop a
+			// finding gating the build. The finding is still exported above and
+			// flagged stale in the SARIF, so this is a deliberate gate choice,
+			// never a silent drop.
+			if ignoreStale && relevancePolicy.IsStale(decay.Since(v.UpdatedAt, v.CreatedAt), gateNow) {
 				continue
 			}
 			matched, err := meetsSeverityThreshold(v.Severity, failOn)
@@ -1867,6 +1892,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 		Verdicts:       verdicts,
 		RedactPoC:      redactPoC,
 		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
+		Relevance:      decay.FromConfig(cfg.FindingRelevance),
 		Authorization:  evidence,
 	})
 
@@ -1879,6 +1905,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 		Verdicts:      verdicts,
 		RedactPoC:     redactPoC,
 		Reliability:   modeltier.FromConfig(cfg.FindingReliability),
+		Relevance:     decay.FromConfig(cfg.FindingRelevance),
 		Authorization: evidence,
 	}, true)
 	if err != nil {

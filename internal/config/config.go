@@ -56,6 +56,12 @@ type Config struct {
 	// agent's own confidence; it records both, so a reader can tell a finding
 	// inferred by a cheap model from one a strong model stood behind.
 	FindingReliability FindingReliabilityConfig `yaml:"finding_reliability,omitempty" json:"finding_reliability,omitempty"`
+	// FindingRelevance attaches an age-based freshness signal to each finding: a
+	// half-life decay score and a staleness flag. Like the reliability cap it is
+	// a separate signal — it never changes severity and never removes a finding
+	// from a report — so an operator can tell a live lead from a stale note
+	// without the claim being quietly rewritten.
+	FindingRelevance FindingRelevanceConfig `yaml:"finding_relevance,omitempty" json:"finding_relevance,omitempty"`
 	// Pricing lets Kestrel estimate the monetary cost of a run from the token
 	// usage it already records. Rates are operator-supplied and matched by model
 	// id; a model with no matching rate is reported as unpriced rather than
@@ -619,6 +625,27 @@ type FindingReliabilityConfig struct {
 
 // EnabledEffective returns whether reliability annotation is on (default true).
 func (c FindingReliabilityConfig) EnabledEffective() bool {
+	if c.Enabled == nil {
+		return true
+	}
+	return *c.Enabled
+}
+
+// FindingRelevanceConfig controls the age-based freshness annotation for
+// findings (see internal/decay). It is on by default: it is an annotation, not a
+// hidden filter, and it never changes a finding's severity. HalfLifeDays is the
+// age at which the relevance score halves (0 keeps the default of 90); a
+// negative value disables the numeric score. StaleAfterDays is the age at which
+// a finding is marked stale (0 keeps the default of 180); a negative value
+// disables staleness marking.
+type FindingRelevanceConfig struct {
+	Enabled        *bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	HalfLifeDays   int   `yaml:"half_life_days,omitempty" json:"half_life_days,omitempty"`
+	StaleAfterDays int   `yaml:"stale_after_days,omitempty" json:"stale_after_days,omitempty"`
+}
+
+// EnabledEffective returns whether relevance annotation is on (default true).
+func (c FindingRelevanceConfig) EnabledEffective() bool {
 	if c.Enabled == nil {
 		return true
 	}

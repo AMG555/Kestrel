@@ -23,6 +23,7 @@ import (
 	"kestrel/internal/c2"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/decay"
 	"kestrel/internal/einoobserve"
 	"kestrel/internal/handler"
 	"kestrel/internal/hitl"
@@ -479,6 +480,11 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	reliabilityPolicy := modeltier.FromConfig(cfg.FindingReliability)
 	vulnerabilityHandler.SetReliabilityPolicy(reliabilityPolicy)
 	projectHandler.SetReliabilityPolicy(reliabilityPolicy)
+	// Age-based finding freshness is the same kind of separate signal: it is
+	// applied wherever a finding is exported and never changes severity.
+	relevancePolicy := decay.FromConfig(cfg.FindingRelevance)
+	vulnerabilityHandler.SetRelevancePolicy(relevancePolicy)
+	projectHandler.SetRelevancePolicy(relevancePolicy)
 	webshellHandler := handler.NewWebShellHandler(log.Logger, db)
 	webshellHandler.SetAudit(auditSvc)
 	chatUploadsHandler := handler.NewChatUploadsHandler(log.Logger, db)

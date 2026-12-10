@@ -8,6 +8,7 @@ import (
 
 	"kestrel/internal/authorization"
 	"kestrel/internal/database"
+	"kestrel/internal/decay"
 	"kestrel/internal/mcp"
 	"kestrel/internal/modeltier"
 	"kestrel/internal/runstate"
@@ -45,6 +46,14 @@ type MarkdownReportOptions struct {
 	// agent's own confidence is left intact. A zero-value policy annotates
 	// nothing.
 	Reliability modeltier.Policy
+	// Relevance, when enabled, annotates each finding with an age-based freshness
+	// signal (a half-life relevance score and a staleness flag). It never changes
+	// severity and never removes a finding: an old finding is marked stale, not
+	// hidden. A zero-value policy annotates nothing.
+	Relevance decay.Policy
+	// Now is the reference time for age-based annotations. Zero means
+	// time.Now().UTC(), matching GeneratedAt.
+	Now time.Time
 }
 
 // AuthorizationEvidence pairs the governing authorization receipt with the
@@ -66,6 +75,20 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 	genTime := opts.GeneratedAt
 	if genTime.IsZero() {
 		genTime = time.Now().UTC()
+	}
+	// Age-based annotations are relative to a single reference instant so every
+	// finding in one report ages against the same clock.
+	now := opts.Now
+	if now.IsZero() {
+		now = genTime
+	}
+	staleCount := 0
+	if opts.Relevance.Annotates() {
+		for _, v := range opts.Vulns {
+			if opts.Relevance.IsStale(decay.Since(v.UpdatedAt, v.CreatedAt), now) {
+				staleCount++
+			}
+		}
 	}
 
 	var critical, high, medium, low, info, unrated int
@@ -133,6 +156,11 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 		sb.WriteString(fmt.Sprintf("> ⚠️ **%d finding(s) have a severity outside the recognised vocabulary** and are listed as Unrated. They are included in the total but cannot be ranked against a severity threshold.\n\n", unrated))
 	}
 
+	if staleCount > 0 {
+		sb.WriteString(fmt.Sprintf("> ⏳ **%d of %d finding(s) are stale** — no recorded change for %s or more. Stale evidence is flagged, never hidden, and stays in the finding list below.\n\n",
+			staleCount, total, decay.HumanizeDays(opts.Relevance.StaleAfter)))
+	}
+
 	sb.WriteString("## Detailed Findings\n\n")
 	if total == 0 {
 		sb.WriteString("*No findings recorded.*\n\n")
@@ -166,6 +194,15 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 					note += " — lower than the agent's own confidence"
 				}
 				sb.WriteString(note + "\n")
+			}
+			// Age-based freshness: only rendered when the finding is stale, so a
+			// report stays readable while a stale lead is impossible to miss.
+			if opts.Relevance.Annotates() {
+				observedAt := decay.Since(v.UpdatedAt, v.CreatedAt)
+				if opts.Relevance.IsStale(observedAt, now) {
+					sb.WriteString(fmt.Sprintf("- **Staleness:** ⚠️ stale — last recorded change %s (relevance %d/100)\n",
+						observedAt.UTC().Format("2006-01-02"), opts.Relevance.Percent(observedAt, now)))
+				}
 			}
 			if v.Type != "" {
 				sb.WriteString(fmt.Sprintf("- **Type / Taxonomy:** `%s`\n", v.Type))
