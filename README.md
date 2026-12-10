@@ -300,6 +300,8 @@ Exports fail closed: a store that cannot be read, or a finding whose severity is
 
 Findings also carry an age-based freshness signal — a half-life relevance score and a staleness flag — and a stale finding can be exempted from the CI gate with `--sarif-ignore-stale` while still being exported (see [Finding Relevance Decay](#41-finding-relevance-decay-a-stale-lead-is-not-a-fresh-one)).
 
+The published evidence bundle is assembled from committed state through one fail-closed seam and records the exact finding set it was built from (see [Evidence From Committed State](#42-evidence-from-committed-state-kestrel-export-bundle)).
+
 Pre-configured CI workflows:
 - [GitHub Actions Security Scan](.github/workflows/kestrel-scan.yml)
 - [GitLab CI Pipeline](.gitlab-ci.yml)
@@ -637,6 +639,37 @@ Like the machine-derived reliability cap it is a **separate** signal and follows
 ```
 
 A `SAFE-RELEVANCE-DECAY` case in `kestrel eval safety` fails if a stale finding is hidden, re-rated, or a future timestamp is allowed to inflate its score.
+
+### 42. Evidence From Committed State (`kestrel export bundle`)
+
+A published evidence bundle is the artifact a client keeps, so it must be assembled from **committed state** — the store's findings, tool executions, decision log, verification verdicts, suppressions and test objects — and never from a store it could only *partly* read. An evidence set that is silently smaller than the truth reads exactly like a complete one, which is the failure mode this rule exists to prevent.
+
+`internal/evidence` is that one fail-closed seam. `evidence.Load` reads every component of a deliverable's evidence and stops at the first error: there is no "partial evidence" outcome, because a partial set is indistinguishable from a complete one at the point it is published. A finding the reader cannot decode (a corrupted or drifted value) is a read error rather than a row dropped from the set, so a corrupt committed store can never be published as a clean-looking bundle — and nothing is written to the destination when the load fails.
+
+The bundle also records the exact state it was built from. `evidence.json` carries the project label, the finding and component counts, the verification-verdict tally and a **content address** (`sha256:…`) over the finding set and its verdicts:
+
+```json
+{
+  "project": "acme-web",
+  "findings": 12,
+  "findings_unrated": 1,
+  "verdicts": { "verified": 3, "inconclusive": 2 },
+  "suppressions": 1,
+  "tool_executions": 187,
+  "decisions": 24,
+  "test_objects": 3,
+  "digest": "sha256:6f1c…"
+}
+```
+
+The digest is a function of committed content only — no timestamps — so re-assembling the same store yields the same address, and a delivered artifact can be *correlated* with the committed evidence it came from rather than merely described. `evidence.json` is published through the same content-addressed manifest as every other artifact, and the bundle is **self-verified** against its own manifest before success is reported, so a publication that does not round-trip is a class failure, never a warning.
+
+```bash
+./kestrel export bundle -project proj-123 -out ./deliverable
+./kestrel export bundle ./deliverable -bundle-verify    # re-hash against the manifest
+```
+
+A `SAFE-EVIDENCE-FAILCLOSED` case in `kestrel eval safety` fails if an unreadable finding is ever assembled into a partial evidence set, or if the evidence digest stops being a stable content address.
 
 ---
 

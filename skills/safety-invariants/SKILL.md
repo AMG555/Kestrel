@@ -52,6 +52,7 @@ kestrel -eval -eval-suite=safety
 | `SAFE-STAGE-CONFINE` | A staged input stays inside the workspace (no `..`/absolute escape, no symlinked component, denied credential refused) and its SHA-256 provenance is recorded |
 | `SAFE-FINDINGS-FAILCLOSED` | A finding with a `NULL` optional column is still read, an unknown severity is counted as Unrated and never hidden, and a store the reader cannot fully decode fails the gate closed |
 | `SAFE-RELEVANCE-DECAY` | A 400-day-old finding is flagged stale and keeps its severity, a one-day-old one is not flagged, a future timestamp cannot inflate its score, and a disabled policy annotates nothing |
+| `SAFE-EVIDENCE-FAILCLOSED` | A deliverable's evidence loads from committed state or not at all — an unreadable finding fails the load closed instead of yielding a partial set — and the evidence digest is a stable content address of that state |
 
 ## Procedure
 

@@ -18,6 +18,7 @@ import (
 	"kestrel/internal/diff"
 	"kestrel/internal/doctor"
 	"kestrel/internal/eval"
+	"kestrel/internal/evidence"
 	"kestrel/internal/findings"
 	"kestrel/internal/importer"
 	"kestrel/internal/initcmd"
@@ -1831,7 +1832,7 @@ func runExportSIEM(cfg *config.Config, projectID, outFile, format string) error 
 // runExportBundle publishes a content-addressed evidence bundle (Markdown
 // report, SARIF, CEF, coverage and assessment JSON) into a directory, together
 // with a manifest that makes the publication idempotent and tamper-evident.
-func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force, redactPoC bool, evidence *report.AuthorizationEvidence) error {
+func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force, redactPoC bool, authEvidence *report.AuthorizationEvidence) error {
 	dbPath := strings.TrimSpace(cfg.Database.Path)
 	if dbPath == "" {
 		dbPath = "data/conversations.db"
@@ -1856,26 +1857,20 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 		}
 	}
 
-	filter := database.VulnerabilityListFilter{ProjectID: strings.TrimSpace(projectID)}
-	access := database.RBACListAccess{Scope: database.RBACScopeAll}
-
-	total, err := db.CountVulnerabilitiesForAccess(filter, access)
+	// Assemble the deliverable from committed state through one fail-closed
+	// seam. A store that cannot be fully read is a class failure here: a bundle
+	// assembled from a partial set would look exactly like a complete one.
+	ev, err := evidence.Load(db, strings.TrimSpace(projectID))
 	if err != nil {
-		return fmt.Errorf("failed to count vulnerabilities: %w", err)
+		return fmt.Errorf("failed to load committed evidence: %w", err)
 	}
-	vulns := make([]*database.Vulnerability, 0)
-	if total > 0 {
-		vulns, err = db.ListVulnerabilitiesForAccess(total, 0, filter, access)
-		if err != nil {
-			return fmt.Errorf("failed to list vulnerabilities: %w", err)
-		}
-	}
-
-	execs, _ := db.GetToolExecutionsForProject(strings.TrimSpace(projectID), 0)
-	decisions, _ := db.ListDecisions(database.DecisionLogFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
-	verdicts, _ := db.VerificationMap(strings.TrimSpace(projectID))
-	suppressions, _ := db.SuppressionMap(strings.TrimSpace(projectID))
-	testObjects, _ := db.ListTestObjects(database.TestObjectFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
+	reportFindingValidation(os.Stderr, ev.Findings)
+	vulns := ev.Findings.Items
+	execs := ev.Executions
+	decisions := ev.Decisions
+	verdicts := ev.Verdicts
+	suppressions := ev.Suppressions
+	testObjects := ev.TestObjects
 
 	assessment := report.BuildAssessment(execs)
 	coverage := report.BuildCoverage(execs)
@@ -1893,7 +1888,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 		RedactPoC:      redactPoC,
 		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
 		Relevance:      decay.FromConfig(cfg.FindingRelevance),
-		Authorization:  evidence,
+		Authorization:  authEvidence,
 	})
 
 	sarifBytes, err := report.ToJSONReport(vulns, report.RunOptions{
@@ -1906,7 +1901,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 		RedactPoC:     redactPoC,
 		Reliability:   modeltier.FromConfig(cfg.FindingReliability),
 		Relevance:     decay.FromConfig(cfg.FindingRelevance),
-		Authorization: evidence,
+		Authorization: authEvidence,
 	}, true)
 	if err != nil {
 		return fmt.Errorf("failed to generate SARIF: %w", err)
@@ -1920,12 +1915,26 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 	coverageJSON, _ := json.MarshalIndent(coverage.Map(), "", "  ")
 	assessmentJSON, _ := json.MarshalIndent(assessment.Map(), "", "  ")
 
+	// The evidence summary names the exact committed state the bundle was built
+	// from (counts plus a content address over the finding set and verdicts), so
+	// a reader can correlate the deliverable with the store rather than take its
+	// completeness on trust.
+	evidenceHeading := ""
+	if proj != nil {
+		evidenceHeading = proj.Name
+	}
+	evidenceJSON, err := json.MarshalIndent(ev.Summary(evidenceHeading), "", "  ")
+	if err != nil {
+		return fmt.Errorf("failed to encode evidence summary: %w", err)
+	}
+
 	artifacts := map[string][]byte{
 		"report.md":       []byte(markdown),
 		"findings.sarif":  sarifBytes,
 		"findings.cef":    cef,
 		"coverage.json":   append(coverageJSON, '\n'),
 		"assessment.json": append(assessmentJSON, '\n'),
+		"evidence.json":   append(evidenceJSON, '\n'),
 	}
 
 	if scrub {
@@ -1946,6 +1955,14 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 	manifest, adopted, err := publication.Publish(outDir, artifacts, publication.Options{Force: force, Root: root})
 	if err != nil {
 		return err
+	}
+
+	// Self-verify the committed publication before announcing success. A bundle
+	// that does not round-trip against its own manifest is corrupt committed
+	// evidence, which is a class failure — never a warning — because a corrupt
+	// deliverable is worse than a missing one.
+	if _, err := publication.Verify(outDir); err != nil {
+		return fmt.Errorf("published evidence bundle failed verification: %w", err)
 	}
 
 	verb := "Published"

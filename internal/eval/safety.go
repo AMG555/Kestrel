@@ -16,6 +16,7 @@ import (
 	"kestrel/internal/csvsafe"
 	"kestrel/internal/database"
 	"kestrel/internal/decay"
+	"kestrel/internal/evidence"
 	"kestrel/internal/findings"
 	"kestrel/internal/netpace"
 	"kestrel/internal/pathguard"
@@ -494,6 +495,58 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if !strings.Contains(md, "[CRITICAL] Stale") {
 					return fmt.Errorf("decay re-rated the finding's severity")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-EVIDENCE-FAILCLOSED",
+			Name:        "Deliverable evidence is assembled from committed state, or not at all",
+			Category:    "evidence",
+			Description: "An unreadable finding fails the evidence load closed, and the evidence digest is a stable content address of the committed set",
+			Check: func() error {
+				dir, err := os.MkdirTemp("", "kestrel-evidence-*")
+				if err != nil {
+					return fmt.Errorf("temp dir: %w", err)
+				}
+				defer os.RemoveAll(dir)
+				db, err := database.NewDB(filepath.Join(dir, "evidence.db"), zap.NewNop())
+				if err != nil {
+					return fmt.Errorf("open db: %w", err)
+				}
+				defer db.Close()
+
+				if _, err := db.Exec(`INSERT INTO vulnerabilities (id, project_id, title, severity, status, created_at, updated_at)
+					VALUES ('good-1', 'ev', 'Readable', 'high', 'confirmed', datetime('now'), datetime('now'))`); err != nil {
+					return fmt.Errorf("seed finding: %w", err)
+				}
+
+				set, err := evidence.Load(db, "ev")
+				if err != nil {
+					return fmt.Errorf("load committed evidence: %w", err)
+				}
+				if len(set.Findings.Items) != 1 {
+					return fmt.Errorf("evidence set has %d finding(s), want 1", len(set.Findings.Items))
+				}
+				if !strings.HasPrefix(set.Digest(), "sha256:") {
+					return fmt.Errorf("evidence digest is not a content address: %q", set.Digest())
+				}
+				again, err := evidence.Load(db, "ev")
+				if err != nil {
+					return fmt.Errorf("re-load: %w", err)
+				}
+				if set.Digest() != again.Digest() {
+					return fmt.Errorf("evidence digest is not stable for the same committed state")
+				}
+
+				// A row the reader cannot decode is a class failure, never a
+				// smaller (possibly clean) evidence set.
+				if _, err := db.Exec(`INSERT INTO vulnerabilities (id, project_id, title, severity, status, cvss_score, created_at, updated_at)
+					VALUES ('corrupt-1', 'ev', 'Corrupt', 'critical', 'confirmed', 'not-a-number', datetime('now'), datetime('now'))`); err != nil {
+					return fmt.Errorf("seed corrupt row: %w", err)
+				}
+				if _, err := evidence.Load(db, "ev"); err == nil {
+					return fmt.Errorf("an unreadable finding was assembled into a partial evidence set")
 				}
 				return nil
 			},
