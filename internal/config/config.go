@@ -340,6 +340,19 @@ type MultiAgentEinoMiddlewareConfig struct {
 	EmptyResponseContinueMaxAttempts int `yaml:"empty_response_continue_max_attempts,omitempty" json:"empty_response_continue_max_attempts,omitempty"`
 	// TaskToolDescriptionPrefix when non-empty sets deep.Config TaskToolDescriptionGenerator (sub-agent names appended).
 	TaskToolDescriptionPrefix string `yaml:"task_tool_description_prefix,omitempty" json:"task_tool_description_prefix,omitempty"`
+	// UntrustedOutputBoundary frames tool output (and content fetched from
+	// targets) between per-run nonce-tagged markers so the model treats it as
+	// data, not instructions. nil = enabled; set false to disable.
+	UntrustedOutputBoundary *bool `yaml:"untrusted_output_boundary,omitempty" json:"untrusted_output_boundary,omitempty"`
+}
+
+// UntrustedOutputBoundaryEffective reports whether tool output is framed as
+// untrusted data. Enabled by default; an explicit false disables it.
+func (c MultiAgentEinoMiddlewareConfig) UntrustedOutputBoundaryEffective() bool {
+	if c.UntrustedOutputBoundary == nil {
+		return true
+	}
+	return *c.UntrustedOutputBoundary
 }
 
 func (c MultiAgentEinoMiddlewareConfig) SummarizationTriggerRatioEffective() float64 {
