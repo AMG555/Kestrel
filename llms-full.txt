@@ -3925,6 +3925,21 @@ excluded so its measurements stay accurate. Politeness is not an authorization �
 scope, egress and approval enforcement are unchanged — but a defensible
 engagement paces itself.
 
+## Credential Path Guard
+
+The untrusted-output boundary treats remote bytes as data, but a model still has
+tools. A payload that persuades the agent to read the operator's SSH key or cloud
+credentials turns a scan into a credential-exfiltration primitive. The egress
+guard stops the data leaving the host; the **credential path guard**
+(`security.path_guard`, on by default) stops it being collected. An ordered deny
+list of absolute, `~`-relative or glob patterns (`~/.ssh/**`, `~/.aws/**`,
+`~/.kube/config`, `**/kestrel_deploy_key`, …) is enforced at the agent's file
+tools, its streaming shell (matched against literal deny prefixes, so quoting or
+`$HOME` indirection cannot slip past) and the classic local-tool middleware, so
+every sub-agent inherits it. It only covers operator-secret locations, so an
+engagement's own staged key material is untouched; `security.denied_paths`
+replaces the list and `security.path_guard: false` disables it.
+
 ## Engagement Authorization
 
 Scope is enforced at the network layer, but a network rule cannot prove that

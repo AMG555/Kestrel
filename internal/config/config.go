@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"kestrel/internal/pathguard"
 	"kestrel/internal/termout"
 	"kestrel/internal/toolguard"
 
@@ -1006,6 +1007,36 @@ type SecurityConfig struct {
 	// never paced, and the timing-based verifier is excluded so measurements
 	// stay accurate. An unknown value is treated as off.
 	EgressNoiseProfile string `yaml:"egress_noise_profile,omitempty" json:"egress_noise_profile,omitempty"`
+
+	// PathGuard denies file-tool and shell access to operator credential paths
+	// (SSH keys, cloud credentials, the deploy key). A prompt-injected agent
+	// must not be able to read them into its context. nil = enabled with
+	// DefaultDeniedPaths; set false to disable the guard entirely.
+	PathGuard *bool `yaml:"path_guard,omitempty" json:"path_guard,omitempty"`
+	// DeniedPaths replaces the default deny list when set. Patterns are
+	// absolute paths, `~`-relative paths, or globs (`*`, `?`, `**`). An empty
+	// list keeps the guard on but denies nothing.
+	DeniedPaths []string `yaml:"denied_paths,omitempty" json:"denied_paths,omitempty"`
+}
+
+// PathGuardEffective reports whether the credential path guard is on. It
+// defaults on: the deny list only covers operator-secret locations, so it does
+// not touch an engagement's own files.
+func (c SecurityConfig) PathGuardEffective() bool {
+	if c.PathGuard != nil {
+		return *c.PathGuard
+	}
+	return true
+}
+
+// DeniedPathsEffective returns the deny patterns to compile. An operator who
+// supplies a list replaces the default one entirely (so it can be reduced as
+// well as extended); an omitted list uses DefaultDeniedPaths.
+func (c SecurityConfig) DeniedPathsEffective() []string {
+	if c.DeniedPaths != nil {
+		return c.DeniedPaths
+	}
+	return append([]string(nil), pathguard.DefaultDeniedPaths...)
 }
 
 // EgressNoiseProfileEffective returns the configured outbound politeness

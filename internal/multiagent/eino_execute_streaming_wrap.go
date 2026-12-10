@@ -84,6 +84,9 @@ func (w *einoStreamingShellWrap) ExecuteStreaming(ctx context.Context, input *fi
 	}
 	req := *input
 	userCmd := strings.TrimSpace(req.Command)
+	if refusal, blocked := pathguardCommandDenyMessage(userCmd); blocked {
+		return schema.StreamReaderFromArray([]*filesystem.ExecuteResponse{{Output: refusal}}), nil
+	}
 	tid := strings.TrimSpace(compose.GetToolCallID(ctx))
 	agentTag := strings.TrimSpace(w.einoAgentName)
 	if security.IsBackgroundShellCommand(req.Command) && !req.RunInBackendGround {

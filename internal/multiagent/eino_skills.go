@@ -173,6 +173,9 @@ func (m *einoAgenticFilesystemToolMiddleware) WrapInvokableToolCall(ctx context.
 		if len(args) > 0 && m.binder != nil {
 			m.binder.BindArguments(tCtx.CallID, args)
 		}
+		if refusal, blocked := pathguardDenyMessage(args); blocked {
+			return refusal, nil
+		}
 		result, runErr := wrapped(ctx, argumentsInJSON, opts...)
 		if runErr != nil {
 			return result, runErr

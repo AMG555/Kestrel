@@ -421,6 +421,17 @@ security:
   #   short - prefer short_description (concise, saves tokens); falls back to description if empty
   #   full  - use description (full detail)
   tool_description_mode: full
+  # Credential path guard: a prompt-injected agent must not read the operator's
+  # keys or cloud credentials into its context. On by default with a
+  # home-relative credential list (~/.ssh, ~/.aws, ~/.kube/config, the deploy
+  # key, ...); nothing under an engagement directory is affected. Set
+  # path_guard: false to disable, or denied_paths to replace the list entirely
+  # (absolute paths, ~-relative paths, or globs with * / ? / **).
+  # path_guard: true
+  # denied_paths:
+  #   - ~/.ssh/**
+  #   - ~/.aws/**
+  #   - "**/kestrel_deploy_key"
 # ============================================
 # MCP configuration
 # ============================================

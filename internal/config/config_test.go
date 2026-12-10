@@ -288,6 +288,31 @@ func TestPromptCacheYAMLRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPathGuardEffectiveDefaults(t *testing.T) {
+	t.Parallel()
+	var s SecurityConfig
+	if !s.PathGuardEffective() {
+		t.Fatal("path guard must default on")
+	}
+	if got := s.DeniedPathsEffective(); len(got) == 0 {
+		t.Fatal("default deny list must be non-empty")
+	}
+	off := false
+	if (SecurityConfig{PathGuard: &off}).PathGuardEffective() {
+		t.Fatal("explicit path_guard=false must disable the guard")
+	}
+	// An explicit empty list keeps the guard on but denies nothing.
+	empty := SecurityConfig{DeniedPaths: []string{}}
+	if len(empty.DeniedPathsEffective()) != 0 {
+		t.Fatal("an explicit empty deny list must be honoured")
+	}
+	// A supplied list replaces the default entirely.
+	custom := SecurityConfig{DeniedPaths: []string{"~/.vault/**"}}
+	if got := custom.DeniedPathsEffective(); len(got) != 1 || got[0] != "~/.vault/**" {
+		t.Fatalf("custom deny list = %v", got)
+	}
+}
+
 func TestLoadIgnoresLegacyAuthPasswordField(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

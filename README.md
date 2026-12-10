@@ -576,6 +576,9 @@ An agent loop re-sends the same system prompt and tool definitions on every turn
 ### 35. Unknown-Config-Key Detection (A Typo Is Not a No-Op)
 YAML decoding ignores any key it does not recognise, so a mistyped guard — `egress_noise_profiles` instead of `egress_noise_profile`, or a knob nested one level too deep — silently does nothing while the operator believes it is armed. Kestrel walks the YAML document against the `Config` struct (`config.UnknownKeys`, reflection over the yaml tags, dynamic maps checked by value type, custom decoders treated as opaque) and reports every key that maps to no field. It surfaces twice: a one-line `[CONFIG]` warning on start-up (dot-paths, capped at eight with a `+N more` tail) and a **Config Keys** check in `kestrel doctor` with remediation. It is advisory only — nothing about how a config is loaded changes — and the shipped `config.example.yaml` is asserted clean by a test, so a false positive in the walker fails CI rather than nagging an operator.
 
+### 36. Credential Path Guard (Contain What the Agent Can Read)
+A pentest agent reads attacker-controlled text with tools in hand, so a prompt-injection payload can try to turn a scan into a credential-exfiltration primitive: `cat ~/.ssh/id_rsa`, `~/.aws/credentials`, `~/.kube/config`, the deploy key. The egress guard stops data leaving the host; the **credential path guard** (`internal/pathguard`) stops it being collected in the first place. An ordered deny list of absolute, `~`-relative or glob (`*`, `?`, `**`) patterns is enforced at three choke points — the agentic file-tool middleware (tool-call path arguments), the agentic streaming shell (the command string, matched against literal deny prefixes so quoting or `$HOME` indirection cannot slip past), and the classic local-tool RBAC middleware — so it is inherited by every sub-agent. It is **on by default** with a home-relative credential list (`~/.ssh/**`, `~/.aws/**`, `~/.config/gcloud/**`, `~/.kube/config`, `~/.docker/config.json`, `~/.netrc`, `~/.npmrc`, `**/kestrel_deploy_key`, …) that only covers operator-secret locations, so an engagement's own staged key material is untouched. Override with `security.denied_paths` (replaces the list) or `security.path_guard: false`; the active count surfaces in `kestrel doctor` and a `SAFE-PATHGUARD-DENY` case in `kestrel eval safety` fails if the default list ever stops denying a credential path or starts denying an ordinary file.
+
 ---
 
 ## Architecture
@@ -606,6 +609,7 @@ Kestrel/
 │   ├── monitor/            Run monitor, telemetry, task progress tracking
 │   ├── multiagent/         Plan-Execute / Supervisor orchestration via Eino ADK; provider-failure classification
 │   ├── netpace/            Outbound politeness governor (per-host token bucket, in-flight caps, 429 backoff)
+│   ├── pathguard/          Operator credential path deny list for file tools and shell
 │   ├── openai/             OpenAI-compatible streaming client
 │   ├── preflight/          Validate-only readiness checks (config, datastore, credential, target reachability)
 │   ├── project/            Project-scoped context injection

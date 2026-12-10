@@ -21,6 +21,7 @@ import (
 	"kestrel/internal/logger"
 	"kestrel/internal/modeltier"
 	"kestrel/internal/netpace"
+	"kestrel/internal/pathguard"
 	"kestrel/internal/preflight"
 	"kestrel/internal/pricing"
 	"kestrel/internal/processguard"
@@ -612,6 +613,24 @@ func main() {
 			netpace.SetGlobal(gov)
 			fmt.Fprintf(os.Stderr, "[NET PACE] Outbound politeness profile %q active (rps=%.1f burst=%d max_per_host=%d max_global=%d jitter=%.2f)\n",
 				profile.Name, profile.RPS, profile.Burst, profile.MaxPerHost, profile.MaxGlobal, profile.Jitter)
+		}
+	}
+
+	// Credential path guard: a prompt-injected agent must not be able to read
+	// the operator's keys or cloud credentials into its context. Default on
+	// with a home-relative credential list; nothing under an engagement
+	// directory is affected.
+	if cfg.Security.PathGuardEffective() {
+		pol, perr := pathguard.New(cfg.Security.DeniedPathsEffective())
+		if perr != nil {
+			fail(perr, clierr.CodeConfig, 1, "Path guard")
+		}
+		pathguard.SetGlobal(pol)
+		if pol.Enabled() {
+			fmt.Fprintf(os.Stderr, "[PATH GUARD] Denying file and shell access to %d credential pattern(s): %s\n",
+				len(pol.Rules()), strings.Join(pol.Rules(), ", "))
+		} else {
+			fmt.Fprintln(os.Stderr, "[PATH GUARD] Enabled but the deny list is empty; nothing is denied.")
 		}
 	}
 

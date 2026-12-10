@@ -17,6 +17,7 @@ import (
 	"kestrel/internal/database"
 	"kestrel/internal/mcpinstall"
 	"kestrel/internal/netpace"
+	"kestrel/internal/pathguard"
 	"kestrel/internal/processguard"
 	"kestrel/web"
 )
@@ -80,6 +81,9 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 	// 9. Outbound politeness governor
 	rep.addCheck(checkNetPace(cfg))
 
+	// 10. Credential path guard
+	rep.addCheck(checkPathGuard(cfg))
+
 	return rep
 }
 
@@ -91,6 +95,44 @@ func RunDiagnosticsWithConfig(ctx context.Context, cfg *config.Config, configPat
 	rep := RunDiagnostics(ctx, cfg)
 	rep.addCheck(checkUnknownConfigKeys(configPath))
 	return rep
+}
+
+// checkPathGuard reports whether the credential path guard is on and how many
+// patterns it denies.
+func checkPathGuard(cfg *config.Config) CheckResult {
+	const name = "Credential Path Guard"
+	if cfg != nil && !cfg.Security.PathGuardEffective() {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusWarn,
+			Description: "Operator credential path deny list",
+			Details:     "disabled (security.path_guard: false)",
+			Remediation: "Leave the guard on unless the deployment has another control that stops an agent reading operator credentials.",
+		}
+	}
+	patterns := []string(nil)
+	if cfg != nil {
+		patterns = cfg.Security.DeniedPathsEffective()
+	}
+	pol, err := pathguard.New(patterns)
+	if err != nil {
+		return CheckResult{Name: name, Status: StatusWarn, Description: "Operator credential path deny list", Details: err.Error()}
+	}
+	if !pol.Enabled() {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusWarn,
+			Description: "Operator credential path deny list",
+			Details:     "enabled but empty: nothing is denied",
+			Remediation: "Add patterns to security.denied_paths, or remove the setting to use the default credential list.",
+		}
+	}
+	return CheckResult{
+		Name:        name,
+		Status:      StatusOK,
+		Description: "Operator credential path deny list",
+		Details:     fmt.Sprintf("%d pattern(s): %s", len(pol.Rules()), strings.Join(pol.Rules(), ", ")),
+	}
 }
 
 // checkNetPace reports the outbound politeness profile and, when one is active,

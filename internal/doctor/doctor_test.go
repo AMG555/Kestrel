@@ -70,3 +70,24 @@ func TestCheckUnknownConfigKeys(t *testing.T) {
 		t.Fatalf("empty path reported as %s, want OK", res.Status)
 	}
 }
+
+func TestCheckPathGuard(t *testing.T) {
+	t.Parallel()
+	on := &config.Config{}
+	if res := checkPathGuard(on); res.Status != StatusOK {
+		t.Fatalf("default path guard reported as %s: %+v", res.Status, res)
+	}
+
+	off := false
+	disabled := &config.Config{}
+	disabled.Security.PathGuard = &off
+	if res := checkPathGuard(disabled); res.Status != StatusWarn {
+		t.Fatalf("disabled path guard reported as %s, want WARN", res.Status)
+	}
+
+	empty := &config.Config{}
+	empty.Security.DeniedPaths = []string{}
+	if res := checkPathGuard(empty); res.Status != StatusWarn {
+		t.Fatalf("empty deny list reported as %s, want WARN", res.Status)
+	}
+}

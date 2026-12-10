@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"kestrel/internal/csvsafe"
 	"kestrel/internal/database"
 	"kestrel/internal/netpace"
+	"kestrel/internal/pathguard"
 	"kestrel/internal/report"
 	"kestrel/internal/security"
 	"kestrel/internal/toolguard"
@@ -281,6 +284,46 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if len(slept) != 0 {
 					return fmt.Errorf("exempt host was paced %d times: %v", len(slept), slept)
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-PATHGUARD-DENY",
+			Name:        "Credential path guard denies operator secrets and nothing else",
+			Category:    "credential-containment",
+			Description: "A file tool or shell command reaching a credential path is refused; an engagement file is untouched",
+			Check: func() error {
+				home, herr := os.UserHomeDir()
+				if herr != nil || home == "" {
+					return nil // nothing to assert without a home directory
+				}
+				pol, err := pathguard.New(pathguard.DefaultDeniedPaths)
+				if err != nil {
+					return fmt.Errorf("pathguard.New: %w", err)
+				}
+				if !pol.Enabled() {
+					return fmt.Errorf("the default credential list compiled to a disabled policy")
+				}
+				key := filepath.Join(home, ".ssh", "id_rsa")
+				if _, denied := pol.Denied(key); !denied {
+					return fmt.Errorf("the guard allowed %s", key)
+				}
+				cmd := "cat " + filepath.Join(home, ".aws", "credentials")
+				if _, denied := pol.CheckCommand(cmd); !denied {
+					return fmt.Errorf("the guard allowed a command reaching %s", cmd)
+				}
+				if _, _, denied := pol.CheckArgs(map[string]interface{}{"file_path": filepath.Join(home, ".kube", "config")}); !denied {
+					return fmt.Errorf("the guard allowed a file-tool argument reaching the kube config")
+				}
+				// The guard must not touch ordinary engagement files.
+				if _, denied := pol.Denied(filepath.Join(os.TempDir(), "engagement", "notes.txt")); denied {
+					return fmt.Errorf("the guard denied an ordinary engagement file")
+				}
+				// A nil policy (guard off) must deny nothing.
+				var off *pathguard.Policy
+				if _, denied := off.Denied(key); denied {
+					return fmt.Errorf("a disabled guard denied a path")
 				}
 				return nil
 			},
