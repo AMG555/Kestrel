@@ -162,6 +162,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 4.14 | **Per-write provenance signature** bound to agent identity | Complements the hash-chained audit | M | 🟡 |
 | 4.15 | Two-backend findings store behind one interface | Faster runs, durable history | M | 🟡 |
 | 4.16 | Confirmation/negotiation agent | Triage inside the swarm | M | ❌ |
+| 4.17 | Deterministic **LLM record/replay** (cassette-based) for tests and offline repro | The model is the flakiest, priciest test dependency; a failure must be reproducible byte-for-byte | S | ✅ done (`internal/llmrec`; a transport wrapper installed on the Eino and classic model clients, inert unless `KESTREL_LLM_RECORD`/`KESTREL_LLM_REPLAY` is set. Keyed by method+URL+body so rotated creds/clock cannot defeat a replay; a replay miss is a hard error (fail-closed) so a test can never pass against an unexpected live call; only the body and `Content-Type`/`Retry-After` are stored, never secrets) |
 
 **If Kestrel ships only a handful:** 0.2, 0.5, 0.6, 1.1, 1.2, 1.3, 2.1, 3.1, 3.2 — the honesty
 contract, SARIF hardening, coverage ledger, oracle-badge, decision log, `--strict`, command-scope,

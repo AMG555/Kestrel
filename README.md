@@ -567,6 +567,9 @@ A fast agent can hammer a target hard enough to trip its WAF, saturate a fragile
 ### 32. Context-Composition Telemetry (Where the Budget Goes)
 "It cost how much per turn?" is unanswerable if the only number you have is a single estimated total. Kestrel's input telemetry now reports a **composition breakdown** of every model input: the operator's **system-static** prompt, the platform-injected **system-dynamic** context (the project blackboard index and test scope, split out at their known section markers), the **tool definitions**, message history **by role**, and — separately, because it is the part that grows fastest in a pentest — the **tool-result** bytes and tokens. One tokenizer call is made on exactly the concatenation the old total used, and the per-bucket tokens are attributed **pro-rata by byte share** with largest-remainder rounding, so the parts always sum to the total and the breakdown can never drift from it. The numbers are advisory telemetry — they explain where context budget is going and never change what is sent — and surface as structured fields on the existing `eino model input estimated` log line (`input_bytes`, `system_static_tokens`, `system_dynamic_tokens`, `tools_tokens`, `tool_result_tokens`, `messages_tokens_by_role`). `multiagent.EstimateInputComposition` is exported so a future UI or API can render the same breakdown without re-implementing the accounting.
 
+### 33. Deterministic LLM Record/Replay (`internal/llmrec`)
+The model provider is the flakiest and most expensive dependency a test suite has. Kestrel can record its model HTTP traffic to disk and replay it later: set `KESTREL_LLM_RECORD=<dir>` and every request is forwarded to the real transport while the response is written to a cassette; set `KESTREL_LLM_REPLAY=<dir>` and the network is never touched — a **missing cassette is a hard error**, so a test can never silently pass against an unexpected live call. It is a transport wrapper installed on both the Eino and classic model clients, inert unless the environment is set. Cassettes are keyed by method + URL + body, so a rotated credential or clock cannot defeat a replay, and only the body plus `Content-Type`/`Retry-After` are stored — never `Authorization` or any response header that might carry a secret. The same mechanism is an offline reproduction tool: capture a failure in production, copy the cassette, and replay it byte-for-byte in a test.
+
 ---
 
 ## Architecture
@@ -589,6 +592,7 @@ Kestrel/
 │   ├── hitl/               Human-in-the-loop approval queue and audit agent
 │   ├── knowledge/          RAG pipeline (ingest, chunk, keyword/vector search)
 │   ├── llm/                Multi-provider LLM client (OpenAI, Anthropic, Ollama, stub)
+│   ├── llmrec/             Deterministic record/replay of model HTTP traffic (offline tests)
 │   ├── logger/             Structured zap logger with diagnostic file support
 │   ├── mcp/                Tool registry + built-in management tools + external federation
 │   ├── mcpinstall/         MCP client config wiring (Claude Code/Desktop, Cursor)

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"kestrel/internal/config"
+	"kestrel/internal/llmrec"
 
 	"go.uber.org/zap"
 )
@@ -66,6 +67,9 @@ func NewClient(cfg *config.OpenAIConfig, httpClient *http.Client, logger *zap.Lo
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
+	// Optional deterministic record/replay for tests and offline repro: inert
+	// unless KESTREL_LLM_RECORD / KESTREL_LLM_REPLAY is set.
+	httpClient = llmrec.WrapHTTPClient(httpClient)
 	if logger == nil {
 		logger = zap.NewNop()
 	}

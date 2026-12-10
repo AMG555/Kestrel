@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"kestrel/internal/config"
+	"kestrel/internal/llmrec"
 )
 
 // NewEinoHTTPClient adds OpenAI-compatible request fixes, SSE error decoding,
@@ -22,5 +23,7 @@ func NewEinoHTTPClient(cfg *config.OpenAIConfig, base *http.Client) *http.Client
 	transport = &einoSSEErrorRoundTripper{base: transport}
 	transport = &einoSSESanitizingRoundTripper{base: transport}
 	cloned.Transport = transport
-	return &cloned
+	// Optional deterministic record/replay for tests and offline repro: inert
+	// unless KESTREL_LLM_RECORD / KESTREL_LLM_REPLAY is set.
+	return llmrec.WrapHTTPClient(&cloned)
 }

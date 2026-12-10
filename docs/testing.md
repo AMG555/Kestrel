@@ -77,6 +77,22 @@ Avoid real customer data. Prepare:
 - harmless WebShell simulator;
 - temporary SQLite DB.
 
+## Deterministic Model Tests (record/replay)
+
+Model-dependent tests can run offline against recorded provider traffic
+(`internal/llmrec`):
+
+- `KESTREL_LLM_RECORD=/path/cassettes` — forward to the real provider and write
+  each response to a cassette.
+- `KESTREL_LLM_REPLAY=/path/cassettes` — never touch the network; return the
+  recorded response. A **missing cassette fails the request**, so a test can
+  never silently pass against an unexpected live call.
+
+Cassettes are keyed by method + URL + body (a rotated credential or clock does
+not defeat a replay), and only the body plus `Content-Type`/`Retry-After` are
+stored — never `Authorization`. Commit a small cassette set for a smoke test, and
+keep large or provider-specific captures out of the repository.
+
 ## Failure Cases
 
 Cover:
