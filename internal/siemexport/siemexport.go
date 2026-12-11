@@ -24,12 +24,16 @@ func Findings(vulns []*database.Vulnerability) []siem.Finding {
 			Title:       v.Title,
 			Description: v.Description,
 			Severity:    v.Severity,
-			CVSS:        v.CVSSScore,
-			CVE:         v.CVE,
-			CWE:         strings.TrimSpace(firstNonEmpty(v.CWE, v.Type)),
-			Target:      v.Target,
-			Confidence:  strings.TrimSpace(firstNonEmpty(v.Confidence, v.Status)),
-			Discovered:  v.CreatedAt,
+			// Kestrel's severity vocabulary is closed; anything else means
+			// Kestrel cannot rate the finding, and the emitter must say so
+			// rather than let a collector bucket it on a fabricated score.
+			SeverityUnrated: !database.IsKnownFindingSeverity(v.Severity),
+			CVSS:            v.CVSSScore,
+			CVE:             v.CVE,
+			CWE:             strings.TrimSpace(firstNonEmpty(v.CWE, v.Type)),
+			Target:          v.Target,
+			Confidence:      strings.TrimSpace(firstNonEmpty(v.Confidence, v.Status)),
+			Discovered:      v.CreatedAt,
 		})
 	}
 	return out

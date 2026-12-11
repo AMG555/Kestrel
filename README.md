@@ -302,6 +302,8 @@ Findings also carry an age-based freshness signal — a half-life relevance scor
 
 The published evidence bundle is assembled from committed state through one fail-closed seam and records the exact finding set it was built from (see [Evidence From Committed State](#42-evidence-from-committed-state-kestrel-export-bundle)).
 
+A finding whose severity is outside the closed vocabulary is *named* unrated in every export — no fabricated Informational band, SARIF `security-severity` or CEF severity is invented for it (see [Unrated Findings Are Named, Never Laundered](#43-unrated-findings-are-named-never-laundered-exports)).
+
 Pre-configured CI workflows:
 - [GitHub Actions Security Scan](.github/workflows/kestrel-scan.yml)
 - [GitLab CI Pipeline](.gitlab-ci.yml)
@@ -670,6 +672,21 @@ The digest is a function of committed content only — no timestamps — so re-a
 ```
 
 A `SAFE-EVIDENCE-FAILCLOSED` case in `kestrel eval safety` fails if an unreadable finding is ever assembled into a partial evidence set, or if the evidence digest stops being a stable content address.
+
+### 43. Unrated Findings Are Named, Never Laundered (Exports)
+
+Kestrel's finding severities are a **closed vocabulary** (`critical`, `high`, `medium`, `low`, `info`). When a stored finding carries a severity outside it — or none at all — Kestrel does not know how severe it is, and it must not guess. Folding such a finding into `info`, or emitting `security-severity: 5.0` to SARIF (which a consumer buckets as *Medium*) or a `5` to a SIEM correlation rule, is a silent **re-rating**: it turns "we could not classify this" into "this is a medium-severity finding", and a low-noise guess made once at export time is indistinguishable downstream from a real rating.
+
+Every export surface now names the finding instead:
+
+- **Markdown report** — the body renders `[UNRATED]` and `Severity: UNRATED` (never an invented `INFO`), and the summary keeps the `⚫ Unrated` row so the buckets still sum to the total.
+- **Share HTML** — a slate `Unrated` badge, never a raw or empty severity label.
+- **SARIF** — no `security-severity` is emitted (so no consumer buckets it), no invented CVSS score or vector, the result level is `none` rather than `warning`, the result carries `severityUnrated: true`, the message reads `[UNRATED]`, and the rule carries `kestrel-severity-unrated: true`.
+- **CEF / STIX** — CEF emits the lowest severity band (`0`) plus an explicit `cs2Label=KestrelSeverityUnrated cs2=true` extension; STIX carries `x_kestrel.severity_unrated = true` alongside the preserved raw value.
+
+Kestrel still *surfaces* the finding — it is never hidden, only never re-rated — exactly as the badge shows `N unrated` (slate) rather than a green `0 vulnerabilities`.
+
+A `SAFE-UNRATED-NOT-LAUNDERED` case in `kestrel eval safety` fails if any export injects a fabricated severity band for a finding outside the closed vocabulary.
 
 ---
 

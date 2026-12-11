@@ -175,6 +175,7 @@ body { background: var(--bg); color: var(--text); font-family: -apple-system, Bl
 .badge-medium { background: #e3b34120; color: var(--yellow); border: 1px solid var(--yellow); }
 .badge-low { background: #58a6ff20; color: var(--accent); border: 1px solid var(--accent); }
 .badge-info { background: #8b949e20; color: var(--muted); border: 1px solid var(--border); }
+.badge-unrated { background: #64748b20; color: #94a3b8; border: 1px solid #64748b; }
 .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 28px; }
 .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; text-align: center; }
 .stat-num { font-size: 26px; font-weight: 700; margin-top: 4px; }
@@ -250,8 +251,12 @@ function copyCLI() {
     </div>`)
 	} else {
 		for _, v := range opts.Vulns {
+			// A severity outside the closed vocabulary is shown as an explicit
+			// slate "Unrated" badge — never a fabricated info/low band and never
+			// a bare empty label.
+			sevLabel := strings.ToUpper(strings.TrimSpace(v.Severity))
 			sevClass := "badge-info"
-			switch strings.ToLower(v.Severity) {
+			switch strings.ToLower(strings.TrimSpace(v.Severity)) {
 			case "critical":
 				sevClass = "badge-critical"
 			case "high":
@@ -260,12 +265,17 @@ function copyCLI() {
 				sevClass = "badge-medium"
 			case "low":
 				sevClass = "badge-low"
+			case "info":
+				sevClass = "badge-info"
+			default:
+				sevClass = "badge-unrated"
+				sevLabel = "Unrated"
 			}
 
 			sb.WriteString(`<div class="card">
         <div class="card-header">
           <div style="font-size:16px; font-weight:600;">` + html.EscapeString(v.Title) + `</div>
-          <span class="badge ` + sevClass + `">` + html.EscapeString(v.Severity) + `</span>
+          <span class="badge ` + sevClass + `">` + html.EscapeString(sevLabel) + `</span>
         </div>`)
 
 			if v.Target != "" {

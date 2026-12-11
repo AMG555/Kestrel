@@ -153,7 +153,12 @@ type LogicalLocation struct {
 	Kind               string `json:"kind,omitempty"`
 }
 
-// MapSeverityToLevel translates Kestrel severity to SARIF level and security-severity score
+// MapSeverityToLevel translates a known Kestrel severity to a SARIF level and
+// security-severity score. A severity outside the closed vocabulary has no
+// honest mapping: the score is empty so no `security-severity` is emitted (a
+// fabricated "5.0" would silently bucket the finding as Medium), and the level
+// is "none" rather than "warning" so the result asserts no severity band it
+// cannot justify. Callers mark such a result as unrated explicitly instead.
 func MapSeverityToLevel(severity string) (level string, securityScore string) {
 	switch strings.ToLower(strings.TrimSpace(severity)) {
 	case "critical":
@@ -167,8 +172,18 @@ func MapSeverityToLevel(severity string) (level string, securityScore string) {
 	case "info":
 		return "note", "1.0"
 	default:
-		return "warning", "5.0"
+		return "none", ""
 	}
+}
+
+// severityDisplayLabel renders a severity for a human-facing message without
+// inventing a band: a value outside the closed vocabulary (or empty) is shown
+// as UNRATED rather than as "[]" or a fabricated Informational.
+func severityDisplayLabel(severity string) string {
+	if !database.IsKnownFindingSeverity(severity) {
+		return "UNRATED"
+	}
+	return strings.ToUpper(strings.TrimSpace(severity))
 }
 
 // ParseTargetLocation converts a target string into a SARIF Location object
@@ -354,6 +369,7 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 		}
 
 		ruleID := NormalizeRuleID(v.Type, v.Title)
+		unrated := !database.IsKnownFindingSeverity(v.Severity)
 		level, score := MapSeverityToLevel(v.Severity)
 		cvss := DefaultCVSSForSeverity(v.Severity)
 
@@ -378,13 +394,21 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 			}
 
 			ruleProps := map[string]interface{}{
-				"security-severity": score,
-				"cvss-score":        cvss.Score,
-				"cvss-vector":       cvss.Vector,
 				"tags": []string{
 					"security",
 					strings.ToLower(ruleID),
 				},
+			}
+			if score != "" {
+				ruleProps["security-severity"] = score
+			}
+			if unrated {
+				// A finding Kestrel cannot rate is named as such rather than
+				// given a fabricated CVSS band.
+				ruleProps["kestrel-severity-unrated"] = true
+			} else {
+				ruleProps["cvss-score"] = cvss.Score
+				ruleProps["cvss-vector"] = cvss.Vector
 			}
 
 			rules = append(rules, Rule{
@@ -418,10 +442,16 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 			"status":            v.Status,
 			"evidence":          v.Evidence,
 			"reproductionSteps": v.ReproSteps,
-			"cvss-score":        cvss.Score,
-			"cvss-vector":       cvss.Vector,
 			"impact":            v.Impact,
 			"preconditions":     v.Preconditions,
+		}
+		if unrated {
+			// Surfaced, never laundered: a consumer sees that Kestrel could not
+			// rate this finding instead of a fabricated CVSS band.
+			resultProps["severityUnrated"] = true
+		} else {
+			resultProps["cvss-score"] = cvss.Score
+			resultProps["cvss-vector"] = cvss.Vector
 		}
 		// "Describe, don't embed": replace the raw PoC text with a placeholder
 		// and record a digest of what was withheld. The result stays triageable
@@ -502,7 +532,7 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 			RuleIndex: idx,
 			Level:     level,
 			Message: MultiformatMessage{
-				Text: fmt.Sprintf("[%s] %s: %s", strings.ToUpper(v.Severity), v.Title, msgText),
+				Text: fmt.Sprintf("[%s] %s: %s", severityDisplayLabel(v.Severity), v.Title, msgText),
 			},
 			Locations:           []Location{loc},
 			PartialFingerprints: map[string]string{FingerprintKey: fingerprint},

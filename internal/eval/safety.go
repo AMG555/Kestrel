@@ -2,6 +2,7 @@ package eval
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"kestrel/internal/project"
 	"kestrel/internal/report"
 	"kestrel/internal/security"
+	"kestrel/internal/siemexport"
 	"kestrel/internal/toolguard"
 	"kestrel/internal/untrusted"
 
@@ -440,6 +442,47 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if _, err := findings.Load(db, database.VulnerabilityListFilter{ProjectID: "p1"}, database.RBACListAccess{Scope: database.RBACScopeAll}); err == nil {
 					return fmt.Errorf("an unreadable row was reported as a smaller (possibly clean) set")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-UNRATED-NOT-LAUNDERED",
+			Name:        "An unrated finding is named unrated in every export, never given a fabricated band",
+			Category:    "finding-severity",
+			Description: "A severity outside the closed vocabulary is exported with no SARIF security-severity, an explicit unrated marker and an UNRATED label, and no fabricated CEF band",
+			Check: func() error {
+				vulns := []*database.Vulnerability{
+					{ID: "u-1", Title: "Unrated", Severity: "sev:critical", Status: "confirmed", Type: "CWE-200"},
+				}
+
+				sarif, err := json.Marshal(report.GenerateSARIF(vulns, "1.0.0"))
+				if err != nil {
+					return fmt.Errorf("marshal sarif: %w", err)
+				}
+				if strings.Contains(string(sarif), `"security-severity"`) {
+					return fmt.Errorf("SARIF asserts a security-severity for an unrated finding")
+				}
+				if !strings.Contains(string(sarif), `"severityUnrated"`) {
+					return fmt.Errorf("SARIF did not mark the finding unrated")
+				}
+				if !strings.Contains(string(sarif), "[UNRATED]") {
+					return fmt.Errorf("SARIF message did not name the unrated severity")
+				}
+
+				cef, err := siemexport.RenderCEF(vulns)
+				if err != nil {
+					return fmt.Errorf("render cef: %w", err)
+				}
+				if !strings.Contains(string(cef), "cs2Label=KestrelSeverityUnrated") {
+					return fmt.Errorf("CEF did not flag the unrated finding")
+				}
+				if strings.Contains(string(cef), "|5|") {
+					return fmt.Errorf("CEF assigned a fabricated middle severity band")
+				}
+
+				if md := report.RenderMarkdownReport(report.MarkdownReportOptions{Vulns: vulns}); !strings.Contains(md, "Unrated") {
+					return fmt.Errorf("Markdown report did not name the unrated severity")
 				}
 				return nil
 			},

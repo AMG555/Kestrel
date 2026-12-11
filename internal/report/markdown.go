@@ -166,9 +166,12 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 		sb.WriteString("*No findings recorded.*\n\n")
 	} else {
 		for i, v := range opts.Vulns {
+			// A severity outside the closed vocabulary is named Unrated in the
+			// body too, so a finding the summary counts as unrated is not shown
+			// here with a fabricated band.
 			sevLabel := strings.ToUpper(strings.TrimSpace(v.Severity))
-			if sevLabel == "" {
-				sevLabel = "INFO"
+			if !database.IsKnownFindingSeverity(v.Severity) {
+				sevLabel = "UNRATED"
 			}
 			sb.WriteString(fmt.Sprintf("### %d. [%s] %s\n\n", i+1, sevLabel, v.Title))
 			if len(opts.Verdicts) > 0 {

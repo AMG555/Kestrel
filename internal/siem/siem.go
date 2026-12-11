@@ -22,24 +22,39 @@ import (
 // deliberately decoupled from the database model so emitters stay testable and
 // the DB layer supplies the mapping.
 type Finding struct {
-	ID          string    // stable internal id (used for deterministic STIX ids)
-	Title       string    // short human name
-	Description string    // longer detail
-	Severity    string    // critical|high|medium|low|info (case-insensitive)
-	CVSS        float64   // 0-10, optional
-	CVE         string    // e.g. CVE-2024-1234, optional
-	CWE         string    // e.g. CWE-89, optional
-	Target      string    // asset/URL/host the finding applies to
-	Confidence  string    // lifecycle confidence, optional
-	Discovered  time.Time // when detected
+	ID          string // stable internal id (used for deterministic STIX ids)
+	Title       string // short human name
+	Description string // longer detail
+	Severity    string // critical|high|medium|low|info (case-insensitive)
+	// SeverityUnrated marks a severity outside Kestrel's closed vocabulary (or no
+	// severity at all). An emitter must never invent a band for such a finding:
+	// Kestrel does not know how severe it is, so a SIEM consumer must be told
+	// that rather than shown a fabricated "medium".
+	SeverityUnrated bool
+	CVSS            float64   // 0-10, optional
+	CVE             string    // e.g. CVE-2024-1234, optional
+	CWE             string    // e.g. CWE-89, optional
+	Target          string    // asset/URL/host the finding applies to
+	Confidence      string    // analysis-only confidence: low|medium|high, optional
+	Status          string    // finding lifecycle status (open/confirmed/...), optional
+	Discovered      time.Time // when detected
 }
 
 // cefProductVersion is stamped into CEF headers.
 const cefProductVersion = "1.0"
 
-// severityScore maps Kestrel severity labels to a CEF 0-10 severity. When the
-// label is unknown, CVSS is used if present, otherwise 5 (Medium).
+// severityScore maps Kestrel severity labels to a CEF 0-10 severity. An unrated
+// finding (a severity outside the closed vocabulary, or none at all) scores 0 —
+// CEF has no "unknown" value, so the lowest band is used together with an
+// explicit KestrelSeverityUnrated extension rather than inventing a middle
+// band. A CVSS score, when present, is authoritative and used regardless.
 func severityScore(f Finding) int {
+	if f.SeverityUnrated {
+		if f.CVSS > 0 {
+			return cvssScore(f.CVSS)
+		}
+		return 0
+	}
 	switch strings.ToLower(strings.TrimSpace(f.Severity)) {
 	case "critical":
 		return 10
@@ -53,13 +68,20 @@ func severityScore(f Finding) int {
 		return 1
 	}
 	if f.CVSS > 0 {
-		s := int(f.CVSS + 0.5)
-		if s > 10 {
-			s = 10
-		}
-		return s
+		return cvssScore(f.CVSS)
 	}
-	return 5
+	return 0
+}
+
+func cvssScore(cvss float64) int {
+	s := int(cvss + 0.5)
+	if s > 10 {
+		s = 10
+	}
+	if s < 0 {
+		s = 0
+	}
+	return s
 }
 
 // cefEscape escapes the header field characters CEF reserves (backslash and
@@ -132,6 +154,13 @@ func WriteCEF(w io.Writer, findings []Finding) error {
 		if f.Confidence != "" {
 			add("cs1Label", "KestrelConfidence")
 			add("cs1", f.Confidence)
+		}
+		if f.SeverityUnrated {
+			// CEF has no "unknown" severity, so the finding is emitted with the
+			// lowest band plus an explicit extension rather than a fabricated
+			// middle band a SIEM rule would alert on.
+			add("cs2Label", "KestrelSeverityUnrated")
+			add("cs2", "true")
 		}
 		if f.CVSS > 0 {
 			add("cn1Label", "CVSS")
@@ -245,6 +274,11 @@ func stixKestrelProps(f Finding) map[string]interface{} {
 	}
 	if f.Severity != "" {
 		props["severity"] = strings.ToLower(strings.TrimSpace(f.Severity))
+	}
+	if f.SeverityUnrated {
+		// The raw severity is preserved above, but a consumer is told it is
+		// outside Kestrel's closed vocabulary so it is not read as a rated band.
+		props["severity_unrated"] = true
 	}
 	if f.CVSS > 0 {
 		props["cvss"] = f.CVSS
