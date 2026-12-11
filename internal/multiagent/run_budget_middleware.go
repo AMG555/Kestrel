@@ -2,6 +2,7 @@ package multiagent
 
 import (
 	"context"
+	"strings"
 
 	"kestrel/internal/budget"
 	"kestrel/internal/config"
@@ -146,8 +147,9 @@ func observeRunBudget(
 	if guard == nil || usage == nil {
 		return nil
 	}
+	class := budgetClassForPhase(phase)
 	cost, priced := table.Cost(modelName, int64(usage.PromptTokens), int64(usage.CompletionTokens), int64(usage.PromptTokenDetails.CachedTokens))
-	decision := guard.Observe(cost, priced)
+	decision := guard.ObserveClass(cost, priced, class)
 	switch decision {
 	case budget.DecisionWarn:
 		if logger != nil {
@@ -165,12 +167,26 @@ func observeRunBudget(
 				zap.String("model", modelName),
 				zap.Float64("spent", guard.Spent()),
 				zap.Float64("limit", guard.Policy().LimitUSD),
+				zap.Float64("stop_limit", guard.StopLimit(class)),
 				zap.Int("unpriced_turns", guard.Unpriced()),
 			)
 		}
-		return guard.ExceededError()
+		return guard.ExceededErrorFor(class)
 	}
 	return nil
+}
+
+// budgetClassForPhase maps a run phase to its spending class. Sub-agents and the
+// plan-execute executor are delegates: they stop at the reserve-adjusted ceiling
+// so the orchestrator/planner keeps enough budget to deliver a report. Every
+// other phase (the single, deep or supervisor orchestrator, and the
+// plan-execute planner/replanner) is a root spender with the full ceiling.
+func budgetClassForPhase(phase string) budget.Class {
+	p := strings.TrimSpace(phase)
+	if strings.HasPrefix(p, "sub_agent:") || p == "plan_execute_executor" {
+		return budget.ClassDelegate
+	}
+	return budget.ClassRoot
 }
 
 // lastAgenticRunUsage returns the usage of the most recent model response in the

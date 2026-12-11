@@ -110,6 +110,20 @@ func TestCheckRunBudget(t *testing.T) {
 		t.Fatalf("priced ceiling reported as %s: %+v", res.Status, res)
 	}
 
+	// A reserve is surfaced in the OK detail so an operator can see it.
+	reserved := &config.Config{}
+	reserved.OpenAI.Model = "gpt-4o-mini"
+	reserved.Pricing.MaxRunUSD = 10
+	reserved.Pricing.ReserveFraction = 0.25
+	reserved.Pricing.Rates = []config.ModelRate{{ModelPattern: "gpt-4o", InputPerMTok: 1, OutputPerMTok: 2}}
+	rr := checkRunBudget(reserved)
+	if rr.Status != StatusOK {
+		t.Fatalf("reserved ceiling reported as %s: %+v", rr.Status, rr)
+	}
+	if !strings.Contains(rr.Details, "sub-agents stop at") || !strings.Contains(rr.Details, "7.5000") {
+		t.Fatalf("reserve should be reported in the detail: %q", rr.Details)
+	}
+
 	// A ceiling no rate can price: the cap would never stop a run, so warn.
 	unpriced := &config.Config{}
 	unpriced.OpenAI.Model = "gpt-4o-mini"

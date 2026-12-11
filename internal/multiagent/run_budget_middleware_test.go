@@ -100,6 +100,50 @@ func TestClassicRunBudgetMiddlewareStopsAtCeiling(t *testing.T) {
 	}
 }
 
+func TestBudgetClassForPhase(t *testing.T) {
+	t.Parallel()
+	cases := map[string]budget.Class{
+		"eino_single":                    budget.ClassRoot,
+		"deep_orchestrator":              budget.ClassRoot,
+		"supervisor_orchestrator":        budget.ClassRoot,
+		"plan_execute_planner_replanner": budget.ClassRoot,
+		"plan_execute_executor":          budget.ClassDelegate,
+		"sub_agent:recon":                budget.ClassDelegate,
+		"  sub_agent:recon  ":            budget.ClassDelegate,
+		"":                               budget.ClassRoot,
+	}
+	for phase, want := range cases {
+		if got := budgetClassForPhase(phase); got != want {
+			t.Fatalf("budgetClassForPhase(%q) = %v, want %v", phase, got, want)
+		}
+	}
+}
+
+// TestSubAgentMiddlewareStopsAtReserveBeforeRoot proves the reserve is wired
+// through the phase: a sub-agent is stopped at the reserve-adjusted ceiling
+// (0.3) while the root orchestrator may keep spending up to the full cap (0.5).
+func TestSubAgentMiddlewareStopsAtReserveBeforeRoot(t *testing.T) {
+	t.Parallel()
+	g := budget.NewGuard(budget.Policy{LimitUSD: 0.5, ReserveFraction: 0.4, WarnFraction: 0.1})
+	ctx := context.Background()
+
+	sub := newAgenticRunBudgetMiddleware(nil, "sub_agent:recon", "test-model", g, testPricingTable())
+	// 300 prompt tokens * 1000 USD/Mtok = 0.3 USD == the delegate ceiling.
+	if _, _, err := sub.AfterModelRewriteState(ctx, agenticStateWithUsage(300), nil); !errors.Is(err, budget.ErrExceeded) {
+		t.Fatalf("sub-agent should stop at the reserve ceiling, got %v", err)
+	}
+
+	// The root continues past the reserve line.
+	root := newAgenticRunBudgetMiddleware(nil, "supervisor_orchestrator", "test-model", g, testPricingTable())
+	if _, _, err := root.AfterModelRewriteState(ctx, agenticStateWithUsage(100), nil); err != nil {
+		t.Fatalf("root must keep spending into the reserve, got %v", err)
+	}
+	// 0.3 + 0.1 + 0.2 = 0.6 USD crosses the full ceiling.
+	if _, _, err := root.AfterModelRewriteState(ctx, agenticStateWithUsage(200), nil); !errors.Is(err, budget.ErrExceeded) {
+		t.Fatalf("root should stop at the full ceiling, got %v", err)
+	}
+}
+
 func TestLastRunUsagePicksMostRecent(t *testing.T) {
 	t.Parallel()
 	msgs := []*schema.AgenticMessage{

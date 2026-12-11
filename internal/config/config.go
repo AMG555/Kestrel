@@ -681,6 +681,12 @@ type PricingConfig struct {
 	// WarnFraction is the fraction of MaxRunUSD at which the run emits a single
 	// warning before it stops. Defaults to 0.8 when unset or out of range.
 	WarnFraction float64 `yaml:"warn_fraction,omitempty" json:"warn_fraction,omitempty"`
+	// ReserveFraction is the share of MaxRunUSD held back from sub-agent (and
+	// plan-executor) spend so the root agent can still write the deliverable
+	// after delegates would otherwise have spent the whole ceiling. A delegate
+	// stops once priced spend reaches MaxRunUSD*(1-ReserveFraction) while the
+	// root may continue to MaxRunUSD. 0 (default) disables the reserve.
+	ReserveFraction float64 `yaml:"reserve_fraction,omitempty" json:"reserve_fraction,omitempty"`
 }
 
 // EnabledEffective returns whether cost estimation is on (default true; an
@@ -700,9 +706,10 @@ func (c PricingConfig) RunBudgetPolicy() budget.Policy {
 		currency = "USD"
 	}
 	return budget.Policy{
-		LimitUSD:     c.MaxRunUSD,
-		WarnFraction: c.WarnFraction,
-		Currency:     currency,
+		LimitUSD:        c.MaxRunUSD,
+		WarnFraction:    c.WarnFraction,
+		ReserveFraction: c.ReserveFraction,
+		Currency:        currency,
 	}.Normalized()
 }
 

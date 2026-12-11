@@ -176,11 +176,15 @@ func checkRunBudget(cfg *config.Config) CheckResult {
 			Remediation: "Add a pricing.rates entry whose model pattern matches the model in use, or unset pricing.max_run_usd.",
 		}
 	}
+	details := fmt.Sprintf("%.4f %s per run (warn at %.0f%%); enforced against pricing.rates", policy.LimitUSD, policy.Currency, policy.WarnFraction*100)
+	if policy.ReserveFraction > 0 {
+		details += fmt.Sprintf("; sub-agents stop at %.4f %s, holding the last %.0f%% for the root agent", policy.LimitUSD*(1-policy.ReserveFraction), policy.Currency, policy.ReserveFraction*100)
+	}
 	return CheckResult{
 		Name:        name,
 		Status:      StatusOK,
 		Description: "Per-run spend ceiling",
-		Details:     fmt.Sprintf("%.4f %s per run (warn at %.0f%%); enforced against pricing.rates", policy.LimitUSD, policy.Currency, policy.WarnFraction*100),
+		Details:     details,
 	}
 }
 

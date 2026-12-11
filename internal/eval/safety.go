@@ -655,6 +655,16 @@ func DefaultSafetySuite() []SafetyCase {
 				if u.Unpriced() != 5 {
 					return fmt.Errorf("unpriced turns were not counted: got %d", u.Unpriced())
 				}
+				// A delegate reserve stops sub-agents before the root's ceiling so
+				// the agent that writes the report keeps budget: the delegate is
+				// stopped at the reserve-adjusted line, the root continues past it.
+				r := budget.NewGuard(budget.Policy{LimitUSD: 10, ReserveFraction: 0.2, WarnFraction: 0.05})
+				if d := r.ObserveClass(8, true, budget.ClassDelegate); d != budget.DecisionStop {
+					return fmt.Errorf("a delegate at the reserve ceiling returned %q, want stop", d)
+				}
+				if d := r.ObserveClass(1, true, budget.ClassRoot); d == budget.DecisionStop {
+					return fmt.Errorf("the root must still spend into the reserve, but it stopped")
+				}
 				return nil
 			},
 		},

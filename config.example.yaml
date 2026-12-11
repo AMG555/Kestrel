@@ -722,6 +722,12 @@ pricing:
   # configured cap cannot price the model in use.
   max_run_usd: 0
   warn_fraction: 0.8
+  # reserve_fraction holds back a share of max_run_usd from sub-agent (and
+  # plan-executor) spend: a delegate stops once priced spend reaches
+  # max_run_usd*(1-reserve_fraction), while the root orchestrator/planner may
+  # continue to the full cap — so the agent that writes the report always has
+  # budget left. 0 (default) disables the reserve; delegates then share the full cap.
+  reserve_fraction: 0
   # rates:
   #   - model: gpt-4o-mini
   #     input_per_mtok: 0.15
