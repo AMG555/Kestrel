@@ -163,7 +163,7 @@ func StageFile(src, workspaceRoot string, opts StageOptions) (StagedFile, error)
 // resolveStagedDestination confines name under root, rejecting absolute paths
 // and any `..` escape. It returns the absolute destination and its path
 // relative to the root.
-func resolveStagedDestination(rootAbs, name string) (string, string, error) {
+func resolveStagedDestination(rootAbs, name string) (destAbs, rel string, err error) {
 	cleaned := filepath.Clean(filepath.FromSlash(strings.TrimSpace(name)))
 	if cleaned == "." || cleaned == string(filepath.Separator) {
 		return "", "", fmt.Errorf("stage: invalid destination name %q", name)
@@ -174,11 +174,11 @@ func resolveStagedDestination(rootAbs, name string) (string, string, error) {
 	if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
 		return "", "", fmt.Errorf("stage: destination name %q escapes the workspace", name)
 	}
-	destAbs := filepath.Join(rootAbs, cleaned)
+	destAbs = filepath.Join(rootAbs, cleaned)
 	if destAbs != rootAbs && !strings.HasPrefix(destAbs, rootAbs+string(filepath.Separator)) {
 		return "", "", fmt.Errorf("stage: destination name %q escapes the workspace", name)
 	}
-	rel, err := filepath.Rel(rootAbs, destAbs)
+	rel, err = filepath.Rel(rootAbs, destAbs)
 	if err != nil {
 		return "", "", fmt.Errorf("stage: destination rel: %w", err)
 	}
@@ -228,7 +228,7 @@ func stageDenyPolicy(patterns []string) (*pathguard.Policy, error) {
 
 // copyStagedFile streams src into a temporary file beside dest, then renames it
 // into place, returning the byte count and SHA-256 of what was written.
-func copyStagedFile(srcPath, destAbs string) (int64, string, error) {
+func copyStagedFile(srcPath, destAbs string) (n int64, sum string, err error) {
 	src, err := os.Open(srcPath)
 	if err != nil {
 		return 0, "", fmt.Errorf("stage: open source: %w", err)

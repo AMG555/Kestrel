@@ -292,7 +292,7 @@ func checkModelReferences(cfg *config.Config) CheckResult {
 }
 
 // checkUnknownConfigKeys warns about config keys that YAML silently ignored.
-// YAML drops any key it does not recognise, so a typo or a key nested one level
+// YAML drops any key it does not recognize, so a typo or a key nested one level
 // too deep turns a guard into a no-op with no error — this surfaces it.
 func checkUnknownConfigKeys(configPath string) CheckResult {
 	const name = "Config Keys"
@@ -326,7 +326,7 @@ func checkUnknownConfigKeys(configPath string) CheckResult {
 		Name:        name,
 		Status:      StatusWarn,
 		Description: "Configuration keys",
-		Details:     fmt.Sprintf("%d key(s) are not recognised and were ignored: %s", len(unknown), strings.Join(unknown, ", ")),
+		Details:     fmt.Sprintf("%d key(s) are not recognized and were ignored: %s", len(unknown), strings.Join(unknown, ", ")),
 		Remediation: "Correct or remove these keys: YAML ignores an unknown key, so the setting silently does nothing.",
 	}
 }

@@ -105,7 +105,7 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 		case "info":
 			info++
 		default:
-			// An unrecognised severity is never folded into "Informational":
+			// An unrecognized severity is never folded into "Informational":
 			// that would launder an unrated finding into a rated one. It is
 			// counted and named separately so the buckets still sum to the total.
 			unrated++
@@ -153,7 +153,7 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 	sb.WriteString(fmt.Sprintf("| **Total** | **%d** |\n\n", total))
 
 	if unrated > 0 {
-		sb.WriteString(fmt.Sprintf("> ⚠️ **%d finding(s) have a severity outside the recognised vocabulary** and are listed as Unrated. They are included in the total but cannot be ranked against a severity threshold.\n\n", unrated))
+		sb.WriteString(fmt.Sprintf("> ⚠️ **%d finding(s) have a severity outside the recognized vocabulary** and are listed as Unrated. They are included in the total but cannot be ranked against a severity threshold.\n\n", unrated))
 	}
 
 	if staleCount > 0 {

@@ -9,7 +9,7 @@
 // A Guard is fed the priced cost of each model turn and returns a Decision:
 // continue, warn once as the run approaches the ceiling, or stop when it is
 // reached. It is deliberately small and pure — no clock, no I/O, no provider
-// knowledge — so its behaviour is deterministic and testable, and the caller
+// knowledge — so its behavior is deterministic and testable, and the caller
 // owns the policy of what "stop" means for a given run.
 //
 // Honesty: a model with no matching rate cannot be priced, so a turn against an
@@ -26,7 +26,7 @@ import (
 )
 
 // ErrExceeded is the sentinel returned when a run has reached its spend ceiling.
-// Callers use errors.Is to recognise the stop as an intentional budget stop
+// Callers use errors.Is to recognize the stop as an intentional budget stop
 // rather than a crash.
 var ErrExceeded = errors.New("run spend limit exceeded")
 

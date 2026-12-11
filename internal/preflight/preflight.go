@@ -376,7 +376,7 @@ func checkAPISpecs(files []string) (declared []string, checks []Check) {
 	return declared, checks
 }
 
-// describeSpec summarises a specification for a check line.
+// describeSpec summarizes a specification for a check line.
 func describeSpec(spec *apispec.Spec) string {
 	var b strings.Builder
 	if spec.Title != "" {

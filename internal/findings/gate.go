@@ -82,7 +82,7 @@ func (s Set) InvalidCount() int { return len(s.Invalid) }
 
 // UnratedCount is the number of findings whose severity could not be placed in
 // the closed vocabulary. Such a finding cannot appear in a severity bucket or be
-// compared against a severity threshold, so a surface that summarises severity
+// compared against a severity threshold, so a surface that summarizes severity
 // must account for it explicitly rather than treating it as absent.
 func (s Set) UnratedCount() int {
 	n := 0

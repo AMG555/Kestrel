@@ -178,7 +178,7 @@ func (s Set) Digest() string {
 // verdictTally counts verdicts into a closed, deterministic map so the summary
 // is stable regardless of insertion order. Every verdict seen is counted under
 // its own key; the usual values are verified, refuted and inconclusive, but an
-// unrecognised one is preserved rather than folded away.
+// unrecognized one is preserved rather than folded away.
 func verdictTally(verdicts map[string]string) map[string]int {
 	tally := map[string]int{}
 	for _, v := range verdicts {

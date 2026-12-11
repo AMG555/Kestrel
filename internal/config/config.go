@@ -804,7 +804,7 @@ type ModelReference struct {
 // ParseModelReference resolves a "<provider>:<model-id>" model field. An explicit
 // provider always wins and leaves the model byte-for-byte, so a caller can never
 // be surprised by having a leg of a model id silently removed. When provider is
-// empty and the model carries a recognised provider prefix, the prefix selects
+// empty and the model carries a recognized provider prefix, the prefix selects
 // the dialect and is stripped from the model id. The result is idempotent:
 // parsing it again returns the same provider and model.
 func ParseModelReference(provider, model string) ModelReference {

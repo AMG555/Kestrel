@@ -67,7 +67,7 @@ func TestRecordThenReplayOffline(t *testing.T) {
 	// Record.
 	rec := New(dir, "")
 	client := &http.Client{Transport: WrapTransport(srv.Client().Transport, rec)}
-	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/chat/completions", strings.NewReader(`{"stream":false}`))
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, srv.URL+"/v1/chat/completions", strings.NewReader(`{"stream":false}`))
 	req.Header.Set("Authorization", "Bearer live-secret")
 	resp, err := client.Do(req)
 	if err != nil {
@@ -98,7 +98,7 @@ func TestRecordThenReplayOffline(t *testing.T) {
 	replay := New("", dir)
 	dead := roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New("network used during replay") })
 	client2 := &http.Client{Transport: WrapTransport(dead, replay)}
-	req2, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/chat/completions", strings.NewReader(`{"stream":false}`))
+	req2, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, srv.URL+"/v1/chat/completions", strings.NewReader(`{"stream":false}`))
 	req2.Header.Set("Authorization", "Bearer a-totally-different-key") // must not matter: auth is excluded from the key
 	resp2, err := client2.Do(req2)
 	if err != nil {
@@ -126,7 +126,11 @@ func TestReplayMissFailsClosed(t *testing.T) {
 	dead := roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New("network used") })
 	rt := WrapTransport(dead, rec)
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://example.test/v1/chat", strings.NewReader(`{}`))
-	if _, err := rt.RoundTrip(req); err == nil {
+	resp, err := rt.RoundTrip(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err == nil {
 		t.Fatal("a replay miss must be a hard error, not a live call")
 	}
 	if _, _, misses, _ := rec.Stats(); misses != 1 {
@@ -146,12 +150,13 @@ func TestRecordingDegradesGracefullyOnWriteFailure(t *testing.T) {
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok"))}, nil
 	})
 	rt := WrapTransport(base, rec)
-	req, _ := http.NewRequest(http.MethodGet, "http://example.test/x", nil)
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://example.test/x", nil)
 	resp, err := rt.RoundTrip(req)
 	if err != nil {
 		t.Fatalf("a recording write failure must not fail the request: %v", err)
 	}
 	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
 	if string(body) != "ok" {
 		t.Fatalf("body = %q, want ok", body)
 	}

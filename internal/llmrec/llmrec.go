@@ -24,7 +24,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 )
 
@@ -54,7 +53,6 @@ type Recorder struct {
 	recordDir string
 	replayDir string
 
-	mu       sync.Mutex
 	recorded int64
 	replayed int64
 	misses   int64

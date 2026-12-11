@@ -319,7 +319,7 @@ func main() {
 	var sarifFailOn = flag.String("sarif-fail-on", "", "CI quality gate: exit with code 2 if any finding severity >= threshold (critical, high, medium, low, info)")
 	var sarifSeedFixture = flag.Bool("sarif-seed-fixture", false, "Seed database with a test vulnerability fixture before SARIF export")
 	var sarifRequireComplete = flag.Bool("sarif-require-complete", true, "CI gate: exit with code 3 if the assessment is incomplete (findings-free runs are not reported as clean). Set false to always exit 0 when no finding meets the threshold")
-	var sarifVerifiedOnly = flag.Bool("sarif-verified-only", false, "CI gate policy \"no exploit, no report\": only findings proven by the non-LLM verification oracle can trip -sarif-fail-on; unproven results are labelled analysisOnly. Requires first running `kestrel verify`")
+	var sarifVerifiedOnly = flag.Bool("sarif-verified-only", false, "CI gate policy \"no exploit, no report\": only findings proven by the non-LLM verification oracle can trip -sarif-fail-on; unproven results are labeled analysisOnly. Requires first running `kestrel verify`")
 	var sarifRedactPoC = flag.Bool("sarif-redact-poc", false, "Describe-don't-embed: replace literal PoC evidence/reproduction text in the SARIF with a placeholder and a content digest so a shared log cannot be replayed as an exploit (the finding is still reported)")
 	var sarifIgnoreStale = flag.Bool("sarif-ignore-stale", false, "CI gate policy: findings whose evidence is older than the configured staleness threshold (finding_relevance.stale_after_days) are still exported and flagged stale, but do not trip -sarif-fail-on")
 	var exportReport = flag.Bool("export-report", false, "Export assessment report as Markdown to stdout or -report-out file and exit")
@@ -493,7 +493,7 @@ func main() {
 		termout.PrintConfigCreated()
 	}
 
-	// A key YAML does not recognise is silently ignored, so a mistyped guard
+	// A key YAML does not recognize is silently ignored, so a mistyped guard
 	// becomes a no-op with no error. Surface it once at start-up.
 	if unknown, uerr := config.UnknownKeys(cp); uerr == nil && len(unknown) > 0 {
 		shown := unknown
@@ -502,7 +502,7 @@ func main() {
 			suffix = fmt.Sprintf(" (+%d more)", len(shown)-8)
 			shown = shown[:8]
 		}
-		fmt.Fprintf(os.Stderr, "[CONFIG] %d unrecognised key(s) in %s are ignored: %s%s\n", len(unknown), cp, strings.Join(shown, ", "), suffix)
+		fmt.Fprintf(os.Stderr, "[CONFIG] %d unrecognized key(s) in %s are ignored: %s%s\n", len(unknown), cp, strings.Join(shown, ", "), suffix)
 	}
 
 	// --strict: disable silent LLM degradation (no cross-model failover, no
@@ -1643,7 +1643,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string, evidence *re
 	return nil
 }
 
-func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedFixture bool, requireComplete, verifiedOnly, redactPoC, ignoreStale bool, evidence *report.AuthorizationEvidence) error {
+func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedFixture, requireComplete, verifiedOnly, redactPoC, ignoreStale bool, evidence *report.AuthorizationEvidence) error {
 	dbPath := strings.TrimSpace(cfg.Database.Path)
 	if dbPath == "" {
 		dbPath = "data/conversations.db"
@@ -1697,16 +1697,16 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 	}
 	// The reference instant for staleness and the policy that defines it. When
 	// the operator asks to ignore stale evidence but decay is off, the request
-	// cannot be honoured — say so rather than pass a build under a policy that
+	// cannot be honored — say so rather than pass a build under a policy that
 	// was never applied.
 	relevancePolicy := decay.FromConfig(cfg.FindingRelevance)
 	gateNow := time.Now().UTC()
 	if ignoreStale && failOn != "" {
 		if !relevancePolicy.Enabled {
-			return fmt.Errorf("cannot honour -sarif-ignore-stale: finding_relevance is disabled; enable it or drop the flag")
+			return fmt.Errorf("cannot honor -sarif-ignore-stale: finding_relevance is disabled; enable it or drop the flag")
 		}
 		if relevancePolicy.StaleAfter <= 0 {
-			return fmt.Errorf("cannot honour -sarif-ignore-stale: finding_relevance.stale_after_days is not a positive threshold; set it or drop the flag")
+			return fmt.Errorf("cannot honor -sarif-ignore-stale: finding_relevance.stale_after_days is not a positive threshold; set it or drop the flag")
 		}
 	}
 	// Coverage and completeness are derived from recorded execution state, so an
@@ -1769,7 +1769,7 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 			}
 			// "No exploit, no report": under the verified-only policy only a
 			// finding the non-LLM oracle proved may fail the build. Unproven
-			// results stay in the report (labelled analysisOnly) but do not gate.
+			// results stay in the report (labeled analysisOnly) but do not gate.
 			if verifiedOnly && verdicts[v.ID] != "verified" {
 				continue
 			}

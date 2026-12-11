@@ -1060,7 +1060,7 @@ func (h *ProjectHandler) RenderProjectBadge(c *gin.Context) {
 		}
 	}
 
-	// A finding whose severity is unrecognised is passed through as unrated so
+	// A finding whose severity is unrecognized is passed through as unrated so
 	// the badge cannot report a cleaner project than the store actually holds.
 	svgData := report.GenerateBadgeSVGWithUnrated(critical, high, medium, low, set.UnratedCount())
 	c.Header("Content-Type", "image/svg+xml; charset=utf-8")

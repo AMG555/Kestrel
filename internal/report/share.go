@@ -131,7 +131,7 @@ func RenderHTMLReport(opts HTMLReportOptions) []byte {
 		case "info":
 			info++
 		default:
-			// Never fold an unrecognised severity into another bucket: an
+			// Never fold an unrecognized severity into another bucket: an
 			// unrated finding is reported as such, not silently re-rated.
 			unrated++
 		}
@@ -237,7 +237,7 @@ function copyCLI() {
 
 	if unrated > 0 {
 		sb.WriteString(`<div class="card" style="border-color:var(--border);">
-      ⚠️ <strong>` + strconv.Itoa(unrated) + ` finding(s)</strong> carry a severity outside the recognised vocabulary (critical, high, medium, low, info) and are not counted in any severity bucket above.
+      ⚠️ <strong>` + strconv.Itoa(unrated) + ` finding(s)</strong> carry a severity outside the recognized vocabulary (critical, high, medium, low, info) and are not counted in any severity bucket above.
     </div>`)
 	}
 

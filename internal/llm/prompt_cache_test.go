@@ -2,6 +2,7 @@ package llm
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -31,12 +32,23 @@ func (c *captureTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 
 func postJSON(t *testing.T, body string) *http.Request {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, "https://api.anthropic.com/v1/messages", strings.NewReader(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "https://api.anthropic.com/v1/messages", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	return req
+}
+
+// doAndClose performs the request and closes the response body, so a test never
+// leaks the capture transport's reader while still surfacing the transport error.
+func doAndClose(t *testing.T, client *http.Client, req *http.Request) error {
+	t.Helper()
+	resp, err := client.Do(req)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	return err
 }
 
 func decodeBody(t *testing.T, raw []byte) map[string]any {
@@ -66,7 +78,7 @@ func TestPromptCacheMarksStringSystemAndLastTool(t *testing.T) {
 		`{"name":"a","input_schema":{"type":"object"}},` +
 		`{"name":"b","input_schema":{"type":"object"}}],` +
 		`"messages":[{"role":"user","content":"hi"}]}`
-	if _, err := client.Do(postJSON(t, body)); err != nil {
+	if err := doAndClose(t, client, postJSON(t, body)); err != nil {
 		t.Fatalf("do: %v", err)
 	}
 	got := decodeBody(t, cap.gotBody)
@@ -98,7 +110,7 @@ func TestPromptCacheMarksArraySystemOnlyAtEnd(t *testing.T) {
 	client := newAnthropicPromptCacheClient(&http.Client{Transport: cap})
 	body := `{"model":"claude-x","system":[{"type":"text","text":"base"},{"type":"text","text":"injected"}],` +
 		`"messages":[{"role":"user","content":"hi"}]}`
-	if _, err := client.Do(postJSON(t, body)); err != nil {
+	if err := doAndClose(t, client, postJSON(t, body)); err != nil {
 		t.Fatalf("do: %v", err)
 	}
 	got := decodeBody(t, cap.gotBody)
@@ -117,7 +129,7 @@ func TestPromptCacheIsIdempotent(t *testing.T) {
 	pre := `{"model":"claude-x","system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral"}}],"messages":[]}`
 	cap := &captureTransport{}
 	client := newAnthropicPromptCacheClient(&http.Client{Transport: cap})
-	if _, err := client.Do(postJSON(t, pre)); err != nil {
+	if err := doAndClose(t, client, postJSON(t, pre)); err != nil {
 		t.Fatalf("do: %v", err)
 	}
 	if string(cap.gotBody) != pre {
@@ -126,13 +138,13 @@ func TestPromptCacheIsIdempotent(t *testing.T) {
 
 	// Running the marker twice must converge to the same bytes.
 	cap1 := &captureTransport{}
-	if _, err := newAnthropicPromptCacheClient(&http.Client{Transport: cap1}).Do(
+	if err := doAndClose(t, newAnthropicPromptCacheClient(&http.Client{Transport: cap1}),
 		postJSON(t, `{"model":"m","system":"s","tools":[{"name":"t"}]}`)); err != nil {
 		t.Fatalf("do: %v", err)
 	}
 	first := append([]byte(nil), cap1.gotBody...)
 	cap2 := &captureTransport{}
-	if _, err := newAnthropicPromptCacheClient(&http.Client{Transport: cap2}).Do(
+	if err := doAndClose(t, newAnthropicPromptCacheClient(&http.Client{Transport: cap2}),
 		postJSON(t, string(first))); err != nil {
 		t.Fatalf("do second: %v", err)
 	}
@@ -146,8 +158,8 @@ func TestPromptCachePassesThroughNonPostAndUnparsable(t *testing.T) {
 	// Non-POST is untouched.
 	capGet := &captureTransport{}
 	client := newAnthropicPromptCacheClient(&http.Client{Transport: capGet})
-	req, _ := http.NewRequest(http.MethodGet, "https://api.anthropic.com/v1/messages", nil)
-	if _, err := client.Do(req); err != nil {
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://api.anthropic.com/v1/messages", nil)
+	if err := doAndClose(t, client, req); err != nil {
 		t.Fatalf("do: %v", err)
 	}
 	if capGet.gotBody != nil {
@@ -158,7 +170,7 @@ func TestPromptCachePassesThroughNonPostAndUnparsable(t *testing.T) {
 	bad := `{"model": `
 	capBad := &captureTransport{}
 	clientBad := newAnthropicPromptCacheClient(&http.Client{Transport: capBad})
-	if _, err := clientBad.Do(postJSON(t, bad)); err != nil {
+	if err := doAndClose(t, clientBad, postJSON(t, bad)); err != nil {
 		t.Fatalf("malformed body must not error: %v", err)
 	}
 	if string(capBad.gotBody) != bad {
@@ -169,7 +181,7 @@ func TestPromptCachePassesThroughNonPostAndUnparsable(t *testing.T) {
 	nb := `{"foo":"bar"}`
 	capNoModel := &captureTransport{}
 	clientNoModel := newAnthropicPromptCacheClient(&http.Client{Transport: capNoModel})
-	if _, err := clientNoModel.Do(postJSON(t, nb)); err != nil {
+	if err := doAndClose(t, clientNoModel, postJSON(t, nb)); err != nil {
 		t.Fatalf("do: %v", err)
 	}
 	if string(capNoModel.gotBody) != nb {

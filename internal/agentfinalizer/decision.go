@@ -13,7 +13,7 @@ const (
 	StatusInProgress      = "in_progress"
 	StatusBlocked         = "blocked"
 	StatusFailed          = "failed"
-	StatusCancelled       = "cancelled"
+	StatusCancelled       = "cancelled" //nolint:misspell // status wire value shared with the database and API.
 	StatusStalled         = "stalled"
 	StatusBudgetExhausted = "budget_exhausted"
 	StatusAwaitingHITL    = "awaiting_hitl"
@@ -23,7 +23,7 @@ const (
 	ReasonEmptyResponse   = "empty_response"
 	ReasonAwaitingHITL    = "awaiting_hitl"
 	ReasonFailed          = "failed"
-	ReasonCancelled       = "cancelled"
+	ReasonCancelled       = "cancelled" //nolint:misspell // status wire value shared with the database and API.
 	ReasonStalled         = "run_stalled"
 	ReasonBudgetExhausted = "budget_exhausted"
 	ReasonMissingEvidence = "missing_execution_evidence"

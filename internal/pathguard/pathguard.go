@@ -60,7 +60,7 @@ type rule struct {
 	// the path with `~` is still matched. Empty when the pattern has no `~`.
 	tildeBase string
 	// segment is the literal file name of the pattern when base is empty (for a
-	// pattern such as `**/kestrel_deploy_key`), used to recognise the file name
+	// pattern such as `**/kestrel_deploy_key`), used to recognize the file name
 	// in a shell command.
 	segment string
 	// re matches a cleaned absolute path against the compiled glob. Nil for a
@@ -137,7 +137,7 @@ func (p *Policy) Denied(path string) (string, bool) {
 
 // CheckArgs scans a tool call's arguments for path-like values and returns the
 // first denied path and the rule it matched.
-func (p *Policy) CheckArgs(args map[string]interface{}) (path string, rule string, denied bool) {
+func (p *Policy) CheckArgs(args map[string]interface{}) (path, rule string, denied bool) {
 	if !p.Enabled() || len(args) == 0 {
 		return "", "", false
 	}
@@ -364,8 +364,8 @@ func isPathKey(key string) bool {
 	return ok
 }
 
-// --- process-wide policy -------------------------------------------------
-
+// Process-wide policy state: the policy consulted by the agent's file and shell
+// choke points, set once at startup.
 var (
 	globalMu  sync.RWMutex
 	globalPol *Policy

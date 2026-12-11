@@ -29,7 +29,7 @@ func TestRenderMarkdownReportDoesNotLaunderUnratedSeverity(t *testing.T) {
 	if !strings.Contains(md, "| **Total** | **2** |") {
 		t.Fatalf("total no longer accounts for the unrated finding:\n%s", md)
 	}
-	if !strings.Contains(md, "severity outside the recognised vocabulary") {
+	if !strings.Contains(md, "severity outside the recognized vocabulary") {
 		t.Fatalf("missing the unrated warning:\n%s", md)
 	}
 	// The finding body must name it too, not invent a band for it.

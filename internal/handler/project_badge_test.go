@@ -72,7 +72,7 @@ func TestRenderProjectBadgeFailsClosed(t *testing.T) {
 }
 
 // TestRenderProjectBadgeNeverClaimsCleanWhenUnrated pins that a finding whose
-// severity is outside the closed vocabulary cannot be summarised away: the
+// severity is outside the closed vocabulary cannot be summarized away: the
 // badge reports it as unrated instead of rendering the green zero state.
 func TestRenderProjectBadgeNeverClaimsCleanWhenUnrated(t *testing.T) {
 	h, db := newBadgeTestHandler(t)

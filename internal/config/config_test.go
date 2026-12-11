@@ -71,7 +71,7 @@ func TestC2ConfigDefaultOptIn(t *testing.T) {
 
 // TestFindingReliabilityConfig covers the model-tier reliability annotation
 // switch: it defaults to enabled (so mixing in a cheap model is visible without
-// configuration) and is honoured when explicitly disabled, plus the YAML shape of
+// configuration) and is honored when explicitly disabled, plus the YAML shape of
 // the custom rule table round-trips through Load.
 func TestFindingReliabilityConfig(t *testing.T) {
 	var c FindingReliabilityConfig
@@ -81,7 +81,7 @@ func TestFindingReliabilityConfig(t *testing.T) {
 	tFalse := false
 	c.Enabled = &tFalse
 	if c.EnabledEffective() {
-		t.Fatal("explicit enabled=false must be honoured")
+		t.Fatal("explicit enabled=false must be honored")
 	}
 
 	dir := t.TempDir()
@@ -127,7 +127,7 @@ func TestPricingConfig(t *testing.T) {
 	tFalse := false
 	c.Enabled = &tFalse
 	if c.EnabledEffective() {
-		t.Fatal("explicit enabled=false must be honoured")
+		t.Fatal("explicit enabled=false must be honored")
 	}
 
 	dir := t.TempDir()
@@ -221,7 +221,7 @@ func TestQuiescenceConfig(t *testing.T) {
 		t.Fatalf("quiescence_idle_seconds = %d, want 900", cfg.Agent.QuiescenceIdleSeconds)
 	}
 	if !cfg.Agent.QuiescenceStop {
-		t.Fatalf("quiescence_stop must be honoured")
+		t.Fatalf("quiescence_stop must be honored")
 	}
 
 	// Omitted keys leave the watchdog disabled and non-stopping.
@@ -340,7 +340,7 @@ func TestPathGuardEffectiveDefaults(t *testing.T) {
 	// An explicit empty list keeps the guard on but denies nothing.
 	empty := SecurityConfig{DeniedPaths: []string{}}
 	if len(empty.DeniedPathsEffective()) != 0 {
-		t.Fatal("an explicit empty deny list must be honoured")
+		t.Fatal("an explicit empty deny list must be honored")
 	}
 	// A supplied list replaces the default entirely.
 	custom := SecurityConfig{DeniedPaths: []string{"~/.vault/**"}}

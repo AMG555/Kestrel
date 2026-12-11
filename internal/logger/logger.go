@@ -54,7 +54,7 @@ func New(level, output string, diagnostics ...DiagnosticOptions) *Logger {
 	} else {
 		// A reopenWriter follows the path across external rotation instead of
 		// holding one descriptor for the whole process lifetime.
-		writer, err := newReopenWriter(output, 0666)
+		writer, err := newReopenWriter(output, 0o666)
 		if err != nil {
 			writeSyncer = zapcore.AddSync(os.Stdout)
 		} else {

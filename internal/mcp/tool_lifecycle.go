@@ -18,7 +18,7 @@ const (
 	// it is the operator's turn to read the result.
 	ToolLifecycleStart ToolLifecyclePhase = "start"
 	// ToolLifecycleDone fires when an execution reaches a terminal state in
-	// which the tool actually ran (completed, failed, cancelled, hard_timeout).
+	// which the tool actually ran (completed, failed, canceled, hard_timeout).
 	ToolLifecycleDone ToolLifecyclePhase = "done"
 	// ToolLifecycleSkip fires when a call is refused by policy — the tool guard
 	// blocks it — and therefore never ran. A skip is deliberately distinct from

@@ -124,7 +124,7 @@ func TestRunExportSarifIgnoreStaleRefusesWhenDecayOff(t *testing.T) {
 	if err == nil {
 		t.Fatal("ignore-stale with decay disabled must fail closed")
 	}
-	if !strings.Contains(err.Error(), "cannot honour -sarif-ignore-stale") {
+	if !strings.Contains(err.Error(), "cannot honor -sarif-ignore-stale") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

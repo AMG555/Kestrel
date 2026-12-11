@@ -28,7 +28,7 @@ type reopenWriter struct {
 }
 
 // newReopenWriter opens path eagerly so a bad path is reported at start-up,
-// matching the previous behaviour of falling back when the log file cannot be
+// matching the previous behavior of falling back when the log file cannot be
 // opened. The returned writer follows the path across later rotation.
 func newReopenWriter(path string, mode os.FileMode) (*reopenWriter, error) {
 	w := &reopenWriter{path: path, mode: mode}

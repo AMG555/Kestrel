@@ -12,7 +12,7 @@ import (
 // UnknownKeys reports dot-separated paths of keys in a YAML config document
 // that do not correspond to any field of Config.
 //
-// YAML decoding silently ignores keys it does not recognise, so a typo like
+// YAML decoding silently ignores keys it does not recognize, so a typo like
 // `egress_noise_profile` spelled `egress_noise_profiles` (or a key placed one
 // level too deep) becomes a silent no-op: the operator believes a guard is on
 // when it never armed. This function makes those keys visible so a doctor check
@@ -106,7 +106,7 @@ func walkYAMLKeys(node *yaml.Node, t reflect.Type, prefix string, out *[]string)
 }
 
 // yamlStructFields maps each YAML key a struct accepts to its field type,
-// flattening anonymous (embedded) structs and honouring inline tags.
+// flattening anonymous (embedded) structs and honoring inline tags.
 func yamlStructFields(t reflect.Type) map[string]reflect.Type {
 	out := make(map[string]reflect.Type)
 	for i := 0; i < t.NumField(); i++ {
@@ -137,7 +137,7 @@ func yamlStructFields(t reflect.Type) map[string]reflect.Type {
 	return out
 }
 
-func splitYAMLTags(tag string) (name string, opts string) {
+func splitYAMLTags(tag string) (name, opts string) {
 	if tag == "" {
 		return "", ""
 	}
