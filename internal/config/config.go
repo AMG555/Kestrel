@@ -1246,6 +1246,15 @@ type SecurityConfig struct {
 	// post-authentication surface. A relative path is resolved against the
 	// directory holding the config file. Empty disables the feature.
 	AuthSessionFile string `yaml:"auth_session_file,omitempty" json:"auth_session_file,omitempty"`
+
+	// OOBSessionFile is the path to a session saved by `kestrel oob register`
+	// (a JSON file holding an Interactsh correlation identity and its private
+	// key). When set, `kestrel verify` and the API verification endpoint add the
+	// out-of-band rung to the oracle ladder using this session, so a blind
+	// finding can be proven by the callback the target's execution reached. A
+	// relative path is resolved against the directory holding the config file.
+	// Empty disables the rung.
+	OOBSessionFile string `yaml:"oob_session_file,omitempty" json:"oob_session_file,omitempty"`
 }
 
 // PathGuardEffective reports whether the credential path guard is on. It
@@ -1892,6 +1901,11 @@ func Load(path string) (*Config, error) {
 	// directory so a relative `auth_session_file` behaves like `tools_dir`.
 	if p := strings.TrimSpace(cfg.Security.AuthSessionFile); p != "" && !filepath.IsAbs(p) {
 		cfg.Security.AuthSessionFile = filepath.Join(filepath.Dir(path), p)
+	}
+
+	// Likewise for a saved out-of-band session used by the verification oracle.
+	if p := strings.TrimSpace(cfg.Security.OOBSessionFile); p != "" && !filepath.IsAbs(p) {
+		cfg.Security.OOBSessionFile = filepath.Join(filepath.Dir(path), p)
 	}
 
 	// External MCP: migrate + expand environment variables

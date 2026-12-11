@@ -27,6 +27,7 @@ import (
 	"kestrel/internal/logger"
 	"kestrel/internal/modeltier"
 	"kestrel/internal/netpace"
+	"kestrel/internal/oob"
 	"kestrel/internal/pathguard"
 	"kestrel/internal/pdfreport"
 	"kestrel/internal/preflight"
@@ -91,6 +92,7 @@ func main() {
 	isRunsSubcommand := false
 	isScanModeSubcommand := false
 	isBenchSubcommand := false
+	isOOBSubcommand := false
 	isSkillsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
@@ -138,6 +140,7 @@ func main() {
 	var runsActionArg string
 	var scanModeActionArg string
 	var benchActionArg string
+	var oobActionArg string
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doctor":
@@ -442,6 +445,14 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "oob", "oast":
+			isOOBSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				oobActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -541,6 +552,7 @@ func main() {
 	var verifyVulnFlag = flag.String("verify-vuln", "", "Vulnerability ID to verify with the non-LLM oracle (exit 0=verified, 1=not proven, 2=error)")
 	var verifyTargetFlag = flag.String("verify-target", "", "Optional target URL override for -verify-vuln verification")
 	var verifyRecipeFlag = flag.String("verify-recipe", "", "Optional JSON verification recipe file (url, exploit_payload, benign_payload, success_signature, delay_payload, oob_payload, oob_token)")
+	var verifyOOBStateFlag = flag.String("verify-oob-state", "", "Path to a saved OOB session (from `kestrel oob register`) to add the out-of-band callback rung")
 	var strictLLM = flag.Bool("strict", false, "Strict LLM mode: disable silent degradation (no cross-model failover, no empty-response auto-continue, stream errors are fatal)")
 	var jsonErrors = flag.Bool("json-errors", false, "Emit command failures as a single JSON object on stderr with a stable machine-readable error code")
 	var mcpClientFlag = flag.String("client", "claude-code", "MCP client to wire (claude-code, claude-desktop, cursor)")
@@ -603,6 +615,11 @@ func main() {
 	var benchToleranceFlag = flag.Float64("bench-tolerance", 0, "Metric drop tolerated before `bench compare` reports a regression")
 	var benchJSONFlag = flag.Bool("bench-json", false, "Emit benchmark output as JSON")
 	var benchMarkdownFlag = flag.Bool("bench-markdown", false, "Emit the `bench run` aggregate as a Markdown table")
+	var oobServerFlag = flag.String("oob-server", "", "Interactsh server host or base URL for OOB sessions (default oast.pro)")
+	var oobTokenFlag = flag.String("oob-token", "", "Bearer token for a private Interactsh server (with `oob`)")
+	var oobStateFlag = flag.String("oob-state", "", "Path to the OOB session file (default oob-session.json, with `oob`)")
+	var oobWaitFlag = flag.Int("oob-wait", 0, "Seconds to wait before polling for interactions (with `oob poll`)")
+	var oobJSONFlag = flag.Bool("oob-json", false, "Emit `oob` output as JSON")
 	var benchOutFlag = flag.String("bench-out", "", "Write the `bench run` report as tracked JSON to this path")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
@@ -822,6 +839,30 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Bench")
+		}
+		return
+	}
+
+	// `oob`: out-of-band interaction sessions against an Interactsh server.
+	// `register` creates a correlation identity and prints the payload hostname;
+	// `poll` retrieves and decrypts the callbacks it recorded. No config,
+	// datastore or server is needed, so it runs before the server loads.
+	if isOOBSubcommand {
+		opts := oobCommandOptions{
+			Action: oobActionArg,
+			Server: *oobServerFlag,
+			Token:  *oobTokenFlag,
+			State:  *oobStateFlag,
+			Wait:   *oobWaitFlag,
+			JSON:   *oobJSONFlag,
+		}
+		if err := runOOBCommand(os.Stdout, opts); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "OOB")
 		}
 		return
 	}
@@ -1570,7 +1611,7 @@ func main() {
 		if vulnID == "" {
 			vulnID = *verifyVulnFlag
 		}
-		if err := runVerifyVuln(cfg, vulnID, *verifyTargetFlag, *verifyRecipeFlag); err != nil {
+		if err := runVerifyVuln(cfg, vulnID, *verifyTargetFlag, *verifyRecipeFlag, *verifyOOBStateFlag); err != nil {
 			var vErr *verifyExitError
 			if errors.As(err, &vErr) {
 				if *jsonErrors {
@@ -3056,7 +3097,7 @@ func (e *verifyExitError) Error() string {
 // runVerifyVuln runs the non-LLM verification oracle against a stored finding
 // and persists the verdict. Exit 0 means verified; exit 1 means the oracle
 // reached no positive verdict (inconclusive or refuted, both honest non-proofs).
-func runVerifyVuln(cfg *config.Config, vulnID, targetOverride, recipeFile string) error {
+func runVerifyVuln(cfg *config.Config, vulnID, targetOverride, recipeFile, oobStateFile string) error {
 	vulnID = strings.TrimSpace(vulnID)
 	if vulnID == "" {
 		return errors.New("a vulnerability id is required (e.g. kestrel verify <vuln-id>)")
@@ -3108,10 +3149,25 @@ func runVerifyVuln(cfg *config.Config, vulnID, targetOverride, recipeFile string
 	candidate := recipe.Candidate(vuln.ID, fallbackURL)
 
 	prober := verify.NewHTTPProber(20 * time.Second)
-	oracle := &verify.Oracle{Checks: []verify.Check{
+	checks := []verify.Check{
 		&verify.DifferentialCheck{Prober: prober},
 		&verify.TimingCheck{Prober: prober},
-	}}
+	}
+	// An out-of-band callback is the strongest rung: it proves the target
+	// reached a host that only this run controls. It runs only when a saved
+	// session is supplied, since it needs a live interaction server.
+	if p := strings.TrimSpace(oobStateFile); p != "" {
+		sess, oobErr := oob.Load(p)
+		if oobErr != nil {
+			return fmt.Errorf("load OOB session %s: %w", p, oobErr)
+		}
+		checks = append(checks, &verify.OOBCheck{
+			Prober:  prober,
+			Sink:    &oob.Sink{Client: &oob.Client{Server: sess.Server}, Session: sess},
+			Timeout: 30 * time.Second,
+		})
+	}
+	oracle := &verify.Oracle{Checks: checks}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

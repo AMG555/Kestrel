@@ -453,6 +453,13 @@ security:
   # so live web tooling reaches post-authentication surface. Relative to the
   # config file's directory; leave empty to disable.
   # auth_session_file: auth-session.json
+  # Out-of-band verification: point this at a session saved by `kestrel oob
+  # register` (an Interactsh correlation identity and its private key, 0600).
+  # When set, the verification oracle runs its out-of-band rung against that
+  # listener from both `kestrel verify` and the HTTP verify endpoint, so a blind
+  # finding can be proven by the callback the target's execution reached.
+  # Relative to the config file's directory; leave empty to omit the rung.
+  # oob_session_file: oob-session.json
 # ============================================
 # MCP configuration
 # ============================================

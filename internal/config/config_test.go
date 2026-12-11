@@ -423,6 +423,54 @@ func TestLoadResolvesAuthSessionFileRelativeToConfig(t *testing.T) {
 	}
 }
 
+func TestLoadResolvesOOBSessionFileRelativeToConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+	}
+
+	write(strings.Join([]string{
+		"auth:",
+		"  session_duration_hours: 12",
+		"server:",
+		"  host: 127.0.0.1",
+		"  port: 8080",
+		"security:",
+		"  oob_session_file: state/oob.json",
+		"",
+	}, "\n"))
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if want := filepath.Join(dir, "state", "oob.json"); cfg.Security.OOBSessionFile != want {
+		t.Fatalf("relative OOBSessionFile = %q, want %q", cfg.Security.OOBSessionFile, want)
+	}
+
+	abs := filepath.Join(dir, "elsewhere-oob.json")
+	write(strings.Join([]string{
+		"auth:",
+		"  session_duration_hours: 12",
+		"server:",
+		"  host: 127.0.0.1",
+		"  port: 8080",
+		"security:",
+		"  oob_session_file: " + abs,
+		"",
+	}, "\n"))
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load absolute: %v", err)
+	}
+	if cfg.Security.OOBSessionFile != abs {
+		t.Fatalf("absolute OOBSessionFile = %q, want %q", cfg.Security.OOBSessionFile, abs)
+	}
+}
+
 func TestHitlEffectiveAuditBackend(t *testing.T) {
 	if got := (HitlConfig{}).EffectiveAuditBackend(); got != HitlAuditBackendOpenAI {
 		t.Fatalf("empty backend = %q, want openai", got)

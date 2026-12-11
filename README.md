@@ -85,7 +85,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression) and fails if one has become a trusted no-op |
-| 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks |
+| 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
 | 🚨 **Security Webhooks** | Real-time Slack, Discord, and SIEM incident dispatch with severity ranking filters |
@@ -483,6 +483,21 @@ GET /api/vulnerabilities/export/sarif      # results carry "verification"
 GET /badge/<project_id>?metric=verified    # SVG coverage badge
 ```
 A recipe names the injection point and payloads (`url` with a `{PAYLOAD}` placeholder, `exploit_payload`, `benign_payload`, `success_signature`, `delay_payload`, `oob_payload`, `oob_token`); without one, Kestrel derives a conservative differential-reflection plan from the finding's URL and never invents exploit-specific payloads.
+
+**Out-of-band, bundled.** The strongest rung is a callback: a blind SSRF, RCE or SQLi is *proven* when the target reaches a host that only this run controls, and nothing the model says can substitute for it. Kestrel ships a native Go Interactsh client (`internal/oob`) instead of leaving the rung to an embedder-supplied sink, so a blind finding can be proven end to end from the CLI:
+```bash
+# 1. Register a listener; print the payload hostname and save the session 0600
+./kestrel oob register --oob-state session.json
+#    Registered out-of-band listener: <id>.oast.pro  (embed http://<id>.oast.pro/ in the sink)
+
+# 2. Put that hostname in the recipe's oob_payload and its correlation id in oob_token, then:
+./kestrel verify <vuln-id> --verify-recipe recipe.json --verify-oob-state session.json
+#    or set security.oob_session_file and post the recipe to /api/vulnerabilities/<id>/verify
+
+# 3. Inspect what came back at any time
+./kestrel oob poll --oob-state session.json
+```
+The client registers a correlation identity, returns the payload hostname, and decrypts what the server recorded: a fresh AES key is wrapped with the client's RSA public key (OAEP/SHA-256) and each interaction is AES-CTR encrypted, so a callback is readable only to the client that registered it — the out-of-band rung adds *proof*, not just a request log. A callback seen within the window is `verified`; no callback is `inconclusive`, exactly as an unobserved OOB signal should be. Set `security.oob_session_file` to add the rung to the HTTP verify endpoint too; the session is read per verification, and an unset or unreadable file simply leaves the rung out.
 
 With `-sarif-verified-only`, CI gating follows a **"no exploit, no report"** policy: only findings the oracle actually proved can fail the build, and every unproven result is kept in the log but labeled `analysisOnly` — so an unverified guess neither fails nor silently passes a pipeline.
 
@@ -1138,6 +1153,7 @@ Kestrel/
 │   ├── monitor/            Run monitor, telemetry, task progress tracking
 │   ├── multiagent/         Plan-Execute / Supervisor orchestration via Eino ADK; provider-failure classification
 │   ├── netpace/            Outbound politeness governor (per-host token bucket, in-flight caps, 429 backoff)
+│   ├── oob/                Native Interactsh client (register/listen/poll) behind the oracle's out-of-band rung
 │   ├── pathguard/          Operator credential path deny list for file tools and shell
 │   ├── openai/             OpenAI-compatible streaming client
 │   ├── pdfreport/          Dependency-free, deterministic PDF report renderer
