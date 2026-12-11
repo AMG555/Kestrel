@@ -78,7 +78,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
 | 🚨 **Security Webhooks** | Real-time Slack, Discord, and SIEM incident dispatch with severity ranking filters |
 | 📚 **Knowledge Base** | RAG pipeline (chunk/ingest/keyword search; vector slot ready for embedding model) |
-| 📊 **Reports** | OASIS SARIF 2.1.0 and Markdown report export; content-addressed evidence bundles with a `PUBLICATION.json` manifest and a `REPORT-CHECKPOINT.json` lineage (manifest-digest + ancestor proof); browser-side CSV of the current findings list |
+| 📊 **Reports** | OASIS SARIF 2.1.0, Markdown and printable **PDF** report export; content-addressed evidence bundles with a `PUBLICATION.json` manifest and a `REPORT-CHECKPOINT.json` lineage (manifest-digest + ancestor proof); browser-side CSV of the current findings list |
 | 🔒 **TLS** | Self-signed cert for local dev; configurable cert/key paths for production |
 | 📡 **C2 Emulation** | Listener/session/payload management for authorized adversary emulation |
 | 🌐 **i18n** | English, Simplified Chinese, and Russian UI with live language switching |
@@ -854,6 +854,17 @@ finding_scoring:
   fp_likely_at: 70   # at or above this likelihood a finding is labelled likely-false-positive
 ```
 
+### 53. Printable PDF Report (`kestrel export pdf`)
+
+Clients ask for something they can print and attach. `kestrel export pdf <out.pdf>` renders the same fail-closed finding set as the Markdown report into a self-contained PDF (`internal/pdfreport`), with a title block, a severity summary and one titled block per finding (`HIGH - Reflected XSS in /search`, its status and target, description, bounded evidence, remediation and any non-LLM verification verdict).
+
+The renderer is deliberately dependency-free and a **pure function** of its input: it emits a plain PDF 1.4 document with two core Type1 fonts (Helvetica / Helvetica-Bold), so the same options produce byte-identical output and there is no third-party PDF stack to license-track or audit. Page content is written uncompressed and every string is escaped into a PDF literal and encoded to WinAnsi, so a lone parenthesis or a non-Latin rune in a finding title cannot break the document — it degrades safely instead. The command reuses the export authorization flags (`-authorization-receipts`, `-scope-file`, `-authorization-target`) and prints the governing receipt as an `Authorization:` summary line, and an out-of-vocabulary severity is counted as **Unrated** rather than folded into Informational.
+
+```bash
+./kestrel export pdf report.pdf --project="proj-acme-q4"
+./kestrel export pdf --project="proj-acme-q4" > report.pdf
+```
+
 ---
 
 ## Architecture
@@ -890,6 +901,7 @@ Kestrel/
 │   ├── netpace/            Outbound politeness governor (per-host token bucket, in-flight caps, 429 backoff)
 │   ├── pathguard/          Operator credential path deny list for file tools and shell
 │   ├── openai/             OpenAI-compatible streaming client
+│   ├── pdfreport/          Dependency-free, deterministic PDF report renderer
 │   ├── preflight/          Validate-only readiness checks (config, datastore, credential, target reachability)
 │   ├── project/            Project-scoped context injection
 │   ├── provenance/         Ed25519 per-write audit provenance signatures + keyring

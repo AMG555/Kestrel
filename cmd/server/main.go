@@ -27,6 +27,7 @@ import (
 	"kestrel/internal/modeltier"
 	"kestrel/internal/netpace"
 	"kestrel/internal/pathguard"
+	"kestrel/internal/pdfreport"
 	"kestrel/internal/preflight"
 	"kestrel/internal/pricing"
 	"kestrel/internal/processguard"
@@ -62,6 +63,7 @@ func main() {
 	isImportSubcommand := false
 	isInitSubcommand := false
 	isExportReportSubcommand := false
+	isExportPDFSubcommand := false
 	isExportSarifSubcommand := false
 	isExportCEFSubcommand := false
 	isExportSTIXSubcommand := false
@@ -100,6 +102,7 @@ func main() {
 	var importArgFile string
 	var initArgName string
 	var exportReportArgOut string
+	var exportPDFArgOut string
 	var exportSarifArgOut string
 	var exportCEFArgOut string
 	var exportSTIXArgOut string
@@ -209,6 +212,14 @@ func main() {
 					} else {
 						os.Args = append(os.Args[:1], os.Args[3:]...)
 					}
+				case "pdf":
+					isExportPDFSubcommand = true
+					if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
+						exportPDFArgOut = os.Args[3]
+						os.Args = append(os.Args[:1], os.Args[4:]...)
+					} else {
+						os.Args = append(os.Args[:1], os.Args[3:]...)
+					}
 				case "sarif":
 					isExportSarifSubcommand = true
 					if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
@@ -250,10 +261,10 @@ func main() {
 						os.Args = append(os.Args[:1], os.Args[3:]...)
 					}
 				default:
-					usageFail(fmt.Sprintf("unknown export subcommand %q (supported: report, sarif, cef, stix, bundle, fpshare)", os.Args[2]))
+					usageFail(fmt.Sprintf("unknown export subcommand %q (supported: report, pdf, sarif, cef, stix, bundle, fpshare)", os.Args[2]))
 				}
 			} else {
-				usageFail("export requires a subcommand: report, sarif, cef, stix, bundle, or fpshare (e.g. kestrel export report [out.md])")
+				usageFail("export requires a subcommand: report, pdf, sarif, cef, stix, bundle, or fpshare (e.g. kestrel export report [out.md])")
 			}
 		case "audit":
 			if len(os.Args) > 2 {
@@ -842,6 +853,21 @@ func main() {
 		}
 		if err := runExportReport(cfg, projID, outFile, evidence); err != nil {
 			fail(err, clierr.CodeExportFailed, 1, "Report export error")
+		}
+		return
+	}
+
+	if isExportPDFSubcommand {
+		outFile := exportPDFArgOut
+		if outFile == "" {
+			outFile = *outFlag
+		}
+		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, *scopeFilePath, *authorizationTargetFlag)
+		if authErr != nil {
+			fail(authErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
+		}
+		if err := runExportPDF(cfg, *projectFlag, outFile, evidence); err != nil {
+			fail(err, clierr.CodeExportFailed, 1, "PDF export error")
 		}
 		return
 	}
@@ -1748,6 +1774,172 @@ func runExportReport(cfg *config.Config, projectID, outFile string, evidence *re
 		fmt.Print(mdContent)
 	}
 	return nil
+}
+
+// runExportPDF renders the printable PDF deliverable. It loads the same
+// fail-closed finding set as the Markdown report and lays it out with
+// internal/pdfreport, which is a pure function of the findings and the clock
+// it is handed.
+func runExportPDF(cfg *config.Config, projectID, outFile string, evidence *report.AuthorizationEvidence) error {
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		dbPath = "data/conversations.db"
+	}
+	if dir := filepath.Dir(dbPath); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("failed to create database directory: %w", err)
+		}
+	}
+
+	db, err := database.NewDB(dbPath, zap.NewNop())
+	if err != nil {
+		return fmt.Errorf("failed to open database: %w", err)
+	}
+	defer db.Close()
+
+	projectName := ""
+	if strings.TrimSpace(projectID) != "" {
+		proj, projErr := db.GetProject(strings.TrimSpace(projectID))
+		if projErr != nil {
+			return fmt.Errorf("project %q not found: %w", projectID, projErr)
+		}
+		projectName = strings.TrimSpace(proj.Name)
+	}
+
+	filter := database.VulnerabilityListFilter{ProjectID: strings.TrimSpace(projectID)}
+	access := database.RBACListAccess{Scope: database.RBACScopeAll}
+	set, err := findings.Load(db, filter, access)
+	if err != nil {
+		return fmt.Errorf("failed to load findings: %w", err)
+	}
+	vulns := set.Items
+	reportFindingValidation(os.Stderr, set)
+
+	verdicts, err := db.VerificationMap(strings.TrimSpace(projectID))
+	if err != nil {
+		return fmt.Errorf("failed to load verification state: %w", err)
+	}
+
+	summary := pdfSummary(vulns)
+	if line := pdfAuthorizationLine(evidence); line != "" {
+		summary = append(summary, line)
+	}
+
+	pdfBytes := pdfreport.Render(pdfreport.Options{
+		Title:       "Security Assessment Report",
+		Project:     projectName,
+		GeneratedAt: time.Now().UTC(),
+		Summary:     summary,
+		Findings:    pdfFindings(vulns, verdicts),
+	})
+
+	if outFile != "" {
+		if err := atomicfile.WriteFile(outFile, pdfBytes, 0o644); err != nil {
+			return fmt.Errorf("failed to write PDF output to %s: %w", outFile, err)
+		}
+		fmt.Fprintf(os.Stderr, "Exported PDF assessment report (%d findings, %d bytes) to %s\n", len(vulns), len(pdfBytes), outFile)
+		return nil
+	}
+	if _, err := os.Stdout.Write(pdfBytes); err != nil {
+		return fmt.Errorf("failed to write PDF to stdout: %w", err)
+	}
+	return nil
+}
+
+// pdfSummary counts findings by the closed severity vocabulary plus an Unrated
+// line for anything outside it, so the printable report never hides a finding
+// behind a fabricated band.
+func pdfSummary(vulns []*database.Vulnerability) []string {
+	var critical, high, medium, low, info, unrated int
+	for _, v := range vulns {
+		switch strings.ToLower(strings.TrimSpace(v.Severity)) {
+		case "critical":
+			critical++
+		case "high":
+			high++
+		case "medium":
+			medium++
+		case "low":
+			low++
+		case "info":
+			info++
+		default:
+			unrated++
+		}
+	}
+	lines := []string{fmt.Sprintf("Total: %d", len(vulns))}
+	add := func(label string, n int) {
+		if n > 0 {
+			lines = append(lines, fmt.Sprintf("%s: %d", label, n))
+		}
+	}
+	add("Critical", critical)
+	add("High", high)
+	add("Medium", medium)
+	add("Low", low)
+	add("Info", info)
+	add("Unrated", unrated)
+	return lines
+}
+
+// pdfFindings composes one printable block per finding from the finding's own
+// recorded fields. Evidence is bounded so a huge payload cannot bloat the
+// deliverable; the full evidence stays in the bundle.
+func pdfFindings(vulns []*database.Vulnerability, verdicts map[string]string) []pdfreport.Finding {
+	out := make([]pdfreport.Finding, 0, len(vulns))
+	for _, v := range vulns {
+		var lines []string
+		if d := strings.TrimSpace(v.Description); d != "" {
+			lines = append(lines, d)
+		}
+		if e := strings.TrimSpace(v.Evidence); e != "" {
+			lines = append(lines, "Evidence: "+truncateRunes(e, 1200))
+		}
+		if r := strings.TrimSpace(v.Recommendation); r != "" {
+			lines = append(lines, "Remediation: "+r)
+		}
+		if verdict := strings.TrimSpace(verdicts[v.ID]); verdict != "" {
+			lines = append(lines, "Verification: "+verdict)
+		}
+		out = append(out, pdfreport.Finding{
+			Title:    v.Title,
+			Severity: v.Severity,
+			Status:   v.Status,
+			Target:   v.Target,
+			Lines:    lines,
+		})
+	}
+	return out
+}
+
+// pdfAuthorizationLine summarizes the governing authorization receipt for the
+// printable report. The full receipt remains in the Markdown report and bundle.
+func pdfAuthorizationLine(evidence *report.AuthorizationEvidence) string {
+	if evidence == nil || evidence.Receipt == nil {
+		return ""
+	}
+	status := strings.TrimSpace(string(evidence.Verdict.Status))
+	if status == "" {
+		status = "unknown"
+	}
+	mark := "not valid"
+	if evidence.Verdict.OK {
+		mark = "valid"
+	}
+	return fmt.Sprintf("Authorization: %s (%s) - %s; receipt %s authorized by %s",
+		mark, status, evidence.Verdict.Reason, evidence.Receipt.ID, evidence.Receipt.AuthorizedBy)
+}
+
+// truncateRunes returns s cut to at most n runes, marking an elision.
+func truncateRunes(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= n {
+		return s
+	}
+	return strings.TrimRight(string(runes[:n]), " ") + "..."
 }
 
 func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedFixture, requireComplete, verifiedOnly, redactPoC, ignoreStale bool, evidence *report.AuthorizationEvidence) error {
