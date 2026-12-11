@@ -134,7 +134,7 @@ Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsy
 | 3.9 | **Diff-scope for PR scans** (changed files only) | Cheap, reviewable PR scans | M | 🟡 |
 | 3.10 | **Live steering** of a running scan | Extension of HITL | M | 🟡 |
 | 3.11 | Interactive **TUI launcher** | Headless/self-hosted front door | M | 🟡 |
-| 3.12 | **Tool-lifecycle hooks** | Legible long tool runs | S | 🟡 |
+| 3.12 | **Tool-lifecycle hooks** | Legible long tool runs | S | ✅ done (`internal/mcp/tool_lifecycle.go`: a `ToolLifecycleObserver` seam reports every tool execution's lifecycle — `OnStart` as it begins, `OnDone` at every terminal state in which it actually ran (carrying the outcome and duration), and `OnSkip` when the tool guard refuses the call so it never ran (carrying the refusal reason, never laundered into a completed success). Observed on both the internal `CallTool` path and the Eino/filesystem `BeginToolExecution`/`FinishToolExecution` path; the default observer writes one legible line per phase (so a headless/CI run is legible), an embedder can install its own server-wide or scope one to a run via the context (which wins), a panicking hook is contained, and the observer reports without mutating any status/result; `SAFE-TOOL-LIFECYCLE-NO-LAUNDER`) |
 | 3.13 | **Authenticated testing**: one real login → saved state; `--validate-auth` | Real post-auth coverage | M | ❌ |
 | 3.14 | API-spec ingestion that **authorizes declared base URLs** | Test the declared surface | M | 🟡 |
 | 3.15 | Machine-readable error codes + `--json` errors | Scriptable CLI | S | ✅ done (`internal/clierr`; `-json-errors` emits a stable `code`/`exit_code` object) |

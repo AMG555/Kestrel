@@ -50,6 +50,10 @@ type ExecutionRequest struct {
 	PreRun              ExecutionPreRunFunc
 	Run                 ExecutionRunFunc
 	OnDone              ExecutionDoneFunc
+	// Observer, when set, receives the execution's start/done/skip lifecycle
+	// events. A per-run observer on the context takes precedence over it, which
+	// in turn takes precedence over the service default.
+	Observer ToolLifecycleObserver
 }
 
 type ExecutionHandle struct {
@@ -70,6 +74,7 @@ type executionEntry struct {
 	done                chan struct{}
 	preRun              ExecutionPreRunFunc
 	run                 ExecutionRunFunc
+	observer            ToolLifecycleObserver
 	result              *ToolResult
 	err                 error
 }
@@ -86,6 +91,7 @@ type ExecutionService struct {
 	maxInMemory    int
 	resultMaxBytes int
 	spillRootDir   string
+	observer       ToolLifecycleObserver
 }
 
 func NewExecutionService(storage MonitorStorage, logger *zap.Logger) *ExecutionService {
@@ -120,6 +126,32 @@ func (s *ExecutionService) ConfigureToolResultSpillRoot(rootDir string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.spillRootDir = strings.TrimSpace(rootDir)
+}
+
+// ConfigureToolLifecycleObserver installs the default lifecycle observer used
+// for executions that carry none of their own (a nil observer disables the
+// default). A per-run observer on the context still takes precedence.
+func (s *ExecutionService) ConfigureToolLifecycleObserver(obs ToolLifecycleObserver) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.observer = obs
+}
+
+// lifecycleObserver resolves the observer for one execution: a per-run observer
+// on the context wins, then the request, then the service default.
+func (s *ExecutionService) lifecycleObserver(ctx context.Context, req ToolLifecycleObserver) ToolLifecycleObserver {
+	if obs := ToolLifecycleObserverFromContext(ctx); obs != nil {
+		return obs
+	}
+	if req != nil {
+		return req
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.observer
 }
 
 func (s *ExecutionService) Submit(ctx context.Context, req ExecutionRequest) (*ExecutionHandle, error) {
@@ -178,6 +210,7 @@ func (s *ExecutionService) Submit(ctx context.Context, req ExecutionRequest) (*E
 		return nil, leaseErr
 	}
 	entry := &executionEntry{exec: exec, cancel: cancel, done: make(chan struct{}), preRun: req.PreRun, run: req.Run,
+		observer:     s.lifecycleObserver(ctx, req.Observer),
 		releaseLease: releaseLease, remote: req.Remote, confirmCancellation: req.ConfirmCancellation}
 
 	s.mu.Lock()
@@ -261,6 +294,14 @@ func (s *ExecutionService) markEntryRunning(entry *executionEntry) {
 			s.logger.Warn("failed to save execution record to database", zap.Error(err), zap.String("executionId", runningExec.ID))
 		}
 	}
+	dispatchToolLifecycle(entry.observer, ToolLifecycleEvent{
+		Phase:          ToolLifecycleStart,
+		ExecutionID:    runningExec.ID,
+		ToolName:       runningExec.ToolName,
+		Status:         runningExec.Status,
+		ConversationID: runningExec.ConversationID,
+		At:             time.Now(),
+	})
 }
 
 func (s *ExecutionService) finishEntry(ctx context.Context, entry *executionEntry, result *ToolResult, err error, onDone ExecutionDoneFunc) {
@@ -354,6 +395,24 @@ func (s *ExecutionService) finishEntry(ctx context.Context, entry *executionEntr
 	if onDone != nil {
 		onDone(finalExec)
 	}
+
+	// Report the terminal lifecycle. A blocked call never ran, so it is a skip
+	// (with the policy reason) rather than a done; every other terminal state
+	// ran and is a done carrying its outcome and duration.
+	phase := ToolLifecycleDone
+	if finalExec.Status == ToolExecutionStatusBlocked {
+		phase = ToolLifecycleSkip
+	}
+	dispatchToolLifecycle(entry.observer, ToolLifecycleEvent{
+		Phase:          phase,
+		ExecutionID:    finalExec.ID,
+		ToolName:       finalExec.ToolName,
+		Status:         finalExec.Status,
+		ConversationID: finalExec.ConversationID,
+		Duration:       finalExec.Duration,
+		Reason:         finalExec.Error,
+		At:             time.Now(),
+	})
 }
 
 func nilSafeRun(ctx context.Context, entry *executionEntry) (*ToolResult, error) {

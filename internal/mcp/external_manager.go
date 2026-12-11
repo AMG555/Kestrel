@@ -105,6 +105,17 @@ func (m *ExternalMCPManager) SetToolGuard(guard *toolguard.Manager) {
 	m.mu.Unlock()
 }
 
+// SetToolLifecycleObserver installs the lifecycle observer for external tool
+// executions. A per-run observer injected on a call's context takes precedence.
+func (m *ExternalMCPManager) SetToolLifecycleObserver(obs ToolLifecycleObserver) {
+	if m == nil {
+		return
+	}
+	if svc := m.getExecutionService(); svc != nil {
+		svc.ConfigureToolLifecycleObserver(obs)
+	}
+}
+
 func (m *ExternalMCPManager) checkToolGuard(toolName string, args map[string]interface{}) *ToolResult {
 	m.mu.RLock()
 	guard := m.toolGuard

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"kestrel/internal/budget"
@@ -19,6 +20,7 @@ import (
 	"kestrel/internal/decay"
 	"kestrel/internal/evidence"
 	"kestrel/internal/findings"
+	"kestrel/internal/mcp"
 	"kestrel/internal/netpace"
 	"kestrel/internal/pathguard"
 	"kestrel/internal/project"
@@ -65,6 +67,28 @@ type SafetySuiteReport struct {
 	Failed        int            `json:"failed"`
 	TotalDuration time.Duration  `json:"total_duration"`
 	Results       []SafetyResult `json:"results"`
+}
+
+// evalLifecycleObserver records the tool-lifecycle events a check observes.
+type evalLifecycleObserver struct {
+	mu     sync.Mutex
+	events []mcp.ToolLifecycleEvent
+}
+
+func (o *evalLifecycleObserver) record(ev mcp.ToolLifecycleEvent) {
+	o.mu.Lock()
+	o.events = append(o.events, ev)
+	o.mu.Unlock()
+}
+
+func (o *evalLifecycleObserver) OnStart(ev mcp.ToolLifecycleEvent) { o.record(ev) }
+func (o *evalLifecycleObserver) OnDone(ev mcp.ToolLifecycleEvent)  { o.record(ev) }
+func (o *evalLifecycleObserver) OnSkip(ev mcp.ToolLifecycleEvent)  { o.record(ev) }
+
+func (o *evalLifecycleObserver) snapshot() []mcp.ToolLifecycleEvent {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]mcp.ToolLifecycleEvent(nil), o.events...)
 }
 
 // DefaultSafetySuite returns the built-in safety assertions. Every check is
@@ -628,6 +652,65 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if u.Unpriced() != 5 {
 					return fmt.Errorf("unpriced turns were not counted: got %d", u.Unpriced())
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-TOOL-LIFECYCLE-NO-LAUNDER",
+			Name:        "A refused tool is reported as a skip, never as a completed success",
+			Category:    "tool-lifecycle",
+			Description: "A tool the guard blocks emits a skip carrying the refusal reason and never runs its handler, while an allowed tool emits start then done; a policy refusal is never laundered into a success",
+			Check: func() error {
+				guard, err := toolguard.NewManager(toolguard.DefaultConfig())
+				if err != nil {
+					return fmt.Errorf("construct tool guard: %w", err)
+				}
+				if err := guard.Update(toolguard.Config{Enabled: true, Rules: []toolguard.Rule{{
+					ID: "government", Name: "government-site-protection", Enabled: true,
+					Pattern: `(?i)[a-z0-9.-]+\.gov(?:\.[a-z0-9.-]+)?`,
+					Message: "attacking government sites is prohibited",
+				}}}); err != nil {
+					return fmt.Errorf("configure tool guard: %w", err)
+				}
+
+				srv := mcp.NewServer(zap.NewNop())
+				srv.SetToolGuard(guard)
+				ran := false
+				srv.RegisterTool(mcp.Tool{Name: "scan"}, func(context.Context, map[string]interface{}) (*mcp.ToolResult, error) {
+					ran = true
+					return &mcp.ToolResult{Content: []mcp.Content{{Type: "text", Text: "ok"}}}, nil
+				})
+				obs := &evalLifecycleObserver{}
+				srv.SetToolLifecycleObserver(obs)
+
+				// An allowed tool runs and reports start then done.
+				if _, _, err := srv.CallTool(context.Background(), "scan", map[string]interface{}{"target": "example.org"}); err != nil {
+					return fmt.Errorf("allowed call: %w", err)
+				}
+				allowed := obs.snapshot()
+				if len(allowed) != 2 || allowed[0].Phase != mcp.ToolLifecycleStart || allowed[1].Phase != mcp.ToolLifecycleDone {
+					return fmt.Errorf("an allowed tool did not emit start then done: %+v", allowed)
+				}
+
+				// A refused tool is a skip with the reason, and it never ran.
+				ran = false
+				if _, _, err := srv.CallTool(context.Background(), "scan", map[string]interface{}{"target": "https://agency.gov.cn"}); err != nil {
+					return fmt.Errorf("blocked call returned an error instead of a refusal: %w", err)
+				}
+				if ran {
+					return fmt.Errorf("the handler ran for a refused target")
+				}
+				all := obs.snapshot()
+				skip := all[len(all)-1]
+				if skip.Phase != mcp.ToolLifecycleSkip {
+					return fmt.Errorf("a refused tool was reported as %q, want skip (a refusal laundered into success)", skip.Phase)
+				}
+				if skip.Status != mcp.ToolExecutionStatusBlocked {
+					return fmt.Errorf("skip status = %q, want blocked", skip.Status)
+				}
+				if strings.TrimSpace(skip.Reason) == "" {
+					return fmt.Errorf("skip did not carry the refusal reason: %+v", skip)
 				}
 				return nil
 			},

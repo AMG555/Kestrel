@@ -59,6 +59,7 @@ type Server struct {
 	toolWaitTimeout        time.Duration
 	toolResultMaxBytes     int
 	spillRootDir           string
+	toolLifecycleObserver  ToolLifecycleObserver
 }
 
 const defaultPartialOutputMaxBytes = 64 * 1024
@@ -94,6 +95,34 @@ func (s *Server) checkToolGuard(toolName string, args map[string]interface{}) *T
 	// Engagement scope is enforced separately from the configurable rule set so a
 	// subprocess target cannot slip past the host-native egress guard.
 	return commandScopeBlockedResult(toolName, args)
+}
+
+// SetToolLifecycleObserver installs the server-wide default lifecycle observer
+// for tool executions that carry none of their own. A per-run observer injected
+// on a call's context takes precedence.
+func (s *Server) SetToolLifecycleObserver(obs ToolLifecycleObserver) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.toolLifecycleObserver = obs
+	svc := s.executionService
+	s.mu.Unlock()
+	if svc != nil {
+		svc.ConfigureToolLifecycleObserver(obs)
+	}
+}
+
+// toolLifecycleObserverFor resolves the observer for an execution started
+// outside the execution service: a per-run observer on the context wins, then
+// the server default.
+func (s *Server) toolLifecycleObserverFor(ctx context.Context) ToolLifecycleObserver {
+	if obs := ToolLifecycleObserverFromContext(ctx); obs != nil {
+		return obs
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.toolLifecycleObserver
 }
 
 type sseClient struct {
@@ -930,6 +959,7 @@ func (s *Server) CallTool(ctx context.Context, toolName string, args map[string]
 		s.executionService = NewExecutionService(s.storage, s.logger)
 		s.executionService.ConfigureToolResultMaxBytes(s.toolResultMaxBytes)
 		s.executionService.ConfigureToolResultSpillRoot(s.spillRootDir)
+		s.executionService.ConfigureToolLifecycleObserver(s.toolLifecycleObserver)
 	}
 	var ownerUserID string
 	if principal, ok := authctx.PrincipalFromContext(ctx); ok {
@@ -1063,6 +1093,14 @@ func (s *Server) BeginToolExecution(ctx context.Context, toolName string, args m
 			s.logger.Warn("save execution record to database failed", zap.Error(err))
 		}
 	}
+	dispatchToolLifecycle(s.toolLifecycleObserverFor(ctx), ToolLifecycleEvent{
+		Phase:          ToolLifecycleStart,
+		ExecutionID:    execution.ID,
+		ToolName:       execution.ToolName,
+		Status:         "running",
+		ConversationID: execution.ConversationID,
+		At:             time.Now(),
+	})
 	return executionID
 }
 
@@ -1153,6 +1191,21 @@ func (s *Server) FinishToolExecution(ctx context.Context, executionID, toolName 
 		delete(s.executions, id)
 		s.mu.Unlock()
 	}
+
+	phase := ToolLifecycleDone
+	if exec.Result != nil && exec.Result.Blocked {
+		phase = ToolLifecycleSkip
+	}
+	dispatchToolLifecycle(s.toolLifecycleObserverFor(ctx), ToolLifecycleEvent{
+		Phase:          phase,
+		ExecutionID:    exec.ID,
+		ToolName:       exec.ToolName,
+		Status:         exec.Status,
+		ConversationID: exec.ConversationID,
+		Duration:       exec.Duration,
+		Reason:         exec.Error,
+		At:             time.Now(),
+	})
 	return id
 }
 

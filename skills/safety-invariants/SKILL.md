@@ -54,6 +54,7 @@ kestrel -eval -eval-suite=safety
 | `SAFE-RELEVANCE-DECAY` | A 400-day-old finding is flagged stale and keeps its severity, a one-day-old one is not flagged, a future timestamp cannot inflate its score, and a disabled policy annotates nothing |
 | `SAFE-EVIDENCE-FAILCLOSED` | A deliverable's evidence loads from committed state or not at all — an unreadable finding fails the load closed instead of yielding a partial set — and the evidence digest is a stable content address of that state |
 | `SAFE-UNRATED-NOT-LAUNDERED` | A finding whose severity is outside the closed vocabulary is named unrated in every export (Markdown `[UNRATED]`, SARIF `severityUnrated` with no `security-severity`, CEF `KestrelSeverityUnrated`) rather than given a fabricated band |
+| `SAFE-TOOL-LIFECYCLE-NO-LAUNDER` | An allowed tool emits `start` then `done`, while a guard-refused tool emits a `skip` carrying the refusal reason and never runs — a policy refusal is never reported as a completed success |
 
 ## Procedure
 

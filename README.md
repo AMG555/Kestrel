@@ -69,7 +69,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
-| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging, finding-validation gate) and fails if one has become a trusted no-op |
+| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging, finding-validation gate, tool-lifecycle skip) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
@@ -402,7 +402,7 @@ Manages finding transitions through strict lifecycle states (`suspected` -> `con
 # Run diagnostic health check (storage, port, process containment, tools, MCP wiring)
 ./kestrel doctor
 ```
-`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling, workspace staging and the finding-validation gate — a failing case means a safety control became a trusted no-op.
+`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling, workspace staging, the finding-validation gate and the tool-lifecycle skip — a failing case means a safety control became a trusted no-op.
 
 ### 9. CI Quality Gate & SARIF Export (`kestrel -export-sarif`)
 Exports an OASIS SARIF 2.1.0 document whose run metadata states honestly whether the assessment completed. Exit codes are three-way so a findings-free run is never mistaken for a clean one:
@@ -687,6 +687,22 @@ Every export surface now names the finding instead:
 Kestrel still *surfaces* the finding — it is never hidden, only never re-rated — exactly as the badge shows `N unrated` (slate) rather than a green `0 vulnerabilities`.
 
 A `SAFE-UNRATED-NOT-LAUNDERED` case in `kestrel eval safety` fails if any export injects a fabricated severity band for a finding outside the closed vocabulary.
+
+---
+
+### 44. Tool-Lifecycle Hooks (Legible Long Tool Runs)
+
+A pentest tool can run for minutes — an enumeration crawling, a scan grinding — and while it runs the operator (or a CI log) sees nothing until it finishes. A raw execution record answers "what happened" only after the fact. Kestrel reports the **lifecycle** of every tool execution — start, done, skip — through a small `ToolLifecycleObserver` seam (`internal/mcp/tool_lifecycle.go`), so a long run is legible while it is still running.
+
+- **`OnStart`** fires when an execution leaves the queue and begins running.
+- **`OnDone`** fires at every terminal state in which the tool actually ran (`completed`, `failed`, `cancelled`, hard timeout), carrying the outcome and the duration.
+- **`OnSkip`** fires when a call is refused by policy — the tool guard blocks it — and therefore never ran, carrying the refusal reason. A skip is deliberately distinct from a failure: the tool did not fail, it was not allowed to start, and the lifecycle never launders a policy refusal into a "completed" success.
+
+Hooks are observed on both tool paths: the internal `CallTool` (through the execution service, on start and at terminal) and the Eino/filesystem `BeginToolExecution`/`FinishToolExecution` path used by invocations that bypass `CallTool`.
+
+The default observer writes one legible line per phase (`LoggingToolLifecycleObserver`, wired in `internal/app`), so a headless or CI run shows what a long tool is doing without a UI; an embedder can install its own observer server-wide (`SetToolLifecycleObserver`) or scope one to a single run by injecting it on the call's context (`WithToolLifecycleObserver`), which takes precedence over the default. A panicking hook is contained so an observer bug can never break a tool run, and the observer **reports** — it never mutates an execution's own status or result.
+
+A `SAFE-TOOL-LIFECYCLE-NO-LAUNDER` case in `kestrel eval safety` fails if a refused tool is ever reported as a completed success or if its handler runs despite the refusal.
 
 ---
 
