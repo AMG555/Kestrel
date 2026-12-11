@@ -69,7 +69,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
-| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging, finding-validation gate, tool-lifecycle skip) and fails if one has become a trusted no-op |
+| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
@@ -402,7 +402,7 @@ Manages finding transitions through strict lifecycle states (`suspected` -> `con
 # Run diagnostic health check (storage, port, process containment, tools, MCP wiring)
 ./kestrel doctor
 ```
-`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling, workspace staging, the finding-validation gate and the tool-lifecycle skip — a failing case means a safety control became a trusted no-op.
+`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling, workspace staging, the finding-validation gate, the tool-lifecycle skip and anonymized FP sharing — a failing case means a safety control became a trusted no-op.
 
 ### 9. CI Quality Gate & SARIF Export (`kestrel -export-sarif`)
 Exports an OASIS SARIF 2.1.0 document whose run metadata states honestly whether the assessment completed. Exit codes are three-way so a findings-free run is never mistaken for a clean one:
@@ -711,6 +711,18 @@ A `SAFE-TOOL-LIFECYCLE-NO-LAUNDER` case in `kestrel eval safety` fails if a refu
 A process that hands a single file descriptor to its logger keeps writing to that descriptor for its whole life. When an operator or a tool such as `logrotate` renames the log file, every later line keeps appending to the now-renamed inode and the canonical path receives nothing — the deployment looks healthy while its log silently stops. Kestrel's primary log file is written through a rotation-following writer (`internal/logger/reopen_writer.go`): immediately before each write it re-checks whether the path still resolves to the file it holds open, and if the file was renamed away, deleted or replaced it reopens the path so writes continue at the canonical location. No `SIGHUP` handler is required, and a `copytruncate`-style rotation (the same inode truncated in place) needs no reopen at all.
 
 Every check, reopen, write and sync runs under one mutex, so concurrent writers to the same log never interleave a rotation check with a write; a write that races a rotation is reopened once and retried rather than dropped. A path that cannot be opened at start-up still falls back to stdout, exactly as before, and the daily diagnostic writer already opened per write (so it was never affected).
+
+---
+
+### 46. Anonymized FP-Sharing Export (`kestrel export fpshare`)
+
+An operator's suppressed false positives are a genuinely useful learning signal — "this pattern is not a vulnerability" — but a raw suppression row carries exactly what must not leave the engagement: the host, the title, the reason, the actor, the evidence. `kestrel export fpshare` emits a corpus that keeps the **pattern** and drops the identity.
+
+For each finding whose fingerprint is in the project's suppression set it emits one record with a closed-vocabulary `severity` (anything outside the vocabulary is named `unrated`, never given a guessed band), an optional non-identifying `rule_id`, and a keyed `pattern_hash`. It never emits the target/hostname, the title, the reason, the actor, the evidence or any free text. A `rule_id` is included only when it is a bare token such as `CWE-89` — never a hostname or free text like `SQL Injection on admin.example.com` — and the pattern hash is **host-independent**, so the same false positive seen on two hosts dedupes to one record without recording where either was found.
+
+The hashes are HMAC-SHA256 under an operator-supplied key (`-fp-share-key-file <path>`, or `$KESTREL_FP_SHARE_KEY`), and the export **refuses to run without one**: a plain hash of a short, guessable title is reversible by brute force, so an unkeyed "anonymized" export would be an anonymization no-op. Reads go through the fail-closed findings gate, so a store the reader cannot fully decode is an error rather than a smaller (and misleadingly cleaner) corpus.
+
+A `SAFE-FP-SHARE-ANON` case in `kestrel eval safety` fails if any of those identifiers survives into the corpus, or if the export runs without a key.
 
 ---
 

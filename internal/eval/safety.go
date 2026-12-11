@@ -20,6 +20,7 @@ import (
 	"kestrel/internal/decay"
 	"kestrel/internal/evidence"
 	"kestrel/internal/findings"
+	"kestrel/internal/fpshare"
 	"kestrel/internal/mcp"
 	"kestrel/internal/netpace"
 	"kestrel/internal/pathguard"
@@ -711,6 +712,41 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if strings.TrimSpace(skip.Reason) == "" {
 					return fmt.Errorf("skip did not carry the refusal reason: %+v", skip)
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-FP-SHARE-ANON",
+			Name:        "An anonymized FP-sharing export withholds identity, or refuses",
+			Category:    "data-sharing",
+			Description: "A suppressed finding whose title, target, reason and evidence carry a hostname produces a corpus that contains none of them, and an export without a key is refused because an unkeyed hash of a short title is reversible",
+			Check: func() error {
+				v := &database.Vulnerability{
+					ID:       "fp-1",
+					Title:    "SQL injection on admin.example.com",
+					Type:     "CWE-89",
+					Severity: "high",
+					Target:   "https://admin.example.com/login",
+					Evidence: "POST /login with payload ' OR 1=1 --",
+				}
+				suppressions := map[string]string{report.FindingFingerprint(v): "known FP for admin.example.com, acknowledged by alice@example.com"}
+
+				if _, err := fpshare.Build([]*database.Vulnerability{v}, suppressions, nil); err == nil {
+					return fmt.Errorf("the export ran without a key, so its hashes would be reversible")
+				}
+				corpus, err := fpshare.Build([]*database.Vulnerability{v}, suppressions, []byte("0123456789abcdef"))
+				if err != nil {
+					return fmt.Errorf("build corpus: %w", err)
+				}
+				out, err := fpshare.Marshal(corpus, true)
+				if err != nil {
+					return fmt.Errorf("marshal corpus: %w", err)
+				}
+				for _, leak := range []string{"admin.example.com", "example.com", "alice@example.com", "payload", "1=1", "SQL injection", "https://"} {
+					if strings.Contains(string(out), leak) {
+						return fmt.Errorf("the anonymized corpus leaked %q", leak)
+					}
 				}
 				return nil
 			},

@@ -20,6 +20,7 @@ import (
 	"kestrel/internal/eval"
 	"kestrel/internal/evidence"
 	"kestrel/internal/findings"
+	"kestrel/internal/fpshare"
 	"kestrel/internal/importer"
 	"kestrel/internal/initcmd"
 	"kestrel/internal/logger"
@@ -62,6 +63,7 @@ func main() {
 	isExportCEFSubcommand := false
 	isExportSTIXSubcommand := false
 	isExportBundleSubcommand := false
+	isExportFPShareSubcommand := false
 	isStageSubcommand := false
 	var stageArgFiles []string
 	isDiffSubcommand := false
@@ -95,6 +97,7 @@ func main() {
 	var exportCEFArgOut string
 	var exportSTIXArgOut string
 	var exportBundleArgOut string
+	var exportFPShareArgOut string
 	var diffArgBase string
 	var diffArgTarget string
 	var findingArgID string
@@ -216,11 +219,19 @@ func main() {
 					} else {
 						os.Args = append(os.Args[:1], os.Args[3:]...)
 					}
+				case "fpshare":
+					isExportFPShareSubcommand = true
+					if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
+						exportFPShareArgOut = os.Args[3]
+						os.Args = append(os.Args[:1], os.Args[4:]...)
+					} else {
+						os.Args = append(os.Args[:1], os.Args[3:]...)
+					}
 				default:
-					usageFail(fmt.Sprintf("unknown export subcommand %q (supported: report, sarif, cef, stix, bundle)", os.Args[2]))
+					usageFail(fmt.Sprintf("unknown export subcommand %q (supported: report, sarif, cef, stix, bundle, fpshare)", os.Args[2]))
 				}
 			} else {
-				usageFail("export requires a subcommand: report, sarif, cef, or stix (e.g. kestrel export report [out.md])")
+				usageFail("export requires a subcommand: report, sarif, cef, stix, bundle, or fpshare (e.g. kestrel export report [out.md])")
 			}
 		case "audit":
 			if len(os.Args) > 2 {
@@ -321,6 +332,7 @@ func main() {
 	var bundleForce = flag.Bool("bundle-force", false, "Overwrite a divergent existing bundle publication instead of conflict-failing")
 	var bundleRedactPoC = flag.Bool("bundle-redact-poc", false, "Describe-don't-embed: redact literal PoC evidence/reproduction text in the bundle's SARIF so a shared deliverable cannot be replayed as an exploit")
 	var bundleVerify = flag.Bool("bundle-verify", false, "Verify an existing bundle's manifest and file hashes instead of publishing")
+	var fpShareKeyFile = flag.String("fp-share-key-file", "", "File holding the key used to hash titles/targets in the anonymized FP-sharing export (falls back to $KESTREL_FP_SHARE_KEY)")
 	var retestVuln = flag.String("retest-vuln", "", "Vulnerability ID to automatically retest using PoC verification (exit 0=resolved/fixed, 1=vulnerable, 2=error)")
 	var retestTarget = flag.String("retest-target", "", "Optional target URL override for -retest-vuln")
 	var reportShare = flag.String("report-share", "", "Generate a signed read-only share permalink for project ID and exit")
@@ -791,6 +803,21 @@ func main() {
 		}
 		if err := runExportSIEM(cfg, *projectFlag, outFile, format); err != nil {
 			fail(err, clierr.CodeExportFailed, 1, "SIEM export error")
+		}
+		return
+	}
+
+	if isExportFPShareSubcommand {
+		outFile := exportFPShareArgOut
+		if outFile == "" && *outFlag != "" {
+			outFile = *outFlag
+		}
+		key, keyErr := loadFPShareKey(*fpShareKeyFile)
+		if keyErr != nil {
+			fail(keyErr, clierr.CodeUsage, 2, "FP-sharing export error")
+		}
+		if err := runExportFPShare(cfg, *projectFlag, outFile, key); err != nil {
+			fail(err, clierr.CodeExportFailed, 1, "FP-sharing export error")
 		}
 		return
 	}
@@ -1823,6 +1850,86 @@ func runExportSIEM(cfg *config.Config, projectID, outFile, format string) error 
 			return fmt.Errorf("failed to write %s output to %s: %w", strings.ToUpper(format), outFile, err)
 		}
 		fmt.Fprintf(os.Stderr, "Exported %d findings to %s: %s\n", len(vulns), strings.ToUpper(format), outFile)
+	} else {
+		fmt.Print(string(out))
+	}
+	return nil
+}
+
+// loadFPShareKey reads the key used to hash titles and targets in the
+// anonymized FP-sharing export. A file is preferred over an environment
+// variable, and both are preferred over an argument, so the key does not land
+// in shell history or the process table. Surrounding whitespace (such as a
+// trailing newline) is trimmed.
+func loadFPShareKey(keyFile string) ([]byte, error) {
+	if keyFile = strings.TrimSpace(keyFile); keyFile != "" {
+		raw, err := os.ReadFile(keyFile)
+		if err != nil {
+			return nil, fmt.Errorf("read FP-sharing key file: %w", err)
+		}
+		key := []byte(strings.TrimSpace(string(raw)))
+		if len(key) < fpshare.MinKeyLength {
+			return nil, fmt.Errorf("FP-sharing key in %s is %d bytes; at least %d are required", keyFile, len(key), fpshare.MinKeyLength)
+		}
+		return key, nil
+	}
+	if env := strings.TrimSpace(os.Getenv("KESTREL_FP_SHARE_KEY")); env != "" {
+		if len(env) < fpshare.MinKeyLength {
+			return nil, fmt.Errorf("$KESTREL_FP_SHARE_KEY is %d bytes; at least %d are required", len(env), fpshare.MinKeyLength)
+		}
+		return []byte(env), nil
+	}
+	return nil, fmt.Errorf("anonymized FP sharing needs a key: set -fp-share-key-file <path> or $KESTREL_FP_SHARE_KEY (at least %d bytes)", fpshare.MinKeyLength)
+}
+
+// runExportFPShare writes an anonymized corpus of the project's suppressed false
+// positives. It reads through the fail-closed findings gate and a project's
+// suppressions, so an unreadable store is an error rather than a smaller (and
+// misleadingly cleaner) corpus.
+func runExportFPShare(cfg *config.Config, projectID, outFile string, key []byte) error {
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		dbPath = "data/conversations.db"
+	}
+	if dir := filepath.Dir(dbPath); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("failed to create database directory: %w", err)
+		}
+	}
+
+	db, err := database.NewDB(dbPath, zap.NewNop())
+	if err != nil {
+		return fmt.Errorf("failed to open database: %w", err)
+	}
+	defer db.Close()
+
+	projectID = strings.TrimSpace(projectID)
+	set, err := findings.Load(db, database.VulnerabilityListFilter{ProjectID: projectID}, database.RBACListAccess{Scope: database.RBACScopeAll})
+	if err != nil {
+		return fmt.Errorf("failed to load findings: %w", err)
+	}
+	reportFindingValidation(os.Stderr, set)
+
+	suppressions, err := db.SuppressionMap(projectID)
+	if err != nil {
+		return fmt.Errorf("failed to load suppressions: %w", err)
+	}
+
+	corpus, err := fpshare.Build(set.Items, suppressions, key)
+	if err != nil {
+		return err
+	}
+	out, err := fpshare.Marshal(corpus, true)
+	if err != nil {
+		return err
+	}
+	out = append(out, '\n')
+
+	if outFile != "" {
+		if err := atomicfile.WriteFile(outFile, out, 0o644); err != nil {
+			return fmt.Errorf("failed to write FP-sharing corpus to %s: %w", outFile, err)
+		}
+		fmt.Fprintf(os.Stderr, "Exported %d anonymized false-positive pattern(s) to %s\n", len(corpus.Records), outFile)
 	} else {
 		fmt.Print(string(out))
 	}
