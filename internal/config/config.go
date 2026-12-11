@@ -745,6 +745,14 @@ type PricingConfig struct {
 	// stops once priced spend reaches MaxRunUSD*(1-ReserveFraction) while the
 	// root may continue to MaxRunUSD. 0 (default) disables the reserve.
 	ReserveFraction float64 `yaml:"reserve_fraction,omitempty" json:"reserve_fraction,omitempty"`
+	// OnExceeded selects what happens when the root agent reaches MaxRunUSD:
+	// "stop" (default) aborts the run as budget_exhausted; "pause" parks it so
+	// an operator can raise the ceiling and resume (see PauseTimeoutSeconds).
+	OnExceeded string `yaml:"on_exceeded,omitempty" json:"on_exceeded,omitempty"`
+	// PauseTimeoutSeconds bounds how long a paused run waits for a ceiling raise
+	// before it gives up and stops. 0 (unset) uses the default window; -1 waits
+	// until the run is canceled. Only meaningful when OnExceeded is "pause".
+	PauseTimeoutSeconds int `yaml:"pause_timeout_seconds,omitempty" json:"pause_timeout_seconds,omitempty"`
 }
 
 // EnabledEffective returns whether cost estimation is on (default true; an
@@ -768,6 +776,8 @@ func (c PricingConfig) RunBudgetPolicy() budget.Policy {
 		WarnFraction:    c.WarnFraction,
 		ReserveFraction: c.ReserveFraction,
 		Currency:        currency,
+		Mode:            budget.NormalizeMode(budget.Mode(c.OnExceeded)),
+		PauseSeconds:    c.PauseTimeoutSeconds,
 	}.Normalized()
 }
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"runtime"
 	"sort"
@@ -19,6 +20,7 @@ import (
 	"kestrel/internal/mcp"
 	"kestrel/internal/monitor"
 	"kestrel/internal/multiagent"
+	"kestrel/internal/runbudget"
 	"kestrel/internal/security"
 )
 
@@ -1114,7 +1116,49 @@ func (h *MonitorHandler) GetSystemStatus(c *gin.Context) {
 			"failure_log_capacity": multiagent.ProviderFailureLogCapacity(),
 			"recent_failures":      multiagent.RecentProviderFailures(),
 		},
+		// Runs parked at their spend ceiling in pause mode, so an operator can
+		// see which ones are waiting and raise a ceiling to resume them.
+		"budget": gin.H{
+			"paused_runs": runbudget.Paused(),
+		},
 	})
+}
+
+// ResumeRunBudget serves POST /api/system/budget/resume. It raises the spend
+// ceiling of a live run (identified by its conversation id) so a pause-mode run
+// parked at its ceiling continues. It never starts a run and never lowers a
+// ceiling; an unknown or finished run is a 404.
+func (h *MonitorHandler) ResumeRunBudget(c *gin.Context) {
+	var req struct {
+		RunID    string  `json:"run_id"`
+		LimitUSD float64 `json:"limit_usd"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+		return
+	}
+	if strings.TrimSpace(req.RunID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "run_id is required"})
+		return
+	}
+	if math.IsNaN(req.LimitUSD) || req.LimitUSD <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "limit_usd must be a number greater than zero"})
+		return
+	}
+
+	state, found := runbudget.Resume(req.RunID, req.LimitUSD)
+	if !found {
+		c.JSON(http.StatusNotFound, gin.H{"error": "no active run with that id (it may have finished)"})
+		return
+	}
+	if h.audit != nil {
+		h.audit.RecordOK(c, "run", "budget_resume", "raised a run's spend ceiling", "run", state.RunID, map[string]interface{}{
+			"limit_usd": state.LimitUSD,
+			"spent_usd": state.SpentUSD,
+			"paused":    state.Paused,
+		})
+	}
+	c.JSON(http.StatusOK, gin.H{"resumed": !state.Paused, "budget": state})
 }
 
 // GetDashboardStats serves GET /api/dashboard/stats with consolidated metrics for instant frontend rendering.

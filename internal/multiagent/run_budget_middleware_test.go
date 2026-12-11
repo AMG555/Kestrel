@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"kestrel/internal/budget"
 	"kestrel/internal/config"
@@ -156,5 +157,84 @@ func TestLastRunUsagePicksMostRecent(t *testing.T) {
 	}
 	if u := lastAgenticRunUsage(nil); u != nil {
 		t.Fatalf("nil messages should yield nil usage, got %+v", u)
+	}
+}
+
+func TestRunBudgetMiddlewarePausesThenResumesOnRaise(t *testing.T) {
+	t.Parallel()
+	g := budget.NewGuard(budget.Policy{LimitUSD: 0.2, WarnFraction: 0.5, Mode: budget.ModePause, PauseSeconds: 30})
+	mw := newAgenticRunBudgetMiddleware(nil, "test", "test-model", g, testPricingTable())
+	if mw == nil {
+		t.Fatal("a configured pause-mode guard must produce a middleware")
+	}
+
+	// 200 prompt tokens * 1000 USD/Mtok = 0.2 USD == the ceiling: the root agent
+	// must pause rather than stop.
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := mw.AfterModelRewriteState(context.Background(), agenticStateWithUsage(200), nil)
+		done <- err
+	}()
+
+	// Wait until the run is parked at its ceiling.
+	deadline := time.After(2 * time.Second)
+	for !g.Blocked() {
+		select {
+		case err := <-done:
+			t.Fatalf("middleware returned %v before parking at its ceiling", err)
+		case <-deadline:
+			t.Fatal("the run never parked at its ceiling")
+		default:
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
+
+	g.Raise(1) // buy room; the waiter must wake and let the run continue.
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("a resumed run returned %v, want nil", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the middleware did not resume after the ceiling was raised")
+	}
+}
+
+func TestRunBudgetMiddlewarePauseWindowElapsesThenStops(t *testing.T) {
+	t.Parallel()
+	g := budget.NewGuard(budget.Policy{LimitUSD: 0.2, Mode: budget.ModePause, PauseSeconds: 1})
+	mw := newAgenticRunBudgetMiddleware(nil, "test", "test-model", g, testPricingTable())
+	_, _, err := mw.AfterModelRewriteState(context.Background(), agenticStateWithUsage(200), nil)
+	if !errors.Is(err, budget.ErrExceeded) {
+		t.Fatalf("an un-resumed pause should stop with ErrExceeded, got %v", err)
+	}
+}
+
+func TestRunBudgetMiddlewarePauseCancelIsNotABudgetStop(t *testing.T) {
+	t.Parallel()
+	g := budget.NewGuard(budget.Policy{LimitUSD: 0.2, Mode: budget.ModePause, PauseSeconds: -1})
+	mw := newAgenticRunBudgetMiddleware(nil, "test", "test-model", g, testPricingTable())
+	ctx, cancel := context.WithCancel(context.Background())
+
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := mw.AfterModelRewriteState(ctx, agenticStateWithUsage(200), nil)
+		done <- err
+	}()
+	for !g.Blocked() {
+		time.Sleep(2 * time.Millisecond)
+	}
+	cancel()
+
+	select {
+	case err := <-done:
+		if errors.Is(err, budget.ErrExceeded) {
+			t.Fatal("a cancellation must not be reported as a budget stop")
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the paused run did not observe the cancellation")
 	}
 }

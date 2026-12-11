@@ -11,6 +11,7 @@ import (
 	"kestrel/internal/einomcp"
 	"kestrel/internal/project"
 	"kestrel/internal/reasoning"
+	"kestrel/internal/runbudget"
 
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/compose"
@@ -46,6 +47,9 @@ func RunEinoSingleChatModelAgent(
 		return nil, fmt.Errorf("eino single: multi_agent config is nil")
 	}
 	budgetGuard, pricingTable := newRunBudgetGuard(appCfg)
+	// Reachable by a resume request for the life of the run (pause mode).
+	unregisterBudget := runbudget.Register(conversationID, budgetGuard)
+	defer unregisterBudget()
 	runtimeUserMessage := prepareLatestUserMessageForModel(userMessage, appCfg, &ma.EinoMiddleware, conversationID, logger)
 
 	einoLoc, einoSkillMW, einoFSTools, skillsRoot, einoErr := prepareEinoAgenticSkills(ctx, appCfg.SkillsDir, ma, logger)

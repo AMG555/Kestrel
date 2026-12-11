@@ -122,6 +122,10 @@ func permissionForRequest(method, fullPath string) string {
 		return "dashboard:read"
 	case strings.HasPrefix(path, "/conversations"), strings.HasPrefix(path, "/messages"), strings.HasPrefix(path, "/process-details"):
 		return crudPermission(method, "chat")
+	case path == "/system/budget/resume":
+		// Raising a run's spend ceiling is a spend-policy action, so it needs
+		// config write rather than the read scope of /system/info.
+		return "config:write"
 	case path == "/system/info", path == "/tool-executions":
 		return "monitor:read"
 	case strings.HasPrefix(path, "/monitor"):

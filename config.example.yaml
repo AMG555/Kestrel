@@ -770,6 +770,17 @@ pricing:
   # continue to the full cap — so the agent that writes the report always has
   # budget left. 0 (default) disables the reserve; delegates then share the full cap.
   reserve_fraction: 0
+  # on_exceeded selects what happens when the root agent reaches max_run_usd:
+  # `stop` (default) aborts the run as budget_exhausted; `pause` parks it so an
+  # operator can review the spend and raise the ceiling to resume
+  # (POST /api/system/budget/resume with the run's conversation id — the paused
+  # runs are listed under `budget.paused_runs` in GET /api/system/info). Only
+  # the root agent pauses; a sub-agent still stops at its reserve line.
+  on_exceeded: stop
+  # pause_timeout_seconds bounds how long a paused run waits for a raise before
+  # it gives up and stops. 0 (default) uses the built-in window; -1 waits until
+  # the run is canceled. Only meaningful when on_exceeded is `pause`.
+  pause_timeout_seconds: 0
   # rates:
   #   - model: gpt-4o-mini
   #     input_per_mtok: 0.15

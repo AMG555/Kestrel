@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"kestrel/internal/budget"
 )
@@ -195,6 +196,34 @@ func TestRunBudgetPolicy(t *testing.T) {
 	// A negative cap is treated as no cap.
 	if p := (PricingConfig{MaxRunUSD: -1}).RunBudgetPolicy(); p.Enabled() {
 		t.Fatalf("a negative cap must be disabled: %+v", p)
+	}
+
+	// The ceiling-reached behavior and pause window map through, defaulting to
+	// stop and the default window.
+	p = PricingConfig{MaxRunUSD: 5}.RunBudgetPolicy()
+	if p.Mode != budget.ModeStop {
+		t.Fatalf("default mode = %q, want stop", p.Mode)
+	}
+	if d, ok := p.PauseWindow(); !ok || d != time.Duration(budget.DefaultPauseSeconds)*time.Second {
+		t.Fatalf("default pause window = %v ok=%v", d, ok)
+	}
+
+	p = PricingConfig{MaxRunUSD: 5, OnExceeded: "pause", PauseTimeoutSeconds: 30}.RunBudgetPolicy()
+	if p.Mode != budget.ModePause || p.PauseSeconds != 30 {
+		t.Fatalf("pause policy = %+v, want pause/30s", p)
+	}
+
+	p = PricingConfig{MaxRunUSD: 5, OnExceeded: "PAUSE", PauseTimeoutSeconds: -1}.RunBudgetPolicy()
+	if p.Mode != budget.ModePause {
+		t.Fatalf("mode should be case-insensitive, got %q", p.Mode)
+	}
+	if _, ok := p.PauseWindow(); ok {
+		t.Fatal("a -1 pause window must mean wait until cancellation")
+	}
+
+	// An unknown mode falls back to the safe default of stopping.
+	if p := (PricingConfig{MaxRunUSD: 5, OnExceeded: "explode"}).RunBudgetPolicy(); p.Mode != budget.ModeStop {
+		t.Fatalf("unknown mode = %q, want stop", p.Mode)
 	}
 }
 

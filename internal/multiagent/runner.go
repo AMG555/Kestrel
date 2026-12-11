@@ -18,6 +18,7 @@ import (
 	"kestrel/internal/einomcp"
 	"kestrel/internal/project"
 	"kestrel/internal/reasoning"
+	"kestrel/internal/runbudget"
 	"kestrel/internal/security"
 
 	"github.com/cloudwego/eino/adk"
@@ -87,6 +88,10 @@ func RunDeepAgent(
 	// One spend ceiling for the whole run: the deep/supervisor orchestrators, every
 	// sub-agent and the plan-execute executor all observe this same guard.
 	budgetGuard, pricingTable := newRunBudgetGuard(appCfg)
+	// Make the guard reachable by a resume request for the life of the run, so a
+	// pause-mode run parked at its ceiling can be handed more budget.
+	unregisterBudget := runbudget.Register(conversationID, budgetGuard)
+	defer unregisterBudget()
 
 	// Give this run its own path-addressed trace sink (log.run_trace_dir) so every
 	// agent of the run appends to one file; off by default, and it fails open to

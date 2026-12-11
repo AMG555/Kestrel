@@ -19,10 +19,13 @@
 package budget
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"sync"
+	"time"
 )
 
 // ErrExceeded is the sentinel returned when a run has reached its spend ceiling.
@@ -33,6 +36,32 @@ var ErrExceeded = errors.New("run spend limit exceeded")
 // DefaultWarnFraction is used when a policy does not set one: warn once the run
 // has spent 80% of the ceiling.
 const DefaultWarnFraction = 0.8
+
+// DefaultPauseSeconds is how long a paused run waits for a budget raise before
+// it gives up and stops, when the policy does not set a window.
+const DefaultPauseSeconds = 900
+
+// Mode is the closed vocabulary of what happens when a run reaches its ceiling.
+type Mode string
+
+const (
+	// ModeStop aborts the run (the default): the ceiling is final.
+	ModeStop Mode = "stop"
+	// ModePause parks the run at the ceiling instead of aborting it, so an
+	// operator can review the spend and raise the ceiling to resume. A paused
+	// run that is never resumed stops once its pause window elapses.
+	ModePause Mode = "pause"
+)
+
+// NormalizeMode maps a configured value to a Mode, defaulting anything empty or
+// unknown to ModeStop. Stopping is the safe default: a run must not silently
+// hang on a ceiling the operator meant to be final.
+func NormalizeMode(m Mode) Mode {
+	if strings.EqualFold(strings.TrimSpace(string(m)), string(ModePause)) {
+		return ModePause
+	}
+	return ModeStop
+}
 
 // Decision is the closed-vocabulary outcome of observing priced spend.
 type Decision string
@@ -45,6 +74,10 @@ const (
 	DecisionWarn Decision = "warn"
 	// DecisionStop means the ceiling has been reached and the run must stop.
 	DecisionStop Decision = "stop"
+	// DecisionPause means the ceiling has been reached and the policy is to
+	// pause: the caller should wait (Guard.AwaitBudget) for the ceiling to be
+	// raised, then continue, and stop only if the pause window elapses.
+	DecisionPause Decision = "pause"
 )
 
 // DefaultReserveFraction caps an unset/out-of-range reserve: at most this share
@@ -78,6 +111,14 @@ type Policy struct {
 	// never left with a zero budget purely by misconfiguration.
 	ReserveFraction float64
 	Currency        string
+	// Mode selects what happens when the ceiling is reached: ModeStop (default)
+	// aborts the run, ModePause parks it until AwaitBudget sees the ceiling
+	// raised (or the caller's context ends).
+	Mode Mode
+	// PauseSeconds is the pause window: how long a paused run waits for a raise
+	// before it gives up, in seconds. 0 (unset) means DefaultPauseSeconds; a
+	// negative value means wait until the caller's context ends (no window).
+	PauseSeconds int
 }
 
 // Normalized clamps the warning and reserve fractions to sane ranges and fills
@@ -97,7 +138,21 @@ func (p Policy) Normalized() Policy {
 		r = 0.99
 	}
 	p.ReserveFraction = r
+	p.Mode = NormalizeMode(p.Mode)
+	if p.PauseSeconds == 0 {
+		p.PauseSeconds = DefaultPauseSeconds
+	}
 	return p
+}
+
+// PauseWindow returns how long a paused run waits for a raise before it stops.
+// ok is false when the policy waits indefinitely (until the caller's context
+// ends), i.e. PauseSeconds < 0.
+func (p Policy) PauseWindow() (d time.Duration, ok bool) {
+	if p.PauseSeconds < 0 {
+		return 0, false
+	}
+	return time.Duration(p.PauseSeconds) * time.Second, true
 }
 
 // Enabled reports whether the policy imposes a ceiling.
@@ -113,11 +168,14 @@ type Guard struct {
 	spent    float64
 	warned   bool
 	unpriced int
+	// raised is closed and replaced by Raise to wake every AwaitBudget waiter.
+	// It is created with the guard so a waiter always has a channel to select on.
+	raised chan struct{}
 }
 
 // NewGuard builds a Guard for a policy, normalizing the warning fraction.
 func NewGuard(p Policy) *Guard {
-	return &Guard{policy: p.Normalized()}
+	return &Guard{policy: p.Normalized(), raised: make(chan struct{})}
 }
 
 // Policy returns the normalized policy in force.
@@ -162,6 +220,9 @@ func (g *Guard) ObserveClass(costUSD float64, priced bool, class Class) Decision
 		}
 		g.spent += costUSD
 		if g.spent >= g.stopLimitLocked(class) {
+			if class == ClassRoot && g.policy.Mode == ModePause {
+				return DecisionPause
+			}
 			return DecisionStop
 		}
 		if g.spent >= g.policy.LimitUSD*g.policy.WarnFraction && !g.warned {
@@ -230,6 +291,78 @@ func (g *Guard) StopLimit(class Class) float64 {
 		return 0
 	}
 	return g.stopLimitLocked(class)
+}
+
+// Raise sets a new ceiling (in the policy's currency) and wakes every waiter
+// parked in AwaitBudget. A raise that does not exceed the spend so far leaves
+// the run paused: AwaitBudget re-checks and parks again, so a raise is only
+// effective when it actually buys more budget. A non-positive or NaN limit is
+// ignored. The warning is re-armed because the ceiling moved.
+func (g *Guard) Raise(limitUSD float64) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if math.IsNaN(limitUSD) || limitUSD <= 0 {
+		return
+	}
+	g.policy.LimitUSD = limitUSD
+	g.warned = false
+	close(g.raised)
+	g.raised = make(chan struct{})
+}
+
+// Blocked reports whether the run is at or past its root ceiling, i.e. whether
+// a pause-mode run is currently parked.
+func (g *Guard) Blocked() bool {
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.blockedLocked()
+}
+
+// blockedLocked reports blocked state; the caller holds g.mu.
+func (g *Guard) blockedLocked() bool {
+	return g.policy.Enabled() && g.spent >= g.stopLimitLocked(ClassRoot)
+}
+
+// Mode returns the normalized ceiling-reached behavior.
+func (g *Guard) Mode() Mode {
+	if g == nil {
+		return ModeStop
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.policy.Mode
+}
+
+// AwaitBudget blocks until the run is no longer at its ceiling — because the
+// ceiling was raised by Raise, or the policy was disabled — or until ctx ends.
+// It returns nil once budget is available, and ctx.Err() otherwise (the caller
+// distinguishes a pause window that elapsed from a cancellation). On a nil
+// guard or a disabled policy it returns immediately.
+func (g *Guard) AwaitBudget(ctx context.Context) error {
+	if g == nil {
+		return nil
+	}
+	for {
+		g.mu.Lock()
+		if !g.blockedLocked() {
+			g.mu.Unlock()
+			return nil
+		}
+		raised := g.raised
+		g.mu.Unlock()
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-raised:
+		}
+	}
 }
 
 // Unpriced returns how many observed turns could not be priced.

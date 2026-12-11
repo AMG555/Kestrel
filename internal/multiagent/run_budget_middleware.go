@@ -2,6 +2,7 @@ package multiagent
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"kestrel/internal/budget"
@@ -80,7 +81,7 @@ func (m *agenticRunBudgetMiddleware) AfterModelRewriteState(
 	if usage == nil {
 		return ctx, state, nil
 	}
-	return ctx, state, m.observe(usage)
+	return ctx, state, m.observe(ctx, usage)
 }
 
 // newClassicRunBudgetMiddleware is the *schema.Message equivalent of
@@ -125,19 +126,20 @@ func (m *classicRunBudgetMiddleware) AfterModelRewriteState(
 	if usage == nil {
 		return ctx, state, nil
 	}
-	return ctx, state, m.observe(usage)
+	return ctx, state, m.observe(ctx, usage)
 }
 
 // observe prices one turn's usage and reports what the run should do next.
-func (m *agenticRunBudgetMiddleware) observe(usage *schema.TokenUsage) error {
-	return observeRunBudget(m.logger, m.phase, m.modelName, m.guard, m.table, usage)
+func (m *agenticRunBudgetMiddleware) observe(ctx context.Context, usage *schema.TokenUsage) error {
+	return observeRunBudget(ctx, m.logger, m.phase, m.modelName, m.guard, m.table, usage)
 }
 
-func (m *classicRunBudgetMiddleware) observe(usage *schema.TokenUsage) error {
-	return observeRunBudget(m.logger, m.phase, m.modelName, m.guard, m.table, usage)
+func (m *classicRunBudgetMiddleware) observe(ctx context.Context, usage *schema.TokenUsage) error {
+	return observeRunBudget(ctx, m.logger, m.phase, m.modelName, m.guard, m.table, usage)
 }
 
 func observeRunBudget(
+	ctx context.Context,
 	logger *zap.Logger,
 	phase, modelName string,
 	guard *budget.Guard,
@@ -160,6 +162,8 @@ func observeRunBudget(
 				zap.Float64("limit", guard.Policy().LimitUSD),
 			)
 		}
+	case budget.DecisionPause:
+		return awaitBudgetResume(ctx, logger, phase, modelName, guard, class)
 	case budget.DecisionStop:
 		if logger != nil {
 			logger.Error("eino run stopped: spend ceiling reached",
@@ -174,6 +178,59 @@ func observeRunBudget(
 		return guard.ExceededErrorFor(class)
 	}
 	return nil
+}
+
+// awaitBudgetResume parks a pause-mode run at its ceiling until an operator
+// raises the ceiling (see internal/runbudget), then lets it continue. It stops
+// the run once the pause window elapses, and propagates a caller cancellation
+// as-is rather than mislabeling it a budget stop.
+func awaitBudgetResume(
+	ctx context.Context,
+	logger *zap.Logger,
+	phase, modelName string,
+	guard *budget.Guard,
+	class budget.Class,
+) error {
+	if logger != nil {
+		logger.Warn("eino run paused at spend ceiling; waiting for a budget raise",
+			zap.String("phase", phase),
+			zap.String("model", modelName),
+			zap.Float64("spent", guard.Spent()),
+			zap.Float64("limit", guard.Policy().LimitUSD),
+		)
+	}
+	waitCtx, cancel := pauseWaitContext(ctx, guard.Policy())
+	defer cancel()
+	if err := guard.AwaitBudget(waitCtx); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			if logger != nil {
+				logger.Error("eino run stopped: budget pause window elapsed without a raise",
+					zap.String("phase", phase),
+					zap.Float64("spent", guard.Spent()),
+					zap.Float64("limit", guard.Policy().LimitUSD),
+				)
+			}
+			return guard.ExceededErrorFor(class)
+		}
+		return err
+	}
+	if logger != nil {
+		logger.Info("eino run resumed after a budget raise",
+			zap.String("phase", phase),
+			zap.Float64("spent", guard.Spent()),
+			zap.Float64("limit", guard.Policy().LimitUSD),
+		)
+	}
+	return nil
+}
+
+// pauseWaitContext bounds how long a paused run waits for a raise. A negative
+// pause window means wait until the run's own context ends.
+func pauseWaitContext(ctx context.Context, p budget.Policy) (context.Context, context.CancelFunc) {
+	if d, ok := p.PauseWindow(); ok {
+		return context.WithTimeout(ctx, d)
+	}
+	return context.WithCancel(ctx)
 }
 
 // budgetClassForPhase maps a run phase to its spending class. Sub-agents and the

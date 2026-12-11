@@ -223,10 +223,12 @@ func applyConstraints(root *ValueSchema) {
 	setEnum(root, "multi_agent.robot_default_agent_mode",
 		"eino_single", "deep", "plan_execute", "plan-execute", "planexecute", "pe", "supervisor", "super", "sv")
 	setEnum(root, "scan.mode", "quick", "standard", "deep", "diff")
+	setEnum(root, "pricing.on_exceeded", "stop", "pause")
 
 	setMin(root, "agent.max_iterations", 1)
 	setMin(root, "agent.shell_timeout_seconds", -1)
 	setMin(root, "pricing.max_run_usd", 0)
+	setMin(root, "pricing.pause_timeout_seconds", -1)
 	setRange(root, "pricing.warn_fraction", 0, 1)
 	setRange(root, "pricing.reserve_fraction", 0, 1)
 }

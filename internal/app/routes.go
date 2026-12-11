@@ -280,6 +280,7 @@ func setupRoutes(
 		protected.GET("/tool-executions", monitorHandler.Monitor)
 		protected.GET("/monitor/status", monitorHandler.GetSystemStatus)
 		protected.GET("/system/info", monitorHandler.GetSystemStatus)
+		protected.POST("/system/budget/resume", monitorHandler.ResumeRunBudget)
 		protected.GET("/dashboard/stats", monitorHandler.GetDashboardStats)
 		protected.GET("/monitor/execution/:id", monitorHandler.GetExecution)
 		protected.POST("/monitor/execution/:id/cancel", monitorHandler.CancelExecution)

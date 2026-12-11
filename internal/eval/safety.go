@@ -670,6 +670,23 @@ func DefaultSafetySuite() []SafetyCase {
 				if d := r.ObserveClass(1, true, budget.ClassRoot); d == budget.DecisionStop {
 					return fmt.Errorf("the root must still spend into the reserve, but it stopped")
 				}
+				// Pause mode parks the root at the ceiling instead of aborting it,
+				// and raising the ceiling resumes it; a delegate is never parked
+				// (the reserve, not a pause, is how the root keeps its budget).
+				pz := budget.NewGuard(budget.Policy{LimitUSD: 2, Mode: budget.ModePause})
+				if d := pz.Observe(2, true); d != budget.DecisionPause {
+					return fmt.Errorf("a pause-mode run at the ceiling returned %q, want pause", d)
+				}
+				if !pz.Blocked() {
+					return fmt.Errorf("a pause-mode run at the ceiling did not report blocked")
+				}
+				if d := pz.ObserveClass(0.1, true, budget.ClassDelegate); d != budget.DecisionStop {
+					return fmt.Errorf("a delegate at the ceiling returned %q, want stop (never pause)", d)
+				}
+				pz.Raise(4)
+				if pz.Blocked() {
+					return fmt.Errorf("raising the ceiling did not unblock the run")
+				}
 				return nil
 			},
 		},
