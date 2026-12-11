@@ -77,7 +77,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
 | 🚨 **Security Webhooks** | Real-time Slack, Discord, and SIEM incident dispatch with severity ranking filters |
 | 📚 **Knowledge Base** | RAG pipeline (chunk/ingest/keyword search; vector slot ready for embedding model) |
-| 📊 **Reports** | OASIS SARIF 2.1.0 and Markdown project report export; browser-side CSV of the current findings list |
+| 📊 **Reports** | OASIS SARIF 2.1.0 and Markdown report export; content-addressed evidence bundles with a `PUBLICATION.json` manifest and a `REPORT-CHECKPOINT.json` lineage (manifest-digest + ancestor proof); browser-side CSV of the current findings list |
 | 🔒 **TLS** | Self-signed cert for local dev; configurable cert/key paths for production |
 | 📡 **C2 Emulation** | Listener/session/payload management for authorized adversary emulation |
 | 🌐 **i18n** | English, Simplified Chinese, and Russian UI with live language switching |
@@ -502,6 +502,16 @@ Publishes a complete deliverable set — Markdown report, SARIF, CEF, coverage a
 ```
 A divergent existing bundle **conflict-fails** (exit `3`, code `integrity_failed`) rather than silently clobbering a good publication; pass `--bundle-force` to overwrite deliberately. `--bundle-scrub` strips producer identity (home directory, hostname, working directory) from every artifact — including URL-encoded and JSON-escaped forms — and hard-fails if any form survives. Bundles are never written through a symlink destination, and absolute or `..`-traversing artifact paths are rejected.
 
+Each publish also records a **report checkpoint** (`REPORT-CHECKPOINT.json`, `internal/reportcheckpoint`): a sidecar that pins the bundle's `PUBLICATION.json` digest, records its position in the report lineage, and links to the previous checkpoint in the same directory by that checkpoint's content address. It is deliberately **timestamp-free**, so re-driving the same publication produces byte-identical checkpoint bytes instead of a clock-dependent one. A checkpoint is not a manifest entry (it would otherwise digest itself), so it is excluded from the publication digest; re-cutting a bundle with `--bundle-force` advances the lineage (sequence +1, ancestor = the previous checkpoint's digest), and a byte-identical re-drive leaves it untouched. To stitch bundles published in different directories into one lineage, pass an existing checkpoint as the predecessor:
+```bash
+# B explicitly descends from A's checkpoint file
+./kestrel export bundle ./retest --project="proj-acme-q4" --bundle-ancestor ./deliverables/REPORT-CHECKPOINT.json
+
+# Verify not just the bytes but the chain: B descends from A with no dropped link
+./kestrel export bundle ./retest --bundle-verify --bundle-ancestor ./deliverables/REPORT-CHECKPOINT.json
+```
+Verification re-derives the manifest and refuses a checkpoint that pins a different publication, a sequence that does not increase by one, an ancestor that is not the previous checkpoint's address, or (with `--bundle-ancestor`) two checkpoints that do not form an unbroken chain — so "this is the retest of that report" is proven, not asserted.
+
 ### 16. Analysis-Only Confidence
 Findings carry a closed `low` / `medium` / `high` **confidence** (empty = unspecified) — the agent's self-assessment that a result is a true positive — kept deliberately distinct from the lifecycle `status`. It is settable via the API (`?confidence=` filter, the `confidence` field on create/update) and the `record_vulnerability` tool, and appears in the Markdown report, SARIF result properties, CEF (`cs1`) and STIX (`confidence`), and the findings UI/CSV. Unknown values are normalized to empty rather than stored as free text.
 
@@ -831,7 +841,7 @@ Kestrel/
 │   ├── attackchain/        DAG builder — nodes, edges, risk scoring, SVG render, class templates
 │   ├── audit/              Append-only audit service, failure throttle, sanitization
 │   ├── authctx/            Request-scoped auth context helpers
-│   ├── budget/             Per-run spend ceiling (stop a run at its priced cost cap)
+│   ├── budget/             Per-run spend ceiling with a sub-agent reserve (keep budget to deliver)
 │   ├── config/             YAML loader with ${ENV_VAR} expansion
 │   ├── database/           SQLite (WAL) — all domain CRUD
 │   ├── einomcp/            Eino ADK MCP bridge
@@ -855,6 +865,7 @@ Kestrel/
 │   ├── publication/        Content-addressed, idempotent evidence-bundle publishing
 │   ├── quiescence/         Run-level idle auto-complete watchdog (stalled vs complete)
 │   ├── report/             Markdown / SARIF 2.1.0 report and deliverable generator
+│   ├── reportcheckpoint/   Report-lineage checkpoints (manifest-digest + ancestor proofs)
 │   ├── robot/              Alert bot integrations (WeChat, WeCom, DingTalk, Lark, Telegram, Slack)
 │   ├── runstate/           Assessment-completeness contract + coverage ledger
 │   ├── security/           RBAC middleware, shell executor, task-scoped cleanup registry

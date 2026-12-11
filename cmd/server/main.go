@@ -32,6 +32,7 @@ import (
 	"kestrel/internal/processguard"
 	"kestrel/internal/publication"
 	"kestrel/internal/report"
+	"kestrel/internal/reportcheckpoint"
 	"kestrel/internal/security"
 	"kestrel/internal/siemexport"
 	"kestrel/internal/termout"
@@ -354,6 +355,7 @@ func main() {
 	var bundleForce = flag.Bool("bundle-force", false, "Overwrite a divergent existing bundle publication instead of conflict-failing")
 	var bundleRedactPoC = flag.Bool("bundle-redact-poc", false, "Describe-don't-embed: redact literal PoC evidence/reproduction text in the bundle's SARIF so a shared deliverable cannot be replayed as an exploit")
 	var bundleVerify = flag.Bool("bundle-verify", false, "Verify an existing bundle's manifest and file hashes instead of publishing")
+	var bundleAncestor = flag.String("bundle-ancestor", "", "Optional external report-checkpoint JSON to link (on publish) or verify as the ancestor (on -bundle-verify)")
 	var fpShareKeyFile = flag.String("fp-share-key-file", "", "File holding the key used to hash titles/targets in the anonymized FP-sharing export (falls back to $KESTREL_FP_SHARE_KEY)")
 	var retestVuln = flag.String("retest-vuln", "", "Vulnerability ID to automatically retest using PoC verification (exit 0=resolved/fixed, 1=vulnerable, 2=error)")
 	var retestTarget = flag.String("retest-target", "", "Optional target URL override for -retest-vuln")
@@ -912,7 +914,7 @@ func main() {
 			fail(errors.New("export bundle requires an output directory (kestrel export bundle <dir>)"), clierr.CodeUsage, 2, "Bundle export error")
 		}
 		if *bundleVerify {
-			if err := runVerifyBundle(outDir); err != nil {
+			if err := runVerifyBundle(outDir, *bundleAncestor); err != nil {
 				fail(err, clierr.CodeIntegrityFailed, 3, "Bundle verify error")
 			}
 			return
@@ -925,7 +927,7 @@ func main() {
 		if authErr != nil {
 			fail(authErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
 		}
-		if err := runExportBundle(cfg, projID, outDir, *bundleScrub, *bundleForce, *bundleRedactPoC, evidence); err != nil {
+		if err := runExportBundle(cfg, projID, outDir, *bundleScrub, *bundleForce, *bundleRedactPoC, *bundleAncestor, evidence); err != nil {
 			var conflict *publication.ConflictError
 			if errors.As(err, &conflict) {
 				fail(err, clierr.CodeIntegrityFailed, 3, "Bundle conflict")
@@ -2028,7 +2030,7 @@ func runExportFPShare(cfg *config.Config, projectID, outFile string, key []byte)
 // runExportBundle publishes a content-addressed evidence bundle (Markdown
 // report, SARIF, CEF, coverage and assessment JSON) into a directory, together
 // with a manifest that makes the publication idempotent and tamper-evident.
-func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force, redactPoC bool, authEvidence *report.AuthorizationEvidence) error {
+func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force, redactPoC bool, ancestorCheckpoint string, authEvidence *report.AuthorizationEvidence) error {
 	dbPath := strings.TrimSpace(cfg.Database.Path)
 	if dbPath == "" {
 		dbPath = "data/conversations.db"
@@ -2161,23 +2163,90 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 		return fmt.Errorf("published evidence bundle failed verification: %w", err)
 	}
 
+	// Record the report's place in its lineage. The checkpoint pins this
+	// publication by its manifest digest and links to the previous checkpoint in
+	// the directory (or an explicit external ancestor), so a re-cut or retested
+	// report proves which report it descends from rather than standing alone.
+	cp, err := writeBundleCheckpoint(outDir, manifest, ancestorCheckpoint)
+	if err != nil {
+		return fmt.Errorf("failed to record report checkpoint: %w", err)
+	}
+
 	verb := "Published"
 	if adopted {
 		verb = "Adopted (byte-identical)"
 	}
 	fmt.Fprintf(os.Stdout, "%s evidence bundle: %s (%d artifacts)\n", verb, outDir, len(manifest.Entries))
 	fmt.Fprintf(os.Stdout, "  digest: %s\n", manifest.Digest)
+	fmt.Fprintf(os.Stdout, "  checkpoint: sequence %d, %s\n", cp.Sequence, cp.Digest)
 	return nil
 }
 
-// runVerifyBundle re-hashes an existing bundle against its manifest.
-func runVerifyBundle(dir string) error {
+// writeBundleCheckpoint records (or leaves in place) the report checkpoint for a
+// published bundle. It is idempotent: a checkpoint already pinning this
+// publication is left untouched, so re-driving an unchanged bundle does not
+// rewrite it. When the pinned publication differs (a forced re-cut), the new
+// checkpoint chains to the one already present; an explicit ancestor path
+// overrides that with an external predecessor.
+func writeBundleCheckpoint(dir string, manifest *publication.Manifest, ancestorPath string) (reportcheckpoint.Checkpoint, error) {
+	path := reportcheckpoint.Path(dir)
+	existing, err := reportcheckpoint.LoadIfPresent(path)
+	if err != nil {
+		return reportcheckpoint.Checkpoint{}, err
+	}
+	if existing != nil && existing.ManifestDigest == manifest.Digest {
+		return *existing, nil
+	}
+	prev := existing
+	if strings.TrimSpace(ancestorPath) != "" {
+		ext, err := reportcheckpoint.Load(ancestorPath)
+		if err != nil {
+			return reportcheckpoint.Checkpoint{}, fmt.Errorf("failed to load ancestor checkpoint: %w", err)
+		}
+		prev = &ext
+	}
+	cp, err := reportcheckpoint.Next(prev, manifest.Version, manifest.Digest)
+	if err != nil {
+		return reportcheckpoint.Checkpoint{}, err
+	}
+	if err := reportcheckpoint.Write(path, cp); err != nil {
+		return reportcheckpoint.Checkpoint{}, err
+	}
+	return cp, nil
+}
+
+// runVerifyBundle re-hashes an existing bundle against its manifest and, when a
+// report checkpoint is present, confirms it pins this publication and — if an
+// external ancestor is supplied — that the two form an unbroken chain.
+func runVerifyBundle(dir, ancestorPath string) error {
 	manifest, err := publication.Verify(dir)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stdout, "Bundle verified: %s (%d artifacts)\n", dir, len(manifest.Entries))
 	fmt.Fprintf(os.Stdout, "  digest: %s\n", manifest.Digest)
+
+	cp, err := reportcheckpoint.LoadIfPresent(reportcheckpoint.Path(dir))
+	if err != nil {
+		return err
+	}
+	if cp == nil {
+		return nil
+	}
+	if cp.ManifestDigest != manifest.Digest {
+		return fmt.Errorf("report checkpoint pins manifest %s but the bundle is %s", cp.ManifestDigest, manifest.Digest)
+	}
+	if strings.TrimSpace(ancestorPath) != "" {
+		anc, err := reportcheckpoint.Load(ancestorPath)
+		if err != nil {
+			return fmt.Errorf("failed to load ancestor checkpoint: %w", err)
+		}
+		if err := reportcheckpoint.VerifyChain([]reportcheckpoint.Checkpoint{anc, *cp}); err != nil {
+			return fmt.Errorf("report lineage is broken: %w", err)
+		}
+		fmt.Fprintf(os.Stdout, "  lineage: checkpoint %d descends from %s\n", cp.Sequence, anc.Digest)
+	}
+	fmt.Fprintf(os.Stdout, "  checkpoint: sequence %d, %s\n", cp.Sequence, cp.Digest)
 	return nil
 }
 
