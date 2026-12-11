@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"go.uber.org/zap"
 )
@@ -25,6 +26,10 @@ type AttackChainEdge struct {
 	Target string `json:"target"`
 	Type   string `json:"type"` // leads_to, exploits, enables, depends_on
 	Weight int    `json:"weight"`
+	// CreatedAt is when the edge was recorded. It is loaded from the database so
+	// an age-based freshness signal can be attached to the edge; a zero value
+	// means the timestamp is unknown and no claim is made about its age.
+	CreatedAt time.Time `json:"created_at,omitempty"`
 }
 
 // SaveAttackChainNode saves an attack chain node.
@@ -120,7 +125,7 @@ func (db *DB) LoadAttackChainNodes(conversationID string) ([]AttackChainNode, er
 // LoadAttackChainEdges loads attack chain edges for a conversation.
 func (db *DB) LoadAttackChainEdges(conversationID string) ([]AttackChainEdge, error) {
 	query := `
-		SELECT id, source_node_id, target_node_id, edge_type, weight
+		SELECT id, source_node_id, target_node_id, edge_type, weight, created_at
 		FROM attack_chain_edges
 		WHERE conversation_id = ?
 		ORDER BY created_at ASC, rowid ASC
@@ -135,11 +140,18 @@ func (db *DB) LoadAttackChainEdges(conversationID string) ([]AttackChainEdge, er
 	var edges []AttackChainEdge
 	for rows.Next() {
 		var edge AttackChainEdge
+		// Scan the timestamp leniently: an unparseable created_at must never drop
+		// the edge, it only means its age is unknown.
+		var createdAt sql.NullTime
 
-		err := rows.Scan(&edge.ID, &edge.Source, &edge.Target, &edge.Type, &edge.Weight)
+		err := rows.Scan(&edge.ID, &edge.Source, &edge.Target, &edge.Type, &edge.Weight, &createdAt)
 		if err != nil {
 			db.logger.Warn("failed to scan attack chain edge", zap.Error(err))
 			continue
+		}
+
+		if createdAt.Valid {
+			edge.CreatedAt = createdAt.Time
 		}
 
 		edges = append(edges, edge)

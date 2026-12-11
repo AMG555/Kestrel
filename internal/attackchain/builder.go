@@ -44,6 +44,10 @@ type Chain struct {
 	// Paths holds ranked entry→goal routes (probability = product of edge
 	// exploitability). Populated when a chain is loaded or built.
 	Paths []AttackPath `json:"paths,omitempty"`
+	// EdgeFreshness carries the age-based freshness of each edge (a separate
+	// signal; see AnnotateEdgeFreshness). Empty when decay is disabled or no edge
+	// has a known timestamp.
+	EdgeFreshness []EdgeFreshness `json:"edge_freshness,omitempty"`
 }
 
 // NewBuilder creates a new attack chain builder

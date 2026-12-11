@@ -63,7 +63,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path; test-object registry records stateful objects created on a target and their teardown status |
 | 📁 **Projects** | Scoped work items with facts, attack chains, stats, and linked vulnerabilities |
 | 📥 **Workspace Staging** | `kestrel stage` copies operator wordlists/specs into the session workspace with path-safety guards (workspace confinement, symlink refusal, credential-path denial, size cap) and records SHA-256 provenance |
-| 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates) |
+| 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates, age-based edge freshness) |
 | ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |

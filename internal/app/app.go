@@ -490,6 +490,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	relevancePolicy := decay.FromConfig(cfg.FindingRelevance)
 	vulnerabilityHandler.SetRelevancePolicy(relevancePolicy)
 	projectHandler.SetRelevancePolicy(relevancePolicy)
+	attackChainHandler.SetRelevancePolicy(relevancePolicy)
 	webshellHandler := handler.NewWebShellHandler(log.Logger, db)
 	webshellHandler.SetAudit(auditSvc)
 	chatUploadsHandler := handler.NewChatUploadsHandler(log.Logger, db)

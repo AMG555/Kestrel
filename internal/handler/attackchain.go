@@ -10,6 +10,7 @@ import (
 	"kestrel/internal/attackchain"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/decay"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -23,6 +24,9 @@ type AttackChainHandler struct {
 	mu           sync.RWMutex // Protects concurrent access to openAIConfig.
 	// Prevents concurrent generation for the same conversation.
 	generatingLocks sync.Map // map[string]*sync.Mutex
+	// relevance is the age-based freshness policy attached to chain edges when a
+	// chain is served. The zero value is inert.
+	relevance decay.Policy
 }
 
 // NewAttackChainHandler creates a new attack chain handler.
@@ -52,6 +56,28 @@ func (h *AttackChainHandler) getOpenAIConfig() *config.OpenAIConfig {
 	return h.openAIConfig
 }
 
+// SetRelevancePolicy installs the age-based freshness policy applied to chain
+// edges when a chain is served. The zero value is inert, so an unconfigured
+// handler attaches nothing.
+func (h *AttackChainHandler) SetRelevancePolicy(p decay.Policy) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.relevance = p
+}
+
+func (h *AttackChainHandler) getRelevancePolicy() decay.Policy {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.relevance
+}
+
+// respondChain attaches the edge-freshness annotation (a separate signal that
+// never mutates an edge) and writes the chain.
+func (h *AttackChainHandler) respondChain(c *gin.Context, chain *attackchain.Chain) {
+	attackchain.AnnotateEdgeFreshness(chain, h.getRelevancePolicy(), time.Now())
+	c.JSON(http.StatusOK, chain)
+}
+
 // GetAttackChain returns the attack chain (generating on demand).
 // GET /api/attack-chain/:conversationId
 func (h *AttackChainHandler) GetAttackChain(c *gin.Context) {
@@ -76,7 +102,7 @@ func (h *AttackChainHandler) GetAttackChain(c *gin.Context) {
 	if err == nil && len(chain.Nodes) > 0 {
 		// Already exists — return it directly.
 		h.logger.Info("returning existing attack chain", zap.String("conversationId", conversationID))
-		c.JSON(http.StatusOK, chain)
+		h.respondChain(c, chain)
 		return
 	}
 
@@ -98,7 +124,7 @@ func (h *AttackChainHandler) GetAttackChain(c *gin.Context) {
 	chain, err = builder.LoadChainFromDatabase(conversationID)
 	if err == nil && len(chain.Nodes) > 0 {
 		h.logger.Info("returning attack chain generated while waiting for lock", zap.String("conversationId", conversationID))
-		c.JSON(http.StatusOK, chain)
+		h.respondChain(c, chain)
 		return
 	}
 
@@ -117,7 +143,7 @@ func (h *AttackChainHandler) GetAttackChain(c *gin.Context) {
 	// After generation, optionally delete from the lock map (keeping it also prevents rapid re-generation).
 	// h.generatingLocks.Delete(conversationID)
 
-	c.JSON(http.StatusOK, chain)
+	h.respondChain(c, chain)
 }
 
 // ListChainTemplates returns the built-in chain templates, optionally filtered
@@ -171,7 +197,7 @@ func (h *AttackChainHandler) ApplyChainTemplate(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, chain)
+	h.respondChain(c, chain)
 }
 
 // RegenerateAttackChain regenerates the attack chain.
@@ -223,5 +249,5 @@ func (h *AttackChainHandler) RegenerateAttackChain(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, chain)
+	h.respondChain(c, chain)
 }
