@@ -36,6 +36,7 @@ import (
 	"kestrel/internal/publication"
 	"kestrel/internal/report"
 	"kestrel/internal/reportcheckpoint"
+	"kestrel/internal/scanmode"
 	"kestrel/internal/security"
 	"kestrel/internal/siemexport"
 	"kestrel/internal/termout"
@@ -88,6 +89,7 @@ func main() {
 	isSteerSubcommand := false
 	isConfigSubcommand := false
 	isRunsSubcommand := false
+	isScanModeSubcommand := false
 	isSkillsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
@@ -133,6 +135,7 @@ func main() {
 	var steerActionArg string
 	var configActionArg string
 	var runsActionArg string
+	var scanModeActionArg string
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doctor":
@@ -421,6 +424,14 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "scan-mode", "scanmode":
+			isScanModeSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				scanModeActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -575,6 +586,8 @@ func main() {
 	var runsDirFlag = flag.String("runs-dir", ".", "Directory to scan for exported run bundles (with `runs`)")
 	var runsOutFlag = flag.String("runs-out", "", "Write the `runs html` page to this path instead of stdout")
 	var runsJSONFlag = flag.Bool("runs-json", false, "Emit the `runs list` output as JSON")
+	var scanModeFlag = flag.String("scan-mode", "", "Scan-depth tier: quick | standard | deep | diff (default config.scan.mode); also previewed by `scan-mode show`")
+	var scanModeJSONFlag = flag.Bool("scan-mode-json", false, "Emit `scan-mode` output as JSON")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
 	var authFieldFlag stringList
@@ -812,6 +825,22 @@ func main() {
 			parts = append(parts, v.String())
 		}
 		fmt.Fprintf(os.Stderr, "[CONFIG] %d value(s) in %s violate the config schema: %s%s\n", len(violations), cp, strings.Join(parts, "; "), suffix)
+	}
+
+	// `scan-mode`: list the tier vocabulary, or preview exactly which knobs a
+	// tier would move on the loaded configuration. Read-only — the tier is
+	// applied to a run below (the [SCAN MODE] block) or per request.
+	if isScanModeSubcommand {
+		opts := scanModeCommandOptions{Action: scanModeActionArg, Mode: *scanModeFlag, JSON: *scanModeJSONFlag}
+		if err := runScanModeCommand(os.Stdout, opts, cfg); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Scan mode")
+		}
+		return
 	}
 
 	// --strict: disable silent LLM degradation (no cross-model failover, no
@@ -1174,6 +1203,42 @@ func main() {
 				len(pol.Rules()), strings.Join(pol.Rules(), ", "))
 		} else {
 			fmt.Fprintln(os.Stderr, "[PATH GUARD] Enabled but the deny list is empty; nothing is denied.")
+		}
+	}
+
+	// Scan-mode tier: a named layer over the iteration, per-tool-timeout and
+	// plan-execute-loop knobs. Applied once here so every run inherits it (a
+	// request may still name its own tier via `scanMode`). Every change is
+	// printed, so a tier is never applied silently. `diff` is quick depth
+	// restricted to a changed surface, so it is refused without an enforced
+	// scope file — an unscoped "diff" run would be exactly the thing the tier
+	// exists to prevent.
+	{
+		raw := strings.TrimSpace(*scanModeFlag)
+		if raw == "" {
+			raw = strings.TrimSpace(cfg.Scan.Mode)
+		}
+		mode, merr := scanmode.Parse(raw)
+		if merr != nil {
+			fail(merr, clierr.CodeConfig, 1, "Scan mode")
+		}
+		if mode == scanmode.Diff && scopePolicy == nil {
+			fail(fmt.Errorf("scan mode %q is quick depth restricted to a changed surface, so it requires -scope-file; resolve the surface with `kestrel diff-scope -diff-scope-scope-out <file>` first", mode), clierr.CodeUsage, 2, "Scan mode")
+		}
+		changes, rerr := scanmode.Resolve(mode, cfg)
+		if rerr != nil {
+			fail(rerr, clierr.CodeConfig, 1, "Scan mode")
+		}
+		if mode != scanmode.Standard {
+			if len(changes) == 0 {
+				fmt.Fprintf(os.Stderr, "[SCAN MODE] %s (no knob changes: the configured values are already within this tier)\n", mode)
+			} else {
+				parts := make([]string, 0, len(changes))
+				for _, c := range changes {
+					parts = append(parts, c.String())
+				}
+				fmt.Fprintf(os.Stderr, "[SCAN MODE] %s: %s\n", mode, strings.Join(parts, "; "))
+			}
 		}
 	}
 

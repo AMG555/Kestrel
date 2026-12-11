@@ -77,6 +77,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🎛️ **Live Steering** | an operator watching a running scan can steer it without cancelling it: a bounded, typed directive (`focus` / `exclude` / `note`) is queued durably and delivered at the agent's next safe step (`POST /agent-loop/steer`, `check_steering_directives`, `kestrel steer`) — additive by construction, so a directive can only narrow or prioritise, never widen scope |
 | 🧾 **Schema-Validated Config** | one reflected JSON Schema (draft 2020-12) governs the config: `kestrel config schema` prints it for an editor, `kestrel config validate` reports every value whose type, closed vocabulary or range is wrong, and start-up and `kestrel doctor` warn about them — so a misspelled guard or an out-of-range number is caught instead of silently misread |
 | 🗂️ **Run Browser** | `kestrel runs list` / `kestrel runs html` read an exported run bundle **off disk** — no server, no datastore — re-verify it against its own manifest, and surface the completeness and evidence signals the bundle carries (assessment status, finding counts, verdicts, report-checkpoint lineage), so a headless CI job can inspect a run's exported output |
+| 🎚️ **Scan Modes** | one closed vocabulary — `quick` (fast CI), `standard`, `deep` (client tier), `diff` (quick depth on a changed surface) — names the depth of a run instead of three numbers: a tier caps (quick/diff) or raises (deep) the iteration, per-tool-timeout and plan-execute-loop knobs, every change is reported, `kestrel scan-mode show` previews it, and a request can pick its own tier with `scanMode` |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
@@ -1041,6 +1042,26 @@ An exported run is a self-describing artifact set that is useless if the only wa
 
 `runs html` renders the same view as one self-contained page — no external assets, every value HTML-escaped — so a CI job can drop a file where a reviewer will open it. The tests build bundles through the real `publication.Publish` and pin the verified, tampered, incomplete and checkpoint cases, so the browser's verdicts track the publishing path it reads.
 
+### 64. Scan Modes (`kestrel scan-mode` / `scanMode`)
+
+Running the same agent for a fast pull-request check and for a client deliverable used to mean remembering which of a handful of numbers to change — the iteration ceiling, the per-tool timeout, the plan-execute outer loop — and changing them consistently. A **scan mode** (`internal/scanmode`) makes that one choice from a closed vocabulary:
+
+```bash
+./kestrel scan-mode list                       # quick | standard | deep | diff, with a one-line summary
+./kestrel scan-mode show -scan-mode quick       # preview exactly which knobs a tier would move
+./kestrel scan-mode show -scan-mode deep -scan-mode-json
+./kestrel -scan-mode quick                       # run the server with the quick tier applied
+```
+
+- `quick` — the fast CI tier: a **ceiling** on the three knobs (200 iterations, 2-minute tool timeout, plan-execute loop 4);
+- `standard` — owns nothing; the configured values are the tier (the default);
+- `deep` — the client tier: a **floor** under the same knobs (2000 iterations, 30-minute tool timeout, plan-execute loop 25);
+- `diff` — quick depth **restricted to a changed surface**; it requires an enforced scope file, because an unscoped "diff" run is not diff-scoped at all.
+
+A tier is a layer over the configured values, never a replacement config. It only moves a knob *toward* the tier — a value an operator already set more tightly than `quick` asks is left alone, and a value already deeper than `deep` asks is not tightened — and every move is returned as a change (`key: from -> to`) that the start-up banner and the agent log print, so a tier is never applied silently. The plan-execute loop's `0` (Eino's default of 10) and the tool timeout's `0` (unlimited) are compared as what the runtime would actually use, so a zero never defeats a ceiling.
+
+The tier is set in three places, in increasing specificity: `scan.mode` in the config is the server default; `-scan-mode` chooses it for a start-up; and a `scanMode` field on a `/api/multi-agent` request picks it **for that run only**, resolved onto the per-run config copy so it can never leak into another run. `diff` is accepted at the CI entry point (which knows the scope file) and refused on the API (which does not), with a message that names the `kestrel diff-scope -scope-file` path instead of quietly downgrading to an unscoped `quick`. An unknown tier is always an error — a mode is an explicit choice, and guessing `standard` would silently change how far a run goes.
+
 ---
 
 ## Architecture
@@ -1095,6 +1116,7 @@ Kestrel/
 │   ├── robot/              Alert bot integrations (WeChat, WeCom, DingTalk, Lark, Telegram, Slack)
 │   ├── runbrowser/         Read exported run bundles off disk (verify + summarize; CI-run view)
 │   ├── runstate/           Assessment-completeness contract + coverage ledger
+│   ├── scanmode/           Named scan-depth tiers (quick/standard/deep/diff) over run knobs
 │   ├── security/           RBAC middleware, shell executor, task-scoped cleanup registry
 │   ├── steering/           Live operator steering directives for a running scan
 │   ├── termout/            Terminal output formatting and streaming

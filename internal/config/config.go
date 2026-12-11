@@ -73,6 +73,19 @@ type Config struct {
 	// id; a model with no matching rate is reported as unpriced rather than
 	// guessed at, so an estimate never silently under- or over-states spend.
 	Pricing PricingConfig `yaml:"pricing,omitempty" json:"pricing,omitempty"`
+	// Scan selects a scan-depth tier (quick | standard | deep | diff): a named
+	// layer over the iteration, per-tool-timeout and plan-execute-loop knobs, so
+	// "run this fast for CI" or "run this deep for the client" is one choice
+	// rather than three numbers. See internal/scanmode; `kestrel scan-mode show`
+	// previews exactly what a tier changes.
+	Scan ScanConfig `yaml:"scan,omitempty" json:"scan,omitempty"`
+}
+
+// ScanConfig selects the default scan-depth tier. A request may name its own
+// tier (`scanMode` on the multi-agent API); this is the fallback when it does
+// not. Empty means `standard` (no override).
+type ScanConfig struct {
+	Mode string `yaml:"mode,omitempty" json:"mode,omitempty"`
 }
 
 type EnsureLocalConfigResult struct {
@@ -2485,6 +2498,7 @@ func Default() *Config {
 				SubIndexes:            nil,
 			},
 		},
+		Scan: ScanConfig{Mode: "standard"}, // depth tier fallback; see internal/scanmode
 	}
 }
 

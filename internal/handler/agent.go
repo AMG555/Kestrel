@@ -415,6 +415,10 @@ type ChatRequest struct {
 	Finalization         ChatFinalizationRequest `json:"finalization,omitempty"`
 	// Orchestration only for /api/multi-agent, /api/multi-agent/stream: deep | plan_execute | supervisor; empty equals deep. Server defaults to deep for robots/batch etc. with no request body. /api/eino-agent* does not use this field.
 	Orchestration string `json:"orchestration,omitempty"`
+	// ScanMode selects a scan-depth tier for this run (quick | standard | deep);
+	// empty uses config.scan.mode. The tier narrows or widens the iteration,
+	// per-tool-timeout and plan-execute-loop knobs for this run only.
+	ScanMode string `json:"scanMode,omitempty"`
 }
 
 func (h *AgentHandler) configForAIChannel(channelID string) (*config.Config, string, error) {

@@ -166,6 +166,11 @@ func (h *AgentHandler) MultiAgentLoopStream(c *gin.Context) {
 		sendEvent("done", "", map[string]interface{}{"conversationId": conversationID})
 		return
 	}
+	if err := h.applyRequestScanMode(runCfg, &req, conversationID); err != nil {
+		sendEvent("error", err.Error(), nil)
+		sendEvent("done", "", map[string]interface{}{"conversationId": conversationID})
+		return
+	}
 
 	var result *multiagent.RunResult
 	var runErr error
@@ -509,6 +514,10 @@ func (h *AgentHandler) MultiAgentLoop(c *gin.Context) {
 	})
 	runCfg, _, err := h.configForAIChannel(req.AIChannelID)
 	if err != nil {
+		respond(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := h.applyRequestScanMode(runCfg, &req, prep.ConversationID); err != nil {
 		respond(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}

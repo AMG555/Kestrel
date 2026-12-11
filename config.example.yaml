@@ -754,4 +754,14 @@ pricing:
   #     input_per_mtok: 2.50
   #     output_per_mtok: 10.00
   #     cached_input_per_mtok: 1.25
+# ============================================
+# Scan mode (depth tiers)
+# ============================================
+# A named layer over the iteration, per-tool-timeout and plan-execute-loop
+# knobs: `quick` (fast CI), `standard` (no override), `deep` (client tier),
+# `diff` (quick depth restricted to a changed surface; requires -scope-file).
+# Every change is reported; `kestrel scan-mode show -scan-mode quick` previews
+# exactly what a tier moves. A request may override this per run via `scanMode`.
+scan:
+  mode: standard
 

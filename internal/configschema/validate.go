@@ -174,7 +174,10 @@ func checkNumber(node *yaml.Node, s *ValueSchema, path string, out *[]Violation,
 // checkString applies a string schema's closed vocabulary and pattern.
 func checkString(node *yaml.Node, s *ValueSchema, path string, out *[]Violation) {
 	value := strings.TrimSpace(node.Value)
-	if len(s.Enum) > 0 && !enumContains(s.Enum, value) {
+	// An empty string means "unset": every closed-vocabulary field in Kestrel
+	// defaults an empty value (an effective-getter or a normalizer), so an
+	// explicit "" is not a mistake.
+	if len(s.Enum) > 0 && value != "" && !enumContains(s.Enum, value) {
 		addViolation(out, path, node, fmt.Sprintf("value %q is not one of: %s", value, strings.Join(s.Enum, ", ")))
 	}
 	if s.Pattern != "" {

@@ -222,6 +222,7 @@ func applyConstraints(root *ValueSchema) {
 		"eino_single", "deep", "plan_execute", "plan-execute", "planexecute", "pe", "supervisor", "super", "sv")
 	setEnum(root, "multi_agent.robot_default_agent_mode",
 		"eino_single", "deep", "plan_execute", "plan-execute", "planexecute", "pe", "supervisor", "super", "sv")
+	setEnum(root, "scan.mode", "quick", "standard", "deep", "diff")
 
 	setMin(root, "agent.max_iterations", 1)
 	setMin(root, "agent.shell_timeout_seconds", -1)

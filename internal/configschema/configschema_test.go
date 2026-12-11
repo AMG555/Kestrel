@@ -116,6 +116,27 @@ func TestValidateEnumIsCaseInsensitive(t *testing.T) {
 	}
 }
 
+func TestValidateEmptyEnumIsUnset(t *testing.T) {
+	t.Parallel()
+	// Every closed-vocabulary field defaults an empty value, so an explicit ""
+	// is unset, not a mistake.
+	got := mustValidate(t, []byte("log:\n  level: \"\"\nscan:\n  mode: \"\"\n"))
+	if len(got) != 0 {
+		t.Fatalf("empty enum value should be accepted, got: %v", got)
+	}
+}
+
+func TestValidateScanModeEnum(t *testing.T) {
+	t.Parallel()
+	if got := mustValidate(t, []byte("scan:\n  mode: deep\n")); len(got) != 0 {
+		t.Fatalf("a valid scan mode should pass, got: %v", got)
+	}
+	got := mustValidate(t, []byte("scan:\n  mode: turbo\n"))
+	if len(got) != 1 || got[0].Path != "scan.mode" {
+		t.Fatalf("an unknown scan mode must be reported: %v", got)
+	}
+}
+
 func TestSchemaJSONIsWellFormed(t *testing.T) {
 	t.Parallel()
 	data, err := SchemaJSON(true)
