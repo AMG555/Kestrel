@@ -55,7 +55,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | Domain | Capability |
 |--------|-----------|
 | 🤖 **AI Orchestration** | Single / Plan-Execute / Supervisor agent modes; real LLM integration (OpenAI, Anthropic, Ollama) with rule-based fallback; per-sub-agent `model`/`effort` tiering; `<provider>:<model-id>` dialect pinning |
-| 🔧 **MCP Tool Registry** | Built-in asset/vulnerability/fact management tools + external MCP server federation; worker pool; output caps; per-role allowlists |
+| 🔧 **MCP Tool Registry** | Built-in asset/vulnerability/fact management tools + external MCP server federation; worker pool; output caps; per-role allowlists; optional generic dispatch (`mcp_list_tools`/`mcp_search_tools`/`mcp_describe_tool`/`mcp_call_tool`) keeps the first model request small when many external tools are configured |
 | 🔌 **MCP Client Wiring** | `kestrel mcp` install / uninstall / list / print writes the stdio server into Claude Code / Claude Desktop / Cursor configs — idempotent, non-destructive, `doctor`-checked |
 | 🧩 **Consumer Skill Packs** | `kestrel skills` lists / prints / installs embedded `SKILL.md` packs that teach a coding agent to drive Kestrel, gate CI and read a report — idempotent, atomic |
 | ✋ **Human-in-the-Loop** | DB-backed approval queue; agents block on `require_approval` mode until operator decides |

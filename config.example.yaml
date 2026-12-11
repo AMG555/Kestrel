@@ -173,6 +173,7 @@ agent:
   external_mcp_max_concurrent_total: 16 # global concurrent limit for all external MCP tools; 0=default 16; negative=unlimited
   external_mcp_circuit_failure_threshold: 15 # consecutive failures before circuit-breaking a single external MCP server; 0=default 3; negative=disable circuit breaker
   external_mcp_circuit_cooldown_seconds: 60 # circuit breaker cooldown seconds; 0=default 60
+  generic_external_dispatch: false # replace per-tool registration of federated (external) MCP tools with generic mcp_list_tools/mcp_search_tools/mcp_describe_tool/mcp_call_tool tools; keeps the first model request small when many external tools are configured; a role with an explicit tool allowlist keeps per-tool registration
   shell_no_output_timeout_seconds: 1200 # terminate execute/exec when no new output for this duration (seconds); general hang prevention; 0=default 300; -1=disable
   workspace_root_dir: "" # session working directory root path (curl/wget downloads, read_file/glob/grep local analysis); empty=tmp/workspace, isolated under projects/{id} or conversations/{id}; do not use system /tmp
   # system_prompt_path: prompts/single-agent.md # optional: single-agent system prompt file (relative to this config file directory); replaces built-in prompt when non-empty and readable

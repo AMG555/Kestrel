@@ -316,6 +316,10 @@ func (a *Agent) getAvailableTools(roleTools []string) []Tool {
 		}
 	}
 
+	// decide whether generic external dispatch replaces per-tool federated
+	// registration for this role
+	replaceFederated, addGenericTools := a.genericExternalDispatchPlan(roleToolSet)
+
 	// get all registered internal tools from MCP server
 	mcpTools := a.mcpServer.GetAllTools()
 
@@ -350,7 +354,14 @@ func (a *Agent) getAvailableTools(roleTools []string) []Tool {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 
-		externalTools, err := a.externalMCPMgr.GetAllTools(ctx)
+		// When generic dispatch is active the federated list is intentionally not
+		// expanded into per-tool definitions; those tools stay reachable through
+		// the generic dispatch tools appended below.
+		var externalTools []mcp.Tool
+		var err error
+		if !replaceFederated {
+			externalTools, err = a.externalMCPMgr.GetAllTools(ctx)
+		}
 		extMap := make(map[string]string)
 		if err != nil {
 			a.logger.Warn("failed to get external MCP tools", zap.Error(err))
@@ -430,12 +441,56 @@ func (a *Agent) getAvailableTools(roleTools []string) []Tool {
 		a.mu.Unlock()
 	}
 
+	if addGenericTools {
+		for _, def := range mcp.ExternalDispatchToolDefs() {
+			if len(roleToolSet) > 0 && !roleToolSet[def.Name] {
+				continue
+			}
+			tools = append(tools, Tool{
+				Type: "function",
+				Function: FunctionDefinition{
+					Name:        def.Name,
+					Description: a.pickToolDescription(def.ShortDescription, def.Description),
+					Parameters:  a.convertSchemaTypes(def.InputSchema),
+				},
+			})
+		}
+	}
+
 	a.logger.Debug("getting available tool list",
 		zap.Int("internalTools", len(mcpTools)),
 		zap.Int("totalTools", len(tools)),
 	)
 
 	return tools
+}
+
+// genericExternalDispatchPlan decides how a role's external (federated) tools are
+// exposed to the model. replaceFederated is true when the full federated tool
+// list should be replaced by the generic dispatch tools (the unrestricted
+// default role), keeping the first model request small. addGenericTools is true
+// when the generic dispatch tool definitions should be added, which also happens
+// when a role explicitly names one of them. A role that hand-picks federated
+// tools keeps per-tool registration so its allowlist stays exact.
+func (a *Agent) genericExternalDispatchPlan(roleToolSet map[string]bool) (replaceFederated, addGenericTools bool) {
+	if !a.genericExternalDispatchEnabled() {
+		return false, false
+	}
+	if len(roleToolSet) == 0 {
+		return true, true
+	}
+	for _, name := range mcp.ExternalDispatchToolNames() {
+		if roleToolSet[name] {
+			return false, true
+		}
+	}
+	return false, false
+}
+
+// genericExternalDispatchEnabled reports whether the operator turned on generic
+// external dispatch and a manager exists to serve it.
+func (a *Agent) genericExternalDispatchEnabled() bool {
+	return a.agentConfig != nil && a.agentConfig.GenericExternalDispatch && a.externalMCPMgr != nil
 }
 
 func (a *Agent) pickToolDescription(shortDesc, fullDesc string) string {
@@ -563,6 +618,24 @@ func (a *Agent) executeToolViaMCP(ctx context.Context, toolName string, args map
 	}
 	// C2 dangerous task HITL async wait: must bind to the full Agent lifetime ctx, not the single-tool sub-ctx (which gets cancelled on return)
 	toolCtx = c2.WithHITLRunContext(toolCtx, ctx)
+
+	// generic external dispatch: list/search/describe/call federated tools without
+	// registering each one as a model tool
+	if a.genericExternalDispatchEnabled() {
+		if dispatchResult, handled, dispatchErr := mcp.DispatchExternalTool(toolCtx, a.externalMCPMgr, toolName, args); handled {
+			if dispatchErr != nil {
+				return &ToolExecutionResult{
+					Result:  buildToolFailureMessage(toolName, dispatchErr.Error(), dispatchErr),
+					IsError: true,
+				}, nil
+			}
+			return &ToolExecutionResult{
+				Result:      dispatchResult.Text,
+				ExecutionID: dispatchResult.ExecutionID,
+				IsError:     dispatchResult.IsError,
+			}, nil
+		}
+	}
 
 	// check if it is an external MCP tool (via tool name map)
 	a.mu.RLock()

@@ -1226,6 +1226,13 @@ type AgentConfig struct {
 	WorkspaceRootDir string `yaml:"workspace_root_dir,omitempty" json:"workspace_root_dir,omitempty"`
 	// SystemPromptPath is the single-agent system prompt Markdown/text file path (relative to config.yaml directory, or absolute). When non-empty and readable, replaces built-in single-agent prompt; leave empty to use built-in.
 	SystemPromptPath string `yaml:"system_prompt_path,omitempty" json:"system_prompt_path,omitempty"`
+	// GenericExternalDispatch replaces per-tool registration of federated (external)
+	// MCP tools with a fixed set of generic dispatch tools (mcp_list_tools,
+	// mcp_search_tools, mcp_describe_tool, mcp_call_tool) for a role that would
+	// otherwise receive every federated tool. This keeps the first model request
+	// small when many external tools are configured. A role with an explicit tool
+	// allowlist keeps per-tool registration so the allowlist stays exact. Default false.
+	GenericExternalDispatch bool `yaml:"generic_external_dispatch" json:"generic_external_dispatch"`
 }
 
 // HitlConfig is the global HITL (human-in-the-loop) options; merged with session sidebar/API whitelist as a union for evaluation.
