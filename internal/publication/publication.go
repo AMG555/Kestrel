@@ -112,6 +112,13 @@ func Publish(dir string, artifacts map[string][]byte, opts Options) (*Manifest, 
 	return manifest, false, nil
 }
 
+// Load reads dir's publication manifest without verifying the artifacts against
+// it. It returns (nil, nil) when dir holds no publication, so a caller can scan
+// a tree for bundles without treating every ordinary directory as an error.
+func Load(dir string) (*Manifest, error) {
+	return readManifest(dir)
+}
+
 // Verify re-reads dir's manifest and confirms every entry still matches its
 // recorded hash and size. A tampered or truncated publication fails.
 func Verify(dir string) (*Manifest, error) {

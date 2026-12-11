@@ -87,6 +87,7 @@ func main() {
 	isAgentGraphSubcommand := false
 	isSteerSubcommand := false
 	isConfigSubcommand := false
+	isRunsSubcommand := false
 	isSkillsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
@@ -131,6 +132,7 @@ func main() {
 	var agentGraphConversationArg string
 	var steerActionArg string
 	var configActionArg string
+	var runsActionArg string
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doctor":
@@ -411,6 +413,14 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "runs", "run-browser":
+			isRunsSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				runsActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -562,6 +572,9 @@ func main() {
 	var steerAllFlag = flag.Bool("steer-all", false, "Include already-delivered directives (with `steer list`)")
 	var steerJSONFlag = flag.Bool("steer-json", false, "Emit steering output as JSON")
 	var configJSONFlag = flag.Bool("config-json", false, "Emit config output as JSON (with `config` subcommands)")
+	var runsDirFlag = flag.String("runs-dir", ".", "Directory to scan for exported run bundles (with `runs`)")
+	var runsOutFlag = flag.String("runs-out", "", "Write the `runs html` page to this path instead of stdout")
+	var runsJSONFlag = flag.Bool("runs-json", false, "Emit the `runs list` output as JSON")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
 	var authFieldFlag stringList
@@ -732,6 +745,29 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Config")
+		}
+		return
+	}
+
+	// `runs`: browse exported run bundles off disk. `list` discovers the
+	// publications under a directory and summarizes each (verifying it against
+	// its own manifest); `html` renders the same view as one self-contained
+	// page. Reads neither the datastore nor the network, so a headless CI job
+	// can inspect a run's exported output without the server that made it.
+	if isRunsSubcommand {
+		opts := runsCommandOptions{
+			Action: runsActionArg,
+			Dir:    *runsDirFlag,
+			Out:    *runsOutFlag,
+			JSON:   *runsJSONFlag,
+		}
+		if err := runRunsCommand(os.Stdout, opts); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Runs")
 		}
 		return
 	}

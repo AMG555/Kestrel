@@ -76,6 +76,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🕸️ **Agent Graph** | every supervised run persists its team — the coordinator and its sub-agents, each with a role and a status from a closed vocabulary (`view_agent_graph` / `record_agent_status`, `kestrel agent-graph`) — so an interrupted or budget-paused run can be inspected and resumed with its team intact |
 | 🎛️ **Live Steering** | an operator watching a running scan can steer it without cancelling it: a bounded, typed directive (`focus` / `exclude` / `note`) is queued durably and delivered at the agent's next safe step (`POST /agent-loop/steer`, `check_steering_directives`, `kestrel steer`) — additive by construction, so a directive can only narrow or prioritise, never widen scope |
 | 🧾 **Schema-Validated Config** | one reflected JSON Schema (draft 2020-12) governs the config: `kestrel config schema` prints it for an editor, `kestrel config validate` reports every value whose type, closed vocabulary or range is wrong, and start-up and `kestrel doctor` warn about them — so a misspelled guard or an out-of-range number is caught instead of silently misread |
+| 🗂️ **Run Browser** | `kestrel runs list` / `kestrel runs html` read an exported run bundle **off disk** — no server, no datastore — re-verify it against its own manifest, and surface the completeness and evidence signals the bundle carries (assessment status, finding counts, verdicts, report-checkpoint lineage), so a headless CI job can inspect a run's exported output |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
@@ -1026,6 +1027,20 @@ YAML decoding accepts a value it should refuse: a closed-vocabulary field set to
 
 `Validate` walks a config document against the same description and reports each bad value as `path: message (line N)`. A field whose consumer lower-cases its input before use is matched case-insensitively, so a capitalized spelling is not a false positive; a dynamic map's *values* are checked even though its keys are operator-chosen; and unknown keys are deliberately left to the dedicated `Config Keys` check so a single typo is never reported twice. Validation is **advisory**: a file that violates the schema still loads, and the problem surfaces as a one-line `[CONFIG]` warning on start-up and a **Config Schema** check in `kestrel doctor` with remediation. The shipped `config.example.yaml` is asserted schema-clean by a test, so a false positive fails CI rather than nagging an operator.
 
+### 63. Run Browser (`kestrel runs list` / `kestrel runs html`)
+
+An exported run is a self-describing artifact set that is useless if the only way to read it is the server that wrote it. `kestrel export bundle` publishes a content-addressed directory — `PUBLICATION.json` naming `report.md`, `findings.sarif`, `findings.cef`, `coverage.json`, `assessment.json` and `evidence.json` by SHA-256, plus a `REPORT-CHECKPOINT.json` lineage sidecar — and the **run browser** (`internal/runbrowser`) is the reader that needs neither the datastore nor the network.
+
+```bash
+./kestrel runs list -runs-dir ./runs              # every bundle under ./runs, summarized
+./kestrel runs list -runs-dir ./runs -runs-json    # the same, as JSON
+./kestrel runs html -runs-dir ./runs -runs-out runs.html
+```
+
+`Inspect` re-verifies a bundle against its **own** manifest before summarizing it, so a run whose bytes no longer match the hashes it was published with is rendered as `tampered` rather than silently trusted, and a directory whose manifest cannot be parsed at all is reported as `unreadable` instead of aborting the listing. For each bundle it reads the two signals a reviewer actually needs out of the published JSON rather than recomputing them: the **completeness** verdict from `assessment.json` (complete / incomplete, with the recorded reasons) and the **evidence** summary from `evidence.json` (finding count, how many are unrated, the verdict tally), plus the report checkpoint's sequence in its lineage. `Discover` walks a root, does not descend into a directory once it finds a bundle, and skips hidden directories.
+
+`runs html` renders the same view as one self-contained page — no external assets, every value HTML-escaped — so a CI job can drop a file where a reviewer will open it. The tests build bundles through the real `publication.Publish` and pin the verified, tampered, incomplete and checkpoint cases, so the browser's verdicts track the publishing path it reads.
+
 ---
 
 ## Architecture
@@ -1078,6 +1093,7 @@ Kestrel/
 │   ├── report/             Markdown / SARIF 2.1.0 report and deliverable generator
 │   ├── reportcheckpoint/   Report-lineage checkpoints (manifest-digest + ancestor proofs)
 │   ├── robot/              Alert bot integrations (WeChat, WeCom, DingTalk, Lark, Telegram, Slack)
+│   ├── runbrowser/         Read exported run bundles off disk (verify + summarize; CI-run view)
 │   ├── runstate/           Assessment-completeness contract + coverage ledger
 │   ├── security/           RBAC middleware, shell executor, task-scoped cleanup registry
 │   ├── steering/           Live operator steering directives for a running scan
