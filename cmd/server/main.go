@@ -67,6 +67,7 @@ func main() {
 	isStageSubcommand := false
 	var stageArgFiles []string
 	isDiffSubcommand := false
+	isDiffScopeSubcommand := false
 	isFindingStatusSubcommand := false
 	isVerifySubcommand := false
 	isMCPSubcommand := false
@@ -292,6 +293,9 @@ func main() {
 					os.Args = append(os.Args[:1], os.Args[2:]...)
 				}
 			}
+		case "diff-scope":
+			isDiffScopeSubcommand = true
+			os.Args = append(os.Args[:1], os.Args[2:]...)
 		case "verify":
 			isVerifySubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
@@ -365,6 +369,15 @@ func main() {
 	var preflightAllowLinkLocal = flag.Bool("preflight-allow-link-local", false, "Allow link-local targets outside the IPv4 metadata subnet (IPv4 169.254/16 and cloud metadata stay blocked)")
 	var preflightTimeout = flag.Duration("preflight-timeout", 5*time.Second, "Per-target reachability timeout")
 	var preflightJSON = flag.Bool("preflight-json", false, "Emit the preflight report as JSON instead of text")
+	var diffScopeRepo = flag.String("diff-scope-repo", ".", "Path to the git work tree to diff (with `diff-scope`)")
+	var diffScopeBase = flag.String("diff-scope-base", "", "Base ref the PR is merged into, e.g. origin/main (required; with `diff-scope`)")
+	var diffScopeHead = flag.String("diff-scope-head", "", "Head ref to diff to (default: HEAD; with `diff-scope`)")
+	var diffScopeBaseURL = flag.String("diff-scope-base-url", "", "Absolute URL the served directory is reachable at, e.g. https://staging.example.com (required; with `diff-scope`)")
+	var diffScopeWebRoot = flag.String("diff-scope-web-root", "", "Repo-relative directory the base URL serves, e.g. public (default: repository root; with `diff-scope`)")
+	var diffScopeExt = flag.String("diff-scope-ext", "", "Comma-separated file extensions to keep, e.g. php,js (default: every changed file; with `diff-scope`)")
+	var diffScopeOut = flag.String("diff-scope-scope-out", "", "Also write the resolved targets as a scope file (usable as -scope-file) at this path (with `diff-scope`)")
+	var diffScopeTargetName = flag.String("diff-scope-target-name", "", "Target name recorded in the written scope file (with `diff-scope`)")
+	var diffScopeJSON = flag.Bool("diff-scope-json", false, "Emit the diff-scope result as JSON instead of a URL list (with `diff-scope`)")
 	var demoFlag = flag.Bool("demo", false, "Run in one-command demo mode seeded with OWASP Juice Shop project, admin login, and findings")
 	var evalFlag = flag.Bool("eval", false, "Run the fixture self-test (simulated; no target, no network) and exit")
 	var evalSuiteFlag = flag.String("eval-suite", "fixtures", "Eval suite to run: fixtures, safety, or all")
@@ -591,6 +604,34 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Stage")
+		}
+		return
+	}
+
+	// `diff-scope`: resolve a pull request's changed files to the served target
+	// URLs a CI run should scan, so a review scan covers the changed surface
+	// instead of re-scanning the whole application. Touches no network and no
+	// datastore; its output feeds `preflight` and, with -diff-scope-scope-out,
+	// the enforced -scope-file.
+	if isDiffScopeSubcommand {
+		opts := diffScopeOptions{
+			Repo:       *diffScopeRepo,
+			Base:       *diffScopeBase,
+			Head:       *diffScopeHead,
+			BaseURL:    *diffScopeBaseURL,
+			WebRoot:    *diffScopeWebRoot,
+			Extensions: splitCSVTrim(*diffScopeExt),
+			ScopeOut:   *diffScopeOut,
+			TargetName: *diffScopeTargetName,
+			JSON:       *diffScopeJSON,
+		}
+		if err := runDiffScopeCommand(os.Stdout, opts); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Diff scope")
 		}
 		return
 	}

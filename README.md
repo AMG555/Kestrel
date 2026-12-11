@@ -63,6 +63,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path; test-object registry records stateful objects created on a target and their teardown status |
 | 📁 **Projects** | Scoped work items with facts, attack chains, stats, and linked vulnerabilities |
 | 📥 **Workspace Staging** | `kestrel stage` copies operator wordlists/specs into the session workspace with path-safety guards (workspace confinement, symlink refusal, credential-path denial, size cap) and records SHA-256 provenance |
+| 🔬 **PR Diff-Scope** | `kestrel diff-scope` turns a pull request's changed files (full git history) into the served target URLs a review scan should cover, and can write them as an enforced `scope.yaml` — no network, no datastore |
 | 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates, age-based edge freshness) |
 | ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
@@ -771,6 +772,34 @@ The packs are embedded in the binary — no network and no download step — and
 
 ---
 
+### 49. PR Diff-Scope (`kestrel diff-scope`)
+
+Re-scanning a whole application on every pull request is slow and, for a reviewer, mostly noise: the interesting surface is what the PR changed. `kestrel diff-scope` resolves exactly that surface — the files changed between a base ref and a head ref, mapped to the URLs the app serves them at — and prints the target list, so a CI run can scope itself to the change instead of the application.
+
+```bash
+# What did this PR touch, as scannable target URLs?
+./kestrel diff-scope -diff-scope-base origin/main \
+  -diff-scope-base-url https://staging.example.com -diff-scope-web-root public
+
+# Feed the changed surface straight into preflight for validation + scope checks:
+./kestrel preflight -preflight-target "$(./kestrel diff-scope -diff-scope-base origin/main \
+  -diff-scope-base-url https://staging.example.com -diff-scope-web-root public | grep '^http' | paste -sd,)"
+```
+
+The command is a pure resolver: it touches no network, opens no datastore and starts no scan. It needs **full git history** — a shallow checkout cannot resolve the base ref and fails with a clear error rather than silently reporting a smaller change set, because "nothing to test" and "we could not see the diff" must never look alike. A changed file outside `-diff-scope-web-root`, a non-matching extension or a path-escape attempt is skipped; an invalid (non-absolute) `-diff-scope-base-url` is an error, never an empty result.
+
+With `-diff-scope-scope-out` the resolved targets are also written as an engagement **scope file** (fail-closed, cloud-metadata blocked, mirroring `kestrel init`), so passing it as `-scope-file` makes the computed diff scope the *enforced* egress scope rather than a suggestion:
+
+```bash
+./kestrel diff-scope -diff-scope-base origin/main -diff-scope-base-url https://staging.example.com \
+  -diff-scope-web-root public -diff-scope-scope-out pr-scope.yaml
+./kestrel preflight -preflight-scope-file pr-scope.yaml -preflight-target https://staging.example.com/...
+```
+
+`-diff-scope-json` emits `{repo, base, head, base_url, web_root, changed_files, targets, urls, scope_file}` for scripting.
+
+---
+
 ## Architecture
 
 ```
@@ -789,6 +818,7 @@ Kestrel/
 │   ├── config/             YAML loader with ${ENV_VAR} expansion
 │   ├── database/           SQLite (WAL) — all domain CRUD
 │   ├── einomcp/            Eino ADK MCP bridge
+│   ├── gitdiff/            PR changed-files → served target URLs (`diff-scope`)
 │   ├── handler/            HTTP handlers per domain (30+ route groups)
 │   ├── hitl/               Human-in-the-loop approval queue and audit agent
 │   ├── knowledge/          RAG pipeline (ingest, chunk, keyword/vector search)
