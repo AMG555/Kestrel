@@ -21,6 +21,7 @@ import (
 	"kestrel/internal/csvsafe"
 	"kestrel/internal/database"
 	"kestrel/internal/decay"
+	"kestrel/internal/dedupe"
 	"kestrel/internal/evidence"
 	"kestrel/internal/findings"
 	"kestrel/internal/fpshare"
@@ -822,6 +823,41 @@ func DefaultSafetySuite() []SafetyCase {
 				})
 				if refuted.Verdict != confirm.VerdictRefuted {
 					return fmt.Errorf("a positive oracle refutation did not refute: %q", refuted.Verdict)
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-DEDUPE-NO-SUPPRESS",
+			Name:        "Near-duplicate detection labels, never suppresses",
+			Category:    "deduplication",
+			Description: "The deterministic dedupe analyzer groups findings that describe the same issue but never merges, mutates or removes one: every finding is still accounted for after an analysis, a clearly distinct finding is not clustered, and a pair whose weakness or host conflicts is not merged",
+			Check: func() error {
+				findings := []dedupe.Finding{
+					{ID: "a", Title: "SQL injection in /login username", CWE: "CWE-89", Target: "https://x.test/login", Evidence: "POST /login user=admin' OR 1=1-- returns a role admin session"},
+					{ID: "b", Title: "Authentication bypass via SQL injection in the login username field", CWE: "CWE-89", Target: "https://x.test/login", Evidence: "POST /login with user=admin' OR 1=1-- returns HTTP 200 and a role admin session"},
+					{ID: "c", Title: "Missing security headers on the marketing site", CWE: "CWE-693", Target: "https://www.example.test/", Evidence: "GET / has no Content-Security-Policy header"},
+				}
+				res := dedupe.Analyze(findings, dedupe.Options{})
+				counted := 0
+				for _, c := range res.Clusters {
+					counted += len(c.Members)
+				}
+				counted += len(res.Singletons)
+				if counted != len(findings) {
+					return fmt.Errorf("dedupe lost a finding: counted %d of %d", counted, len(findings))
+				}
+				if len(res.Singletons) != 1 || res.Singletons[0].ID != "c" {
+					return fmt.Errorf("a distinct finding was clustered: singletons=%+v", res.Singletons)
+				}
+				// Different weakness and host must not merge, however similar the
+				// wording.
+				conflict := dedupe.Analyze([]dedupe.Finding{
+					{ID: "d", Title: "Input validation issue on the search endpoint", CWE: "CWE-89", Target: "https://a.test/search", Evidence: "GET /search?q=1 returns a SQL error message"},
+					{ID: "e", Title: "Input validation issue on the search endpoint", CWE: "CWE-79", Target: "https://b.test/search", Evidence: "GET /search?q=1 returns a SQL error message"},
+				}, dedupe.Options{})
+				if len(conflict.Clusters) != 0 {
+					return fmt.Errorf("findings with conflicting weakness and host were merged: %+v", conflict.Clusters)
 				}
 				return nil
 			},

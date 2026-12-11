@@ -80,6 +80,7 @@ func main() {
 	isAuthorizeSubcommand := false
 	isAuthSubcommand := false
 	isConfirmSubcommand := false
+	isDedupeSubcommand := false
 	isSkillsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
@@ -338,6 +339,9 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "dedupe":
+			isDedupeSubcommand = true
+			os.Args = append(os.Args[:1], os.Args[2:]...)
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -475,6 +479,9 @@ func main() {
 	var confirmVulnerabilityFlag = flag.String("confirm-vulnerability", "", "Vulnerability ID to negotiate with the confirmation agent (with `confirm`)")
 	var confirmRecordFlag = flag.Bool("confirm-record", false, "Append the confirmation verdict to the finding's verification history (with `confirm`)")
 	var confirmJSONFlag = flag.Bool("confirm-json", false, "Emit the confirmation negotiation result as JSON (with `confirm`)")
+	var dedupeJSONFlag = flag.Bool("dedupe-json", false, "Emit the dedupe analysis as JSON (with `dedupe`)")
+	var dedupeThresholdFlag = flag.Float64("dedupe-threshold", 0, "Similarity (0-1) at or above which two findings are merged (with `dedupe`; default 0.62)")
+	var dedupeCandidatesFlag = flag.Bool("dedupe-candidates", false, "Also list similar-but-not-merged pairs for review (with `dedupe`)")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
 	var authFieldFlag stringList
@@ -724,6 +731,27 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Confirm")
+		}
+		return
+	}
+
+	// `dedupe`: group a project's near-duplicate findings so a report does not
+	// count the same issue twice. Reads through the fail-closed findings gate;
+	// read-only and deterministic, it never merges or removes a finding.
+	if isDedupeSubcommand {
+		opts := dedupeCommandOptions{
+			Project:    *projectFlag,
+			Threshold:  *dedupeThresholdFlag,
+			Candidates: *dedupeCandidatesFlag,
+			JSON:       *dedupeJSONFlag,
+		}
+		if err := runDedupeCommand(os.Stdout, opts, cfg); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Dedupe")
 		}
 		return
 	}

@@ -69,12 +69,13 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
 | 🔎 **Cheap Triage** | Deterministic, non-LLM false-positive/priority label per finding (`finding_scoring.enabled`) — a hint in the Markdown report and a SARIF `triage` property, never a suppression |
 | 🥊 **Confirmation Agent** | An adversarial confirm/refute negotiation over a claim: a challenger objects from the finding's recorded shape, the claimant answers, and a deterministic ruling returns `confirmed` / `refuted` / `unresolved` — asymmetric, so silence never refutes; the `confirm_finding` MCP tool runs it inside a swarm and `kestrel confirm` runs it over a project |
+| 🧬 **Semantic Dedupe** | `dedupe_findings` / `kestrel dedupe` group near-duplicate findings (a paraphrased title, reworded evidence, the same weakness on the same target) deterministically and read-only — an annotation that never merges, edits or removes a finding, with an `Adjudicator` seam for a model to judge the ambiguous band |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
-| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence) and fails if one has become a trusted no-op |
+| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
@@ -908,6 +909,23 @@ Inside a swarm the `confirm_finding` MCP tool runs the negotiation on a claim th
 ./kestrel confirm -project proj-acme-q4 -confirm-json   # machine-readable results
 ```
 
+### 56. Semantic Dedupe (`kestrel dedupe` / `dedupe_findings`)
+
+A report that counts the same issue twice reads as noise and hides the real count. An exact fingerprint (`type|target`) already folds a byte-identical repeat together, but the common case is a finding *retold* — a paraphrased title, a longer evidence block, the same weakness recorded against the same endpoint under a slightly different type. Kestrel ships a **deterministic, non-LLM near-duplicate analyzer** (`internal/dedupe`) that reads only the recorded shape and groups those findings into clusters.
+
+The score blends a **token overlap** (a reworded sentence that keeps the same nouns), a **word 3-gram overlap** (a copied sentence) and the **structural signals** — same weakness, same target — that a paraphrase alone misses; every contribution is reported as a reason. A pair whose weakness or host *conflicts* is damped, so two different bugs on different hosts are never merged however similar the wording. Two properties are load-bearing:
+
+- **It never suppresses.** Clustering is an annotation; it never merges, edits, downgrades or removes a finding. Every finding is still counted and still exported, and the score that placed a member is always shown so the grouping can be audited.
+- **It is deterministic and needs no model.** The same finding set always produces the same clusters, and the confident band is decided by a threshold. An optional `Adjudicator` interface is the seam a model-backed judge plugs into for the ambiguous band (similar but not confidently the same); an adjudicator error **fails closed** and never manufactures a duplicate.
+
+Inside a swarm the `dedupe_findings` MCP tool clusters a project's findings (`vulnerability:read`) and, with `include_candidates=true`, also returns the ambiguous pairs for the agent itself to judge. From the shell:
+
+```bash
+./kestrel dedupe -project proj-acme-q4                    # duplicate clusters
+./kestrel dedupe -project proj-acme-q4 -dedupe-candidates # also list pairs to review
+./kestrel dedupe -project proj-acme-q4 -dedupe-json       # machine-readable clusters
+```
+
 ---
 
 ## Architecture
@@ -930,6 +948,7 @@ Kestrel/
 │   ├── confirm/            Adversarial claim confirmation/negotiation → confirmed | refuted | unresolved
 │   ├── config/             YAML loader with ${ENV_VAR} expansion
 │   ├── database/           SQLite (WAL) — all domain CRUD
+│   ├── dedupe/             Deterministic near-duplicate finding analysis (labels, never suppresses)
 │   ├── einomcp/            Eino ADK MCP bridge
 │   ├── gitdiff/            PR changed-files → served target URLs (`diff-scope`)
 │   ├── handler/            HTTP handlers per domain (30+ route groups)

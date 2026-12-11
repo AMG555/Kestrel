@@ -105,6 +105,19 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 				}
 			}
 			return nil
+		case builtin.ToolDedupeFindings:
+			if err := require("vulnerability:read"); err != nil {
+				return err
+			}
+			// A project may be named directly or derived from the current
+			// conversation; either way it must be one the caller can read.
+			if projectID := mcpAuthorizationString(args, "project_id"); projectID != "" {
+				if db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("vulnerability:read"), "project", projectID) {
+					return fmt.Errorf("no access to project %s", projectID)
+				}
+				return nil
+			}
+			return authorizeProjectTool(ctx, principal, db, "vulnerability:read")
 		case builtin.ToolQueryAssets:
 			return require("asset:read")
 		case builtin.ToolGetAsset:

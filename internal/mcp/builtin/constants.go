@@ -30,6 +30,9 @@ const (
 	// Confirmation/negotiation agent: adversarially confirm or refute a claim
 	ToolConfirmFinding = "confirm_finding"
 
+	// Semantic dedupe: cluster near-duplicate findings before reporting
+	ToolDedupeFindings = "dedupe_findings"
+
 	// Test-object registry (stateful objects created on a target during a run)
 	ToolRegisterTestObject     = "register_test_object"
 	ToolUpdateTestObjectStatus = "update_test_object_status"
@@ -93,6 +96,7 @@ func IsBuiltinTool(toolName string) bool {
 		ToolListVulnerabilities,
 		ToolGetVulnerability,
 		ToolConfirmFinding,
+		ToolDedupeFindings,
 		ToolCreateAsset,
 		ToolGetAsset,
 		ToolQueryAssets,
@@ -155,6 +159,7 @@ func GetAllBuiltinTools() []string {
 		ToolListVulnerabilities,
 		ToolGetVulnerability,
 		ToolConfirmFinding,
+		ToolDedupeFindings,
 		ToolCreateAsset,
 		ToolGetAsset,
 		ToolQueryAssets,
