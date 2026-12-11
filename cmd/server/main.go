@@ -81,6 +81,7 @@ func main() {
 	isAuthSubcommand := false
 	isConfirmSubcommand := false
 	isDedupeSubcommand := false
+	isPlaybookSubcommand := false
 	isSkillsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
@@ -117,6 +118,8 @@ func main() {
 	var findingArgID string
 	var findingArgStatus string
 	var confirmArgVulnID string
+	var playbookActionArg string
+	var playbookNameArg string
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doctor":
@@ -342,6 +345,19 @@ func main() {
 		case "dedupe":
 			isDedupeSubcommand = true
 			os.Args = append(os.Args[:1], os.Args[2:]...)
+		case "playbook":
+			isPlaybookSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				playbookActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
+					playbookNameArg = os.Args[3]
+					os.Args = append(os.Args[:1], os.Args[4:]...)
+				} else {
+					os.Args = append(os.Args[:1], os.Args[3:]...)
+				}
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -482,6 +498,7 @@ func main() {
 	var dedupeJSONFlag = flag.Bool("dedupe-json", false, "Emit the dedupe analysis as JSON (with `dedupe`)")
 	var dedupeThresholdFlag = flag.Float64("dedupe-threshold", 0, "Similarity (0-1) at or above which two findings are merged (with `dedupe`; default 0.62)")
 	var dedupeCandidatesFlag = flag.Bool("dedupe-candidates", false, "Also list similar-but-not-merged pairs for review (with `dedupe`)")
+	var playbookJSONFlag = flag.Bool("playbook-json", false, "Emit playbook listings/results as JSON (with `playbook`)")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
 	var authFieldFlag stringList
@@ -752,6 +769,26 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Dedupe")
+		}
+		return
+	}
+
+	// `playbook`: named presets over the workflow engine. `list`/`show` are pure
+	// data; `install` seeds a preset into the workflow-definition store
+	// idempotently; `dry-run` proves the graph executes.
+	if isPlaybookSubcommand {
+		opts := playbookCommandOptions{
+			Action: playbookActionArg,
+			Name:   playbookNameArg,
+			JSON:   *playbookJSONFlag,
+		}
+		if err := runPlaybookCommand(os.Stdout, opts, cfg); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Playbook")
 		}
 		return
 	}

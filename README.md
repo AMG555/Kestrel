@@ -70,6 +70,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🔎 **Cheap Triage** | Deterministic, non-LLM false-positive/priority label per finding (`finding_scoring.enabled`) — a hint in the Markdown report and a SARIF `triage` property, never a suppression |
 | 🥊 **Confirmation Agent** | An adversarial confirm/refute negotiation over a claim: a challenger objects from the finding's recorded shape, the claimant answers, and a deterministic ruling returns `confirmed` / `refuted` / `unresolved` — asymmetric, so silence never refutes; the `confirm_finding` MCP tool runs it inside a swarm and `kestrel confirm` runs it over a project |
 | 🧬 **Semantic Dedupe** | `dedupe_findings` / `kestrel dedupe` group near-duplicate findings (a paraphrased title, reworded evidence, the same weakness on the same target) deterministically and read-only — an annotation that never merges, edits or removes a finding, with an `Adjudicator` seam for a model to judge the ambiguous band |
+| 📖 **Playbooks** | `kestrel playbook list\|show\|install\|dry-run` ships named presets over the workflow engine (quick recon, web assessment, findings digest, regression re-test) — validated by the engine's own graph validator and seeded idempotently, so a common job is one command |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
@@ -926,6 +927,19 @@ Inside a swarm the `dedupe_findings` MCP tool clusters a project's findings (`vu
 ./kestrel dedupe -project proj-acme-q4 -dedupe-json       # machine-readable clusters
 ```
 
+### 57. Playbooks (`kestrel playbook`)
+
+The workflow engine runs an arbitrary node graph, but an operator who wants a common job — a quick recon pass, a web assessment, a digest of the findings so far, a re-test of what was fixed — otherwise authors the graph from scratch each time. Kestrel ships **named playbook presets** (`internal/playbook`): each is a built-in workflow graph with the agent instructions and tool calls already wired, kept as the plain graph JSON the engine already accepts.
+
+```bash
+./kestrel playbook list                       # the shipped presets
+./kestrel playbook show web-assessment        # the graph JSON
+./kestrel playbook install web-assessment     # seed it into the workflow store (idempotent)
+./kestrel playbook dry-run web-assessment     # prove the graph executes, node by node
+```
+
+`install` validates the graph with the engine's own validator before writing, and a byte-identical re-install is a no-op rather than a version bump, so seeding is safe to repeat. `dry-run` runs the engine's dry-run executor and prints each node's status, so a preset that would not compile can never be shipped. The presets deliberately avoid destructive tooling: recon and assessment presets read and record, and the re-test preset branches to a reopen step only after an explicit verdict.
+
 ---
 
 ## Architecture
@@ -966,6 +980,7 @@ Kestrel/
 │   ├── pathguard/          Operator credential path deny list for file tools and shell
 │   ├── openai/             OpenAI-compatible streaming client
 │   ├── pdfreport/          Dependency-free, deterministic PDF report renderer
+│   ├── playbook/           Named built-in workflow presets (`kestrel playbook`)
 │   ├── preflight/          Validate-only readiness checks (config, datastore, credential, target reachability)
 │   ├── project/            Project-scoped context injection
 │   ├── provenance/         Ed25519 per-write audit provenance signatures + keyring
