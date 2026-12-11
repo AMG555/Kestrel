@@ -51,6 +51,11 @@ type Config struct {
 	MultiAgent  MultiAgentConfig      `yaml:"multi_agent,omitempty" json:"multi_agent,omitempty"`
 	Project     ProjectConfig         `yaml:"project,omitempty" json:"project,omitempty"`
 	Vision      VisionConfig          `yaml:"vision,omitempty" json:"vision,omitempty"`
+	// AttackChain configures the operator chain-template registry: a directory
+	// of extra templates (most often ones forged from an advisory with
+	// `kestrel forge` and approved by a human) that the chain builder consults
+	// alongside the shipped set.
+	AttackChain AttackChainConfig `yaml:"attack_chain,omitempty" json:"attack_chain,omitempty"`
 	// FindingReliability annotates an inferential finding with a machine-derived
 	// confidence cap based on the model that produced it. It never overwrites the
 	// agent's own confidence; it records both, so a reader can tell a finding
@@ -1283,6 +1288,14 @@ func (c SecurityConfig) EgressNoiseProfileEffective() string {
 	return strings.ToLower(strings.TrimSpace(c.EgressNoiseProfile))
 }
 
+// AttackChainConfig configures the operator chain-template registry.
+type AttackChainConfig struct {
+	// TemplatesDir is a directory of *.json chain templates installed into the
+	// registry at start-up alongside the shipped set. A relative path is
+	// resolved against the config file's directory. Empty disables it.
+	TemplatesDir string `yaml:"templates_dir,omitempty" json:"templates_dir,omitempty"`
+}
+
 type DatabaseConfig struct {
 	Path            string `yaml:"path"`                        // session database path
 	KnowledgeDBPath string `yaml:"knowledge_db_path,omitempty"` // knowledge base database path (optional, uses session database when empty)
@@ -1906,6 +1919,12 @@ func Load(path string) (*Config, error) {
 	// Likewise for a saved out-of-band session used by the verification oracle.
 	if p := strings.TrimSpace(cfg.Security.OOBSessionFile); p != "" && !filepath.IsAbs(p) {
 		cfg.Security.OOBSessionFile = filepath.Join(filepath.Dir(path), p)
+	}
+
+	// Operator chain templates resolve relative to the config file's directory
+	// too, so a `templates_dir: templates` behaves like `tools_dir`.
+	if d := strings.TrimSpace(cfg.AttackChain.TemplatesDir); d != "" && !filepath.IsAbs(d) {
+		cfg.AttackChain.TemplatesDir = filepath.Join(filepath.Dir(path), d)
 	}
 
 	// External MCP: migrate + expand environment variables

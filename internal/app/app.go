@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"kestrel/internal/agent"
+	"kestrel/internal/attackchain"
 	"kestrel/internal/audit"
 	"kestrel/internal/authctx"
 	"kestrel/internal/c2"
@@ -495,6 +496,23 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	notificationHandler := handler.NewNotificationHandler(db, agentHandler, log.Logger)
 	authHandler := handler.NewAuthHandler(authManager, cfg, configPath, log.Logger)
 	authHandler.SetAudit(auditSvc)
+	// Operator chain templates: any *.json template in attack_chain.templates_dir
+	// (most often one forged from an advisory with `kestrel forge` and approved
+	// by a human) is installed into the registry, so the chain builder, the
+	// matcher and the API see it exactly like a shipped template. A malformed
+	// file is a hard, named error: a template that would not run must not be
+	// silently ignored.
+	if dir := strings.TrimSpace(cfg.AttackChain.TemplatesDir); dir != "" {
+		extraTemplates, tErr := attackchain.LoadTemplatesDir(dir)
+		if tErr != nil {
+			return nil, fmt.Errorf("load operator chain templates: %w", tErr)
+		}
+		attackchain.SetExtraTemplates(extraTemplates)
+		if len(extraTemplates) > 0 {
+			log.Logger.Info("Installed operator chain templates",
+				zap.String("dir", dir), zap.Int("count", len(extraTemplates)))
+		}
+	}
 	attackChainHandler := handler.NewAttackChainHandler(db, &cfg.OpenAI, log.Logger)
 	vulnerabilityHandler := handler.NewVulnerabilityHandler(db, log.Logger)
 	vulnerabilityHandler.SetOOBSessionFile(cfg.Security.OOBSessionFile)

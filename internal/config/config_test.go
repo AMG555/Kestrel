@@ -471,6 +471,54 @@ func TestLoadResolvesOOBSessionFileRelativeToConfig(t *testing.T) {
 	}
 }
 
+func TestLoadResolvesAttackChainTemplatesDirRelativeToConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+	}
+
+	write(strings.Join([]string{
+		"auth:",
+		"  session_duration_hours: 12",
+		"server:",
+		"  host: 127.0.0.1",
+		"  port: 8080",
+		"attack_chain:",
+		"  templates_dir: chain-templates",
+		"",
+	}, "\n"))
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if want := filepath.Join(dir, "chain-templates"); cfg.AttackChain.TemplatesDir != want {
+		t.Fatalf("relative TemplatesDir = %q, want %q", cfg.AttackChain.TemplatesDir, want)
+	}
+
+	abs := filepath.Join(dir, "elsewhere-templates")
+	write(strings.Join([]string{
+		"auth:",
+		"  session_duration_hours: 12",
+		"server:",
+		"  host: 127.0.0.1",
+		"  port: 8080",
+		"attack_chain:",
+		"  templates_dir: " + abs,
+		"",
+	}, "\n"))
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load absolute: %v", err)
+	}
+	if cfg.AttackChain.TemplatesDir != abs {
+		t.Fatalf("absolute TemplatesDir = %q, want %q", cfg.AttackChain.TemplatesDir, abs)
+	}
+}
+
 func TestHitlEffectiveAuditBackend(t *testing.T) {
 	if got := (HitlConfig{}).EffectiveAuditBackend(); got != HitlAuditBackendOpenAI {
 		t.Fatalf("empty backend = %q, want openai", got)

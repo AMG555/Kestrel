@@ -156,7 +156,7 @@ func (h *AttackChainHandler) ListChainTemplates(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"templates": attackchain.MatchTemplates(vulnType, title)})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"templates": attackchain.BuiltinTemplates()})
+	c.JSON(http.StatusOK, gin.H{"templates": attackchain.AllTemplates()})
 }
 
 // ApplyChainTemplate materialises a built-in chain template for a conversation,

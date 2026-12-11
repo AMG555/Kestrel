@@ -171,10 +171,12 @@ func (t ChainTemplate) clone() ChainTemplate {
 	return cp
 }
 
-// FindTemplate returns the built-in template with the given ID (case-insensitive).
+// FindTemplate returns the template with the given ID (case-insensitive),
+// consulting the shipped templates first and then any installed operator
+// templates.
 func FindTemplate(id string) (ChainTemplate, bool) {
 	want := strings.ToLower(strings.TrimSpace(id))
-	for _, t := range builtinTemplates {
+	for _, t := range AllTemplates() {
 		if strings.ToLower(t.ID) == want {
 			return t.clone(), true
 		}
@@ -198,7 +200,7 @@ func MatchTemplates(vulnType, title string) []ChainTemplate {
 		score int
 	}
 	var matched []scored
-	for _, t := range builtinTemplates {
+	for _, t := range AllTemplates() {
 		score := 0
 		for _, needle := range t.Match.Types {
 			n := strings.ToLower(strings.TrimSpace(needle))

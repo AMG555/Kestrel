@@ -65,7 +65,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 📥 **Workspace Staging** | `kestrel stage` copies operator wordlists/specs into the session workspace with path-safety guards (workspace confinement, symlink refusal, credential-path denial, size cap) and records SHA-256 provenance |
 | 🔑 **Authenticated Testing** | `kestrel auth login` performs one real login (form or JSON, with credentials supplied from the environment) and saves the cookie session 0600 — cookies only, never credentials; `kestrel auth validate` / `-validate-auth` re-proves it against an authenticated URL before a run is spent; setting `security.auth_session_file` feeds the session to the agent's live web tooling through the `${KESTREL_AUTH_COOKIES}` template placeholder (the shipped `http-framework-test` tool carries it by default) |
 | 🔬 **PR Diff-Scope** | `kestrel diff-scope` turns a pull request's changed files (full git history) into the served target URLs a review scan should cover, and can write them as an enforced `scope.yaml` — no network, no datastore |
-| 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates, age-based edge freshness) |
+| 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates, age-based edge freshness, `kestrel forge` drafts a template from an advisory with schema validation + human review, installed operator templates) |
 | ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
 | 🔎 **Cheap Triage** | Deterministic, non-LLM false-positive/priority label per finding (`finding_scoring.enabled`) — a hint in the Markdown report and a SARIF `triage` property, never a suppression |
 | 🥊 **Confirmation Agent** | An adversarial confirm/refute negotiation over a claim: a challenger objects from the finding's recorded shape, the claimant answers, and a deterministic ruling returns `confirmed` / `refuted` / `unresolved` — asymmetric, so silence never refutes; the `confirm_finding` MCP tool runs it inside a swarm and `kestrel confirm` runs it over a project |
@@ -562,6 +562,20 @@ curl "/api/attack-chain/templates?type=CWE-89"
 curl -X POST "/api/attack-chain/<conversationId>/apply-template" \
   -d '{"template_id":"sql-injection","seed_title":"SQLi in /item"}'
 ```
+
+**Forge from an advisory (`kestrel forge`).** A new vulnerability class has no template yet, and a human otherwise writes one by hand. `kestrel forge draft` reads a security advisory — a CVE JSON 5.x record or plain advisory text — asks the model for a chain template grounded **only** in what the advisory states, and validates the result against the *same* schema the registry enforces:
+```bash
+# Draft from a CVE record (or text, or - for stdin); writes an unreviewed draft
+./kestrel forge draft --advisory-file CVE-2024-1234.json --forge-out draft.json
+
+# Re-check a draft at any time
+./kestrel forge validate --forge-out draft.json
+
+# Approve and install it into the operator template directory — the only way it
+# reaches the registry
+./kestrel forge approve --forge-out draft.json --forge-reviewer alice
+```
+Nothing is trusted because a model wrote it. A draft is unreviewed until a human signs off, `approve` refuses a template that failed validation, and only an approved template is written to `attack_chain.templates_dir`, where it is installed (after re-validation) alongside the shipped set at start-up and matched and listed exactly like one of them. The prompt carries the advisory text verbatim and forbids payloads, target-specific values and anything the advisory does not say, so the draft is structure only — the non-LLM `verified` checkpoint is mandatory and the template is opt-in via its `match` needles, never a catch-all.
 
 ### 19. Reverse-Order Cleanup Registry
 A run changes state it does not own — listeners, files, provisioned objects. Kestrel records the **undo before the action**, then runs every undo in reverse order when the task ends (success, failure, cancel or timeout), on a detached, deadline-bounded context so cancellation never skips teardown. Entries are panic-safe and idempotent, their errors are joined rather than swallowed, and a whole-registry budget keeps one hung undo from holding a finished task open. As a concrete use, a C2 listener started by a tool call registers a real undo so no live listener outlives its run.
@@ -1126,7 +1140,7 @@ Kestrel/
 │   ├── agentgraph/         Persisted run team + per-agent status (crash-resumable)
 │   ├── apispec/            OpenAPI 3.x / Swagger 2.0 declared-surface ingestion
 │   ├── app/                Gin router, TLS, system role seeding
-│   ├── attackchain/        DAG builder — nodes, edges, risk scoring, SVG render, class templates
+│   ├── attackchain/        DAG builder — nodes, edges, risk scoring, SVG render, class templates + validated operator template registry
 │   ├── audit/              Append-only audit service, failure throttle, sanitization
 │   ├── authctx/            Request-scoped auth context helpers
 │   ├── authsession/        One real login → saved cookie session; `-validate-auth` re-proves it; feeds tools via the auth-cookie placeholder
@@ -1139,6 +1153,7 @@ Kestrel/
 │   ├── database/           SQLite (WAL) — all domain CRUD
 │   ├── dedupe/             Deterministic near-duplicate finding analysis (labels, never suppresses)
 │   ├── einomcp/            Eino ADK MCP bridge
+│   ├── forge/              Advisory → draft chain template, validated + human-reviewed (`kestrel forge`)
 │   ├── gitdiff/            PR changed-files → served target URLs (`diff-scope`)
 │   ├── handler/            HTTP handlers per domain (30+ route groups)
 │   ├── hitl/               Human-in-the-loop approval queue and audit agent

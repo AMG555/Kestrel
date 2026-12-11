@@ -687,6 +687,17 @@ agents_dir: agents
 # Create a separate config file for each role, e.g.: roles/CTF.yaml, roles/Default.yaml, etc.
 roles_dir: roles # Role configuration directory (relative to config file location)
 # ============================================
+# Attack-chain templates
+# ============================================
+# Ship-time chain templates are compiled in. A deployment can add its own —
+# most usefully templates forged from a security advisory with `kestrel forge
+# draft` and approved with `kestrel forge approve`, which writes them here.
+# Every *.json file in this directory is validated and installed into the chain
+# builder's registry at start-up, so it is matched and listed exactly like a
+# shipped template. Relative to the config file's directory; empty disables it.
+attack_chain:
+  # templates_dir: chain-templates
+# ============================================
 # Project management and fact blackboard
 # ============================================
 project:

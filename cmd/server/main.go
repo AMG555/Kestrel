@@ -93,6 +93,7 @@ func main() {
 	isScanModeSubcommand := false
 	isBenchSubcommand := false
 	isOOBSubcommand := false
+	isForgeSubcommand := false
 	isSkillsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
@@ -141,6 +142,7 @@ func main() {
 	var scanModeActionArg string
 	var benchActionArg string
 	var oobActionArg string
+	var forgeActionArg string
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doctor":
@@ -453,6 +455,14 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "forge":
+			isForgeSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				forgeActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -620,6 +630,12 @@ func main() {
 	var oobStateFlag = flag.String("oob-state", "", "Path to the OOB session file (default oob-session.json, with `oob`)")
 	var oobWaitFlag = flag.Int("oob-wait", 0, "Seconds to wait before polling for interactions (with `oob poll`)")
 	var oobJSONFlag = flag.Bool("oob-json", false, "Emit `oob` output as JSON")
+	var forgeAdvisoryFlag = flag.String("advisory-file", "", "Advisory to forge a chain template from: a CVE JSON or text file, or - for stdin (with `forge draft`)")
+	var forgeOutFlag = flag.String("forge-out", "", "Path to the forge draft JSON (default forge-draft.json)")
+	var forgeModelFlag = flag.String("forge-model", "", "Model id to draft with (default openai.model)")
+	var forgeReviewerFlag = flag.String("forge-reviewer", "", "Reviewer name recorded when approving a draft (with `forge approve`)")
+	var templatesDirFlag = flag.String("templates-dir", "", "Operator chain-template directory (with `forge approve`; default attack_chain.templates_dir)")
+	var forgeJSONFlag = flag.Bool("forge-json", false, "Emit forge output as JSON")
 	var benchOutFlag = flag.String("bench-out", "", "Write the `bench run` report as tracked JSON to this path")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
@@ -921,6 +937,32 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Scan mode")
+		}
+		return
+	}
+
+	// `forge`: draft a chain template from a security advisory, validate it and
+	// require a human sign-off before it enters the operator template registry.
+	if isForgeSubcommand {
+		opts := forgeCommandOptions{
+			Action:       forgeActionArg,
+			AdvisoryFile: *forgeAdvisoryFlag,
+			Out:          *forgeOutFlag,
+			Model:        *forgeModelFlag,
+			Reviewer:     *forgeReviewerFlag,
+			TemplatesDir: *templatesDirFlag,
+			JSON:         *forgeJSONFlag,
+		}
+		if err := runForgeCommand(os.Stdout, opts, cfg, zap.NewNop()); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			if code == clierr.CodeQualityGate {
+				exit = 2
+			}
+			fail(err, code, exit, "Forge")
 		}
 		return
 	}
