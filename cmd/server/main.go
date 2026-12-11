@@ -38,6 +38,7 @@ import (
 	"kestrel/internal/siemexport"
 	"kestrel/internal/termout"
 	"kestrel/internal/toolguard"
+	"kestrel/internal/triage"
 	"kestrel/internal/verify"
 	"os"
 	"os/signal"
@@ -1734,6 +1735,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string, evidence *re
 		Verdicts:       verdicts,
 		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
 		Relevance:      decay.FromConfig(cfg.FindingRelevance),
+		Scoring:        triage.FromConfig(cfg.FindingScoring),
 		Authorization:  evidence,
 	})
 
@@ -1846,6 +1848,7 @@ func runExportSarif(cfg *config.Config, projectID, outFile, failOn string, seedF
 		RedactPoC:     redactPoC,
 		Reliability:   modeltier.FromConfig(cfg.FindingReliability),
 		Relevance:     decay.FromConfig(cfg.FindingRelevance),
+		Scoring:       triage.FromConfig(cfg.FindingScoring),
 		Authorization: evidence,
 	}, true)
 	if err != nil {
@@ -2102,6 +2105,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 		RedactPoC:      redactPoC,
 		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
 		Relevance:      decay.FromConfig(cfg.FindingRelevance),
+		Scoring:        triage.FromConfig(cfg.FindingScoring),
 		Authorization:  authEvidence,
 	})
 
@@ -2115,6 +2119,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 		RedactPoC:     redactPoC,
 		Reliability:   modeltier.FromConfig(cfg.FindingReliability),
 		Relevance:     decay.FromConfig(cfg.FindingRelevance),
+		Scoring:       triage.FromConfig(cfg.FindingScoring),
 		Authorization: authEvidence,
 	}, true)
 	if err != nil {

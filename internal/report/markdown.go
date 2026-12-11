@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"kestrel/internal/authorization"
 	"kestrel/internal/database"
@@ -12,6 +13,7 @@ import (
 	"kestrel/internal/mcp"
 	"kestrel/internal/modeltier"
 	"kestrel/internal/runstate"
+	"kestrel/internal/triage"
 )
 
 // MarkdownReportOptions contains data for generating a Markdown assessment report.
@@ -54,6 +56,11 @@ type MarkdownReportOptions struct {
 	// Now is the reference time for age-based annotations. Zero means
 	// time.Now().UTC(), matching GeneratedAt.
 	Now time.Time
+	// Scoring attaches a cheap, deterministic, non-LLM triage label to each
+	// finding: a false-positive likelihood, a relative priority and a closed
+	// label (see internal/triage). A zero-value policy annotates nothing. A label
+	// is a hint, never a suppression: the finding is always listed in full.
+	Scoring triage.Policy
 }
 
 // AuthorizationEvidence pairs the governing authorization receipt with the
@@ -113,6 +120,13 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 	}
 	total := len(opts.Vulns)
 
+	// Cheap, non-LLM triage labels (see internal/triage). Computed once so the
+	// summary and the per-finding bodies agree.
+	triageAssessments := map[string]triage.Assessment{}
+	if opts.Scoring.EnabledEffective() {
+		triageAssessments = buildTriageAssessments(opts, now)
+	}
+
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("# Security Assessment Report — %s\n\n", projectName))
 	sb.WriteString(fmt.Sprintf("- **Generated:** %s\n", genTime.Format("2006-01-02 15:04:05 UTC")))
@@ -161,6 +175,22 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 			staleCount, total, decay.HumanizeDays(opts.Relevance.StaleAfter)))
 	}
 
+	if opts.Scoring.EnabledEffective() {
+		var likelyFP, supported int
+		for _, a := range triageAssessments {
+			switch a.Label {
+			case triage.LabelLikelyFalsePositive:
+				likelyFP++
+			case triage.LabelSupported:
+				supported++
+			}
+		}
+		if likelyFP > 0 || supported > 0 {
+			sb.WriteString(fmt.Sprintf("> 🔎 **Cheap non-LLM triage:** %d finding(s) labeled likely-false-positive, %d supported. A label is a hint, never a suppression — every finding is still listed below.\n\n",
+				likelyFP, supported))
+		}
+	}
+
 	sb.WriteString("## Detailed Findings\n\n")
 	if total == 0 {
 		sb.WriteString("*No findings recorded.*\n\n")
@@ -206,6 +236,10 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 					sb.WriteString(fmt.Sprintf("- **Staleness:** ⚠️ stale — last recorded change %s (relevance %d/100)\n",
 						observedAt.UTC().Format("2006-01-02"), opts.Relevance.Percent(observedAt, now)))
 				}
+			}
+			if a, ok := triageAssessments[v.ID]; ok && a.Annotates() {
+				sb.WriteString(fmt.Sprintf("- **Triage (heuristic):** `%s` — false-positive likelihood %d/100, priority %d/100\n",
+					a.Label, a.FPLikelihood, a.Priority))
 			}
 			if v.Type != "" {
 				sb.WriteString(fmt.Sprintf("- **Type / Taxonomy:** `%s`\n", v.Type))
@@ -488,6 +522,44 @@ func renderAuthorizationSection(sb *strings.Builder, a *AuthorizationEvidence) {
 }
 
 // firstNonEmpty returns the first non-blank argument, or "" if all are blank.
+// buildTriageAssessments scores every finding once, keyed by finding ID. A
+// duplicate count is derived from the stable fingerprint so a repeated finding
+// raises the false-positive likelihood; it is computed from the report's own
+// finding set, never from hidden state.
+func buildTriageAssessments(opts MarkdownReportOptions, now time.Time) map[string]triage.Assessment {
+	dup := make(map[string]int, len(opts.Vulns))
+	for _, v := range opts.Vulns {
+		dup[FindingFingerprint(v)]++
+	}
+	out := make(map[string]triage.Assessment, len(opts.Vulns))
+	for _, v := range opts.Vulns {
+		stale := false
+		if opts.Relevance.Annotates() {
+			stale = opts.Relevance.IsStale(decay.Since(v.UpdatedAt, v.CreatedAt), now)
+		}
+		out[v.ID] = opts.Scoring.Assess(triageSignals(v, opts.Verdicts[v.ID], dup[FindingFingerprint(v)]-1, stale))
+	}
+	return out
+}
+
+// triageSignals reads the finding's own recorded fields into the scorer's input.
+func triageSignals(v *database.Vulnerability, verdict string, duplicateCount int, stale bool) triage.Signals {
+	evidence := strings.TrimSpace(v.Evidence)
+	return triage.Signals{
+		Severity:        v.Severity,
+		Status:          v.Status,
+		HasEvidence:     evidence != "",
+		EvidenceRunes:   utf8.RuneCountInString(evidence),
+		HasReproduction: strings.TrimSpace(v.ReproSteps) != "",
+		HasCVSS:         v.CVSSScore > 0 || strings.TrimSpace(v.CVSSVector) != "",
+		HasRemediation:  strings.TrimSpace(v.Recommendation) != "",
+		Verdict:         verdict,
+		DuplicateCount:  duplicateCount,
+		Unrated:         !database.IsKnownFindingSeverity(v.Severity),
+		Stale:           stale,
+	}
+}
+
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {
 		if strings.TrimSpace(v) != "" {

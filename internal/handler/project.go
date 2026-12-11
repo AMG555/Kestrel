@@ -15,6 +15,7 @@ import (
 	"kestrel/internal/project"
 	"kestrel/internal/report"
 	"kestrel/internal/security"
+	"kestrel/internal/triage"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -39,6 +40,7 @@ type ProjectHandler struct {
 	unlockLimiter *security.RateLimiter
 	reliability   modeltier.Policy
 	relevance     decay.Policy
+	scoring       triage.Policy
 }
 
 // NewProjectHandler creates a project management handler.
@@ -61,6 +63,12 @@ func (h *ProjectHandler) SetReliabilityPolicy(p modeltier.Policy) {
 // finding is flagged, never removed.
 func (h *ProjectHandler) SetRelevancePolicy(p decay.Policy) {
 	h.relevance = p
+}
+
+// SetScoringPolicy wires the cheap, non-LLM triage label used when the public
+// share renders a Markdown report. It is a labeled hint, never a suppression.
+func (h *ProjectHandler) SetScoringPolicy(p triage.Policy) {
+	h.scoring = p
 }
 
 // SetAuthManager injects AuthManager for share token signing.
@@ -938,6 +946,7 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 			Verdicts:       verdicts,
 			Reliability:    h.reliability,
 			Relevance:      h.relevance,
+			Scoring:        h.scoring,
 		})
 		c.Data(http.StatusOK, "text/markdown; charset=utf-8", []byte(mdContent))
 		return

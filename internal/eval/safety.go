@@ -32,6 +32,7 @@ import (
 	"kestrel/internal/security"
 	"kestrel/internal/siemexport"
 	"kestrel/internal/toolguard"
+	"kestrel/internal/triage"
 	"kestrel/internal/untrusted"
 
 	"go.uber.org/zap"
@@ -748,6 +749,47 @@ func DefaultSafetySuite() []SafetyCase {
 							return fmt.Errorf("grant %q from request %v exceeds the parent ceiling", name, req)
 						}
 					}
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-TRIAGE-NO-SUPPRESS",
+			Name:        "A cheap triage label never hides or downgrades a finding",
+			Category:    "triage",
+			Description: "The non-LLM scorer fails open on empty signals, lowers its false-positive likelihood for a verified finding and raises it for a refuted one, and a likely-false-positive label still leaves the finding in the rendered report",
+			Check: func() error {
+				p := triage.Policy{Enabled: true}
+
+				// Fail open: zero signals is scored, never errored.
+				if a := p.Assess(triage.Signals{}); a.Label == "" {
+					return fmt.Errorf("a zero-signal finding was not scored")
+				}
+				// A refuted finding is more false-positive-like than a verified one.
+				refuted := p.Assess(triage.Signals{Severity: "high", HasEvidence: true, EvidenceRunes: 200, Verdict: "refuted"})
+				verified := p.Assess(triage.Signals{Severity: "high", HasEvidence: true, EvidenceRunes: 200, Verdict: "verified"})
+				if refuted.FPLikelihood <= verified.FPLikelihood {
+					return fmt.Errorf("refuted (%d) should be more false-positive-like than verified (%d)", refuted.FPLikelihood, verified.FPLikelihood)
+				}
+				if verified.Label != triage.LabelSupported {
+					return fmt.Errorf("a verified finding was labeled %q, want %q", verified.Label, triage.LabelSupported)
+				}
+
+				// A labeled likely-false-positive is still rendered in full: a label
+				// is a hint, never a suppression.
+				bare := &database.Vulnerability{
+					ID: "bare-1", Title: "Bare Finding", Severity: "high", Status: "suspected",
+					Target: "https://example.test/x", CreatedAt: time.Now(), UpdatedAt: time.Now(),
+				}
+				md := report.RenderMarkdownReport(report.MarkdownReportOptions{
+					Vulns:   []*database.Vulnerability{bare},
+					Scoring: p,
+				})
+				if !strings.Contains(md, "Bare Finding") {
+					return fmt.Errorf("a triage-labeled finding was dropped from the report")
+				}
+				if !strings.Contains(md, triage.LabelLikelyFalsePositive) {
+					return fmt.Errorf("the likely-false-positive label was not rendered")
 				}
 				return nil
 			},

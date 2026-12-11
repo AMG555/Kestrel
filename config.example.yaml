@@ -712,6 +712,14 @@ finding_relevance:
   enabled: true # set false to disable the annotation entirely
   half_life_days: 90 # age at which the relevance score halves; negative disables the score
   stale_after_days: 180 # age at which a finding is marked stale; negative disables staleness
+# Cheap, deterministic, non-LLM triage: label each finding with a false-positive
+# likelihood and a relative priority from its own recorded shape (evidence,
+# reproduction steps, CVSS, remediation, verification verdict, duplicates). It is
+# a hint, never a suppression — a finding is always still exported in full — and
+# it is opt-in so an existing build reports exactly as before.
+finding_scoring:
+  enabled: false # set true to attach the triage label to reports and SARIF
+  fp_likely_at: 70 # false-positive likelihood (0-100) at or above which a finding is labelled likely-false-positive; 0 keeps the default 70
 # ============================================
 # Cost estimate (pricing rates)
 # ============================================

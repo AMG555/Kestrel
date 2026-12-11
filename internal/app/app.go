@@ -14,9 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
-	"golang.org/x/net/http2"
 	"kestrel/internal/agent"
 	"kestrel/internal/audit"
 	"kestrel/internal/authctx"
@@ -39,6 +36,11 @@ import (
 	"kestrel/internal/skillpackage"
 	"kestrel/internal/storage"
 	"kestrel/internal/toolguard"
+	"kestrel/internal/triage"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"golang.org/x/net/http2"
 )
 
 // App is the main application struct
@@ -494,6 +496,11 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	vulnerabilityHandler.SetRelevancePolicy(relevancePolicy)
 	projectHandler.SetRelevancePolicy(relevancePolicy)
 	attackChainHandler.SetRelevancePolicy(relevancePolicy)
+	// Cheap, non-LLM triage is the same kind of separate signal: a labeled hint
+	// on export, never a suppression, and off unless explicitly enabled.
+	scoringPolicy := triage.FromConfig(cfg.FindingScoring)
+	vulnerabilityHandler.SetScoringPolicy(scoringPolicy)
+	projectHandler.SetScoringPolicy(scoringPolicy)
 	webshellHandler := handler.NewWebShellHandler(log.Logger, db)
 	webshellHandler.SetAudit(auditSvc)
 	chatUploadsHandler := handler.NewChatUploadsHandler(log.Logger, db)

@@ -14,6 +14,7 @@ import (
 	"kestrel/internal/decay"
 	"kestrel/internal/modeltier"
 	"kestrel/internal/runstate"
+	"kestrel/internal/triage"
 )
 
 const (
@@ -326,6 +327,11 @@ type RunOptions struct {
 	// engagement (and its verdict) on the invocation, so a consumer can see that
 	// the run was performed under a recorded permission rather than assumed one.
 	Authorization *AuthorizationEvidence
+	// Scoring attaches a cheap, deterministic, non-LLM triage label to each
+	// result: a false-positive likelihood, a relative priority and a closed label
+	// (see internal/triage). A zero-value policy annotates nothing. A label is a
+	// hint, never a suppression: the result is always exported in full.
+	Scoring triage.Policy
 }
 
 // GenerateSARIF transforms a slice of Kestrel database vulnerabilities into a
@@ -362,6 +368,18 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 	rules := make([]Rule, 0)
 	ruleIndexMap := make(map[string]int)
 	results := make([]Result, 0, len(vulns))
+
+	// Cheap non-LLM triage (see internal/triage): a repeated fingerprint raises
+	// the false-positive likelihood. Counted from this log's own findings.
+	dupCounts := map[string]int{}
+	if opts.Scoring.EnabledEffective() {
+		for _, v := range vulns {
+			if v == nil {
+				continue
+			}
+			dupCounts[FindingFingerprint(v)]++
+		}
+	}
 
 	for _, v := range vulns {
 		if v == nil {
@@ -481,7 +499,7 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 			}
 		}
 		// Under the verified-only policy a result that the oracle did not prove
-		// is labelled as analysis-only so consumers can keep it separate from a
+		// is labeled as analysis-only so consumers can keep it separate from a
 		// demonstrated finding instead of treating every result alike.
 		if opts.VerifiedOnly && opts.Verdicts[v.ID] != "verified" {
 			resultProps["analysisOnly"] = true
@@ -509,6 +527,22 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 				resultProps["observedAt"] = observedAt.UTC().Format(time.RFC3339)
 				if opts.Relevance.IsStale(observedAt, now) {
 					resultProps["stale"] = true
+				}
+			}
+		}
+		// Cheap, labeled, non-LLM triage. A separate property, never a
+		// suppression: the result is still exported in full.
+		if opts.Scoring.EnabledEffective() {
+			stale := false
+			if opts.Relevance.Annotates() {
+				stale = opts.Relevance.IsStale(decay.Since(v.UpdatedAt, v.CreatedAt), now)
+			}
+			a := opts.Scoring.Assess(triageSignals(v, opts.Verdicts[v.ID], dupCounts[FindingFingerprint(v)]-1, stale))
+			if a.Annotates() {
+				resultProps["triage"] = map[string]interface{}{
+					"label":        a.Label,
+					"fpLikelihood": a.FPLikelihood,
+					"priority":     a.Priority,
 				}
 			}
 		}

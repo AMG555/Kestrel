@@ -66,6 +66,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🔬 **PR Diff-Scope** | `kestrel diff-scope` turns a pull request's changed files (full git history) into the served target URLs a review scan should cover, and can write them as an enforced `scope.yaml` — no network, no datastore |
 | 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates, age-based edge freshness) |
 | ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
+| 🔎 **Cheap Triage** | Deterministic, non-LLM false-positive/priority label per finding (`finding_scoring.enabled`) — a hint in the Markdown report and a SARIF `triage` property, never a suppression |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
@@ -839,6 +840,20 @@ A role's tool list is either an explicit allow-list or empty, which Kestrel read
 
 Off by default, so a configuration that deliberately grants a specialist extra tools is unaffected until the operator opts in.
 
+### 52. Cheap Non-LLM Triage (A Labelled Hint, Never a Suppression)
+
+The LLM judge is not the only cost/latency point for triaging findings. Setting `finding_scoring.enabled: true` attaches a cheap, deterministic, **non-LLM** label to every finding (`internal/triage`): a 0-100 false-positive likelihood, a 0-100 relative priority, and one of a closed label vocabulary — `likely-false-positive`, `needs-review`, or `supported` — plus the ordered reasons that moved the score, so a reader can audit the arithmetic.
+
+The scorer reads only the finding's own recorded shape: a `verified` non-LLM oracle verdict lowers the likelihood sharply (and raises priority); a `refuted` verdict raises it; missing or very thin evidence, no reproduction steps, no CVSS score, an unrated severity and a repeated fingerprint each raise it; a recorded remediation and a `confirmed` status lower it. Priority starts from severity, credits verification, and discounts false-positive likelihood and staleness.
+
+Two properties are deliberate: the scorer **fails open** (every signal is optional and a missing field contributes nothing rather than an error), and it **never suppresses** — a `likely-false-positive` label is a hint, the finding is still rendered and exported in full, and the report says so. It is off by default, so an unconfigured build reports exactly as before. In the Markdown report it renders as a per-finding **Triage (heuristic)** line and a summary count; in SARIF it is a `triage` property on each result (`label`, `fpLikelihood`, `priority`).
+
+```yaml
+finding_scoring:
+  enabled: true
+  fp_likely_at: 70   # at or above this likelihood a finding is labelled likely-false-positive
+```
+
 ---
 
 ## Architecture
@@ -887,6 +902,7 @@ Kestrel/
 │   ├── security/           RBAC middleware, shell executor, task-scoped cleanup registry
 │   ├── termout/            Terminal output formatting and streaming
 │   ├── typesafe/           Generic type-safe helpers
+│   ├── triage/             Cheap, deterministic, non-LLM false-positive / priority scorer
 │   ├── untrusted/          Nonce-tagged framing of untrusted tool output (prompt-injection defense)
 │   ├── vision/             Vision model client (image preprocessing, multi-provider)
 │   └── workflow/           Graph-based workflow engine

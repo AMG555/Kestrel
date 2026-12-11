@@ -62,6 +62,12 @@ type Config struct {
 	// from a report — so an operator can tell a live lead from a stale note
 	// without the claim being quietly rewritten.
 	FindingRelevance FindingRelevanceConfig `yaml:"finding_relevance,omitempty" json:"finding_relevance,omitempty"`
+	// FindingScoring attaches a cheap, deterministic, non-LLM triage signal to
+	// each finding: a false-positive likelihood, a relative priority and a closed
+	// label. Like the reliability cap and the decay annotation it is a separate
+	// signal — it never changes a finding's severity and never removes a finding
+	// — and it is opt-in, so an unconfigured build reports exactly as before.
+	FindingScoring FindingScoringConfig `yaml:"finding_scoring,omitempty" json:"finding_scoring,omitempty"`
 	// Pricing lets Kestrel estimate the monetary cost of a run from the token
 	// usage it already records. Rates are operator-supplied and matched by model
 	// id; a model with no matching rate is reported as unpriced rather than
@@ -656,6 +662,34 @@ func (c FindingRelevanceConfig) EnabledEffective() bool {
 		return true
 	}
 	return *c.Enabled
+}
+
+// FindingScoringConfig controls the cheap, non-LLM triage annotation for
+// findings (see internal/triage). It is opt-in: Enabled defaults to false
+// because it is a new heuristic, not a correction of existing data. FPLikelyAt
+// is the 0-100 false-positive likelihood at or above which a finding is labeled
+// likely-false-positive (0 keeps the default of 70; an out-of-range value falls
+// back to the default).
+type FindingScoringConfig struct {
+	Enabled    *bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	FPLikelyAt int   `yaml:"fp_likely_at,omitempty" json:"fp_likely_at,omitempty"`
+}
+
+// EnabledEffective returns whether triage scoring is on (default false).
+func (c FindingScoringConfig) EnabledEffective() bool {
+	if c.Enabled == nil {
+		return false
+	}
+	return *c.Enabled
+}
+
+// FPLikelyAtEffective returns the likely-false-positive threshold; 0 or an
+// out-of-range value keeps the built-in default.
+func (c FindingScoringConfig) FPLikelyAtEffective() int {
+	if c.FPLikelyAt < 0 || c.FPLikelyAt > 100 {
+		return 0
+	}
+	return c.FPLikelyAt
 }
 
 // ModelRate is one pricing entry: per-million-token rates for a model, matched
