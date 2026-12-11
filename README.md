@@ -72,6 +72,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🧬 **Semantic Dedupe** | `dedupe_findings` / `kestrel dedupe` group near-duplicate findings (a paraphrased title, reworded evidence, the same weakness on the same target) deterministically and read-only — an annotation that never merges, edits or removes a finding, with an `Adjudicator` seam for a model to judge the ambiguous band |
 | 📖 **Playbooks** | `kestrel playbook list\|show\|install\|dry-run` ships named presets over the workflow engine (quick recon, web assessment, findings digest, regression re-test) — validated by the engine's own graph validator and seeded idempotently, so a common job is one command |
 | 🧠 **Threat Models** | `get_threat_model` / `upsert_threat_model` / `list_threat_models` and `kestrel threat-model` store a reusable threat model keyed by the **normalized** identity of a target (host or CIDR network), so a later run reuses the trust boundaries, entry points and threats a previous run recorded instead of rebuilding them |
+| 📬 **Agent Mailbox** | `send_agent_message` / `check_agent_messages` / `ack_agent_message` let the agents of one run talk by name — a bounded, closed-kind message with an optional wait — so a supervisor tree is debuggable: a sub-agent can hand off a finding or flag a problem and know a peer read it |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
@@ -954,6 +955,18 @@ A threat model is expensive to build and cheap to reuse: the trust boundaries, e
 
 An update preserves the original creation time and advances the version, and the model is normalized and validated before it is written (`summary` is required, a threat's `likelihood`/`impact` are a closed `low`/`medium`/`high` vocabulary, duplicate titles are rejected, and every list-valued field is bounded), so a malformed model can never reach the store. A model is keyed by `(project_id, identity)`: the identity never escapes the project it was recorded in. Inside a swarm the tools are project-scoped — `upsert_threat_model` needs `project:write`, `get_threat_model`/`list_threat_models` need `project:read`, and all three act on the conversation's bound project.
 
+### 59. Agent Mailbox (`send_agent_message` / `check_agent_messages`)
+
+A supervisor tree is only debuggable if one agent can tell another something and be sure it was heard. Kestrel's agents coordinate through a small mailbox (`internal/mailbox`): a message names its sender and recipient, carries a **closed-kind** intent (`request | reply | note | alert`), a short subject and a body, and moves through a **closed lifecycle** (`pending` → `delivered` → `acked`). `send_agent_message` posts one to a peer by name, `check_agent_messages` reads your own inbox, and `ack_agent_message` confirms a message was consumed.
+
+```text
+send_agent_message   from_agent="recon-1" to_agent="coordinator" kind=alert  body="found an unauthenticated /admin"
+check_agent_messages agent="coordinator" wait_ms=30000   # block up to 30s for a message to arrive
+ack_agent_message    message_id="<id>"
+```
+
+The mailbox is **run-scoped**: messages live under the current conversation, so every agent in one run shares one mailbox and nothing leaks into another run. `check_agent_messages` is a *claim*, not just a read — its default path claims the pending messages and marks them delivered in a single transaction, so a second check does not re-show a message its recipient has already seen; `include_delivered=true` lists already-read messages without changing their status. `wait_ms` (bounded, default 0) long-polls for a message so a coordinator can block on a peer instead of spinning, and an interrupted wait says so rather than hanging. A message is validated before it is stored: a sender and recipient are required (and cannot be the same agent), the body is required and bounded, and both the kind and the status are closed vocabularies — so the mailbox is a coordination channel, not a free-text data bus. Inside a swarm the tools require `agent:execute` plus access to the current conversation.
+
 ---
 
 ## Architecture
@@ -985,6 +998,7 @@ Kestrel/
 │   ├── llm/                Multi-provider LLM client (OpenAI, Anthropic, Ollama, stub)
 │   ├── llmrec/             Deterministic record/replay of model HTTP traffic (offline tests)
 │   ├── logger/             Structured zap logger with diagnostic file support
+│   ├── mailbox/            Agent-to-agent message mailbox (closed kind/status, run-scoped)
 │   ├── mcp/                Tool registry + built-in management tools + external federation
 │   ├── mcpinstall/         MCP client config wiring (Claude Code/Desktop, Cursor)
 │   ├── middleware/         Auth, audit context, security headers, rate-limit

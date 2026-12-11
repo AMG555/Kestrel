@@ -905,6 +905,22 @@ func (db *DB) initTables() error {
 		PRIMARY KEY (project_id, identity)
 	);`
 
+	createAgentMessagesTable := `
+	CREATE TABLE IF NOT EXISTS agent_messages (
+		id TEXT PRIMARY KEY,
+		conversation_id TEXT NOT NULL DEFAULT '',
+		project_id TEXT NOT NULL DEFAULT '',
+		from_agent TEXT NOT NULL,
+		to_agent TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		subject TEXT NOT NULL DEFAULT '',
+		body TEXT NOT NULL,
+		reply_to TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL,
+		created_at DATETIME NOT NULL,
+		delivered_at DATETIME
+	);`
+
 	// createindex
 	createIndexes := `
 	CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON messages(conversation_id);
@@ -1007,6 +1023,7 @@ func (db *DB) initTables() error {
 	CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_package_imports_actor_key ON workflow_package_imports(actor_user_id, idempotency_key);
 	CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_package_imports_inspection_success ON workflow_package_imports(inspection_id) WHERE result IN ('created','overwritten','renamed','kept_existing','skipped_identical');
 	CREATE INDEX IF NOT EXISTS idx_threat_models_project ON threat_models(project_id);
+	CREATE INDEX IF NOT EXISTS idx_agent_messages_recipient ON agent_messages(conversation_id, to_agent, status, created_at);
 	`
 
 	tx, err := db.Begin()
@@ -1068,6 +1085,7 @@ func (db *DB) initTables() error {
 		{"revoked_tokens", createRevokedTokensTable},
 		{"auth_metadata", createAuthMetadataTable},
 		{"threat_models", createThreatModelsTable},
+		{"agent_messages", createAgentMessagesTable},
 	}
 
 	for _, item := range tableDDLs {

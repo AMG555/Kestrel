@@ -38,6 +38,11 @@ const (
 	ToolGetThreatModel    = "get_threat_model"
 	ToolListThreatModels  = "list_threat_models"
 
+	// Agent-to-agent mailbox with wait semantics
+	ToolSendAgentMessage   = "send_agent_message"
+	ToolCheckAgentMessages = "check_agent_messages"
+	ToolAckAgentMessage    = "ack_agent_message"
+
 	// Test-object registry (stateful objects created on a target during a run)
 	ToolRegisterTestObject     = "register_test_object"
 	ToolUpdateTestObjectStatus = "update_test_object_status"
@@ -105,6 +110,9 @@ func IsBuiltinTool(toolName string) bool {
 		ToolUpsertThreatModel,
 		ToolGetThreatModel,
 		ToolListThreatModels,
+		ToolSendAgentMessage,
+		ToolCheckAgentMessages,
+		ToolAckAgentMessage,
 		ToolCreateAsset,
 		ToolGetAsset,
 		ToolQueryAssets,
@@ -171,6 +179,9 @@ func GetAllBuiltinTools() []string {
 		ToolUpsertThreatModel,
 		ToolGetThreatModel,
 		ToolListThreatModels,
+		ToolSendAgentMessage,
+		ToolCheckAgentMessages,
+		ToolAckAgentMessage,
 		ToolCreateAsset,
 		ToolGetAsset,
 		ToolQueryAssets,

@@ -122,6 +122,15 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			return authorizeProjectTool(ctx, principal, db, "project:write")
 		case builtin.ToolGetThreatModel, builtin.ToolListThreatModels:
 			return authorizeProjectTool(ctx, principal, db, "project:read")
+		case builtin.ToolSendAgentMessage, builtin.ToolCheckAgentMessages, builtin.ToolAckAgentMessage:
+			if err := require("agent:execute"); err != nil {
+				return err
+			}
+			conversationID := mcpAuthorizationConversationID(ctx)
+			if conversationID == "" || db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("agent:execute"), "conversation", conversationID) {
+				return fmt.Errorf("no access to conversation %s", conversationID)
+			}
+			return nil
 		case builtin.ToolQueryAssets:
 			return require("asset:read")
 		case builtin.ToolGetAsset:
