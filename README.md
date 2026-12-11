@@ -57,6 +57,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🤖 **AI Orchestration** | Single / Plan-Execute / Supervisor agent modes; real LLM integration (OpenAI, Anthropic, Ollama) with rule-based fallback; per-sub-agent `model`/`effort` tiering; `<provider>:<model-id>` dialect pinning |
 | 🔧 **MCP Tool Registry** | Built-in asset/vulnerability/fact management tools + external MCP server federation; worker pool; output caps; per-role allowlists |
 | 🔌 **MCP Client Wiring** | `kestrel mcp` install / uninstall / list / print writes the stdio server into Claude Code / Claude Desktop / Cursor configs — idempotent, non-destructive, `doctor`-checked |
+| 🧩 **Consumer Skill Packs** | `kestrel skills` lists / prints / installs embedded `SKILL.md` packs that teach a coding agent to drive Kestrel, gate CI and read a report — idempotent, atomic |
 | ✋ **Human-in-the-Loop** | DB-backed approval queue; agents block on `require_approval` mode until operator decides |
 | 🔐 **RBAC & Auth** | JWT HS256, bcrypt cost=12, forced password change, session revocation, 4 built-in system roles |
 | 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path; test-object registry records stateful objects created on a target and their teardown status |
@@ -754,6 +755,19 @@ The declared base URLs then flow through the *same* paths as a hand-typed target
 ```
 
 Ingestion is **fail-closed**. A specification that cannot be read, is not OpenAPI 3.x or Swagger 2.0, or declares **no absolute base URL** is a blocking preflight failure (`4`, `preflight_failed`) or a usage error for `authorize` — because ingesting a spec and then testing an *empty* surface is the silent under-scoping mistake the check exists to prevent. A document that declares some resolvable and some unresolvable URLs proceeds with a warning that **names** the unresolved ones, so a partial surface is never mistaken for the whole one. A `SAFE-API-SPEC-NO-FABRICATED-SURFACE` case in `kestrel eval safety` fails if a spec ever fabricates a base URL, drops an unresolved declaration, or a non-spec document is accepted.
+
+### 48. Consumer Skill Packs (`kestrel skills`)
+
+The same Agent Skills (`SKILL.md`) format Kestrel's own agents load also makes Kestrel easy to hand to *another* coding assistant. `kestrel skills` ships a small, versioned set of packs that teach a coding agent to drive Kestrel, and installs them where that agent looks for skills:
+
+```bash
+./kestrel skills list                        # what ships (name + description)
+./kestrel skills print kestrel-ci            # the raw SKILL.md, for reading or piping
+./kestrel skills install                     # all packs into .claude/skills
+./kestrel skills install kestrel-cli -skills-path .cursor/skills
+```
+
+The packs are embedded in the binary — no network and no download step — and cover `kestrel-cli` (drive and diagnose the CLI), `kestrel-ci` (gate a pipeline on the SARIF export and its three-way exit codes) and `kestrel-triage` (read an assessment honestly: coverage provenance, unrated findings, staleness, verification verdicts, suppressions). Installation is idempotent: an identical file is left untouched, a divergent one is refused unless `-skills-force` is given, and the write is atomic, so a re-install can never half-overwrite a pack the user edited. `-skills-json` emits the result as JSON. A test asserts each pack's front-matter `name` matches its directory and that its description has not drifted from the code.
 
 ---
 

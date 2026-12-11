@@ -72,7 +72,10 @@ func main() {
 	isMCPSubcommand := false
 	isCostSubcommand := false
 	isAuthorizeSubcommand := false
+	isSkillsSubcommand := false
 	var mcpActionArg string
+	var skillsActionArg string
+	var skillsArgNames []string
 	var authorizeActionArg string
 	var verifyArgVulnID string
 	var evalSuiteArg string
@@ -148,6 +151,21 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "skills":
+			// `skills <list|print|install> [pack...] [flags]`: collect the action
+			// and the leading positional pack names before flag.Parse.
+			isSkillsSubcommand = true
+			args := os.Args[2:]
+			i := 0
+			if i < len(args) && !strings.HasPrefix(args[i], "-") {
+				skillsActionArg = strings.ToLower(strings.TrimSpace(args[i]))
+				i++
+			}
+			for i < len(args) && !strings.HasPrefix(args[i], "-") {
+				skillsArgNames = append(skillsArgNames, args[i])
+				i++
+			}
+			os.Args = append(os.Args[:1], args[i:]...)
 		case "stage":
 			// `stage <file>... [flags]`: collect the leading positional files so
 			// flags after them are still parsed by flag.Parse.
@@ -379,6 +397,9 @@ func main() {
 	var mcpPathFlag = flag.String("path", "", "Explicit client config file path (overrides -client resolution)")
 	var mcpForceFlag = flag.Bool("force", false, "Overwrite an existing MCP server entry that differs")
 	var mcpJSONFlag = flag.Bool("mcp-json", false, "Emit the mcp command result as JSON")
+	var skillsPathFlag = flag.String("skills-path", ".claude/skills", "Skills root directory to install consumer skill packs into (with `skills install`)")
+	var skillsForceFlag = flag.Bool("skills-force", false, "Overwrite an installed consumer skill pack that differs (with `skills install`)")
+	var skillsJSONFlag = flag.Bool("skills-json", false, "Emit the skills command result as JSON")
 	var stageAsFlag = flag.String("as", "", "Destination name inside the workspace for a single staged file (with the `stage` subcommand)")
 	var stageWorkspaceRootFlag = flag.String("workspace-root", "", "Override agent.workspace_root_dir for staging (with `stage`)")
 	var stageMaxBytesFlag = flag.Int64("max-bytes", 0, "Per-file staging size cap in bytes (with `stage`; default 256 MiB)")
@@ -457,6 +478,23 @@ func main() {
 				exit = 5
 			}
 			fail(err, code, exit, "Authorization")
+		}
+		return
+	}
+
+	// `skills`: list, print or install the embedded consumer SKILL.md packs that
+	// teach a coding assistant to drive Kestrel. Deliberately runs before config
+	// load: distribution content must not depend on the rest of the deployment.
+	if isSkillsSubcommand {
+		opts := skillsCommandOptions{
+			Action: skillsActionArg,
+			Names:  skillsArgNames,
+			Path:   *skillsPathFlag,
+			Force:  *skillsForceFlag,
+			JSON:   *skillsJSONFlag,
+		}
+		if err := runSkillsCommand(os.Stdout, opts); err != nil {
+			fail(err, clierr.CodeUsage, 2, "Skills")
 		}
 		return
 	}
