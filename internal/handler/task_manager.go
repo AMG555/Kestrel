@@ -330,6 +330,29 @@ func (m *AgentTaskManager) BindAgentTurnLoopInterrupt(conversationID string, pus
 	}
 }
 
+// PushSteeringNote pushes an operator steering note into the current run's Eino
+// TurnLoop if one is bound, returning whether the loop accepted it. It never
+// cancels the task: if no TurnLoop is bound the note is not delivered here and
+// the caller leaves the directive queued for the agent to pull at its next step.
+func (m *AgentTaskManager) PushSteeringNote(conversationID, note string) bool {
+	conversationID = strings.TrimSpace(conversationID)
+	if conversationID == "" || strings.TrimSpace(note) == "" {
+		return false
+	}
+	m.mu.Lock()
+	t, ok := m.tasks[conversationID]
+	if !ok || t == nil || t.agentTurnLoopInterrupt == nil {
+		m.mu.Unlock()
+		return false
+	}
+	push := t.agentTurnLoopInterrupt
+	m.mu.Unlock()
+
+	// Call the push outside the lock: it enqueues into the running loop and must
+	// not hold the manager lock while the loop is doing work.
+	return push(note)
+}
+
 // ActiveMCPExecutionID returns the executionId of the in-progress tool for the current conversation; empty string if none.
 func (m *AgentTaskManager) ActiveMCPExecutionID(conversationID string) string {
 	conversationID = strings.TrimSpace(conversationID)

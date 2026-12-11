@@ -84,6 +84,7 @@ func main() {
 	isPlaybookSubcommand := false
 	isThreatModelSubcommand := false
 	isAgentGraphSubcommand := false
+	isSteerSubcommand := false
 	isSkillsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
@@ -126,6 +127,7 @@ func main() {
 	var threatModelTargetArg string
 	var agentGraphActionArg string
 	var agentGraphConversationArg string
+	var steerActionArg string
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doctor":
@@ -390,6 +392,14 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "steer":
+			isSteerSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				steerActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -534,6 +544,12 @@ func main() {
 	var threatModelFileFlag = flag.String("threat-model-file", "", "Path to a JSON threat model to store, or - for stdin (with `threat-model set`)")
 	var threatModelJSONFlag = flag.Bool("threat-model-json", false, "Emit threat-model output as JSON (with `threat-model`)")
 	var agentGraphJSONFlag = flag.Bool("agent-graph-json", false, "Emit agent-graph output as JSON (with `agent-graph`)")
+	var steerKindFlag = flag.String("steer-kind", "", "Steering directive kind: focus | exclude | note (with `steer add`)")
+	var steerTargetFlag = flag.String("steer-target", "", "Target a focus/exclude directive refers to (with `steer add`)")
+	var steerTextFlag = flag.String("steer-text", "", "Free-text explanation for a steering directive (with `steer add`)")
+	var steerActorFlag = flag.String("steer-actor", "", "Label of who is steering (default `operator`, with `steer add`)")
+	var steerAllFlag = flag.Bool("steer-all", false, "Include already-delivered directives (with `steer list`)")
+	var steerJSONFlag = flag.Bool("steer-json", false, "Emit steering output as JSON")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
 	var authFieldFlag stringList
@@ -873,6 +889,33 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Agent graph")
+		}
+		return
+	}
+
+	// `steer`: record a live steering directive for a running scan (add), show a
+	// conversation's directives (list), or drop them (clear). `add` writes to the
+	// datastore a running server reads, so an agent draining directives sees one
+	// written from the command line; the server's POST /agent-loop/steer also
+	// wakes a live run.
+	if isSteerSubcommand {
+		opts := steerCommandOptions{
+			Action:         steerActionArg,
+			ConversationID: *costConversationFlag,
+			Kind:           *steerKindFlag,
+			Target:         *steerTargetFlag,
+			Text:           *steerTextFlag,
+			Actor:          *steerActorFlag,
+			IncludeAll:     *steerAllFlag,
+			JSON:           *steerJSONFlag,
+		}
+		if err := runSteerCommand(os.Stdout, opts, cfg); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Steer")
 		}
 		return
 	}

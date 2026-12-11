@@ -208,6 +208,7 @@ func setupRoutes(
 		protected.PUT("/hitl/audit-strategy", agentHandler.UpdateHITLAuditStrategy)
 		// Agent Loop cancellation and task list
 		protected.POST("/agent-loop/cancel", agentHandler.CancelAgentLoop)
+		protected.POST("/agent-loop/steer", agentHandler.SteerAgentRun)
 		protected.GET("/agent-loop/tasks", agentHandler.ListAgentTasks)
 		protected.GET("/agent-loop/task-events", agentHandler.SubscribeAgentTaskEvents)
 		protected.GET("/agent-loop/tasks/completed", agentHandler.ListCompletedTasks)

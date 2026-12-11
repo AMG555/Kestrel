@@ -47,6 +47,9 @@ const (
 	ToolViewAgentGraph    = "view_agent_graph"
 	ToolRecordAgentStatus = "record_agent_status"
 
+	// Live steering of a running scan
+	ToolCheckSteeringDirectives = "check_steering_directives"
+
 	// Test-object registry (stateful objects created on a target during a run)
 	ToolRegisterTestObject     = "register_test_object"
 	ToolUpdateTestObjectStatus = "update_test_object_status"
@@ -119,6 +122,7 @@ func IsBuiltinTool(toolName string) bool {
 		ToolAckAgentMessage,
 		ToolViewAgentGraph,
 		ToolRecordAgentStatus,
+		ToolCheckSteeringDirectives,
 		ToolCreateAsset,
 		ToolGetAsset,
 		ToolQueryAssets,
@@ -190,6 +194,7 @@ func GetAllBuiltinTools() []string {
 		ToolAckAgentMessage,
 		ToolViewAgentGraph,
 		ToolRecordAgentStatus,
+		ToolCheckSteeringDirectives,
 		ToolCreateAsset,
 		ToolGetAsset,
 		ToolQueryAssets,

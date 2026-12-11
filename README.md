@@ -74,6 +74,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🧠 **Threat Models** | `get_threat_model` / `upsert_threat_model` / `list_threat_models` and `kestrel threat-model` store a reusable threat model keyed by the **normalized** identity of a target (host or CIDR network), so a later run reuses the trust boundaries, entry points and threats a previous run recorded instead of rebuilding them |
 | 📬 **Agent Mailbox** | `send_agent_message` / `check_agent_messages` / `ack_agent_message` let the agents of one run talk by name — a bounded, closed-kind message with an optional wait — so a supervisor tree is debuggable: a sub-agent can hand off a finding or flag a problem and know a peer read it |
 | 🕸️ **Agent Graph** | every supervised run persists its team — the coordinator and its sub-agents, each with a role and a status from a closed vocabulary (`view_agent_graph` / `record_agent_status`, `kestrel agent-graph`) — so an interrupted or budget-paused run can be inspected and resumed with its team intact |
+| 🎛️ **Live Steering** | an operator watching a running scan can steer it without cancelling it: a bounded, typed directive (`focus` / `exclude` / `note`) is queued durably and delivered at the agent's next safe step (`POST /agent-loop/steer`, `check_steering_directives`, `kestrel steer`) — additive by construction, so a directive can only narrow or prioritise, never widen scope |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
@@ -988,6 +989,28 @@ The snapshot is written at the start of every run and **finalized on every norma
 A snapshot is normalized and validated before it is written (a single root, unique ids, every non-root agent's parent present, no cycle, closed statuses, bounded size), and the agents are sorted root-first so an unchanged graph is byte-stable. Snapshots are scoped to a conversation (`view_agent_graph` / `record_agent_status`);
 the CLI reads them by conversation id or project.
 
+### 61. Live Steering (`POST /agent-loop/steer` / `check_steering_directives` / `kestrel steer`)
+
+A running scan used to be steerable only by cancelling it or by cancelling and resuming with a free-text note — neither is a control channel, because a cancellation loses the run's working state and a free-text note can ask for anything, including something the run's scope and capability guards would refuse. **Live steering** is the missing middle: a bounded, typed directive an operator sends to a scan that is already running, delivered at the agent's next safe step. A directive has one of three kinds (`internal/steering`):
+
+- `focus` — prioritise an area (a target is required);
+- `exclude` — avoid an area (a target is required);
+- `note` — an operator remark (text is required).
+
+There is deliberately **no `allow`, `grant` or `widen` kind**: steering is additive by construction, so a directive can only narrow or prioritise work and can never hand an agent a target or a capability its guards would refuse. A test pins that vocabulary so a future edit cannot quietly add one.
+
+```text
+check_steering_directives   # drain the operator's pending directives for this run
+```
+
+```bash
+./kestrel steer add -conversation <run-id> -steer-kind focus -steer-target auth -steer-text "prioritise login"
+./kestrel steer list -conversation <run-id> [-steer-all] [-steer-json]
+./kestrel steer clear -conversation <run-id>
+```
+
+A directive is **durable first**: it is validated and written to the conversation's queue before anything is delivered, so a headless run — or an agent that is currently mid-tool — still sees it. Delivery is then two-layered. If the run has a bound Eino TurnLoop, `POST /agent-loop/steer` (or `SteerAgentRun`) pushes a transient wake-up into the loop so the agent pulls and applies the directive at its next step **without interrupting the in-flight tool and without cancelling the run**; if there is no live loop the directive simply stays queued for `check_steering_directives`. The drain is a *claim*: reading the pending directives marks them delivered in one transaction, so an agent that checks twice does not apply the same instruction twice, and `include_delivered=true` lists the record without changing it. A rendered directive is explicitly framed as operator guidance — not tool output — that can only narrow or prioritise, so it can never be misread as a capability or scope grant. Inside a swarm the tool requires `agent:execute` plus conversation access, and the HTTP endpoint enforces the same conversation check.
+
 ---
 
 ## Architecture
@@ -1041,6 +1064,7 @@ Kestrel/
 │   ├── robot/              Alert bot integrations (WeChat, WeCom, DingTalk, Lark, Telegram, Slack)
 │   ├── runstate/           Assessment-completeness contract + coverage ledger
 │   ├── security/           RBAC middleware, shell executor, task-scoped cleanup registry
+│   ├── steering/           Live operator steering directives for a running scan
 │   ├── termout/            Terminal output formatting and streaming
 │   ├── threatmodel/        Threat-model store keyed by normalized target identity
 │   ├── typesafe/           Generic type-safe helpers

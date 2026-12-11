@@ -205,6 +205,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	registerThreatModelTools(mcpServer, db, log.Logger)
 	registerAgentMessageTools(mcpServer, db, log.Logger)
 	registerAgentGraphTools(mcpServer, db, log.Logger)
+	registerSteeringTools(mcpServer, db, log.Logger)
 	registerVisionTools(mcpServer, cfg, log.Logger)
 
 	// create external MCP manager (using same storage as internal MCP server)
@@ -598,6 +599,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		registerThreatModelTools(mcpServer, db, log.Logger)
 		registerAgentMessageTools(mcpServer, db, log.Logger)
 		registerAgentGraphTools(mcpServer, db, log.Logger)
+		registerSteeringTools(mcpServer, db, log.Logger)
 		registerVisionTools(mcpServer, cfg, log.Logger)
 		return nil
 	}

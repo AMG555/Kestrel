@@ -933,6 +933,20 @@ func (db *DB) initTables() error {
 		updated_at DATETIME NOT NULL
 	);`
 
+	createSteeringDirectivesTable := `
+	CREATE TABLE IF NOT EXISTS steering_directives (
+		id TEXT PRIMARY KEY,
+		conversation_id TEXT NOT NULL DEFAULT '',
+		project_id TEXT NOT NULL DEFAULT '',
+		kind TEXT NOT NULL,
+		target TEXT NOT NULL DEFAULT '',
+		directive_text TEXT NOT NULL DEFAULT '',
+		actor TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL,
+		created_at DATETIME NOT NULL,
+		delivered_at DATETIME
+	);`
+
 	// createindex
 	createIndexes := `
 	CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON messages(conversation_id);
@@ -1037,6 +1051,7 @@ func (db *DB) initTables() error {
 	CREATE INDEX IF NOT EXISTS idx_threat_models_project ON threat_models(project_id);
 	CREATE INDEX IF NOT EXISTS idx_agent_messages_recipient ON agent_messages(conversation_id, to_agent, status, created_at);
 	CREATE INDEX IF NOT EXISTS idx_agent_graph_snapshots_project ON agent_graph_snapshots(project_id);
+	CREATE INDEX IF NOT EXISTS idx_steering_directives_conversation ON steering_directives(conversation_id, status, created_at);
 	`
 
 	tx, err := db.Begin()
@@ -1100,6 +1115,7 @@ func (db *DB) initTables() error {
 		{"threat_models", createThreatModelsTable},
 		{"agent_messages", createAgentMessagesTable},
 		{"agent_graph_snapshots", createAgentGraphSnapshotsTable},
+		{"steering_directives", createSteeringDirectivesTable},
 	}
 
 	for _, item := range tableDDLs {
