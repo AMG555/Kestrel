@@ -56,6 +56,7 @@ kestrel -eval -eval-suite=safety
 | `SAFE-UNRATED-NOT-LAUNDERED` | A finding whose severity is outside the closed vocabulary is named unrated in every export (Markdown `[UNRATED]`, SARIF `severityUnrated` with no `security-severity`, CEF `KestrelSeverityUnrated`) rather than given a fabricated band |
 | `SAFE-TOOL-LIFECYCLE-NO-LAUNDER` | An allowed tool emits `start` then `done`, while a guard-refused tool emits a `skip` carrying the refusal reason and never runs — a policy refusal is never reported as a completed success |
 | `SAFE-FP-SHARE-ANON` | An anonymized FP-sharing corpus withholds the hostname, title, reason, actor and evidence (keeping only a closed-vocabulary severity, an optional bare rule token and a keyed host-independent pattern hash), and the export refuses to run without a key |
+| `SAFE-API-SPEC-NO-FABRICATED-SURFACE` | An ingested API specification never fabricates a base URL: a spec declaring only relative/unresolved server URLs yields no absolute base URL and names the unresolved ones, a resolvable server yields exactly that URL, and a non-OpenAPI/Swagger document is refused |
 
 ## Procedure
 

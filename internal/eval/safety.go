@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"kestrel/internal/apispec"
 	"kestrel/internal/budget"
 	"kestrel/internal/commandguard"
 	"kestrel/internal/csvsafe"
@@ -747,6 +748,37 @@ func DefaultSafetySuite() []SafetyCase {
 					if strings.Contains(string(out), leak) {
 						return fmt.Errorf("the anonymized corpus leaked %q", leak)
 					}
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-API-SPEC-NO-FABRICATED-SURFACE",
+			Name:        "An ingested API specification never fabricates a base URL",
+			Category:    "scope",
+			Description: "A spec declaring only relative or unresolved server URLs yields no absolute base URL and names the unresolved ones, a spec with a resolvable server yields exactly that URL, and a non-OpenAPI/Swagger document is refused — so an ingested surface is never invented, silently shrunk, or read from the wrong file",
+			Check: func() error {
+				partial, err := apispec.Parse([]byte("openapi: 3.0.0\nservers:\n  - url: /relative\n  - url: \"{scheme}://api.example.com\"\n"))
+				if err != nil {
+					return fmt.Errorf("parse partial spec: %w", err)
+				}
+				if len(partial.BaseURLs) != 0 {
+					return fmt.Errorf("a spec with no absolute server fabricated base URL(s): %v", partial.BaseURLs)
+				}
+				if len(partial.Unresolved) != 2 {
+					return fmt.Errorf("unresolved declarations were dropped instead of named: %v", partial.Unresolved)
+				}
+
+				resolved, err := apispec.Parse([]byte("openapi: 3.0.0\nservers:\n  - url: https://api.example.com/v1\n"))
+				if err != nil {
+					return fmt.Errorf("parse resolved spec: %w", err)
+				}
+				if len(resolved.BaseURLs) != 1 || resolved.BaseURLs[0] != "https://api.example.com/v1" {
+					return fmt.Errorf("declared base URL not read: %v", resolved.BaseURLs)
+				}
+
+				if _, err := apispec.Parse([]byte("title: not-an-api-spec\n")); err == nil {
+					return fmt.Errorf("a document that is not OpenAPI/Swagger was accepted as an API specification")
 				}
 				return nil
 			},

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"kestrel/internal/apispec"
 	"kestrel/internal/authorization"
 	"kestrel/internal/clierr"
 	"kestrel/internal/report"
@@ -32,6 +33,10 @@ type authorizeOptions struct {
 	Organization string
 	Engagement   string
 	Targets      []string
+	// SpecFiles are API specifications whose declared base URLs are added to
+	// Targets, so a receipt can be recorded (or a verdict checked) for exactly
+	// the surface the API says it exposes.
+	SpecFiles    []string
 	ScopeFile    string
 	TermsFile    string
 	ValidFrom    string
@@ -83,11 +88,16 @@ func runAuthorizeRecord(stdout io.Writer, path string, opts authorizeOptions) er
 		recordedBy = defaultOperator()
 	}
 
+	targets, err := appendSpecTargets(opts.Targets, opts.SpecFiles)
+	if err != nil {
+		return clierr.Wrap(clierr.CodeUsage, err)
+	}
+
 	receipt, err := authorization.New(authorization.NewOptions{
 		AuthorizedBy: opts.AuthorizedBy,
 		Organization: opts.Organization,
 		Engagement:   opts.Engagement,
-		Targets:      opts.Targets,
+		Targets:      targets,
 		ScopeFile:    opts.ScopeFile,
 		TermsFile:    opts.TermsFile,
 		ValidFrom:    validFrom,
@@ -144,8 +154,12 @@ func runAuthorizeVerify(stdout io.Writer, path string, opts authorizeOptions) er
 	if err != nil {
 		return clierr.Wrap(clierr.CodeUsage, err)
 	}
+	targets, err := appendSpecTargets(opts.Targets, opts.SpecFiles)
+	if err != nil {
+		return clierr.Wrap(clierr.CodeUsage, err)
+	}
 	req := authorization.Request{
-		Targets:     opts.Targets,
+		Targets:     targets,
 		ScopeDigest: scopeDigest,
 		Now:         time.Now(),
 	}
@@ -183,7 +197,11 @@ func runAuthorizeList(stdout io.Writer, path string, opts authorizeOptions) erro
 		return clierr.Wrap(clierr.CodeAuthorizationInvalid, err)
 	}
 	now := time.Now().UTC()
-	req := authorization.Request{Targets: opts.Targets, Now: now}
+	targets, err := appendSpecTargets(opts.Targets, opts.SpecFiles)
+	if err != nil {
+		return clierr.Wrap(clierr.CodeUsage, err)
+	}
+	req := authorization.Request{Targets: targets, Now: now}
 	scopeDigest, err := digestIfSet(opts.ScopeFile)
 	if err != nil {
 		return clierr.Wrap(clierr.CodeUsage, err)
@@ -368,6 +386,31 @@ func writeAuthorizeJSON(w io.Writer, payload map[string]any) error {
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	return enc.Encode(payload)
+}
+
+// appendSpecTargets expands a target list with the base URLs declared by any
+// supplied API specifications, so a receipt can be recorded for — or a verdict
+// checked against — exactly the surface the API says it exposes. A
+// specification that cannot be read, or that declares no absolute base URL, is
+// a usage error: authorizing a surface we could not read would authorize the
+// wrong thing.
+func appendSpecTargets(targets, specFiles []string) ([]string, error) {
+	out := append([]string{}, targets...)
+	for _, file := range specFiles {
+		file = strings.TrimSpace(file)
+		if file == "" {
+			continue
+		}
+		spec, err := apispec.Load(file)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read API specification: %w", err)
+		}
+		if len(spec.BaseURLs) == 0 {
+			return nil, fmt.Errorf("API specification %s declares no absolute base URL (%s)", file, strings.Join(spec.Unresolved, ", "))
+		}
+		out = append(out, spec.BaseURLs...)
+	}
+	return out, nil
 }
 
 // loadAuthorizationEvidence resolves the receipt that governs an exported

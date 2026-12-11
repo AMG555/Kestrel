@@ -343,6 +343,7 @@ func main() {
 	var preflightFlag = flag.Bool("preflight", false, "Run validate-only preflight checks (config, datastore, credential, toolchain, target reachability) and exit")
 	var preflightTargets = flag.String("preflight-target", "", "Comma-separated target(s) to validate and probe for reachability")
 	var preflightScopeFile = flag.String("preflight-scope-file", "", "Optional scope file; targets outside it fail preflight")
+	var preflightAPISpec = flag.String("api-spec", "", "Comma-separated API specification(s) (OpenAPI 3.x / Swagger 2.0); their declared base URLs join the targets to validate and authorize")
 	var preflightAllowLinkLocal = flag.Bool("preflight-allow-link-local", false, "Allow link-local targets outside the IPv4 metadata subnet (IPv4 169.254/16 and cloud metadata stay blocked)")
 	var preflightTimeout = flag.Duration("preflight-timeout", 5*time.Second, "Per-target reachability timeout")
 	var preflightJSON = flag.Bool("preflight-json", false, "Emit the preflight report as JSON instead of text")
@@ -435,6 +436,7 @@ func main() {
 			Organization: *authorizeOrgFlag,
 			Engagement:   *authorizeEngagementFlag,
 			Targets:      []string(authorizeTargetFlag),
+			SpecFiles:    splitCSVTrim(*preflightAPISpec),
 			ScopeFile:    *scopeFilePath,
 			TermsFile:    *authorizeTermsFlag,
 			ValidFrom:    *authorizeValidFromFlag,
@@ -561,7 +563,7 @@ func main() {
 	}
 
 	if isPreflightSubcommand || *preflightFlag {
-		if err := runPreflight(context.Background(), cfg, *preflightTargets, *preflightScopeFile, *authorizationReceiptsFlag, *preflightAllowLinkLocal, *requireAuthorizationFlag, *preflightTimeout, *preflightJSON); err != nil {
+		if err := runPreflight(context.Background(), cfg, *preflightTargets, *preflightAPISpec, *preflightScopeFile, *authorizationReceiptsFlag, *preflightAllowLinkLocal, *requireAuthorizationFlag, *preflightTimeout, *preflightJSON); err != nil {
 			fail(err, clierr.CodePreflightFailed, 4, "Preflight failed")
 		}
 		return
@@ -2111,13 +2113,27 @@ func producerIdentityNeedles() []string {
 // runPreflight executes the validate-only preflight and returns an error when a
 // blocking check failed. It never contacts a model and never issues a probe
 // beyond a TCP reachability check.
-func runPreflight(ctx context.Context, cfg *config.Config, targetsCSV, scopeFile, receiptsPath string, allowLinkLocal, requireAuthorization bool, timeout time.Duration, jsonOut bool) error {
+// splitCSVTrim splits a comma-separated flag value, trimming whitespace and
+// dropping empty entries.
+func splitCSVTrim(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if s := strings.TrimSpace(part); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func runPreflight(ctx context.Context, cfg *config.Config, targetsCSV, specFilesCSV, scopeFile, receiptsPath string, allowLinkLocal, requireAuthorization bool, timeout time.Duration, jsonOut bool) error {
 	var targets []string
 	for _, t := range strings.Split(targetsCSV, ",") {
 		if s := strings.TrimSpace(t); s != "" {
 			targets = append(targets, s)
 		}
 	}
+
+	specFiles := splitCSVTrim(specFilesCSV)
 
 	var scope *toolguard.ScopeFilePolicy
 	if strings.TrimSpace(scopeFile) != "" {
@@ -2151,6 +2167,7 @@ func runPreflight(ctx context.Context, cfg *config.Config, targetsCSV, scopeFile
 	rep := preflight.Run(ctx, preflight.Options{
 		Config:         cfg,
 		Targets:        targets,
+		SpecFiles:      specFiles,
 		Scope:          scope,
 		AllowLinkLocal: allowLinkLocal,
 		Timeout:        timeout,

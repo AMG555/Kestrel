@@ -15,11 +15,13 @@ import (
 	"net"
 	"net/url"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"go.uber.org/zap"
 
+	"kestrel/internal/apispec"
 	"kestrel/internal/authorization"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
@@ -75,6 +77,11 @@ type Options struct {
 	DBPath string
 	// Targets are the declared engagement targets to validate and reach.
 	Targets []string
+	// SpecFiles are API specifications (OpenAPI 3.x / Swagger 2.0) whose
+	// declared base URLs join the target list. Ingesting the declared surface
+	// is how a run is authorized against what the API says it exposes rather
+	// than a hand-typed list that drifts from it.
+	SpecFiles []string
 	// Scope, when set, is evaluated in addition to the mandatory link-local /
 	// metadata block; targets outside it FAIL.
 	Scope *toolguard.ScopeFilePolicy
@@ -133,6 +140,18 @@ func Run(ctx context.Context, opts Options) *Report {
 		programs = KnownPrograms
 	}
 	rep.add(checkToolchain(programs))
+
+	// Ingest the declared API surface before anything is authorized or probed:
+	// a specification's base URLs are targets too, so they reach, scope and
+	// authorize exactly like a hand-typed one. A spec that cannot be read or
+	// that declares no absolute base URL is a failure, because ingesting it and
+	// then testing an empty (or smaller) surface is the silent-under-scoping
+	// mistake this check exists to prevent.
+	specTargets, specChecks := checkAPISpecs(opts.SpecFiles)
+	for _, c := range specChecks {
+		rep.add(c)
+	}
+	opts.Targets = mergeTargets(specTargets, opts.Targets)
 
 	rep.add(checkAuthorization(opts))
 
@@ -299,6 +318,97 @@ func checkToolchain(programs []string) Check {
 		Details:     fmt.Sprintf("not on PATH: %s", strings.Join(missing, ", ")),
 		Remediation: "Install the missing external tools or ignore if the run does not need them",
 	}
+}
+
+// checkAPISpecs reads every declared API specification and returns the absolute
+// base URLs it declares together with a check per file. A file that cannot be
+// read, is not an API specification, or declares no absolute base URL is a
+// failure: the operator asked for the declared surface to be ingested, so
+// quietly testing nothing would be worse than refusing. A specification that
+// declares some absolute URLs and some it cannot resolve yields a warning that
+// names the unresolved ones, so a partial surface is never mistaken for the
+// whole one.
+func checkAPISpecs(files []string) (declared []string, checks []Check) {
+	seen := make(map[string]struct{})
+	for _, file := range files {
+		file = strings.TrimSpace(file)
+		if file == "" {
+			continue
+		}
+		name := "API spec " + filepath.Base(file)
+		spec, err := apispec.Load(file)
+		if err != nil {
+			checks = append(checks, Check{
+				Name: name, Category: "target", Status: StatusFail,
+				Details:     err.Error(),
+				Remediation: "Point -api-spec at a readable OpenAPI 3.x or Swagger 2.0 document",
+			})
+			continue
+		}
+		if len(spec.BaseURLs) == 0 {
+			checks = append(checks, Check{
+				Name: name, Category: "target", Status: StatusFail,
+				Details:     fmt.Sprintf("declares no absolute base URL (%s); refusing to treat the declared surface as empty", strings.Join(spec.Unresolved, ", ")),
+				Remediation: "Give the document an absolute server URL (an OpenAPI server entry or a Swagger host), or add the target with -preflight-target",
+			})
+			continue
+		}
+
+		label := describeSpec(spec)
+		if len(spec.Unresolved) > 0 {
+			checks = append(checks, Check{
+				Name: name, Category: "target", Status: StatusWarn,
+				Details:     fmt.Sprintf("%s; %d declared base URL(s) could not be resolved and will not be tested: %s", label, len(spec.Unresolved), strings.Join(spec.Unresolved, ", ")),
+				Remediation: "Add the unresolvable base URLs with -preflight-target so the whole declared surface is covered",
+			})
+		} else {
+			checks = append(checks, Check{Name: name, Category: "target", Status: StatusOK, Details: label})
+		}
+
+		for _, u := range spec.BaseURLs {
+			if _, ok := seen[u]; ok {
+				continue
+			}
+			seen[u] = struct{}{}
+			declared = append(declared, u)
+		}
+	}
+	return declared, checks
+}
+
+// describeSpec summarises a specification for a check line.
+func describeSpec(spec *apispec.Spec) string {
+	var b strings.Builder
+	if spec.Title != "" {
+		b.WriteString(spec.Title)
+		if spec.Version != "" {
+			b.WriteString(" " + spec.Version)
+		}
+		b.WriteString(": ")
+	}
+	fmt.Fprintf(&b, "%d declared base URL(s): %s", len(spec.BaseURLs), strings.Join(spec.BaseURLs, ", "))
+	return b.String()
+}
+
+// mergeTargets returns the primary targets followed by any of the extras not
+// already present, preserving order and trimming blanks.
+func mergeTargets(primary, extras []string) []string {
+	seen := make(map[string]struct{}, len(primary)+len(extras))
+	out := make([]string, 0, len(primary)+len(extras))
+	for _, list := range [][]string{primary, extras} {
+		for _, t := range list {
+			t = strings.TrimSpace(t)
+			if t == "" {
+				continue
+			}
+			if _, ok := seen[t]; ok {
+				continue
+			}
+			seen[t] = struct{}{}
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // checkTarget validates scope and reachability for one target. Order is

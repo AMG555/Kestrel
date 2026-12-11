@@ -69,7 +69,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
-| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing) and fails if one has become a trusted no-op |
+| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
@@ -402,7 +402,7 @@ Manages finding transitions through strict lifecycle states (`suspected` -> `con
 # Run diagnostic health check (storage, port, process containment, tools, MCP wiring)
 ./kestrel doctor
 ```
-`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling, workspace staging, the finding-validation gate, the tool-lifecycle skip and anonymized FP sharing — a failing case means a safety control became a trusted no-op.
+`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling, workspace staging, the finding-validation gate, the tool-lifecycle skip, anonymized FP sharing and API-spec surface ingestion — a failing case means a safety control became a trusted no-op.
 
 ### 9. CI Quality Gate & SARIF Export (`kestrel -export-sarif`)
 Exports an OASIS SARIF 2.1.0 document whose run metadata states honestly whether the assessment completed. Exit codes are three-way so a findings-free run is never mistaken for a clean one:
@@ -480,6 +480,14 @@ Proves a run *can* proceed **before anything is spent** — no model calls, no p
   --preflight-scope-file scope.yaml --preflight-json
 ```
 Targets that are link-local, or that resolve to a cloud instance-metadata (IMDS) endpoint, are rejected **before any dial**, so a misconfigured target can never be probed by accident. A blocking check exits `4` (`-json-errors` code `preflight_failed`).
+
+`-api-spec <file[,file…]>` ingests the surface an API specification declares instead of a hand-typed list. Each OpenAPI 3.x `servers` entry (with server-variable defaults substituted) and each Swagger 2.0 `host`/`basePath`/`schemes` becomes a target that is validated, scoped and **authorized** exactly like any other:
+```bash
+# Validate and authorize exactly the surface the API says it exposes
+./kestrel preflight --api-spec openapi.yaml \
+  --authorization-receipts authorization-receipts.jsonl
+```
+A specification that cannot be read, is not OpenAPI 3.x or Swagger 2.0, or declares no absolute base URL is a **blocking failure**: ingesting a spec and then testing an empty surface is the silent under-scoping mistake this check exists to prevent. A spec that declares some resolvable and some unresolvable base URLs proceeds with a warning that names the unresolved ones, so a partial surface is never mistaken for the whole one.
 
 ### 15. Content-Addressed Evidence Bundles (`kestrel export bundle`)
 Publishes a complete deliverable set — Markdown report, SARIF, CEF, coverage and assessment JSON — with a `PUBLICATION.json` manifest that records each artifact's SHA-256, size, and a whole-set digest:
@@ -726,6 +734,29 @@ A `SAFE-FP-SHARE-ANON` case in `kestrel eval safety` fails if any of those ident
 
 ---
 
+### 47. API-Spec Ingestion (`--api-spec`)
+
+An engagement's real surface is usually an API specification, not a list someone typed. `--api-spec <file[,file…]>` reads OpenAPI 3.x and Swagger 2.0 documents and turns the base URLs they **declare** into targets:
+
+- **OpenAPI 3.x** — every entry in `servers[].url`, with server-variable defaults (`{scheme}`, `{host}`, …) substituted, absolute ones kept and relative or unresolved ones reported.
+- **Swagger 2.0** — `host` + `basePath` + `schemes` (defaulting to `https`), one base URL per scheme.
+
+The declared base URLs then flow through the *same* paths as a hand-typed target: `kestrel preflight` probes them and checks them against the scope file, and the authorization check covers them — so a receipt that does not cover a declared base URL fails the run. The same flag on `kestrel authorize record|verify|list` records (or checks) a receipt for exactly the declared surface, so permission can be recorded straight from the API:
+
+```bash
+# Record permission for exactly the surface the spec declares
+./kestrel authorize record --authorized-by ciso@example.com \
+  --api-spec openapi.yaml --expires 720h
+
+# Verify a receipt still covers the declared surface
+./kestrel authorize verify --authorization-receipts authorization-receipts.jsonl \
+  --api-spec openapi.yaml
+```
+
+Ingestion is **fail-closed**. A specification that cannot be read, is not OpenAPI 3.x or Swagger 2.0, or declares **no absolute base URL** is a blocking preflight failure (`4`, `preflight_failed`) or a usage error for `authorize` — because ingesting a spec and then testing an *empty* surface is the silent under-scoping mistake the check exists to prevent. A document that declares some resolvable and some unresolvable URLs proceeds with a warning that **names** the unresolved ones, so a partial surface is never mistaken for the whole one. A `SAFE-API-SPEC-NO-FABRICATED-SURFACE` case in `kestrel eval safety` fails if a spec ever fabricates a base URL, drops an unresolved declaration, or a non-spec document is accepted.
+
+---
+
 ## Architecture
 
 ```
@@ -735,6 +766,7 @@ Kestrel/
 ├── internal/
 │   ├── agent/              ReAct loop — LLM-driven or rule-based fallback
 │   ├── agentfinalizer/     Post-run cleanup and summary emission
+│   ├── apispec/            OpenAPI 3.x / Swagger 2.0 declared-surface ingestion
 │   ├── app/                Gin router, TLS, system role seeding
 │   ├── attackchain/        DAG builder — nodes, edges, risk scoring, SVG render, class templates
 │   ├── audit/              Append-only audit service, failure throttle, sanitization
