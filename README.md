@@ -78,6 +78,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🧾 **Schema-Validated Config** | one reflected JSON Schema (draft 2020-12) governs the config: `kestrel config schema` prints it for an editor, `kestrel config validate` reports every value whose type, closed vocabulary or range is wrong, and start-up and `kestrel doctor` warn about them — so a misspelled guard or an out-of-range number is caught instead of silently misread |
 | 🗂️ **Run Browser** | `kestrel runs list` / `kestrel runs html` read an exported run bundle **off disk** — no server, no datastore — re-verify it against its own manifest, and surface the completeness and evidence signals the bundle carries (assessment status, finding counts, verdicts, report-checkpoint lineage), so a headless CI job can inspect a run's exported output |
 | 🎚️ **Scan Modes** | one closed vocabulary — `quick` (fast CI), `standard`, `deep` (client tier), `diff` (quick depth on a changed surface) — names the depth of a run instead of three numbers: a tier caps (quick/diff) or raises (deep) the iteration, per-tool-timeout and plan-execute-loop knobs, every change is reported, `kestrel scan-mode show` previews it, and a request can pick its own tier with `scanMode` |
+| 📊 **Capability Benchmark** | `kestrel bench run` scores a fixed, in-repo corpus of deterministic tasks with real Kestrel stages (scanner-import fidelity, near-duplicate grouping) and reports precision/recall/F1; `kestrel bench compare` gates a fresh run against the committed baseline (`benchmark_regression`) — an objective, regression-tracked measure of what the deterministic stages actually do, and explicitly **not** a claim about vulnerability-detection capability |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
@@ -462,7 +463,7 @@ Every command failure can be emitted as a single JSON object on stderr with a st
 ./kestrel export sarif -sarif-fail-on high -json-errors
 # {"error":{"code":"quality_gate_failed","exit_code":2,"message":"..."},"ok":false}
 ```
-Codes: `usage`, `config`, `database`, `not_found`, `export_failed`, `import_failed`, `init_failed`, `quality_gate_failed`, `assessment_incomplete`, `audit_chain_broken`, `retest_vulnerable`, `preflight_failed`, `integrity_failed`, `authorization_invalid` (exit 5), `staging_failed`, `auth_failed`, `runtime`. Success output is unaffected — JSON errors only change how failures are reported on stderr.
+Codes: `usage`, `config`, `database`, `not_found`, `export_failed`, `import_failed`, `init_failed`, `quality_gate_failed`, `assessment_incomplete`, `audit_chain_broken`, `retest_vulnerable`, `preflight_failed`, `integrity_failed`, `authorization_invalid` (exit 5), `staging_failed`, `auth_failed`, `benchmark_regression` (exit 2), `runtime`. Success output is unaffected — JSON errors only change how failures are reported on stderr.
 
 ### 13. Non-LLM Verification Oracle (`kestrel verify`)
 Turns a *possible* finding into a *proven* one using signals that live entirely outside any model — differential response, timing, and out-of-band callbacks — run as a cost-ordered ladder. Verdicts are asymmetric: only an observed positive signal yields `verified`; the absence of a signal is always `inconclusive`, never `refuted`.
@@ -483,7 +484,7 @@ GET /badge/<project_id>?metric=verified    # SVG coverage badge
 ```
 A recipe names the injection point and payloads (`url` with a `{PAYLOAD}` placeholder, `exploit_payload`, `benign_payload`, `success_signature`, `delay_payload`, `oob_payload`, `oob_token`); without one, Kestrel derives a conservative differential-reflection plan from the finding's URL and never invents exploit-specific payloads.
 
-With `-sarif-verified-only`, CI gating follows a **"no exploit, no report"** policy: only findings the oracle actually proved can fail the build, and every unproven result is kept in the log but labelled `analysisOnly` — so an unverified guess neither fails nor silently passes a pipeline.
+With `-sarif-verified-only`, CI gating follows a **"no exploit, no report"** policy: only findings the oracle actually proved can fail the build, and every unproven result is kept in the log but labeled `analysisOnly` — so an unverified guess neither fails nor silently passes a pipeline.
 
 ### 14. Validate-Only Preflight (`kestrel preflight`)
 Proves a run *can* proceed **before anything is spent** — no model calls, no probes beyond a TCP reachability check. It verifies the config parses, the datastore opens, a model credential is present, the expected tools are on `PATH`, and every declared target is both in scope and reachable:
@@ -554,7 +555,7 @@ A run changes state it does not own — listeners, files, provisioned objects. K
 "Retryable rate limit" and "out of quota" often arrive as the same HTTP status, but they demand opposite responses. Kestrel classifies every provider failure into a closed vocabulary (`quota_exhausted`, `auth`, `rate_limit`, `upstream`, `network`, `stream`, `timeout`, `cancelled`, `unknown`). Out-of-quota and billing failures are terminal: they are **not retried**, they arm a short pause so a burst of runs fails fast with a clear "top up / fix billing" message instead of hammering the provider, and they surface `quotaExhausted: true`. A bounded, newest-first ring of recent failures is available for diagnostics at `GET /api/system/info` under `provider`.
 
 ### 21. Bounded Shell Timeout
-An idle watch catches a command that goes quiet; it does not catch one that keeps printing output but never ends. Kestrel also applies an **absolute wall-clock cap** (`agent.shell_timeout_seconds`, default 600s, `-1` disables) at the shell choke point in the executor itself, so a command cannot hang a run even when the caller passes an unbounded context — a direct stdio MCP session or a raw HTTP tool call. On expiry the whole process tree is killed and the result names the knob; a caller cancellation is reported as an ordinary failure rather than mislabelled as a timeout.
+An idle watch catches a command that goes quiet; it does not catch one that keeps printing output but never ends. Kestrel also applies an **absolute wall-clock cap** (`agent.shell_timeout_seconds`, default 600s, `-1` disables) at the shell choke point in the executor itself, so a command cannot hang a run even when the caller passes an unbounded context — a direct stdio MCP session or a raw HTTP tool call. On expiry the whole process tree is killed and the result names the knob; a caller cancellation is reported as an ordinary failure rather than mislabeled as a timeout.
 
 ### 22. Test-Object Registry
 An engagement changes state it does not own. Kestrel keeps a durable **registry of the stateful objects it created on a target** — accounts, uploaded files, cloud resources, listeners, database rows, DNS records, secrets — with a concrete identifier, a cleanup hint and a lifecycle status (`active`/`cleaned`/`failed`/`abandoned`). It is the audit counterpart to the cleanup registry: the registry performs the best-effort undo, the test-object registry records for the reader what was created and whether it is confirmed gone. The agent records objects with the `register_test_object` tool and marks them off with `update_test_object_status`; the Markdown report carries a **Test-Object Registry** section that flags anything not confirmed cleaned, and a C2 listener started by a tool call is registered automatically and marked cleaned when it is stopped at teardown.
@@ -862,7 +863,7 @@ Two properties are deliberate: the scorer **fails open** (every signal is option
 ```yaml
 finding_scoring:
   enabled: true
-  fp_likely_at: 70   # at or above this likelihood a finding is labelled likely-false-positive
+  fp_likely_at: 70   # at or above this likelihood a finding is labeled likely-false-positive
 ```
 
 ### 53. Printable PDF Report (`kestrel export pdf`)
@@ -1064,6 +1065,30 @@ The tier is set in three places, in increasing specificity: `scan.mode` in the c
 
 ---
 
+### 65. Capability Benchmark (`kestrel bench`)
+
+A capability claim is only worth what a reproducible measurement behind it is worth. `internal/bench` ships a small, fixed, **in-repo** corpus of deterministic tasks, scores each with a real Kestrel stage, and tracks precision / recall / F1 against a committed baseline so a regression is caught rather than asserted:
+
+```bash
+./kestrel bench list                                   # the shipped corpora, their case counts and their unit
+./kestrel bench run                                     # score everything and print the report
+./kestrel bench run -bench-markdown                     # the tracked table, for RESULTS.md
+./kestrel bench run -bench-out benchmarks/baseline.json # (re)write the tracked baseline
+./kestrel bench compare                                 # gate a fresh run against benchmarks/baseline.json
+./kestrel bench compare -bench-tolerance 0.01 -bench-json
+```
+
+It is deliberately **not a detection benchmark**. No model runs and no target is contacted. The corpus asks the narrower, checkable question a report's credibility rests on: when a scanner *has* reported a finding, does Kestrel carry every one of them through its deterministic stages, and invent none? Ground truth comes from the input itself, not from a model's opinion, which is what makes the two figures objective.
+
+A case is scored as a set of string **units**: the stage predicts a set, the case declares the set it should predict, and a unit in both is a true positive, a predicted-only unit a false positive and a want-only unit a false negative. Two corpora ship today:
+
+- `import` — scanner-import fidelity. Each case is raw Nmap XML, Nuclei JSON/JSONL or Burp XML; the stage runs the real `internal/importer` parser and reduces each finding to a `<title>|<target>` key. The ground truth is read by hand out of the fixture — from what the scanner itself asserts — never by running the parser, so no case is vacuously true.
+- `dedupe` — near-duplicate grouping. Each case is a labeled finding set; the stage runs the real `internal/dedupe` analyzer and every unordered pair of findings it clusters becomes a unit. The ground truth is the pairs that really do describe one issue. The corpus pins the analyzer's **documented** contract — it merges findings that are one issue and leaves apart findings that are clearly different (a different weakness, a different asset) — and deliberately excludes the ambiguous band, which the package routes to an optional adjudicator; scoring those here would call the analyzer's own design a miss.
+
+`kestrel bench run` writes a byte-stable, deterministic JSON report (`benchmarks/baseline.json` is the tracked one), and `kestrel bench compare` reports every metric that fell below its baseline (`benchmark_regression`, exit 2). A corpus the baseline tracked but a run no longer produces is a full regression, so a dropped corpus cannot silently stop tracking; a tolerance absorbs a rounding wobble but a real loss is never hidden. The tracked baseline is also pinned by a test, so it cannot go stale unnoticed.
+
+---
+
 ## Architecture
 
 ```
@@ -1080,6 +1105,7 @@ Kestrel/
 │   ├── audit/              Append-only audit service, failure throttle, sanitization
 │   ├── authctx/            Request-scoped auth context helpers
 │   ├── authsession/        One real login → saved cookie session; `-validate-auth` re-proves it
+│   ├── bench/              Shipped capability benchmark — fixed corpora, deterministic stages, tracked results
 │   ├── budget/             Per-run spend ceiling with a sub-agent reserve (keep budget to deliver)
 │   ├── capability/         Tool capability sets + delegation ceiling (a child never exceeds its caller)
 │   ├── confirm/            Adversarial claim confirmation/negotiation → confirmed | refuted | unresolved

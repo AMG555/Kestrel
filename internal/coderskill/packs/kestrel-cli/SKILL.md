@@ -58,7 +58,8 @@ kestrel export sarif -sarif-fail-on high -json-errors
 Codes include `usage`, `config`, `database`, `not_found`, `export_failed`,
 `import_failed`, `init_failed`, `quality_gate_failed`, `assessment_incomplete`,
 `audit_chain_broken`, `retest_vulnerable`, `preflight_failed`,
-`integrity_failed`, `authorization_invalid`, `staging_failed` and `runtime`.
+`integrity_failed`, `authorization_invalid`, `staging_failed`, `auth_failed`,
+`benchmark_regression` and `runtime`.
 
 ## Authorization receipts
 

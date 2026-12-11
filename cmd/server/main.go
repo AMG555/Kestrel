@@ -90,6 +90,7 @@ func main() {
 	isConfigSubcommand := false
 	isRunsSubcommand := false
 	isScanModeSubcommand := false
+	isBenchSubcommand := false
 	isSkillsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
@@ -136,6 +137,7 @@ func main() {
 	var configActionArg string
 	var runsActionArg string
 	var scanModeActionArg string
+	var benchActionArg string
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doctor":
@@ -432,6 +434,14 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "bench":
+			isBenchSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				benchActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -588,6 +598,12 @@ func main() {
 	var runsJSONFlag = flag.Bool("runs-json", false, "Emit the `runs list` output as JSON")
 	var scanModeFlag = flag.String("scan-mode", "", "Scan-depth tier: quick | standard | deep | diff (default config.scan.mode); also previewed by `scan-mode show`")
 	var scanModeJSONFlag = flag.Bool("scan-mode-json", false, "Emit `scan-mode` output as JSON")
+	var benchCorpusFlag = flag.String("bench-corpus", "", "Comma-separated benchmark corpora to run (import, dedupe; default: all)")
+	var benchBaselineFlag = flag.String("bench-baseline", "", "Path to the tracked benchmark baseline for `bench compare` (default benchmarks/baseline.json)")
+	var benchToleranceFlag = flag.Float64("bench-tolerance", 0, "Metric drop tolerated before `bench compare` reports a regression")
+	var benchJSONFlag = flag.Bool("bench-json", false, "Emit benchmark output as JSON")
+	var benchMarkdownFlag = flag.Bool("bench-markdown", false, "Emit the `bench run` aggregate as a Markdown table")
+	var benchOutFlag = flag.String("bench-out", "", "Write the `bench run` report as tracked JSON to this path")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
 	var authFieldFlag stringList
@@ -781,6 +797,31 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Runs")
+		}
+		return
+	}
+
+	// `bench`: Kestrel's shipped capability benchmark. `list` names the corpora,
+	// `run` scores them and can write the tracked results, and `compare` gates a
+	// fresh run against the recorded baseline. Fully deterministic and free of
+	// the config, datastore and network, so it runs before the server loads.
+	if isBenchSubcommand {
+		opts := benchCommandOptions{
+			Action:    benchActionArg,
+			Corpora:   splitCSVTrim(*benchCorpusFlag),
+			Baseline:  *benchBaselineFlag,
+			Tolerance: *benchToleranceFlag,
+			JSON:      *benchJSONFlag,
+			Markdown:  *benchMarkdownFlag,
+			Out:       *benchOutFlag,
+		}
+		if err := runBenchCommand(os.Stdout, opts); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage || code == clierr.CodeBenchmarkRegression {
+				exit = 2
+			}
+			fail(err, code, exit, "Bench")
 		}
 		return
 	}

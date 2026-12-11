@@ -1,0 +1,226 @@
+{
+  "schema": "kestrel-bench/1",
+  "corpora": [
+    {
+      "corpus": "import",
+      "version": "1",
+      "description": "Scanner-import fidelity: every finding Nmap/Nuclei/Burp reported is imported, and none is invented.",
+      "cases": 5,
+      "metrics": {
+        "tp": 8,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "results": [
+        {
+          "id": "IMP-NMAP-01",
+          "format": "nmap",
+          "note": "one open port has an NSE vulnerability script, two others have none",
+          "predicted": [
+            "ssl-heartbleed on 10.0.0.5:443|10.0.0.5:443"
+          ],
+          "want": [
+            "ssl-heartbleed on 10.0.0.5:443|10.0.0.5:443"
+          ],
+          "metrics": {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        {
+          "id": "IMP-NMAP-02",
+          "format": "nmap",
+          "note": "precision control: a service banner and a closed port must yield no finding",
+          "predicted": [],
+          "want": [],
+          "metrics": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        {
+          "id": "IMP-NUCLEI-01",
+          "format": "nuclei",
+          "note": "JSONL stream, three results at three severities",
+          "predicted": [
+            "apache log4j2 remote code execution|https://app.example.com/api",
+            "exposed git configuration|https://app.example.com/.git/config",
+            "wappalyzer technology detection|https://app.example.com/"
+          ],
+          "want": [
+            "apache log4j2 remote code execution|https://app.example.com/api",
+            "exposed git configuration|https://app.example.com/.git/config",
+            "wappalyzer technology detection|https://app.example.com/"
+          ],
+          "metrics": {
+            "tp": 3,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        {
+          "id": "IMP-NUCLEI-02",
+          "format": "nuclei",
+          "note": "JSON array; a result with no info.name falls back to its template id",
+          "predicted": [
+            "generic-sqli|http://shop.example.com/search?q=1",
+            "missing content-security-policy header|http://shop.example.com/"
+          ],
+          "want": [
+            "generic-sqli|http://shop.example.com/search?q=1",
+            "missing content-security-policy header|http://shop.example.com/"
+          ],
+          "metrics": {
+            "tp": 2,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        {
+          "id": "IMP-BURP-01",
+          "format": "burp",
+          "note": "two Burp issues with HTML-wrapped background text",
+          "predicted": [
+            "cookie without httponly flag set|https://app.example.com/",
+            "sql injection|https://app.example.com/rest/products/search?q=1"
+          ],
+          "want": [
+            "cookie without httponly flag set|https://app.example.com/",
+            "sql injection|https://app.example.com/rest/products/search?q=1"
+          ],
+          "metrics": {
+            "tp": 2,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        }
+      ]
+    },
+    {
+      "corpus": "dedupe",
+      "version": "1",
+      "description": "Near-duplicate grouping: findings that describe one issue are clustered, and clearly different findings are not.",
+      "cases": 5,
+      "metrics": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "results": [
+        {
+          "id": "DED-EXACT-01",
+          "note": "a finding recorded twice verbatim is one issue; an unrelated third is its own",
+          "predicted": [
+            "f1=f2"
+          ],
+          "want": [
+            "f1=f2"
+          ],
+          "metrics": {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        {
+          "id": "DED-TRIM-01",
+          "note": "the same finding differing only in case and spacing is one issue",
+          "predicted": [
+            "f1=f2"
+          ],
+          "want": [
+            "f1=f2"
+          ],
+          "metrics": {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        {
+          "id": "DED-EVIDENCE-01",
+          "note": "one report adds an evidence paragraph; the title and target are unchanged",
+          "predicted": [
+            "f1=f2"
+          ],
+          "want": [
+            "f1=f2"
+          ],
+          "metrics": {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        {
+          "id": "DED-SPLIT-TYPE-01",
+          "note": "same endpoint, two different weaknesses: XSS and SQL injection are not one issue",
+          "predicted": [],
+          "want": [],
+          "metrics": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        {
+          "id": "DED-SPLIT-HOST-01",
+          "note": "the same weakness on two different assets: two findings, not one",
+          "predicted": [],
+          "want": [],
+          "metrics": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        }
+      ]
+    }
+  ],
+  "overall": {
+    "tp": 11,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1": 1
+  }
+}

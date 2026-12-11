@@ -60,6 +60,9 @@ const (
 	// into the session workspace: an escape, a symlink, a denied credential
 	// path, a size cap, or an existing destination.
 	CodeStagingFailed Code = "staging_failed"
+	// CodeBenchmarkRegression indicates a tracked benchmark metric fell below
+	// its recorded baseline (exit code 2), the same shape as a quality gate.
+	CodeBenchmarkRegression Code = "benchmark_regression"
 	// CodeRuntime is the fallback for anything not otherwise classified.
 	CodeRuntime Code = "runtime"
 )
