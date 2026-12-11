@@ -12,6 +12,7 @@ import (
 	"kestrel/internal/authorization"
 	"kestrel/internal/clierr"
 	"kestrel/internal/config"
+	"kestrel/internal/configschema"
 	"kestrel/internal/database"
 	"kestrel/internal/decay"
 	"kestrel/internal/demo"
@@ -85,6 +86,7 @@ func main() {
 	isThreatModelSubcommand := false
 	isAgentGraphSubcommand := false
 	isSteerSubcommand := false
+	isConfigSubcommand := false
 	isSkillsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
@@ -128,6 +130,7 @@ func main() {
 	var agentGraphActionArg string
 	var agentGraphConversationArg string
 	var steerActionArg string
+	var configActionArg string
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doctor":
@@ -400,6 +403,14 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "config":
+			isConfigSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				configActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -550,6 +561,7 @@ func main() {
 	var steerActorFlag = flag.String("steer-actor", "", "Label of who is steering (default `operator`, with `steer add`)")
 	var steerAllFlag = flag.Bool("steer-all", false, "Include already-delivered directives (with `steer list`)")
 	var steerJSONFlag = flag.Bool("steer-json", false, "Emit steering output as JSON")
+	var configJSONFlag = flag.Bool("config-json", false, "Emit config output as JSON (with `config` subcommands)")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
 	var authFieldFlag stringList
@@ -701,6 +713,29 @@ func main() {
 	if strings.HasPrefix(cp, "-") {
 		usageFail(fmt.Sprintf("invalid -config path %q; -config must be followed by a yaml file path (e.g. ./kestrel --https -config config.yaml)", cp))
 	}
+
+	// `config`: inspect or validate a configuration file without loading the
+	// server. `schema` prints the single JSON Schema description of Kestrel's
+	// config; `validate` reports every value the runtime would refuse or
+	// misread. Runs before config.Load so a file that fails to load can still
+	// be described.
+	if isConfigSubcommand {
+		opts := configCommandOptions{
+			Action:     configActionArg,
+			ConfigPath: cp,
+			JSON:       *configJSONFlag,
+		}
+		if err := runConfigCommand(os.Stdout, opts); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Config")
+		}
+		return
+	}
+
 	localConfig, err := config.EnsureLocalConfig(cp)
 	if err != nil {
 		fail(err, clierr.CodeConfig, 1, "Failed to load config")
@@ -724,6 +759,23 @@ func main() {
 			shown = shown[:8]
 		}
 		fmt.Fprintf(os.Stderr, "[CONFIG] %d unrecognized key(s) in %s are ignored: %s%s\n", len(unknown), cp, strings.Join(shown, ", "), suffix)
+	}
+
+	// A value the config schema refuses — a misspelled closed-vocabulary entry,
+	// or a number outside its allowed range — loads without error and misbehaves
+	// at runtime. Surface it once at start-up too.
+	if violations, verr := configschema.ValidateFile(cp); verr == nil && len(violations) > 0 {
+		shown := violations
+		suffix := ""
+		if len(shown) > 5 {
+			suffix = fmt.Sprintf(" (+%d more)", len(shown)-5)
+			shown = shown[:5]
+		}
+		parts := make([]string, 0, len(shown))
+		for _, v := range shown {
+			parts = append(parts, v.String())
+		}
+		fmt.Fprintf(os.Stderr, "[CONFIG] %d value(s) in %s violate the config schema: %s%s\n", len(violations), cp, strings.Join(parts, "; "), suffix)
 	}
 
 	// --strict: disable silent LLM degradation (no cross-model failover, no

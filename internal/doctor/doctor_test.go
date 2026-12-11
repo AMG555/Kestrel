@@ -71,6 +71,39 @@ func TestCheckUnknownConfigKeys(t *testing.T) {
 	}
 }
 
+func TestCheckConfigSchema(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	clean := dir + "/clean.yaml"
+	if err := os.WriteFile(clean, []byte("log:\n  level: info\nagent:\n  max_iterations: 20\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if res := checkConfigSchema(clean); res.Status != StatusOK {
+		t.Fatalf("clean config reported as %s: %+v", res.Status, res)
+	}
+
+	bad := dir + "/bad.yaml"
+	if err := os.WriteFile(bad, []byte("log:\n  level: verbose\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := checkConfigSchema(bad)
+	if res.Status != StatusWarn {
+		t.Fatalf("invalid value reported as %s, want WARN: %+v", res.Status, res)
+	}
+	if !strings.Contains(res.Details, "log.level") {
+		t.Fatalf("details do not name the key: %q", res.Details)
+	}
+	if res.Remediation == "" {
+		t.Fatal("a warning must carry remediation")
+	}
+
+	// A missing path is not an error (embeddable without a config file).
+	if res := checkConfigSchema(""); res.Status != StatusOK {
+		t.Fatalf("empty path reported as %s, want OK", res.Status)
+	}
+}
+
 func TestCheckPathGuard(t *testing.T) {
 	t.Parallel()
 	on := &config.Config{}

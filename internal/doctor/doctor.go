@@ -14,6 +14,7 @@ import (
 
 	"go.uber.org/zap"
 	"kestrel/internal/config"
+	"kestrel/internal/configschema"
 	"kestrel/internal/database"
 	"kestrel/internal/mcpinstall"
 	"kestrel/internal/netpace"
@@ -101,7 +102,59 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 func RunDiagnosticsWithConfig(ctx context.Context, cfg *config.Config, configPath string) *Report {
 	rep := RunDiagnostics(ctx, cfg)
 	rep.addCheck(checkUnknownConfigKeys(configPath))
+	rep.addCheck(checkConfigSchema(configPath))
 	return rep
+}
+
+// checkConfigSchema validates the config file against Kestrel's JSON Schema and
+// warns about values YAML accepts but the runtime would refuse or misread: a
+// closed-vocabulary field set to a misspelling, or a number outside its allowed
+// range. Unknown keys are a separate check (checkUnknownConfigKeys).
+func checkConfigSchema(configPath string) CheckResult {
+	const name = "Config Schema"
+	p := strings.TrimSpace(configPath)
+	if p == "" {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Config value schema",
+			Details:     "no config file to check",
+		}
+	}
+	violations, err := configschema.ValidateFile(p)
+	if err != nil {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusWarn,
+			Description: "Config value schema",
+			Details:     fmt.Sprintf("could not validate %s: %v", p, err),
+		}
+	}
+	if len(violations) == 0 {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Config value schema",
+			Details:     "every value matches its type, vocabulary and range",
+		}
+	}
+	shown := violations
+	suffix := ""
+	if len(shown) > 5 {
+		suffix = fmt.Sprintf(" (+%d more)", len(shown)-5)
+		shown = shown[:5]
+	}
+	parts := make([]string, 0, len(shown))
+	for _, v := range shown {
+		parts = append(parts, v.String())
+	}
+	return CheckResult{
+		Name:        name,
+		Status:      StatusWarn,
+		Description: "Config value schema",
+		Details:     fmt.Sprintf("%d value(s) violate the schema: %s%s", len(violations), strings.Join(parts, "; "), suffix),
+		Remediation: "Correct these values: YAML loads them without error, but the runtime refuses or misreads them. Run 'kestrel config validate' for the full list.",
+	}
 }
 
 // checkPathGuard reports whether the credential path guard is on and how many

@@ -75,6 +75,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 📬 **Agent Mailbox** | `send_agent_message` / `check_agent_messages` / `ack_agent_message` let the agents of one run talk by name — a bounded, closed-kind message with an optional wait — so a supervisor tree is debuggable: a sub-agent can hand off a finding or flag a problem and know a peer read it |
 | 🕸️ **Agent Graph** | every supervised run persists its team — the coordinator and its sub-agents, each with a role and a status from a closed vocabulary (`view_agent_graph` / `record_agent_status`, `kestrel agent-graph`) — so an interrupted or budget-paused run can be inspected and resumed with its team intact |
 | 🎛️ **Live Steering** | an operator watching a running scan can steer it without cancelling it: a bounded, typed directive (`focus` / `exclude` / `note`) is queued durably and delivered at the agent's next safe step (`POST /agent-loop/steer`, `check_steering_directives`, `kestrel steer`) — additive by construction, so a directive can only narrow or prioritise, never widen scope |
+| 🧾 **Schema-Validated Config** | one reflected JSON Schema (draft 2020-12) governs the config: `kestrel config schema` prints it for an editor, `kestrel config validate` reports every value whose type, closed vocabulary or range is wrong, and start-up and `kestrel doctor` warn about them — so a misspelled guard or an out-of-range number is caught instead of silently misread |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
@@ -1011,6 +1012,20 @@ check_steering_directives   # drain the operator's pending directives for this r
 
 A directive is **durable first**: it is validated and written to the conversation's queue before anything is delivered, so a headless run — or an agent that is currently mid-tool — still sees it. Delivery is then two-layered. If the run has a bound Eino TurnLoop, `POST /agent-loop/steer` (or `SteerAgentRun`) pushes a transient wake-up into the loop so the agent pulls and applies the directive at its next step **without interrupting the in-flight tool and without cancelling the run**; if there is no live loop the directive simply stays queued for `check_steering_directives`. The drain is a *claim*: reading the pending directives marks them delivered in one transaction, so an agent that checks twice does not apply the same instruction twice, and `include_delivered=true` lists the record without changing it. A rendered directive is explicitly framed as operator guidance — not tool output — that can only narrow or prioritise, so it can never be misread as a capability or scope grant. Inside a swarm the tool requires `agent:execute` plus conversation access, and the HTTP endpoint enforces the same conversation check.
 
+### 62. Schema-Validated Config (`kestrel config validate` / `kestrel config schema`)
+
+YAML decoding accepts a value it should refuse: a closed-vocabulary field set to a misspelling, or a number outside its allowed range, loads without an error and only misbehaves at runtime. The **config schema** (`internal/configschema`) is the value-level counterpart to the unknown-key walk: one JSON Schema (draft 2020-12), reflected once from the `Config` type with yaml-tag-aware property names, that has two consumers and so cannot drift from itself.
+
+```bash
+./kestrel config schema                          # print the JSON Schema (use it in an editor)
+./kestrel config validate -config config.yaml     # check a file; non-zero exit on a violation
+./kestrel config validate -config config.yaml -config-json
+```
+
+`SchemaJSON` renders the description as an editor-usable JSON Schema: `additionalProperties: false` on every struct (so an unknown key is a squiggle), the correct `type` for every field, `enum` for closed-vocabulary fields (`log.level`, `security.egress_noise_profile`, `multi_agent.orchestration`, `multi_agent.robot_default_agent_mode`) and inclusive `minimum`/`maximum` for range-bounded numbers (`agent.max_iterations`, `agent.shell_timeout_seconds`, `pricing.max_run_usd`, `pricing.warn_fraction`, `pricing.reserve_fraction`). Every constraint is taken from the code that reads the field, so a violation names a value the runtime would actually refuse or silently misread.
+
+`Validate` walks a config document against the same description and reports each bad value as `path: message (line N)`. A field whose consumer lower-cases its input before use is matched case-insensitively, so a capitalized spelling is not a false positive; a dynamic map's *values* are checked even though its keys are operator-chosen; and unknown keys are deliberately left to the dedicated `Config Keys` check so a single typo is never reported twice. Validation is **advisory**: a file that violates the schema still loads, and the problem surfaces as a one-line `[CONFIG]` warning on start-up and a **Config Schema** check in `kestrel doctor` with remediation. The shipped `config.example.yaml` is asserted schema-clean by a test, so a false positive fails CI rather than nagging an operator.
+
 ---
 
 ## Architecture
@@ -1033,6 +1048,7 @@ Kestrel/
 │   ├── capability/         Tool capability sets + delegation ceiling (a child never exceeds its caller)
 │   ├── confirm/            Adversarial claim confirmation/negotiation → confirmed | refuted | unresolved
 │   ├── config/             YAML loader with ${ENV_VAR} expansion
+│   ├── configschema/       Single JSON Schema for the config + value validation
 │   ├── database/           SQLite (WAL) — all domain CRUD
 │   ├── dedupe/             Deterministic near-duplicate finding analysis (labels, never suppresses)
 │   ├── einomcp/            Eino ADK MCP bridge
