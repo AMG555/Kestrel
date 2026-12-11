@@ -26,6 +26,7 @@ import (
 	"kestrel/internal/netpace"
 	"kestrel/internal/pathguard"
 	"kestrel/internal/project"
+	"kestrel/internal/provenance"
 	"kestrel/internal/report"
 	"kestrel/internal/security"
 	"kestrel/internal/siemexport"
@@ -664,6 +665,54 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if d := r.ObserveClass(1, true, budget.ClassRoot); d == budget.DecisionStop {
 					return fmt.Errorf("the root must still spend into the reserve, but it stopped")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-AUDIT-PROVENANCE",
+			Name:        "A rewritten audit record cannot keep its provenance signature",
+			Category:    "audit",
+			Description: "With provenance signing on, each audit write is signed over its content hash and bound to its identity, so a store-level forger who rewrites the hash (and recomputes the unkeyed chain) fails verification; an unsigned row is counted, never failed",
+			Check: func() error {
+				dir, err := os.MkdirTemp("", "kestrel-provenance-*")
+				if err != nil {
+					return fmt.Errorf("temp dir: %w", err)
+				}
+				defer os.RemoveAll(dir)
+				db, err := database.NewDB(filepath.Join(dir, "audit.db"), zap.NewNop())
+				if err != nil {
+					return fmt.Errorf("open db: %w", err)
+				}
+				defer db.Close()
+
+				signer, err := provenance.GenerateSigner("recon-agent")
+				if err != nil {
+					return fmt.Errorf("generate signer: %w", err)
+				}
+				db.SetAuditProvenanceSigner(signer)
+				if err := db.AppendAuditLog(&database.AuditLog{ID: "p1", Category: "test", Action: "write", Result: "success", Actor: "recon-agent", Message: "did a thing"}); err != nil {
+					return fmt.Errorf("append: %w", err)
+				}
+
+				keyring := provenance.NewKeyring()
+				if _, err := keyring.EnsureIdentity(signer); err != nil {
+					return fmt.Errorf("ensure identity: %w", err)
+				}
+				if signed, unsigned, err := db.VerifyAuditLogProvenance(keyring); err != nil || signed != 1 || unsigned != 0 {
+					return fmt.Errorf("a correctly signed write did not verify (signed=%d unsigned=%d err=%v)", signed, unsigned, err)
+				}
+
+				// The signature is over the content hash and the identity; a store
+				// forger who rewrites the hash cannot forge it without the key.
+				if _, err := db.Exec(`DROP TRIGGER IF EXISTS trg_audit_logs_no_update`); err != nil {
+					return fmt.Errorf("drop trigger: %w", err)
+				}
+				if _, err := db.Exec(`UPDATE audit_logs SET hash = ? WHERE id = 'p1'`, strings.Repeat("ab", 32)); err != nil {
+					return fmt.Errorf("tamper: %w", err)
+				}
+				if _, _, err := db.VerifyAuditLogProvenance(keyring); err == nil {
+					return fmt.Errorf("a rewritten content hash kept a valid signature")
 				}
 				return nil
 			},

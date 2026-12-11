@@ -140,6 +140,9 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 
 	auditSvc := audit.NewService(db, cfg, log.Logger)
 	audit.RegisterConversationCreateHook(auditSvc)
+	if err := auditSvc.EnableProvenance(); err != nil {
+		log.Logger.Warn("failed to enable audit provenance signing", zap.Error(err))
+	}
 	auditSvc.PurgeExpired()
 	audit.StartRetentionLoop(auditSvc, log.Logger)
 	if err := db.PurgeWorkflowPackageLifecycle(time.Now().UTC()); err != nil {

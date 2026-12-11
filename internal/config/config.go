@@ -1641,6 +1641,35 @@ type AuditConfig struct {
 	MaxDetailBytes int   `yaml:"max_detail_bytes,omitempty" json:"max_detail_bytes,omitempty"`
 	// AuthFailureCooldownSeconds: per-IP cooldown for auth login/change_password failure audit rows; -1 disables; 0 uses default 60.
 	AuthFailureCooldownSeconds int `yaml:"auth_failure_cooldown_seconds,omitempty" json:"auth_failure_cooldown_seconds,omitempty"`
+	// ProvenanceIdentity, with ProvenanceKeyFile, binds every audit write to a
+	// signing identity with an Ed25519 signature over the row's content hash, so a
+	// database-level forger cannot inject a record without the key. Empty
+	// disables provenance signing. It complements the hash chain.
+	ProvenanceIdentity string `yaml:"provenance_identity,omitempty" json:"provenance_identity,omitempty"`
+	// ProvenanceKeyFile is the Ed25519 signing key (base64 32-byte seed); it is
+	// created 0600 on first use. Never commit it or copy it into the store.
+	ProvenanceKeyFile string `yaml:"provenance_key_file,omitempty" json:"provenance_key_file,omitempty"`
+	// ProvenanceKeyringFile records the public keys of signing identities so a
+	// verifier can check a signature without the private key. Empty defaults to
+	// <provenance_key_file>.pub.json.
+	ProvenanceKeyringFile string `yaml:"provenance_keyring_file,omitempty" json:"provenance_keyring_file,omitempty"`
+}
+
+// ProvenanceEnabled reports whether audit-write provenance signing is configured.
+func (a AuditConfig) ProvenanceEnabled() bool {
+	return strings.TrimSpace(a.ProvenanceIdentity) != "" && strings.TrimSpace(a.ProvenanceKeyFile) != ""
+}
+
+// ProvenanceKeyringPath returns the keyring path, defaulting to the signing key
+// path with a .pub.json suffix.
+func (a AuditConfig) ProvenanceKeyringPath() string {
+	if p := strings.TrimSpace(a.ProvenanceKeyringFile); p != "" {
+		return p
+	}
+	if k := strings.TrimSpace(a.ProvenanceKeyFile); k != "" {
+		return k + ".pub.json"
+	}
+	return ""
 }
 
 // EnabledEffective returns true unless audit.enabled is explicitly false.

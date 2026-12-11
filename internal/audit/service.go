@@ -8,6 +8,7 @@ import (
 
 	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/provenance"
 	"kestrel/internal/security"
 
 	"github.com/gin-gonic/gin"
@@ -152,6 +153,49 @@ func (s *Service) PurgeExpired() {
 // HintFromToken returns a short stable hash prefix for a session token.
 func HintFromToken(token string) string {
 	return sessionHint(token)
+}
+
+// EnableProvenance installs an audit-write signer built from the configured
+// identity and key file. It is a no-op when provenance signing is not
+// configured. On first use it generates and persists the key (0600) and records
+// the identity's public key in the keyring so a verifier can check signatures
+// later. A key file that exists but cannot be read is a hard error, never a
+// silent key rotation.
+func (s *Service) EnableProvenance() error {
+	if s == nil || s.db == nil || s.cfg == nil {
+		return nil
+	}
+	ac := s.cfg.Audit
+	if !ac.ProvenanceEnabled() {
+		return nil
+	}
+	signer, created, err := provenance.LoadOrCreateSigner(ac.ProvenanceIdentity, ac.ProvenanceKeyFile)
+	if err != nil {
+		return err
+	}
+	keyringPath := ac.ProvenanceKeyringPath()
+	keyring, err := provenance.LoadKeyring(keyringPath)
+	if err != nil {
+		return err
+	}
+	changed, err := keyring.EnsureIdentity(signer)
+	if err != nil {
+		return err
+	}
+	if changed {
+		if err := keyring.Save(keyringPath); err != nil {
+			return err
+		}
+	}
+	s.db.SetAuditProvenanceSigner(signer)
+	if s.logger != nil {
+		s.logger.Info("audit provenance signing enabled",
+			zap.String("identity", signer.Identity()),
+			zap.Bool("key_created", created),
+			zap.String("keyring", keyringPath),
+		)
+	}
+	return nil
 }
 
 func sessionHint(token string) string {

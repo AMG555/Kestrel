@@ -83,6 +83,7 @@ type DB struct {
 	*sql.DB
 	logger                   *zap.Logger
 	auditAppendMu            sync.Mutex
+	auditProvenanceSigner    AuditProvenanceSigner
 	conversationArtifactsDir string
 	einoPlantaskBaseDir      string // skills_dir + plantask_rel_dir (per-conversation subdirs)
 	einoCheckpointBaseDir    string // checkpoint_dir root (per-conversation subdirs)
@@ -776,7 +777,9 @@ func (db *DB) initTables() error {
 		message TEXT NOT NULL,
 		detail_json TEXT,
 		prev_hash TEXT NOT NULL DEFAULT '',
-		hash TEXT NOT NULL DEFAULT ''
+		hash TEXT NOT NULL DEFAULT '',
+		provenance_identity TEXT NOT NULL DEFAULT '',
+		provenance_signature TEXT NOT NULL DEFAULT ''
 	);`
 
 	createC2ProfilesTable := `
@@ -1989,6 +1992,8 @@ func (db *DB) Close() error {
 func (db *DB) migrateAuditLogsTable() error {
 	_ = db.addColumnIfMissing("audit_logs", "prev_hash", "ALTER TABLE audit_logs ADD COLUMN prev_hash TEXT NOT NULL DEFAULT ''")
 	_ = db.addColumnIfMissing("audit_logs", "hash", "ALTER TABLE audit_logs ADD COLUMN hash TEXT NOT NULL DEFAULT ''")
+	_ = db.addColumnIfMissing("audit_logs", "provenance_identity", "ALTER TABLE audit_logs ADD COLUMN provenance_identity TEXT NOT NULL DEFAULT ''")
+	_ = db.addColumnIfMissing("audit_logs", "provenance_signature", "ALTER TABLE audit_logs ADD COLUMN provenance_signature TEXT NOT NULL DEFAULT ''")
 	triggers := `
 	CREATE TRIGGER IF NOT EXISTS trg_audit_logs_no_update
 	BEFORE UPDATE ON audit_logs

@@ -29,6 +29,34 @@ type AuditLog struct {
 	Detail            map[string]interface{} `json:"detail,omitempty"`
 	PrevHash          string                 `json:"prevHash,omitempty"`
 	Hash              string                 `json:"hash,omitempty"`
+	// ProvenanceIdentity and ProvenanceSignature bind this write to a signing
+	// identity (an Ed25519 signature over Hash). Empty when provenance signing is
+	// not configured; they complement the hash chain rather than replace it.
+	ProvenanceIdentity  string `json:"provenanceIdentity,omitempty"`
+	ProvenanceSignature string `json:"provenanceSignature,omitempty"`
+}
+
+// AuditProvenanceSigner signs an audit row's content hash and returns the
+// signing identity and a base64 signature. Empty values record the row
+// unsigned. It is installed on the store; the private key never enters the
+// database.
+type AuditProvenanceSigner interface {
+	SignAuditWrite(contentHash string) (identity, signature string)
+}
+
+// AuditProvenanceVerifier verifies a signed audit write.
+type AuditProvenanceVerifier interface {
+	VerifyAuditWrite(identity, contentHash, signature string) error
+}
+
+// SetAuditProvenanceSigner installs (or clears, with nil) the signer used to
+// bind every subsequent audit write to a signing identity. It is expected to be
+// called once at start-up, before the store serves traffic.
+func (db *DB) SetAuditProvenanceSigner(s AuditProvenanceSigner) {
+	if db == nil {
+		return
+	}
+	db.auditProvenanceSigner = s
 }
 
 // ListAuditLogsFilter query parameters.
@@ -138,18 +166,25 @@ func (db *DB) AppendAuditLog(row *AuditLog) error {
 	row.PrevHash = lastHash
 	row.Hash = computeAuditHash(lastHash, row, detailJSON)
 
+	// Bind the write to a signing identity when provenance signing is installed.
+	// The signature is over the row's content hash, so it also covers the chain
+	// position: a rewritten hash cannot keep a valid signature.
+	if db.auditProvenanceSigner != nil {
+		row.ProvenanceIdentity, row.ProvenanceSignature = db.auditProvenanceSigner.SignAuditWrite(row.Hash)
+	}
+
 	query := `
 		INSERT INTO audit_logs (
 			id, created_at, level, category, action, result, actor, session_hint,
 			client_ip, user_agent, resource_type, resource_id, message, detail_json,
-			prev_hash, hash
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			prev_hash, hash, provenance_identity, provenance_signature
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
 	_, err = tx.Exec(query,
 		row.ID, formatSQLiteUTC(row.CreatedAt), row.Level, row.Category, row.Action, row.Result,
 		row.Actor, row.SessionHint, row.ClientIP, row.UserAgent,
 		row.ResourceType, row.ResourceID, row.Message, detailJSON,
-		row.PrevHash, row.Hash,
+		row.PrevHash, row.Hash, row.ProvenanceIdentity, row.ProvenanceSignature,
 	)
 	if err != nil {
 		return err
@@ -170,7 +205,8 @@ func (db *DB) GetAuditLogByID(id string) (*AuditLog, error) {
 		SELECT id, created_at, level, category, action, result, actor,
 			COALESCE(session_hint, ''), COALESCE(client_ip, ''), COALESCE(user_agent, ''),
 			COALESCE(resource_type, ''), COALESCE(resource_id, ''), message, COALESCE(detail_json, ''),
-			COALESCE(prev_hash, ''), COALESCE(hash, '')
+			COALESCE(prev_hash, ''), COALESCE(hash, ''),
+			COALESCE(provenance_identity, ''), COALESCE(provenance_signature, '')
 		FROM audit_logs WHERE id = ?
 	`
 	var row AuditLog
@@ -179,7 +215,7 @@ func (db *DB) GetAuditLogByID(id string) (*AuditLog, error) {
 		&row.ID, &row.CreatedAt, &row.Level, &row.Category, &row.Action, &row.Result, &row.Actor,
 		&row.SessionHint, &row.ClientIP, &row.UserAgent,
 		&row.ResourceType, &row.ResourceID, &row.Message, &detailJSON,
-		&row.PrevHash, &row.Hash,
+		&row.PrevHash, &row.Hash, &row.ProvenanceIdentity, &row.ProvenanceSignature,
 	)
 	if err != nil {
 		return nil, err
@@ -214,7 +250,8 @@ func (db *DB) ListAuditLogs(filter ListAuditLogsFilter) ([]*AuditLog, error) {
 		SELECT id, created_at, level, category, action, result, actor,
 			COALESCE(session_hint, ''), COALESCE(client_ip, ''), COALESCE(user_agent, ''),
 			COALESCE(resource_type, ''), COALESCE(resource_id, ''), message, COALESCE(detail_json, ''),
-			COALESCE(prev_hash, ''), COALESCE(hash, '')
+			COALESCE(prev_hash, ''), COALESCE(hash, ''),
+			COALESCE(provenance_identity, ''), COALESCE(provenance_signature, '')
 		FROM audit_logs
 		WHERE ` + where + `
 		ORDER BY created_at DESC
@@ -234,7 +271,7 @@ func (db *DB) ListAuditLogs(filter ListAuditLogsFilter) ([]*AuditLog, error) {
 			&row.ID, &row.CreatedAt, &row.Level, &row.Category, &row.Action, &row.Result, &row.Actor,
 			&row.SessionHint, &row.ClientIP, &row.UserAgent,
 			&row.ResourceType, &row.ResourceID, &row.Message, &detailJSON,
-			&row.PrevHash, &row.Hash,
+			&row.PrevHash, &row.Hash, &row.ProvenanceIdentity, &row.ProvenanceSignature,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan audit log row: %w", err)
 		}
@@ -280,6 +317,8 @@ func (db *DB) DeleteAuditLogsBefore(cutoff time.Time) (int64, error) {
 			detail_json TEXT,
 			prev_hash TEXT NOT NULL DEFAULT '',
 			hash TEXT NOT NULL DEFAULT '',
+			provenance_identity TEXT NOT NULL DEFAULT '',
+			provenance_signature TEXT NOT NULL DEFAULT '',
 			archived_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 		);
 		CREATE INDEX IF NOT EXISTS idx_audit_log_archive_created ON audit_log_archive(created_at);
@@ -298,17 +337,23 @@ func (db *DB) DeleteAuditLogsBefore(cutoff time.Time) (int64, error) {
 	if _, err := tx.Exec(createArchiveStmt); err != nil {
 		return 0, fmt.Errorf("failed to ensure audit_log_archive schema: %w", err)
 	}
+	// An archive created by an older build predates the provenance columns;
+	// upgrade it in place (within this transaction) before the INSERT ... SELECT
+	// references them. ALTER TABLE ADD COLUMN on an existing column errors, which
+	// is exactly the "already present" case and is ignored.
+	_, _ = tx.Exec("ALTER TABLE audit_log_archive ADD COLUMN provenance_identity TEXT NOT NULL DEFAULT ''")
+	_, _ = tx.Exec("ALTER TABLE audit_log_archive ADD COLUMN provenance_signature TEXT NOT NULL DEFAULT ''")
 
 	archiveQuery := `
 		INSERT OR IGNORE INTO audit_log_archive (
 			id, created_at, level, category, action, result, actor, session_hint,
 			client_ip, user_agent, resource_type, resource_id, message, detail_json,
-			prev_hash, hash, archived_at
+			prev_hash, hash, provenance_identity, provenance_signature, archived_at
 		)
 		SELECT
 			id, created_at, level, category, action, result, actor, session_hint,
 			client_ip, user_agent, resource_type, resource_id, message, detail_json,
-			prev_hash, hash, CURRENT_TIMESTAMP
+			prev_hash, hash, provenance_identity, provenance_signature, CURRENT_TIMESTAMP
 		FROM audit_logs
 		WHERE created_at < ?
 		ORDER BY rowid ASC
@@ -522,4 +567,58 @@ func (db *DB) VerifyAuditLogChain() (bool, error) {
 	}
 
 	return true, nil
+}
+
+// VerifyAuditLogProvenance checks the per-write provenance signature of every
+// signed audit row (active and archived) and returns how many rows it verified
+// and how many were unsigned. A row with no signature — written before the
+// feature was enabled, or while no signer was installed — is counted as unsigned
+// and never fails verification: a provenance signature is additive to the hash
+// chain, not a replacement for it. Verification fails on a row whose signature
+// does not match its content hash and identity, or is malformed.
+func (db *DB) VerifyAuditLogProvenance(v AuditProvenanceVerifier) (signed, unsigned int, err error) {
+	if db == nil {
+		return 0, 0, nil
+	}
+	if v == nil {
+		return 0, 0, errors.New("audit provenance verifier is nil")
+	}
+
+	tables := []string{"audit_logs"}
+	var archiveExists int
+	if e := db.QueryRow(`SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name='audit_log_archive'`).Scan(&archiveExists); e == nil && archiveExists > 0 {
+		tables = append([]string{"audit_log_archive"}, tables...)
+	}
+
+	for _, table := range tables {
+		rows, e := db.Query(`SELECT id, COALESCE(hash, ''), COALESCE(provenance_identity, ''), COALESCE(provenance_signature, '') FROM ` + table + ` ORDER BY rowid ASC`)
+		if e != nil {
+			return signed, unsigned, e
+		}
+		for rows.Next() {
+			var id, contentHash, identity, sig string
+			if e := rows.Scan(&id, &contentHash, &identity, &sig); e != nil {
+				rows.Close()
+				return signed, unsigned, e
+			}
+			if contentHash == "" {
+				continue // pre-migration unchained row
+			}
+			if sig == "" {
+				unsigned++
+				continue
+			}
+			if e := v.VerifyAuditWrite(identity, contentHash, sig); e != nil {
+				rows.Close()
+				return signed, unsigned, fmt.Errorf("audit provenance failed at %s (%s): %w", id, table, e)
+			}
+			signed++
+		}
+		if e := rows.Err(); e != nil {
+			rows.Close()
+			return signed, unsigned, e
+		}
+		rows.Close()
+	}
+	return signed, unsigned, nil
 }

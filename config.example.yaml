@@ -47,6 +47,13 @@ audit:
   retention_days: 15 # 0 means no automatic cleanup
   max_detail_bytes: 8192
   auth_failure_cooldown_seconds: 60 # minimum audit interval (seconds) for login/password-change failures from the same IP; default 60; -1 disables throttle
+  # Optional per-write provenance signing. With an identity and a key file set,
+  # every audit write is signed (Ed25519 over the row's hash) and bound to that
+  # identity, so a database-level forger cannot inject a record without the key.
+  # The key file is created 0600 on first use; never commit it. The keyring of
+  # public keys (for `kestrel audit verify`) defaults to <key_file>.pub.json.
+  # provenance_identity: kestrel-agent
+  # provenance_key_file: /var/lib/kestrel/audit.key
 # MCP status monitoring execution record retention (tool_executions table)
 monitor:
   retention_days: 90 # default 90 if omitted; 0 disables automatic cleanup

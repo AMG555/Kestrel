@@ -44,7 +44,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 - **Self-Hosted & Single Binary** — Runs on-premise or cloud VM; Go backend with embedded React SPA and SQLite.
 - **Verbatim Tool Evidence** — Preserves raw tool outputs, execution arguments, target IPs, and exit codes.
 - **Fail-Closed Egress Guard** — Enforces CIDR and domain scope boundaries at the socket level; blocks cloud IMDS (169.254.169.254) and link-local by default.
-- **Cryptographic Audit Trail** — SHA-256 hash-chained operation ledger with immutable database triggers, pinned head verification, and offline checkpointing.
+- **Cryptographic Audit Trail** — SHA-256 hash-chained operation ledger with immutable database triggers, pinned head verification, offline checkpointing, and optional per-write Ed25519 **provenance signatures** bound to a signing identity (`audit.provenance_identity`).
 - **Standardized Client Delivery** — Direct OASIS SARIF 2.1.0 and Markdown exports with CVSS/CWE mappings (plus browser-side CSV of the current findings/asset lists).
 - **Honest by Construction** — Every run is explicitly *complete* or *INCOMPLETE*. A closed vocabulary of reasons (tool timeout, blocked/out-of-scope operation, uncovered surface) drives SARIF `executionSuccessful=false` plus error-level notifications, a CI exit code (3 = incomplete), a per-surface coverage ledger with provenance, and a structured decision log. A findings-free run is never silently reported as clean.
 
@@ -337,6 +337,8 @@ Ensures audit logs survive client billing and liability scrutiny by sealing stat
 ./kestrel audit verify audit-checkpoint-q4.json
 # Exits 0 on intact chain; exits 2 if any record was modified, dropped, or re-anchored
 ```
+
+The SHA-256 chain proves integrity and ordering, but its digest is unkeyed: anyone who can rewrite the store can recompute the whole chain so every hash still verifies. Setting `audit.provenance_identity` and `audit.provenance_key_file` adds a **per-write provenance signature** (`internal/provenance`): every audit write is signed with an Ed25519 key whose private half never enters the database, and the signature is bound to the signing identity and to the row's content hash. A record forged by rewriting the database therefore cannot carry a valid signature without the key. The key is created `0600` on first use and its public half is recorded in a keyring (default `<provenance_key_file>.pub.json`) so a verifier can check signatures without the private key. `kestrel audit verify` (and `-audit-verify`) verifies the signatures alongside the chain and reports how many writes were signed versus unsigned; a row written before the feature was enabled, or while no signer was installed, is counted unsigned and never *fails* verification, because a signature is additive to the chain, not a replacement for it. Signatures survive retention archival with their rows.
 
 ### 3. Scan Ingestion (`kestrel import`)
 Ingests findings and assets from standard security tools directly into project assets and vulnerabilities without requiring agent loops:
@@ -864,6 +866,7 @@ Kestrel/
 │   ├── openai/             OpenAI-compatible streaming client
 │   ├── preflight/          Validate-only readiness checks (config, datastore, credential, target reachability)
 │   ├── project/            Project-scoped context injection
+│   ├── provenance/         Ed25519 per-write audit provenance signatures + keyring
 │   ├── publication/        Content-addressed, idempotent evidence-bundle publishing
 │   ├── quiescence/         Run-level idle auto-complete watchdog (stalled vs complete)
 │   ├── report/             Markdown / SARIF 2.1.0 report and deliverable generator

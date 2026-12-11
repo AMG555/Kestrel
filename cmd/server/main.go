@@ -30,6 +30,7 @@ import (
 	"kestrel/internal/preflight"
 	"kestrel/internal/pricing"
 	"kestrel/internal/processguard"
+	"kestrel/internal/provenance"
 	"kestrel/internal/publication"
 	"kestrel/internal/report"
 	"kestrel/internal/reportcheckpoint"
@@ -1317,6 +1318,21 @@ func runAuditVerify(cfg *config.Config, anchorFile string) error {
 		return fmt.Errorf("failed to open database: %w", err)
 	}
 	defer db.Close()
+
+	// Provenance signatures, when configured, are verified independently of the
+	// chain (and of any external anchor): they prove each signed write was made
+	// by the holder of that identity's key, which the unkeyed chain cannot.
+	if cfg.Audit.ProvenanceEnabled() {
+		keyring, err := provenance.LoadKeyring(cfg.Audit.ProvenanceKeyringPath())
+		if err != nil {
+			return fmt.Errorf("failed to load audit provenance keyring: %w", err)
+		}
+		signed, unsigned, err := db.VerifyAuditLogProvenance(keyring)
+		if err != nil {
+			return fmt.Errorf("audit provenance verification failed: %w", err)
+		}
+		fmt.Fprintf(os.Stdout, "SUCCESS: Audit provenance verified (%d signed, %d unsigned writes)\n", signed, unsigned)
+	}
 
 	if anchorFile != "" {
 		content, err := os.ReadFile(anchorFile)
