@@ -52,6 +52,10 @@ const (
 	// authorized for the work: no receipt, an expired or revoked one, a scope
 	// that drifted, or a target the receipt does not cover (exit code 5).
 	CodeAuthorizationInvalid Code = "authorization_invalid"
+	// CodeAuthFailed indicates a login could not be performed, or a saved
+	// session did not authenticate the check request. It is the outcome of the
+	// `auth login` / `auth validate` commands.
+	CodeAuthFailed Code = "auth_failed"
 	// CodeStagingFailed indicates an operator-supplied file could not be staged
 	// into the session workspace: an escape, a symlink, a denied credential
 	// path, a size cap, or an existing destination.

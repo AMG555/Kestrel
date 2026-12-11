@@ -63,6 +63,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path; test-object registry records stateful objects created on a target and their teardown status |
 | 📁 **Projects** | Scoped work items with facts, attack chains, stats, and linked vulnerabilities |
 | 📥 **Workspace Staging** | `kestrel stage` copies operator wordlists/specs into the session workspace with path-safety guards (workspace confinement, symlink refusal, credential-path denial, size cap) and records SHA-256 provenance |
+| 🔑 **Authenticated Testing** | `kestrel auth login` performs one real login (form or JSON, with credentials supplied from the environment) and saves the cookie session 0600 — cookies only, never credentials; `kestrel auth validate` / `-validate-auth` re-proves it against an authenticated URL before a run is spent |
 | 🔬 **PR Diff-Scope** | `kestrel diff-scope` turns a pull request's changed files (full git history) into the served target URLs a review scan should cover, and can write them as an enforced `scope.yaml` — no network, no datastore |
 | 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates, age-based edge freshness) |
 | ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
@@ -451,7 +452,7 @@ Every command failure can be emitted as a single JSON object on stderr with a st
 ./kestrel export sarif -sarif-fail-on high -json-errors
 # {"error":{"code":"quality_gate_failed","exit_code":2,"message":"..."},"ok":false}
 ```
-Codes: `usage`, `config`, `database`, `not_found`, `export_failed`, `import_failed`, `init_failed`, `quality_gate_failed`, `assessment_incomplete`, `audit_chain_broken`, `retest_vulnerable`, `preflight_failed`, `integrity_failed`, `authorization_invalid` (exit 5), `staging_failed`, `runtime`. Success output is unaffected — JSON errors only change how failures are reported on stderr.
+Codes: `usage`, `config`, `database`, `not_found`, `export_failed`, `import_failed`, `init_failed`, `quality_gate_failed`, `assessment_incomplete`, `audit_chain_broken`, `retest_vulnerable`, `preflight_failed`, `integrity_failed`, `authorization_invalid` (exit 5), `staging_failed`, `auth_failed`, `runtime`. Success output is unaffected — JSON errors only change how failures are reported on stderr.
 
 ### 13. Non-LLM Verification Oracle (`kestrel verify`)
 Turns a *possible* finding into a *proven* one using signals that live entirely outside any model — differential response, timing, and out-of-band callbacks — run as a cost-ordered ladder. Verdicts are asymmetric: only an observed positive signal yields `verified`; the absence of a signal is always `inconclusive`, never `refuted`.
@@ -865,6 +866,27 @@ The renderer is deliberately dependency-free and a **pure function** of its inpu
 ./kestrel export pdf --project="proj-acme-q4" > report.pdf
 ```
 
+### 54. Authenticated Testing (`kestrel auth login` / `kestrel auth validate`)
+
+Most of an application's surface is behind a login. `kestrel auth login` performs **one real login** against a target and saves the resulting cookie session, so post-authentication coverage starts from a session that was actually obtained rather than assumed.
+
+A login is a single HTTP request the operator describes: a URL, a method (`POST` by default), body fields (form-encoded, or JSON with `-auth-body-json`), extra headers (for example a CSRF token), and a **success predicate** — an exact final status, a body substring, and/or a final-URL prefix, applied to the response after redirects (or to the first response with `-auth-no-redirect`). Credentials can be passed as `-auth-field user=admin`, but a secret should be kept out of `argv`: `-auth-secret pass=$ENV_NAME` reads the value from the environment at runtime. The session is written `0600` and contains **cookie values only — never the credential**.
+
+`kestrel auth validate` (or the top-level `-validate-auth`) re-issues one request with the saved cookies and checks the same kind of predicate against an observed response, so "am I still logged in?" is answered by the target, not by a stored claim: a stale cookie produces `SESSION INVALID` and exit code `1` (JSON `exit_code`, code `auth_failed`). Cookies are restored against the login origin, so a host-only cookie stays host-only.
+
+```bash
+# Log in once; the password comes from the environment, not argv.
+KESTREL_AUTH_PASS='…' ./kestrel auth login \
+  -auth-url https://portal.example.com/login \
+  -auth-field user=analyst -auth-secret pass=KESTREL_AUTH_PASS \
+  -auth-success-contains "Sign out" -auth-state session.json
+
+# Prove the session still authenticates before spending a run.
+./kestrel auth validate -auth-state session.json \
+  -auth-check-url https://portal.example.com/dashboard \
+  -auth-success-contains "Sign out"
+```
+
 ---
 
 ## Architecture
@@ -881,6 +903,7 @@ Kestrel/
 │   ├── attackchain/        DAG builder — nodes, edges, risk scoring, SVG render, class templates
 │   ├── audit/              Append-only audit service, failure throttle, sanitization
 │   ├── authctx/            Request-scoped auth context helpers
+│   ├── authsession/        One real login → saved cookie session; `-validate-auth` re-proves it
 │   ├── budget/             Per-run spend ceiling with a sub-agent reserve (keep budget to deliver)
 │   ├── capability/         Tool capability sets + delegation ceiling (a child never exceeds its caller)
 │   ├── config/             YAML loader with ${ENV_VAR} expansion

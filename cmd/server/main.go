@@ -78,11 +78,13 @@ func main() {
 	isMCPSubcommand := false
 	isCostSubcommand := false
 	isAuthorizeSubcommand := false
+	isAuthSubcommand := false
 	isSkillsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
 	var skillsArgNames []string
 	var authorizeActionArg string
+	var authActionArg string
 	var verifyArgVulnID string
 	var evalSuiteArg string
 	// Pre-scan for -json-errors so usage errors raised before flag.Parse can be
@@ -130,6 +132,14 @@ func main() {
 			isAuthorizeSubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
 				authorizeActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
+		case "auth":
+			isAuthSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				authActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
 				os.Args = append(os.Args[:1], os.Args[3:]...)
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
@@ -452,6 +462,25 @@ func main() {
 	var authorizeRevokeReasonFlag = flag.String("revoke-reason", "", "Reason for the revocation, recorded verbatim (with `authorize revoke`)")
 	var authorizeJSONFlag = flag.Bool("authorize-json", false, "Emit the authorize command result as JSON")
 	var authorizationTargetFlag = flag.String("authorization-target", "", "Comma-separated target(s) used to select the governing receipt for an export")
+	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
+	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
+	var authFieldFlag stringList
+	flag.Var(&authFieldFlag, "auth-field", "Login body field key=value; repeatable (with `auth login`)")
+	var authSecretFlag stringList
+	flag.Var(&authSecretFlag, "auth-secret", "Login body field key=ENV_VAR, resolved from the environment so the secret is never in argv; repeatable (with `auth login`)")
+	var authHeaderFlag stringList
+	flag.Var(&authHeaderFlag, "auth-header", "Request header \"Name: value\"; repeatable")
+	var authBodyJSONFlag = flag.Bool("auth-body-json", false, "Send the login fields as an application/json body instead of a form")
+	var authNoRedirectFlag = flag.Bool("auth-no-redirect", false, "Do not follow redirects on the login request")
+	var authInsecureFlag = flag.Bool("auth-insecure", false, "Skip TLS certificate verification for the auth request")
+	var authTimeoutFlag = flag.Int("auth-timeout", 0, "Per-request timeout in seconds (default 20)")
+	var authSuccessStatusFlag = flag.Int("auth-success-status", 0, "Success predicate: the final HTTP status must equal this")
+	var authSuccessContainsFlag = flag.String("auth-success-contains", "", "Success predicate: the response body must contain this text")
+	var authSuccessURLPrefixFlag = flag.String("auth-success-url-prefix", "", "Success predicate: the final URL must start with this prefix")
+	var authStateFlag = flag.String("auth-state", "", "Path to the saved session file (default auth-session.json)")
+	var authCheckURLFlag = flag.String("auth-check-url", "", "Authenticated URL used to validate a saved session (with `auth validate`)")
+	var authJSONFlag = flag.Bool("auth-json", false, "Emit the auth command result as JSON")
+	var validateAuthFlag = flag.Bool("validate-auth", false, "Validate the saved session (-auth-state) and exit non-zero if it no longer authenticates")
 	flag.Parse()
 
 	// fail reports a command error (text or JSON per -json-errors) and exits.
@@ -506,6 +535,44 @@ func main() {
 				exit = 5
 			}
 			fail(err, code, exit, "Authorization")
+		}
+		return
+	}
+
+	// `auth`: one real login → a saved cookie session, and a way to prove the
+	// session still authenticates before a run is spent. Deliberately runs
+	// before config load: establishing and checking a session must not depend on
+	// the rest of the deployment.
+	if isAuthSubcommand || *validateAuthFlag {
+		action := authActionArg
+		if *validateAuthFlag && action == "" {
+			action = "validate"
+		}
+		opts := authOptions{
+			Action:           action,
+			URL:              *authURLFlag,
+			Method:           *authMethodFlag,
+			Fields:           []string(authFieldFlag),
+			Secrets:          []string(authSecretFlag),
+			Headers:          []string(authHeaderFlag),
+			BodyJSON:         *authBodyJSONFlag,
+			NoRedirect:       *authNoRedirectFlag,
+			Insecure:         *authInsecureFlag,
+			Timeout:          time.Duration(*authTimeoutFlag) * time.Second,
+			SuccessStatus:    *authSuccessStatusFlag,
+			SuccessContains:  *authSuccessContainsFlag,
+			SuccessURLPrefix: *authSuccessURLPrefixFlag,
+			State:            *authStateFlag,
+			CheckURL:         *authCheckURLFlag,
+			JSON:             *authJSONFlag,
+		}
+		if err := runAuthCommand(os.Stdout, opts); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Auth session")
 		}
 		return
 	}
