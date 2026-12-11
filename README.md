@@ -73,6 +73,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 📖 **Playbooks** | `kestrel playbook list\|show\|install\|dry-run` ships named presets over the workflow engine (quick recon, web assessment, findings digest, regression re-test) — validated by the engine's own graph validator and seeded idempotently, so a common job is one command |
 | 🧠 **Threat Models** | `get_threat_model` / `upsert_threat_model` / `list_threat_models` and `kestrel threat-model` store a reusable threat model keyed by the **normalized** identity of a target (host or CIDR network), so a later run reuses the trust boundaries, entry points and threats a previous run recorded instead of rebuilding them |
 | 📬 **Agent Mailbox** | `send_agent_message` / `check_agent_messages` / `ack_agent_message` let the agents of one run talk by name — a bounded, closed-kind message with an optional wait — so a supervisor tree is debuggable: a sub-agent can hand off a finding or flag a problem and know a peer read it |
+| 🕸️ **Agent Graph** | every supervised run persists its team — the coordinator and its sub-agents, each with a role and a status from a closed vocabulary (`view_agent_graph` / `record_agent_status`, `kestrel agent-graph`) — so an interrupted or budget-paused run can be inspected and resumed with its team intact |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
@@ -967,6 +968,26 @@ ack_agent_message    message_id="<id>"
 
 The mailbox is **run-scoped**: messages live under the current conversation, so every agent in one run shares one mailbox and nothing leaks into another run. `check_agent_messages` is a *claim*, not just a read — its default path claims the pending messages and marks them delivered in a single transaction, so a second check does not re-show a message its recipient has already seen; `include_delivered=true` lists already-read messages without changing their status. `wait_ms` (bounded, default 0) long-polls for a message so a coordinator can block on a peer instead of spinning, and an interrupted wait says so rather than hanging. A message is validated before it is stored: a sender and recipient are required (and cannot be the same agent), the body is required and bounded, and both the kind and the status are closed vocabularies — so the mailbox is a coordination channel, not a free-text data bus. Inside a swarm the tools require `agent:execute` plus access to the current conversation.
 
+### 60. Agent Graph (`view_agent_graph` / `kestrel agent-graph`)
+
+A supervised run is a **team**: a coordinator and the specialist sub-agents it delegates to. When the process dies mid-run — or a run parks on budget — the team is what must survive, because a resumed run that has lost track of who was doing what restarts from scratch. Every run now writes a snapshot of its team (`internal/agentgraph`): one node per agent, with a parent link back to the coordinator and a status from a closed vocabulary — `running`, `waiting`, `completed`, `stopped`, `crashed`, `failed`, `budget_paused`.
+
+```text
+view_agent_graph                        # the team, each agent's role and status
+record_agent_status agent_id=recon status=completed summary="found an unauthenticated /admin"
+```
+
+The snapshot is written at the start of every run and **finalized on every normal return**: on a clean finish the coordinator is `completed` and a child that never ran is `stopped`; on a returned error the coordinator is `failed` and a still-running child is `crashed`. A budget-paused agent is left parked. The consequence is the useful signal — a snapshot that is still `resumable` (any non-terminal agent) means the process died before the run ended, which is exactly the state another run (or an operator) can pick up with the team intact. Agents record their own status as they move between states, so the graph is a live view of the run, and `view_agent_graph` is the same view to a coordinator deciding whom to delegate to.
+
+```bash
+./kestrel agent-graph show -conversation <run-id>   # the persisted team and statuses
+./kestrel agent-graph list -project <id>            # a project's runs, resumable or finished
+./kestrel agent-graph delete -conversation <run-id> # drop a run's snapshot
+```
+
+A snapshot is normalized and validated before it is written (a single root, unique ids, every non-root agent's parent present, no cycle, closed statuses, bounded size), and the agents are sorted root-first so an unchanged graph is byte-stable. Snapshots are scoped to a conversation (`view_agent_graph` / `record_agent_status`);
+the CLI reads them by conversation id or project.
+
 ---
 
 ## Architecture
@@ -978,6 +999,7 @@ Kestrel/
 ├── internal/
 │   ├── agent/              ReAct loop — LLM-driven or rule-based fallback
 │   ├── agentfinalizer/     Post-run cleanup and summary emission
+│   ├── agentgraph/         Persisted run team + per-agent status (crash-resumable)
 │   ├── apispec/            OpenAPI 3.x / Swagger 2.0 declared-surface ingestion
 │   ├── app/                Gin router, TLS, system role seeding
 │   ├── attackchain/        DAG builder — nodes, edges, risk scoring, SVG render, class templates

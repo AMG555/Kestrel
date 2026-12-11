@@ -921,6 +921,18 @@ func (db *DB) initTables() error {
 		delivered_at DATETIME
 	);`
 
+	createAgentGraphSnapshotsTable := `
+	CREATE TABLE IF NOT EXISTS agent_graph_snapshots (
+		conversation_id TEXT PRIMARY KEY,
+		project_id TEXT NOT NULL DEFAULT '',
+		orchestration TEXT NOT NULL DEFAULT '',
+		root_id TEXT NOT NULL DEFAULT '',
+		version INTEGER NOT NULL DEFAULT 1,
+		body_json TEXT NOT NULL,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
 	// createindex
 	createIndexes := `
 	CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON messages(conversation_id);
@@ -1024,6 +1036,7 @@ func (db *DB) initTables() error {
 	CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_package_imports_inspection_success ON workflow_package_imports(inspection_id) WHERE result IN ('created','overwritten','renamed','kept_existing','skipped_identical');
 	CREATE INDEX IF NOT EXISTS idx_threat_models_project ON threat_models(project_id);
 	CREATE INDEX IF NOT EXISTS idx_agent_messages_recipient ON agent_messages(conversation_id, to_agent, status, created_at);
+	CREATE INDEX IF NOT EXISTS idx_agent_graph_snapshots_project ON agent_graph_snapshots(project_id);
 	`
 
 	tx, err := db.Begin()
@@ -1086,6 +1099,7 @@ func (db *DB) initTables() error {
 		{"auth_metadata", createAuthMetadataTable},
 		{"threat_models", createThreatModelsTable},
 		{"agent_messages", createAgentMessagesTable},
+		{"agent_graph_snapshots", createAgentGraphSnapshotsTable},
 	}
 
 	for _, item := range tableDDLs {

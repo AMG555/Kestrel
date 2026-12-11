@@ -122,7 +122,8 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			return authorizeProjectTool(ctx, principal, db, "project:write")
 		case builtin.ToolGetThreatModel, builtin.ToolListThreatModels:
 			return authorizeProjectTool(ctx, principal, db, "project:read")
-		case builtin.ToolSendAgentMessage, builtin.ToolCheckAgentMessages, builtin.ToolAckAgentMessage:
+		case builtin.ToolSendAgentMessage, builtin.ToolCheckAgentMessages, builtin.ToolAckAgentMessage,
+			builtin.ToolViewAgentGraph, builtin.ToolRecordAgentStatus:
 			if err := require("agent:execute"); err != nil {
 				return err
 			}

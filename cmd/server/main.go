@@ -83,6 +83,7 @@ func main() {
 	isDedupeSubcommand := false
 	isPlaybookSubcommand := false
 	isThreatModelSubcommand := false
+	isAgentGraphSubcommand := false
 	isSkillsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
@@ -123,6 +124,8 @@ func main() {
 	var playbookNameArg string
 	var threatModelActionArg string
 	var threatModelTargetArg string
+	var agentGraphActionArg string
+	var agentGraphConversationArg string
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doctor":
@@ -374,6 +377,19 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "agent-graph", "agentgraph":
+			isAgentGraphSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				agentGraphActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
+					agentGraphConversationArg = os.Args[3]
+					os.Args = append(os.Args[:1], os.Args[4:]...)
+				} else {
+					os.Args = append(os.Args[:1], os.Args[3:]...)
+				}
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -517,6 +533,7 @@ func main() {
 	var playbookJSONFlag = flag.Bool("playbook-json", false, "Emit playbook listings/results as JSON (with `playbook`)")
 	var threatModelFileFlag = flag.String("threat-model-file", "", "Path to a JSON threat model to store, or - for stdin (with `threat-model set`)")
 	var threatModelJSONFlag = flag.Bool("threat-model-json", false, "Emit threat-model output as JSON (with `threat-model`)")
+	var agentGraphJSONFlag = flag.Bool("agent-graph-json", false, "Emit agent-graph output as JSON (with `agent-graph`)")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
 	var authFieldFlag stringList
@@ -830,6 +847,32 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Threat model")
+		}
+		return
+	}
+
+	// `agent-graph`: inspect the persisted team and per-agent status of a
+	// supervised run, so a crashed or budget-paused run can be seen (and, by an
+	// operator, resumed) with its team intact. show reads one run, list
+	// enumerates a project's runs, delete removes a run's snapshot.
+	if isAgentGraphSubcommand {
+		conversationID := agentGraphConversationArg
+		if strings.TrimSpace(conversationID) == "" {
+			conversationID = *costConversationFlag
+		}
+		opts := agentGraphCommandOptions{
+			Action:         agentGraphActionArg,
+			ConversationID: conversationID,
+			ProjectID:      *projectFlag,
+			JSON:           *agentGraphJSONFlag,
+		}
+		if err := runAgentGraphCommand(os.Stdout, opts, cfg); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Agent graph")
 		}
 		return
 	}

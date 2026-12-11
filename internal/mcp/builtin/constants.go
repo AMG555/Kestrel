@@ -43,6 +43,10 @@ const (
 	ToolCheckAgentMessages = "check_agent_messages"
 	ToolAckAgentMessage    = "ack_agent_message"
 
+	// Resumable agent-graph snapshot
+	ToolViewAgentGraph    = "view_agent_graph"
+	ToolRecordAgentStatus = "record_agent_status"
+
 	// Test-object registry (stateful objects created on a target during a run)
 	ToolRegisterTestObject     = "register_test_object"
 	ToolUpdateTestObjectStatus = "update_test_object_status"
@@ -113,6 +117,8 @@ func IsBuiltinTool(toolName string) bool {
 		ToolSendAgentMessage,
 		ToolCheckAgentMessages,
 		ToolAckAgentMessage,
+		ToolViewAgentGraph,
+		ToolRecordAgentStatus,
 		ToolCreateAsset,
 		ToolGetAsset,
 		ToolQueryAssets,
@@ -182,6 +188,8 @@ func GetAllBuiltinTools() []string {
 		ToolSendAgentMessage,
 		ToolCheckAgentMessages,
 		ToolAckAgentMessage,
+		ToolViewAgentGraph,
+		ToolRecordAgentStatus,
 		ToolCreateAsset,
 		ToolGetAsset,
 		ToolQueryAssets,

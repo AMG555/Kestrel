@@ -79,7 +79,7 @@ func RunDeepAgent(
 	orchestrationOverride string,
 	reasoningClient *reasoning.ClientIntent,
 	systemPromptExtra string,
-) (*RunResult, error) {
+) (result *RunResult, runErr error) {
 	if appCfg == nil || ma == nil || ag == nil {
 		return nil, fmt.Errorf("multiagent: config or Agent is nil")
 	}
@@ -130,6 +130,15 @@ func RunDeepAgent(
 			"orchestration":  orchMode,
 			"kind":           "supervisor_boundary_hint",
 		})
+	}
+
+	// Persist this run's agent-graph snapshot so its team survives a crash: a
+	// later run (or an operator) can inspect who was doing what and resume with
+	// the team intact. Best-effort — a snapshot failure never fails the run — and
+	// finalized on every normal return, so an outstanding graph means the process
+	// died before the run ended.
+	if saveRunAgentGraph(db, logger, orchMode, conversationID, projectID, effectiveSubs) {
+		defer finalizeRunAgentGraph(db, logger, conversationID, runErr)
 	}
 
 	agenticLoc, agenticSkillMW, agenticFSTools, agenticSkillsRoot, einoErr := prepareEinoAgenticSkills(ctx, appCfg.SkillsDir, ma, logger)
