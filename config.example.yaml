@@ -39,6 +39,7 @@ log:
   output: stdout # log output: stdout, stderr, or a file path
   diagnostic_dir: log # additionally save warn+ diagnostic logs split by local date; relative to process working directory
   diagnostic_retention_days: 14 # retention days (including today); omit or <= 0 to use 14 days
+  # run_trace_dir: log/runs # optional: give each agent run its own trace file at <dir>/<run-id>.trace.log that every agent of that run appends to; empty (default) disables it
   diagnostic_disabled: false # true disables extra diagnostic logs; restart required after change
 # Platform operation audit (System Settings -> Audit Log; does not record conversation content or individual tool calls)
 audit:

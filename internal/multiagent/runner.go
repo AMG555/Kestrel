@@ -88,6 +88,14 @@ func RunDeepAgent(
 	// sub-agent and the plan-execute executor all observe this same guard.
 	budgetGuard, pricingTable := newRunBudgetGuard(appCfg)
 
+	// Give this run its own path-addressed trace sink (log.run_trace_dir) so every
+	// agent of the run appends to one file; off by default, and it fails open to
+	// the primary logger.
+	if traceLogger, closeTrace := openRunTraceLogger(appCfg, conversationID, logger); traceLogger != nil {
+		logger = traceLogger
+		defer closeTrace()
+	}
+
 	runtimeUserMessage := prepareLatestUserMessageForModel(userMessage, appCfg, &ma.EinoMiddleware, conversationID, logger)
 
 	effectiveSubs := ma.SubAgents
@@ -185,6 +193,13 @@ func RunDeepAgent(
 			if id == "" {
 				return nil, fmt.Errorf("null id found in multi_agent.sub_agents")
 			}
+			// A fresh logger instance per agent execution: every line this
+			// sub-agent emits is tagged with its id and cannot pick up another
+			// agent's fields.
+			subLogger := logger
+			if logger != nil {
+				subLogger = logger.With(zap.String("agent", id))
+			}
 			name := strings.TrimSpace(sub.Name)
 			if name == "" {
 				name = id
@@ -220,14 +235,14 @@ func RunDeepAgent(
 				return nil, fmt.Errorf("sub-agent %q tool: %w", id, err)
 			}
 
-			subToolsForCfg, subPre, subToolSearchActive, err := prependEinoAgenticMiddlewares(ctx, &ma.EinoMiddleware, einoMWSub, subTools, agenticLoc, agenticSkillsRoot, conversationID, projectID, logger)
+			subToolsForCfg, subPre, subToolSearchActive, err := prependEinoAgenticMiddlewares(ctx, &ma.EinoMiddleware, einoMWSub, subTools, agenticLoc, agenticSkillsRoot, conversationID, projectID, subLogger)
 			if err != nil {
 				return nil, fmt.Errorf("sub-agent %q eino middleware: %w", id, err)
 			}
 
 			subMax := resolveMaxIterations(appCfg, sub.MaxIterations)
 
-			subSumMw, err := newEinoAgenticSummarizationMiddleware(ctx, subModel, appCfg, &ma.EinoMiddleware, conversationID, db, projectID, logger)
+			subSumMw, err := newEinoAgenticSummarizationMiddleware(ctx, subModel, appCfg, &ma.EinoMiddleware, conversationID, db, projectID, subLogger)
 			if err != nil {
 				return nil, fmt.Errorf("sub-agent %q agentic summarization middleware: %w", id, err)
 			}
@@ -247,7 +262,7 @@ func RunDeepAgent(
 				subHandlers = append(subHandlers, agenticSkillMW)
 			}
 			subHandlers = appendEinoAgenticChatModelTailMiddlewares(subHandlers, einoChatModelTailConfig{
-				logger:               logger,
+				logger:               subLogger,
 				phase:                "sub_agent:" + id,
 				agenticSummarization: subSumMw,
 				modelName:            subModelCfg.Model,

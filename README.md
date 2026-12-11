@@ -732,6 +732,8 @@ A process that hands a single file descriptor to its logger keeps writing to tha
 
 Every check, reopen, write and sync runs under one mutex, so concurrent writers to the same log never interleave a rotation check with a write; a write that races a rotation is reopened once and retried rather than dropped. A path that cannot be opened at start-up still falls back to stdout, exactly as before, and the daily diagnostic writer already opened per write (so it was never affected).
 
+Setting `log.run_trace_dir` adds a **path-addressed per-run trace file** on top of the primary log. Each agent run gets `<run_trace_dir>/<run-id>.trace.log`, and every agent of that run appends to it through the same rotation-following writer, so the trace survives a `logrotate` rename exactly like the primary log. Each sub-agent execution gets a **fresh logger instance** derived from the run logger and tagged with `agent=<id>` — zap loggers are immutable, so one agent can never mutate another's fields, and the trace file carries one interleaving-safe line per event (`internal/logger` `RunTrace`, opened at the multi-agent run entry). The feature is off by default (`run_trace_dir` empty) and **fails open**: a trace directory that cannot be opened is a warning, never a run failure. The run id is validated as a plain file name, so a run identifier can never select a path outside the trace directory, and the trace file is created `0600` because a trace can carry target-influenced text.
+
 ---
 
 ### 46. Anonymized FP-Sharing Export (`kestrel export fpshare`)

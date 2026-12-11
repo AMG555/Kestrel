@@ -25,20 +25,25 @@ func (l *Logger) Close() error {
 	return nil
 }
 
-func New(level, output string, diagnostics ...DiagnosticOptions) *Logger {
-	var zapLevel zapcore.Level
+// ParseLevel maps a configured level string to a zap level, defaulting to
+// info for an unknown value. It is the same mapping New applies.
+func ParseLevel(level string) zapcore.Level {
 	switch level {
 	case "debug":
-		zapLevel = zapcore.DebugLevel
+		return zapcore.DebugLevel
 	case "info":
-		zapLevel = zapcore.InfoLevel
+		return zapcore.InfoLevel
 	case "warn":
-		zapLevel = zapcore.WarnLevel
+		return zapcore.WarnLevel
 	case "error":
-		zapLevel = zapcore.ErrorLevel
+		return zapcore.ErrorLevel
 	default:
-		zapLevel = zapcore.InfoLevel
+		return zapcore.InfoLevel
 	}
+}
+
+func New(level, output string, diagnostics ...DiagnosticOptions) *Logger {
+	zapLevel := ParseLevel(level)
 
 	config := zap.NewProductionConfig()
 	config.Level = zap.NewAtomicLevelAt(zapLevel)

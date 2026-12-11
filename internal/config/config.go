@@ -737,6 +737,10 @@ type LogConfig struct {
 	DiagnosticDir           string `yaml:"diagnostic_dir"`
 	DiagnosticDisabled      bool   `yaml:"diagnostic_disabled"`
 	DiagnosticRetentionDays int    `yaml:"diagnostic_retention_days"`
+	// RunTraceDir, when set, gives every agent run its own trace file at
+	// <run_trace_dir>/<run-id>.trace.log that all agents of that run append to
+	// (threaded into the multi-agent run entry). Empty (default) disables it.
+	RunTraceDir string `yaml:"run_trace_dir,omitempty"`
 }
 
 type MCPConfig struct {
