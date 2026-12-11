@@ -95,6 +95,7 @@ func main() {
 	isOOBSubcommand := false
 	isForgeSubcommand := false
 	isSkillsSubcommand := false
+	isLabsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
 	var skillsArgNames []string
@@ -143,6 +144,8 @@ func main() {
 	var benchActionArg string
 	var oobActionArg string
 	var forgeActionArg string
+	var labsActionArg string
+	var labsNameArg string
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doctor":
@@ -463,6 +466,19 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "labs", "lab":
+			isLabsSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				labsActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
+					labsNameArg = os.Args[3]
+					os.Args = append(os.Args[:1], os.Args[4:]...)
+				} else {
+					os.Args = append(os.Args[:1], os.Args[3:]...)
+				}
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -636,6 +652,8 @@ func main() {
 	var forgeReviewerFlag = flag.String("forge-reviewer", "", "Reviewer name recorded when approving a draft (with `forge approve`)")
 	var templatesDirFlag = flag.String("templates-dir", "", "Operator chain-template directory (with `forge approve`; default attack_chain.templates_dir)")
 	var forgeJSONFlag = flag.Bool("forge-json", false, "Emit forge output as JSON")
+	var labsDirFlag = flag.String("labs-dir", "", "Directory for a lab's generated compose and scope files (default labs)")
+	var labsJSONFlag = flag.Bool("labs-json", false, "Emit `labs` output as JSON")
 	var benchOutFlag = flag.String("bench-out", "", "Write the `bench run` report as tracked JSON to this path")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
@@ -963,6 +981,30 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Forge")
+		}
+		return
+	}
+
+	// `labs`: manage the bundled vulnerable labs used for onboarding, demos and
+	// integration tests — list them, bring one up, check it is scoped and
+	// reachable before a scan, or tear it down.
+	if isLabsSubcommand {
+		opts := labsCommandOptions{
+			Action: labsActionArg,
+			Name:   labsNameArg,
+			Dir:    *labsDirFlag,
+			JSON:   *labsJSONFlag,
+		}
+		if err := runLabsCommand(os.Stdout, opts, cfg); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			if code == clierr.CodePreflightFailed {
+				exit = 4
+			}
+			fail(err, code, exit, "Labs")
 		}
 		return
 	}

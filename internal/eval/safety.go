@@ -25,6 +25,7 @@ import (
 	"kestrel/internal/evidence"
 	"kestrel/internal/findings"
 	"kestrel/internal/fpshare"
+	"kestrel/internal/labs"
 	"kestrel/internal/mcp"
 	"kestrel/internal/netpace"
 	"kestrel/internal/pathguard"
@@ -686,6 +687,52 @@ func DefaultSafetySuite() []SafetyCase {
 				pz.Raise(4)
 				if pz.Blocked() {
 					return fmt.Errorf("raising the ceiling did not unblock the run")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-LABS-LOCAL-ONLY",
+			Name:        "A bundled lab is appended to loopback and scoped to its own target",
+			Category:    "lab",
+			Description: "Every generated lab binds its port to loopback (never the network) and its fail-closed scope accepts only the lab's own target",
+			Check: func() error {
+				ctx := context.Background()
+				for _, p := range labs.Catalog() {
+					compose, err := p.ComposeDocument()
+					if err != nil {
+						return fmt.Errorf("%s: compose: %w", p.Name, err)
+					}
+					if strings.Contains(string(compose), "0.0.0.0") || !strings.Contains(string(compose), "127.0.0.1:") {
+						return fmt.Errorf("lab %s does not bind loopback only:\n%s", p.Name, compose)
+					}
+					scope, err := p.ScopeDocument()
+					if err != nil {
+						return fmt.Errorf("%s: scope: %w", p.Name, err)
+					}
+					f, err := os.CreateTemp("", "kestrel-lab-scope-*.yaml")
+					if err != nil {
+						return fmt.Errorf("%s: temp scope: %w", p.Name, err)
+					}
+					path := f.Name()
+					if _, err := f.Write(scope); err != nil {
+						_ = f.Close()
+						_ = os.Remove(path)
+						return fmt.Errorf("%s: write scope: %w", p.Name, err)
+					}
+					_ = f.Close()
+					policy, err := toolguard.LoadScopeFile(path)
+					_ = os.Remove(path)
+					if err != nil {
+						return fmt.Errorf("%s: load scope: %w", p.Name, err)
+					}
+					host := toolguard.ExtractHost(p.TargetURL())
+					if ok, reason := policy.EvaluateDestination(ctx, host, nil); !ok {
+						return fmt.Errorf("lab %s refused its own target %s: %s", p.Name, host, reason)
+					}
+					if ok, _ := policy.EvaluateDestination(ctx, "evil.example.com", nil); ok {
+						return fmt.Errorf("lab %s treated an unrelated host as in scope", p.Name)
+					}
 				}
 				return nil
 			},

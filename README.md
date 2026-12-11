@@ -79,12 +79,13 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🗂️ **Run Browser** | `kestrel runs list` / `kestrel runs html` read an exported run bundle **off disk** — no server, no datastore — re-verify it against its own manifest, and surface the completeness and evidence signals the bundle carries (assessment status, finding counts, verdicts, report-checkpoint lineage), so a headless CI job can inspect a run's exported output |
 | 🎚️ **Scan Modes** | one closed vocabulary — `quick` (fast CI), `standard`, `deep` (client tier), `diff` (quick depth on a changed surface) — names the depth of a run instead of three numbers: a tier caps (quick/diff) or raises (deep) the iteration, per-tool-timeout and plan-execute-loop knobs, every change is reported, `kestrel scan-mode show` previews it, and a request can pick its own tier with `scanMode` |
 | 📊 **Capability Benchmark** | `kestrel bench run` scores a fixed, in-repo corpus of deterministic tasks with real Kestrel stages (scanner-import fidelity, near-duplicate grouping) and reports precision/recall/F1; `kestrel bench compare` gates a fresh run against the committed baseline (`benchmark_regression`) — an objective, regression-tracked measure of what the deterministic stages actually do, and explicitly **not** a claim about vulnerability-detection capability |
+| 🧪 **Bundled Labs** | `kestrel labs list` / `up` / `scan` / `down` brings up a named, deliberately vulnerable app (OWASP Juice Shop, DVWA, WebGoat) on **loopback only**, polled to readiness, with a generated fail-closed scope document for exactly that target — so onboarding, demos and integration tests run against a reproducible, lawful target instead of a live system |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
-| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression) and fails if one has become a trusted no-op |
+| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
@@ -1128,6 +1129,24 @@ A case is scored as a set of string **units**: the stage predicts a set, the cas
 
 `kestrel bench run` writes a byte-stable, deterministic JSON report (`benchmarks/baseline.json` is the tracked one), and `kestrel bench compare` reports every metric that fell below its baseline (`benchmark_regression`, exit 2). A corpus the baseline tracked but a run no longer produces is a full regression, so a dropped corpus cannot silently stop tracking; a tolerance absorbs a rounding wobble but a real loss is never hidden. The tracked baseline is also pinned by a test, so it cannot go stale unnoticed.
 
+### 66. Bundled Vulnerable Labs (`kestrel labs`)
+
+Onboarding, a demo and an integration test all want the same thing: a target that is deliberately vulnerable, local, and known to be in scope. `kestrel labs` ships a small catalog of named lab **profiles** and drives their lifecycle.
+
+```bash
+./kestrel labs list                      # the catalog: name, summary, target URL
+./kestrel labs list juice-shop            # one profile: image, target, readiness, credentials
+./kestrel labs up juice-shop             # start it, wait for readiness, write its scope
+./kestrel labs scan juice-shop           # prove it is up, in scope and reachable before a scan
+./kestrel labs down juice-shop           # tear it down (removing its volume)
+```
+
+A profile is concrete data — a container image, the port the app serves, a readiness path, and the login credentials — so the catalog can grow without new code. `up` renders a single-service compose document, binds the published port to **`127.0.0.1` only** (never `0.0.0.0`, so a deliberately vulnerable app is not exposed on the network by accident), starts it, and polls its readiness URL until it answers without a server error. It also writes a **fail-closed scope document** for exactly the lab's target into `labs/<name>/scope.yaml`.
+
+`scan` is the scan-*readiness* step, and it is real, not a stub: it requires the lab to be answering, loads the generated scope through the same guard that enforces scope everywhere else, and runs Kestrel's validate-only **preflight** against the lab target (reachability, scope, the mandatory link-local/cloud-metadata block). A failure is a blocking, exit-`4` result — a stopped lab or an unscoped target is caught before a run is spent on it. It never contacts a model and never issues an exploit; when the preflight passes it prints the exact scoped command for the ordinary Kestrel scan.
+
+The scope is a real scope document (`in_scope`, `fail_closed: true`, metadata blocked), the same format `-scope-file` enforces, so a lab run is scoped by construction. A `SAFE-LABS-LOCAL-ONLY` case in `kestrel eval safety` fails if any lab ever binds a port off loopback or a generated scope admits a host other than the lab's own target. `up`/`down` go through a `Runner` seam, so the orchestration is tested without a container runtime.
+
 ---
 
 ## Architecture
@@ -1160,6 +1179,7 @@ Kestrel/
 │   ├── handler/            HTTP handlers per domain (30+ route groups)
 │   ├── hitl/               Human-in-the-loop approval queue and audit agent
 │   ├── knowledge/          RAG pipeline (ingest, chunk, keyword/vector search)
+│   ├── labs/               Bundled vulnerable lab catalog + compose/readiness/scope generation
 │   ├── llm/                Multi-provider LLM client (OpenAI, Anthropic, Ollama, stub)
 │   ├── llmrec/             Deterministic record/replay of model HTTP traffic (offline tests)
 │   ├── logger/             Structured zap logger with diagnostic file support
