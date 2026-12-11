@@ -36,7 +36,10 @@ jobs:
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v6
         with:
-          version: latest
+          # Pinned, not "latest": this repo uses the golangci-lint v1 config
+          # format (.golangci.yml), which v2 no longer accepts. Pinning also
+          # keeps lint results reproducible instead of shifting with a release.
+          version: v1.64.8
           install-mode: goinstall
           args: --new-from-rev=${{ steps.base_rev.outputs.rev }} --timeout=5m
 

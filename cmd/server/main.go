@@ -1067,15 +1067,23 @@ func main() {
 	})
 	defer func() { _ = log.Sync() }()
 
+	// logFatal flushes the logger before exiting: a bare log.Fatal skips the
+	// deferred Sync above, so the sync is done explicitly here.
+	logFatal := func(msg string, err error) {
+		log.Error(msg, zap.Error(err))
+		_ = log.Sync()
+		os.Exit(1)
+	}
+
 	if err := configureProcessIsolation(cfg); err != nil {
-		log.Fatal("process isolationinitialization failed", "error", err)
+		logFatal("process isolation initialization failed", err)
 	}
 
 	probeCtx, probeCancel := context.WithTimeout(context.Background(), 15*time.Second)
 	backend, probeErr := processguard.Check(probeCtx)
 	probeCancel()
 	if probeErr != nil {
-		log.Fatal("process isolationstartcheckfailed", "error", probeErr)
+		logFatal("process isolation start check failed", probeErr)
 	}
 	log.Info("task process isolation ready", zap.String("backend", backend))
 
@@ -1117,7 +1125,7 @@ func main() {
 	// create application
 	application, err := app.New(cfg, log, cp)
 	if err != nil {
-		log.Fatal("application initialization failed", "error", err)
+		logFatal("application initialization failed", err)
 	}
 
 	if isDemoSubcommand || *demoFlag {
@@ -1156,7 +1164,7 @@ func main() {
 		if ctx.Err() != nil {
 			log.Info("server gracefully shut down")
 		} else {
-			log.Fatal("server startup failed", "error", err)
+			logFatal("server startup failed", err)
 		}
 	}
 	application.Shutdown()
@@ -2380,7 +2388,8 @@ func runRetestVuln(cfg *config.Config, vulnID, targetOverride string) error {
 		return fmt.Errorf("retest failed to execute: %w", err)
 	}
 
-	if result.IsResolved {
+	switch {
+	case result.IsResolved:
 		vuln.Status = "fixed"
 		vuln.RetestNotes = fmt.Sprintf("Automated CI retest verified finding as RESOLVED on %s. %s", result.Timestamp, result.Message)
 		_ = db.UpdateVulnerability(vuln.ID, vuln)
@@ -2389,7 +2398,7 @@ func runRetestVuln(cfg *config.Config, vulnID, targetOverride string) error {
 			fmt.Println(result.Output)
 		}
 		return nil
-	} else if result.ExitCode == 0 {
+	case result.ExitCode == 0:
 		vuln.Status = "confirmed"
 		vuln.RetestNotes = fmt.Sprintf("Automated CI retest confirmed vulnerability is STILL ACTIVE on %s.", result.Timestamp)
 		_ = db.UpdateVulnerability(vuln.ID, vuln)
@@ -2398,7 +2407,7 @@ func runRetestVuln(cfg *config.Config, vulnID, targetOverride string) error {
 			fmt.Fprintln(os.Stderr, result.Output)
 		}
 		return &retestExitError{exitCode: 1}
-	} else {
+	default:
 		fmt.Fprintf(os.Stderr, "ERROR: Vulnerability %s retest inconclusive (exit_code=%d): %s\n", vuln.ID, result.ExitCode, result.Message)
 		if result.Output != "" {
 			fmt.Fprintln(os.Stderr, result.Output)

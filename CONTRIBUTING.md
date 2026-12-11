@@ -81,6 +81,11 @@ web/
 ## Conventions
 
 - **Go**: `gofmt`, `go vet`, standard library preferred over heavy deps
+- **Lint**: CI runs `golangci-lint` **v1.64.8** (the `.golangci.yml` v1 config format; v2 rejects it). Reproduce it before pushing with the Go toolchain CI pins, so the linter can read the project's export data:
+  ```bash
+  GOTOOLCHAIN=go1.26.0 golangci-lint run --new-from-rev=<base> ./... --timeout=5m
+  ```
+  The lint job only inspects lines changed since the base revision, so pass the commit you branched from (or `HEAD~1` for a single-commit push).
 - **Commits**: conventional commits — `feat:`, `fix:`, `chore:`, `docs:`, `test:`
 - **New DB tables**: add DDL in `internal/database/schema.go`, CRUD in a matching `<domain>.go` file
 - **Tests**: each new package should have at minimum a smoke test
@@ -92,6 +97,7 @@ web/
 
 - [ ] `go build ./...` passes with no warnings
 - [ ] `go vet ./...` passes clean
+- [ ] `GOTOOLCHAIN=go1.26.0 golangci-lint run --new-from-rev=<base> ./...` reports no issues (v1.64.8, matching CI)
 - [ ] `CGO_ENABLED=1 go test ./...` passes (requires gcc; CI enforces this on Linux)
 - [ ] `npm run build` (in `web/`) produces no errors
 - [ ] No new dependencies added without justification in the PR description
