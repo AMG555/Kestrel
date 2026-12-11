@@ -1,6 +1,7 @@
 package logger
 
 import (
+	"io"
 	"os"
 
 	"go.uber.org/zap"
@@ -11,7 +12,7 @@ import (
 // can be explicitly closed when the process is done with the logger.
 type Logger struct {
 	*zap.Logger
-	closeable *os.File
+	closeable io.Closer
 }
 
 // Close syncs any buffered writes and closes the underlying primary log file
@@ -45,18 +46,20 @@ func New(level, output string, diagnostics ...DiagnosticOptions) *Logger {
 	config.EncoderConfig.EncodeTime = zapcore.ISO8601TimeEncoder
 
 	var writeSyncer zapcore.WriteSyncer
-	var closeable *os.File
+	var closeable io.Closer
 	if output == "stdout" {
 		writeSyncer = zapcore.AddSync(os.Stdout)
 	} else if output == "stderr" {
 		writeSyncer = zapcore.AddSync(os.Stderr)
 	} else {
-		file, err := os.OpenFile(output, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
+		// A reopenWriter follows the path across external rotation instead of
+		// holding one descriptor for the whole process lifetime.
+		writer, err := newReopenWriter(output, 0666)
 		if err != nil {
 			writeSyncer = zapcore.AddSync(os.Stdout)
 		} else {
-			writeSyncer = zapcore.AddSync(file)
-			closeable = file
+			writeSyncer = zapcore.AddSync(writer)
+			closeable = writer
 		}
 	}
 

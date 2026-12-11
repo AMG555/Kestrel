@@ -706,6 +706,14 @@ A `SAFE-TOOL-LIFECYCLE-NO-LAUNDER` case in `kestrel eval safety` fails if a refu
 
 ---
 
+### 45. Rotation-Safe Logging (Writes Follow the Path, Not the Inode)
+
+A process that hands a single file descriptor to its logger keeps writing to that descriptor for its whole life. When an operator or a tool such as `logrotate` renames the log file, every later line keeps appending to the now-renamed inode and the canonical path receives nothing — the deployment looks healthy while its log silently stops. Kestrel's primary log file is written through a rotation-following writer (`internal/logger/reopen_writer.go`): immediately before each write it re-checks whether the path still resolves to the file it holds open, and if the file was renamed away, deleted or replaced it reopens the path so writes continue at the canonical location. No `SIGHUP` handler is required, and a `copytruncate`-style rotation (the same inode truncated in place) needs no reopen at all.
+
+Every check, reopen, write and sync runs under one mutex, so concurrent writers to the same log never interleave a rotation check with a write; a write that races a rotation is reopened once and retried rather than dropped. A path that cannot be opened at start-up still falls back to stdout, exactly as before, and the daily diagnostic writer already opened per write (so it was never affected).
+
+---
+
 ## Architecture
 
 ```
