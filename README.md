@@ -63,7 +63,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path; test-object registry records stateful objects created on a target and their teardown status |
 | 📁 **Projects** | Scoped work items with facts, attack chains, stats, and linked vulnerabilities |
 | 📥 **Workspace Staging** | `kestrel stage` copies operator wordlists/specs into the session workspace with path-safety guards (workspace confinement, symlink refusal, credential-path denial, size cap) and records SHA-256 provenance |
-| 🔑 **Authenticated Testing** | `kestrel auth login` performs one real login (form or JSON, with credentials supplied from the environment) and saves the cookie session 0600 — cookies only, never credentials; `kestrel auth validate` / `-validate-auth` re-proves it against an authenticated URL before a run is spent |
+| 🔑 **Authenticated Testing** | `kestrel auth login` performs one real login (form or JSON, with credentials supplied from the environment) and saves the cookie session 0600 — cookies only, never credentials; `kestrel auth validate` / `-validate-auth` re-proves it against an authenticated URL before a run is spent; setting `security.auth_session_file` feeds the session to the agent's live web tooling through the `${KESTREL_AUTH_COOKIES}` template placeholder (the shipped `http-framework-test` tool carries it by default) |
 | 🔬 **PR Diff-Scope** | `kestrel diff-scope` turns a pull request's changed files (full git history) into the served target URLs a review scan should cover, and can write them as an enforced `scope.yaml` — no network, no datastore |
 | 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates, age-based edge freshness) |
 | ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
@@ -898,6 +898,16 @@ KESTREL_AUTH_PASS='…' ./kestrel auth login \
   -auth-success-contains "Sign out"
 ```
 
+**Using the saved session in live tooling.** A session that only the CLI can check is half a feature; the point is that the **agent's own web tooling** acts as the authenticated user. Point the server at the saved file and any tool whose template carries the auth-cookie placeholder — the literal `${KESTREL_AUTH_COOKIES}` — runs with the session attached:
+
+```yaml
+# config.yaml — relative paths resolve against the config file's directory
+security:
+  auth_session_file: session.json
+```
+
+The placeholder is resolved by the tool executor at invocation time, not by a shell, so it works for a `security.Executor`-run CLI whose arguments never pass through `sh`. The shipped `http-framework-test` tool — the Python/`httpx` request tool the agent uses for direct HTTP — defaults its `cookies` parameter to `${KESTREL_AUTH_COOKIES}`, so it is authenticated out of the box once `auth_session_file` is set; a tool can opt in the same way (a fixed argument or a parameter default), and the `exec` command string is expanded too, so `curl -H "Cookie: ${KESTREL_AUTH_COOKIES}"` also carries it. The value is read from the session file on each call, so a `kestrel auth login` that refreshes the session after the server started takes effect on the next tool call; with no file configured — or an unreadable one — the placeholder resolves to the empty string and the tool runs unauthenticated rather than failing. Only cookies are ever exposed, never the login credential.
+
 ### 55. Confirmation Agent (`kestrel confirm` / `confirm_finding`)
 
 A finding is only as good as the case for it, and an agent that records its own conclusion is the least reliable judge of it. Kestrel ships a **confirmation/negotiation agent** (`internal/confirm`): one party, the *claimant*, states what a claim asserts and rests on; an adversarial *challenger* objects from the claim's recorded shape; and a **deterministic ruling** — the single arbiter — resolves the exchange into one of three verdicts:
@@ -1104,7 +1114,7 @@ Kestrel/
 │   ├── attackchain/        DAG builder — nodes, edges, risk scoring, SVG render, class templates
 │   ├── audit/              Append-only audit service, failure throttle, sanitization
 │   ├── authctx/            Request-scoped auth context helpers
-│   ├── authsession/        One real login → saved cookie session; `-validate-auth` re-proves it
+│   ├── authsession/        One real login → saved cookie session; `-validate-auth` re-proves it; feeds tools via the auth-cookie placeholder
 │   ├── bench/              Shipped capability benchmark — fixed corpora, deterministic stages, tracked results
 │   ├── budget/             Per-run spend ceiling with a sub-agent reserve (keep budget to deliver)
 │   ├── capability/         Tool capability sets + delegation ceiling (a child never exceeds its caller)

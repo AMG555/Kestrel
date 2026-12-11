@@ -194,6 +194,23 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	// register tools
 	executor.RegisterTools(mcpServer)
 
+	// Feed the saved authentication session (kestrel auth login) to tool
+	// templates that reference the auth-cookie placeholder, so live web tooling
+	// can act as the authenticated user.
+	executor.SetAuthCookieProvider(authCookieProvider(cfg, log.Logger))
+	if p := strings.TrimSpace(cfg.Security.AuthSessionFile); p != "" {
+		if _, err := os.Stat(p); err != nil {
+			log.Logger.Warn("an auth session file is configured but not readable; templated tools will run unauthenticated",
+				zap.String("auth_session_file", p),
+				zap.Error(err),
+			)
+		} else {
+			log.Logger.Info("auth session enabled for templated tools",
+				zap.String("auth_session_file", p),
+			)
+		}
+	}
+
 	// register vulnerability recording tools
 	registerVulnerabilityTools(mcpServer, db, log.Logger)
 	registerAssetTools(mcpServer, db, log.Logger)

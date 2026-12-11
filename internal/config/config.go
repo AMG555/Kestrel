@@ -1237,6 +1237,15 @@ type SecurityConfig struct {
 	// absolute paths, `~`-relative paths, or globs (`*`, `?`, `**`). An empty
 	// list keeps the guard on but denies nothing.
 	DeniedPaths []string `yaml:"denied_paths,omitempty" json:"denied_paths,omitempty"`
+
+	// AuthSessionFile is the path to a session saved by `kestrel auth login`
+	// (a JSON file holding cookies, never credentials). When set, a tool
+	// template that contains the AuthCookiesPlaceholder — for example a
+	// `cookies` parameter defaulting to `${KESTREL_AUTH_COOKIES}` — runs with
+	// the authenticated session attached, so live web tooling reaches
+	// post-authentication surface. A relative path is resolved against the
+	// directory holding the config file. Empty disables the feature.
+	AuthSessionFile string `yaml:"auth_session_file,omitempty" json:"auth_session_file,omitempty"`
 }
 
 // PathGuardEffective reports whether the credential path guard is on. It
@@ -1877,6 +1886,12 @@ func Load(path string) (*Config, error) {
 			return nil, fmt.Errorf("failed to load tool config from tools directory: %w", err)
 		}
 		cfg.Security.Tools = merged
+	}
+
+	// A saved authentication session path is resolved against the config file's
+	// directory so a relative `auth_session_file` behaves like `tools_dir`.
+	if p := strings.TrimSpace(cfg.Security.AuthSessionFile); p != "" && !filepath.IsAbs(p) {
+		cfg.Security.AuthSessionFile = filepath.Join(filepath.Dir(path), p)
 	}
 
 	// External MCP: migrate + expand environment variables

@@ -446,6 +446,13 @@ security:
   #   - ~/.ssh/**
   #   - ~/.aws/**
   #   - "**/kestrel_deploy_key"
+  # Authenticated testing: point this at a session saved by `kestrel auth login`
+  # (records cookies only, never credentials). Tool templates that contain the
+  # ${KESTREL_AUTH_COOKIES} placeholder — the shipped `http-framework-test`
+  # `cookies` parameter already does — then run with the saved session attached,
+  # so live web tooling reaches post-authentication surface. Relative to the
+  # config file's directory; leave empty to disable.
+  # auth_session_file: auth-session.json
 # ============================================
 # MCP configuration
 # ============================================

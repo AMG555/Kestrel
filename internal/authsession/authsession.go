@@ -270,6 +270,24 @@ func Save(path string, sess *Session) error {
 	return nil
 }
 
+// CookieHeader renders the saved cookies as an HTTP Cookie header value
+// ("name=value; name2=value2") in the session's stored order, so a tool that
+// makes its own requests can attach the authenticated session. It returns ""
+// for a nil or cookie-less session.
+func (s *Session) CookieHeader() string {
+	if s == nil || len(s.Cookies) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(s.Cookies))
+	for _, c := range s.Cookies {
+		if c.Name == "" {
+			continue
+		}
+		parts = append(parts, c.Name+"="+c.Value)
+	}
+	return strings.Join(parts, "; ")
+}
+
 // Load reads a session file, refusing an unsupported schema version.
 func Load(path string) (*Session, error) {
 	data, err := os.ReadFile(path)

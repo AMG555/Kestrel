@@ -272,3 +272,25 @@ func TestEvalPredicateDefault(t *testing.T) {
 		t.Fatal("contains is case-sensitive; 'WELCOME' must not match 'welcome'")
 	}
 }
+
+func TestCookieHeaderRendersSavedSession(t *testing.T) {
+	t.Parallel()
+	if got := (*Session)(nil).CookieHeader(); got != "" {
+		t.Fatalf("nil session = %q, want empty", got)
+	}
+	if got := (&Session{}).CookieHeader(); got != "" {
+		t.Fatalf("cookie-less session = %q, want empty", got)
+	}
+	sess := &Session{Cookies: []SavedCookie{
+		{Name: "sid", Value: "tok-123"},
+		{Name: "csrf", Value: "abc"},
+	}}
+	if got, want := sess.CookieHeader(), "sid=tok-123; csrf=abc"; got != want {
+		t.Fatalf("CookieHeader = %q, want %q", got, want)
+	}
+	// A nameless cookie must be skipped rather than rendered as "=value".
+	sess.Cookies = append(sess.Cookies, SavedCookie{Name: "", Value: "junk"})
+	if got, want := sess.CookieHeader(), "sid=tok-123; csrf=abc"; got != want {
+		t.Fatalf("CookieHeader with a nameless cookie = %q, want %q", got, want)
+	}
+}

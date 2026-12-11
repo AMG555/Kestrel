@@ -1388,8 +1388,9 @@ parameters:
     flag: "--headers"
   - name: "cookies"
     type: "string"
-    description: "Custom cookies (format: name1=value1; name2=value2)"
+    description: "Custom cookies (format: name1=value1; name2=value2). Defaults to the saved authentication session (`kestrel auth login` + security.auth_session_file), so authenticated calls carry the session without passing it explicitly."
     required: false
+    default: "${KESTREL_AUTH_COOKIES}"
     flag: "--cookies"
   - name: "user_agent"
     type: "string"

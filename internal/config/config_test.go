@@ -374,6 +374,55 @@ func TestLoadIgnoresLegacyAuthPasswordField(t *testing.T) {
 	}
 }
 
+func TestLoadResolvesAuthSessionFileRelativeToConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+	}
+
+	write(strings.Join([]string{
+		"auth:",
+		"  session_duration_hours: 12",
+		"server:",
+		"  host: 127.0.0.1",
+		"  port: 8080",
+		"security:",
+		"  auth_session_file: sessions/auth.json",
+		"",
+	}, "\n"))
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if want := filepath.Join(dir, "sessions", "auth.json"); cfg.Security.AuthSessionFile != want {
+		t.Fatalf("relative AuthSessionFile = %q, want %q", cfg.Security.AuthSessionFile, want)
+	}
+
+	// An absolute path is preserved unchanged.
+	abs := filepath.Join(dir, "elsewhere.json")
+	write(strings.Join([]string{
+		"auth:",
+		"  session_duration_hours: 12",
+		"server:",
+		"  host: 127.0.0.1",
+		"  port: 8080",
+		"security:",
+		"  auth_session_file: " + abs,
+		"",
+	}, "\n"))
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load absolute: %v", err)
+	}
+	if cfg.Security.AuthSessionFile != abs {
+		t.Fatalf("absolute AuthSessionFile = %q, want %q", cfg.Security.AuthSessionFile, abs)
+	}
+}
+
 func TestHitlEffectiveAuditBackend(t *testing.T) {
 	if got := (HitlConfig{}).EffectiveAuditBackend(); got != HitlAuditBackendOpenAI {
 		t.Fatalf("empty backend = %q, want openai", got)
@@ -385,7 +434,6 @@ func TestHitlEffectiveAuditBackend(t *testing.T) {
 		t.Fatalf("unknown backend = %q, want openai", got)
 	}
 }
-
 func TestHitlTypeSafeConfigEffectiveDoesNotInheritMainKey(t *testing.T) {
 	gotURL, gotKey, gotModel := (HitlConfig{
 		AuditBackend: "typesafe",

@@ -41,6 +41,7 @@ type Executor struct {
 	shellTimeoutSec         int // exec/shell/tool absolute wall-clock cap seconds; 0=default 600; -1=disable (see SetShellTimeoutSeconds)
 	toolOutputMaxBytes      int
 	spillRootDir            string
+	authCookieProvider      func() string // saved auth-session cookies, resolved lazily; nil = none
 }
 
 // NewExecutor create a new executor
@@ -80,6 +81,51 @@ func (e *Executor) SetToolOutputMaxBytes(maxBytes int) {
 // exec stdout/stderr when the in-memory bound is exceeded (empty → tmp/reduction).
 func (e *Executor) SetToolOutputSpillRoot(rootDir string) {
 	e.spillRootDir = strings.TrimSpace(rootDir)
+}
+
+// AuthCookiesPlaceholder is the tool-template token the executor replaces with
+// the saved authentication session's cookies. A tool's fixed arguments or a
+// parameter default may contain it — for example
+// `cookies: "${KESTREL_AUTH_COOKIES}"` — so a documented template opts a tool
+// into authenticated testing without any change to the tool itself. When no
+// session is configured, or the configured session has no cookies, it resolves
+// to the empty string.
+const AuthCookiesPlaceholder = "${KESTREL_AUTH_COOKIES}"
+
+// SetAuthCookieProvider installs the source of the saved session's Cookie
+// header value. The provider is consulted for each tool invocation, so a
+// session created or refreshed after start-up is picked up; returning "" means
+// "no authenticated session", and the placeholder then expands to nothing.
+func (e *Executor) SetAuthCookieProvider(fn func() string) {
+	e.authCookieProvider = fn
+}
+
+// authCookies returns the current session's Cookie header value, or "".
+func (e *Executor) authCookies() string {
+	if e == nil || e.authCookieProvider == nil {
+		return ""
+	}
+	return e.authCookieProvider()
+}
+
+// expandAuthCookies resolves the auth-cookie placeholder in a single argument
+// value. A value without the placeholder is returned unchanged.
+func (e *Executor) expandAuthCookies(value string) string {
+	if value == "" || !strings.Contains(value, AuthCookiesPlaceholder) {
+		return value
+	}
+	return strings.ReplaceAll(value, AuthCookiesPlaceholder, e.authCookies())
+}
+
+// expandAuthCookiesInArgs resolves the auth-cookie placeholder in every
+// argument value, returning a new slice so a shared tool-config slice is never
+// mutated.
+func (e *Executor) expandAuthCookiesInArgs(args []string) []string {
+	out := make([]string, len(args))
+	for i, arg := range args {
+		out[i] = e.expandAuthCookies(arg)
+	}
+	return out
 }
 
 func (e *Executor) wrapToolOutputCallback(ctx context.Context, cb ToolOutputCallback) ToolOutputCallback {
@@ -169,6 +215,9 @@ func (e *Executor) ExecuteTool(ctx context.Context, toolName string, args map[st
 
 	// build command - use different argument format based on tool type
 	cmdArgs := e.buildCommandArgs(toolName, toolConfig, args)
+	// A template may carry the saved authentication session; resolve it after
+	// the argument list is assembled so fixed args and defaults are covered too.
+	cmdArgs = e.expandAuthCookiesInArgs(cmdArgs)
 
 	e.logger.Debug("command arguments built",
 		zap.String("toolName", toolName),
@@ -863,6 +912,9 @@ func (e *Executor) executeSystemCommand(ctx context.Context, args map[string]int
 	}
 
 	command = PrepareShellCommandForExecute(command)
+	// A command the agent or system prompt wrote may reference the saved
+	// authentication session; resolve it here, before the shell sees it.
+	command = e.expandAuthCookies(command)
 
 	// get shell type (optional; defaults to sh)
 	shell := "sh"
