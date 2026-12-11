@@ -82,6 +82,7 @@ func main() {
 	isConfirmSubcommand := false
 	isDedupeSubcommand := false
 	isPlaybookSubcommand := false
+	isThreatModelSubcommand := false
 	isSkillsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
@@ -120,6 +121,8 @@ func main() {
 	var confirmArgVulnID string
 	var playbookActionArg string
 	var playbookNameArg string
+	var threatModelActionArg string
+	var threatModelTargetArg string
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doctor":
@@ -358,6 +361,19 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "threat-model", "threatmodel":
+			isThreatModelSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				threatModelActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
+					threatModelTargetArg = os.Args[3]
+					os.Args = append(os.Args[:1], os.Args[4:]...)
+				} else {
+					os.Args = append(os.Args[:1], os.Args[3:]...)
+				}
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -499,6 +515,8 @@ func main() {
 	var dedupeThresholdFlag = flag.Float64("dedupe-threshold", 0, "Similarity (0-1) at or above which two findings are merged (with `dedupe`; default 0.62)")
 	var dedupeCandidatesFlag = flag.Bool("dedupe-candidates", false, "Also list similar-but-not-merged pairs for review (with `dedupe`)")
 	var playbookJSONFlag = flag.Bool("playbook-json", false, "Emit playbook listings/results as JSON (with `playbook`)")
+	var threatModelFileFlag = flag.String("threat-model-file", "", "Path to a JSON threat model to store, or - for stdin (with `threat-model set`)")
+	var threatModelJSONFlag = flag.Bool("threat-model-json", false, "Emit threat-model output as JSON (with `threat-model`)")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
 	var authFieldFlag stringList
@@ -789,6 +807,29 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Playbook")
+		}
+		return
+	}
+
+	// `threat-model`: store a reusable threat model keyed by the normalized
+	// identity of a target, so later runs reuse it instead of rebuilding it.
+	// show/list/delete read or remove a stored model; set upserts one from a
+	// JSON document.
+	if isThreatModelSubcommand {
+		opts := threatModelCommandOptions{
+			Action:    threatModelActionArg,
+			Target:    threatModelTargetArg,
+			ProjectID: *projectFlag,
+			File:      *threatModelFileFlag,
+			JSON:      *threatModelJSONFlag,
+		}
+		if err := runThreatModelCommand(os.Stdout, opts, cfg); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Threat model")
 		}
 		return
 	}

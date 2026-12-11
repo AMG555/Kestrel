@@ -71,6 +71,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🥊 **Confirmation Agent** | An adversarial confirm/refute negotiation over a claim: a challenger objects from the finding's recorded shape, the claimant answers, and a deterministic ruling returns `confirmed` / `refuted` / `unresolved` — asymmetric, so silence never refutes; the `confirm_finding` MCP tool runs it inside a swarm and `kestrel confirm` runs it over a project |
 | 🧬 **Semantic Dedupe** | `dedupe_findings` / `kestrel dedupe` group near-duplicate findings (a paraphrased title, reworded evidence, the same weakness on the same target) deterministically and read-only — an annotation that never merges, edits or removes a finding, with an `Adjudicator` seam for a model to judge the ambiguous band |
 | 📖 **Playbooks** | `kestrel playbook list\|show\|install\|dry-run` ships named presets over the workflow engine (quick recon, web assessment, findings digest, regression re-test) — validated by the engine's own graph validator and seeded idempotently, so a common job is one command |
+| 🧠 **Threat Models** | `get_threat_model` / `upsert_threat_model` / `list_threat_models` and `kestrel threat-model` store a reusable threat model keyed by the **normalized** identity of a target (host or CIDR network), so a later run reuses the trust boundaries, entry points and threats a previous run recorded instead of rebuilding them |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
@@ -940,6 +941,19 @@ The workflow engine runs an arbitrary node graph, but an operator who wants a co
 
 `install` validates the graph with the engine's own validator before writing, and a byte-identical re-install is a no-op rather than a version bump, so seeding is safe to repeat. `dry-run` runs the engine's dry-run executor and prints each node's status, so a preset that would not compile can never be shipped. The presets deliberately avoid destructive tooling: recon and assessment presets read and record, and the re-test preset branches to a reopen step only after an explicit verdict.
 
+### 58. Threat Models (`kestrel threat-model` / `get_threat_model`)
+
+A threat model is expensive to build and cheap to reuse: the trust boundaries, entry points, assets and threats for a target do not change between runs, so a fresh assessment should start from the model a previous run recorded rather than reconstruct it. Kestrel now stores threat models keyed by the **normalized identity** of the target (`internal/threatmodel`): the host of a URL, the network of a CIDR, or the lower-cased host of a bare name. Two runs that name the same target differently — a trailing slash, an explicit port, `http` versus `https` — resolve to one model.
+
+```bash
+./kestrel threat-model show https://app.example.test   # the stored model (or "none recorded")
+./kestrel threat-model list                            # every model, by identity
+./kestrel threat-model set -threat-model-file model.json   # upsert from a JSON document ("-" for stdin)
+./kestrel threat-model delete https://app.example.test
+```
+
+An update preserves the original creation time and advances the version, and the model is normalized and validated before it is written (`summary` is required, a threat's `likelihood`/`impact` are a closed `low`/`medium`/`high` vocabulary, duplicate titles are rejected, and every list-valued field is bounded), so a malformed model can never reach the store. A model is keyed by `(project_id, identity)`: the identity never escapes the project it was recorded in. Inside a swarm the tools are project-scoped — `upsert_threat_model` needs `project:write`, `get_threat_model`/`list_threat_models` need `project:read`, and all three act on the conversation's bound project.
+
 ---
 
 ## Architecture
@@ -992,6 +1006,7 @@ Kestrel/
 │   ├── runstate/           Assessment-completeness contract + coverage ledger
 │   ├── security/           RBAC middleware, shell executor, task-scoped cleanup registry
 │   ├── termout/            Terminal output formatting and streaming
+│   ├── threatmodel/        Threat-model store keyed by normalized target identity
 │   ├── typesafe/           Generic type-safe helpers
 │   ├── triage/             Cheap, deterministic, non-LLM false-positive / priority scorer
 │   ├── untrusted/          Nonce-tagged framing of untrusted tool output (prompt-injection defense)

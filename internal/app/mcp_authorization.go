@@ -118,6 +118,10 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 				return nil
 			}
 			return authorizeProjectTool(ctx, principal, db, "vulnerability:read")
+		case builtin.ToolUpsertThreatModel:
+			return authorizeProjectTool(ctx, principal, db, "project:write")
+		case builtin.ToolGetThreatModel, builtin.ToolListThreatModels:
+			return authorizeProjectTool(ctx, principal, db, "project:read")
 		case builtin.ToolQueryAssets:
 			return require("asset:read")
 		case builtin.ToolGetAsset:

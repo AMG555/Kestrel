@@ -892,6 +892,19 @@ func (db *DB) initTables() error {
 		updated_at DATETIME NOT NULL
 	);`
 
+	createThreatModelsTable := `
+	CREATE TABLE IF NOT EXISTS threat_models (
+		identity TEXT NOT NULL,
+		project_id TEXT NOT NULL,
+		target TEXT NOT NULL DEFAULT '',
+		summary TEXT NOT NULL DEFAULT '',
+		version INTEGER NOT NULL DEFAULT 1,
+		body_json TEXT NOT NULL,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		PRIMARY KEY (project_id, identity)
+	);`
+
 	// createindex
 	createIndexes := `
 	CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON messages(conversation_id);
@@ -993,6 +1006,7 @@ func (db *DB) initTables() error {
 	CREATE INDEX IF NOT EXISTS idx_workflow_package_inspections_creator_expiry ON workflow_package_inspections(created_by, expires_at);
 	CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_package_imports_actor_key ON workflow_package_imports(actor_user_id, idempotency_key);
 	CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_package_imports_inspection_success ON workflow_package_imports(inspection_id) WHERE result IN ('created','overwritten','renamed','kept_existing','skipped_identical');
+	CREATE INDEX IF NOT EXISTS idx_threat_models_project ON threat_models(project_id);
 	`
 
 	tx, err := db.Begin()
@@ -1053,6 +1067,7 @@ func (db *DB) initTables() error {
 		{"report_shares", createReportSharesTable},
 		{"revoked_tokens", createRevokedTokensTable},
 		{"auth_metadata", createAuthMetadataTable},
+		{"threat_models", createThreatModelsTable},
 	}
 
 	for _, item := range tableDDLs {

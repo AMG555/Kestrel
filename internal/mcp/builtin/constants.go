@@ -33,6 +33,11 @@ const (
 	// Semantic dedupe: cluster near-duplicate findings before reporting
 	ToolDedupeFindings = "dedupe_findings"
 
+	// Threat-model store keyed by normalized target identity
+	ToolUpsertThreatModel = "upsert_threat_model"
+	ToolGetThreatModel    = "get_threat_model"
+	ToolListThreatModels  = "list_threat_models"
+
 	// Test-object registry (stateful objects created on a target during a run)
 	ToolRegisterTestObject     = "register_test_object"
 	ToolUpdateTestObjectStatus = "update_test_object_status"
@@ -97,6 +102,9 @@ func IsBuiltinTool(toolName string) bool {
 		ToolGetVulnerability,
 		ToolConfirmFinding,
 		ToolDedupeFindings,
+		ToolUpsertThreatModel,
+		ToolGetThreatModel,
+		ToolListThreatModels,
 		ToolCreateAsset,
 		ToolGetAsset,
 		ToolQueryAssets,
@@ -160,6 +168,9 @@ func GetAllBuiltinTools() []string {
 		ToolGetVulnerability,
 		ToolConfirmFinding,
 		ToolDedupeFindings,
+		ToolUpsertThreatModel,
+		ToolGetThreatModel,
+		ToolListThreatModels,
 		ToolCreateAsset,
 		ToolGetAsset,
 		ToolQueryAssets,
