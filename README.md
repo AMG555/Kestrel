@@ -54,7 +54,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 
 | Domain | Capability |
 |--------|-----------|
-| 🤖 **AI Orchestration** | Single / Plan-Execute / Supervisor agent modes; real LLM integration (OpenAI, Anthropic, Ollama) with rule-based fallback; per-sub-agent `model`/`effort` tiering; `<provider>:<model-id>` dialect pinning; per-run spend ceiling with a **sub-agent reserve** (`pricing.max_run_usd` + `reserve_fraction`) so the root agent always keeps budget to write the report |
+| 🤖 **AI Orchestration** | Single / Plan-Execute / Supervisor agent modes; real LLM integration (OpenAI, Anthropic, Ollama) with rule-based fallback; per-sub-agent `model`/`effort` tiering; `<provider>:<model-id>` dialect pinning; per-run spend ceiling with a **sub-agent reserve** (`pricing.max_run_usd` + `reserve_fraction`) so the root agent always keeps budget to write the report; optional **capability ceiling** (`multi_agent.enforce_capability_ceiling`) bounds every delegated agent to the primary agent's own tools |
 | 🔧 **MCP Tool Registry** | Built-in asset/vulnerability/fact management tools + external MCP server federation; worker pool; output caps; per-role allowlists; optional generic dispatch (`mcp_list_tools`/`mcp_search_tools`/`mcp_describe_tool`/`mcp_call_tool`) keeps the first model request small when many external tools are configured |
 | 🔌 **MCP Client Wiring** | `kestrel mcp` install / uninstall / list / print writes the stdio server into Claude Code / Claude Desktop / Cursor configs — idempotent, non-destructive, `doctor`-checked |
 | 🧩 **Consumer Skill Packs** | `kestrel skills` lists / prints / installs embedded `SKILL.md` packs that teach a coding agent to drive Kestrel, gate CI and read a report — idempotent, atomic |
@@ -829,6 +829,16 @@ pricing:
   reserve_fraction: 0.2   # sub-agents stop at $20; the orchestrator keeps the last $5
 ```
 
+### 51. Delegation Capability Ceiling (A Child Never Exceeds Its Caller)
+
+A role's tool list is either an explicit allow-list or empty, which Kestrel reads as "every tool". When one agent delegates — a supervisor transferring to a specialist, or an orchestrator dispatching a sub-task — nothing stops the delegate from being handed a tool its caller never held, so a sub-agent can quietly become *more* powerful than the agent that invoked it. Setting `multi_agent.enforce_capability_ceiling: true` closes that: every delegated agent's tool set is narrowly clamped to the primary agent's own set (`internal/capability`), so a delegation can only ever narrow privilege.
+
+- An **unrestricted** parent (no role allow-list, i.e. all tools) grants everything a child asks for.
+- A child that asks for **everything** against a bounded parent is granted exactly the parent's set.
+- Otherwise the grant is the **intersection**, in request order; the requested-but-not-held tools are **denied by name** and logged on the sub-agent's own logger.
+
+Off by default, so a configuration that deliberately grants a specialist extra tools is unaffected until the operator opts in.
+
 ---
 
 ## Architecture
@@ -846,6 +856,7 @@ Kestrel/
 │   ├── audit/              Append-only audit service, failure throttle, sanitization
 │   ├── authctx/            Request-scoped auth context helpers
 │   ├── budget/             Per-run spend ceiling with a sub-agent reserve (keep budget to deliver)
+│   ├── capability/         Tool capability sets + delegation ceiling (a child never exceeds its caller)
 │   ├── config/             YAML loader with ${ENV_VAR} expansion
 │   ├── database/           SQLite (WAL) — all domain CRUD
 │   ├── einomcp/            Eino ADK MCP bridge

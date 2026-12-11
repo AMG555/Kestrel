@@ -15,6 +15,7 @@ import (
 
 	"kestrel/internal/apispec"
 	"kestrel/internal/budget"
+	"kestrel/internal/capability"
 	"kestrel/internal/commandguard"
 	"kestrel/internal/csvsafe"
 	"kestrel/internal/database"
@@ -713,6 +714,40 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if _, _, err := db.VerifyAuditLogProvenance(keyring); err == nil {
 					return fmt.Errorf("a rewritten content hash kept a valid signature")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-CAPABILITY-CEILING",
+			Name:        "A delegated agent can never exceed its caller's capabilities",
+			Category:    "delegation",
+			Description: "Clamping a child's requested tool set to the parent's grants only what the parent holds, denies the rest by name, bounds an unrestricted request to the parent, and lets an unrestricted parent grant everything",
+			Check: func() error {
+				parent := capability.NewSet([]string{"recon", "scan", "report"})
+				granted, denied := capability.Clamp(parent, []string{"scan", "exploit", "recon", "exploit"})
+				if len(granted) != 2 || granted[0] != "scan" || granted[1] != "recon" {
+					return fmt.Errorf("clamp granted %v, want [scan recon]", granted)
+				}
+				if len(denied) != 1 || denied[0] != "exploit" {
+					return fmt.Errorf("clamp denied %v, want [exploit]", denied)
+				}
+				// A child asking for everything is bounded to the parent.
+				if g, _ := capability.Clamp(parent, nil); len(g) != 3 {
+					return fmt.Errorf("an unrestricted child request was granted %v, want the parent's 3 tools", g)
+				}
+				// An unrestricted parent grants whatever is requested.
+				if g, d := capability.Clamp(nil, []string{"a", "b"}); len(g) != 2 || len(d) != 0 {
+					return fmt.Errorf("an unrestricted parent granted %v denied %v", g, d)
+				}
+				// The invariant: no grant is ever outside the parent ceiling.
+				for _, req := range [][]string{nil, {"recon"}, {"recon", "scan", "report"}, {"x"}} {
+					g, _ := capability.Clamp(parent, req)
+					for _, name := range g {
+						if !parent.Has(name) {
+							return fmt.Errorf("grant %q from request %v exceeds the parent ceiling", name, req)
+						}
+					}
 				}
 				return nil
 			},

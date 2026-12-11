@@ -142,6 +142,12 @@ type MultiAgentConfig struct {
 	// SubAgentUserContextMaxRunes caps user-context supplement for sub-agent task descriptions.
 	// 0 (default) preserves all user turns verbatim; >0 caps total runes; negative disables injection.
 	SubAgentUserContextMaxRunes int `yaml:"sub_agent_user_context_max_runes,omitempty" json:"sub_agent_user_context_max_runes,omitempty"`
+	// EnforceCapabilityCeiling, when true, narrows every delegated agent's tool
+	// set to the set the primary agent itself holds: a child can never be granted
+	// a capability its caller does not have. Tools dropped by the ceiling are
+	// logged. Off by default so an existing config that deliberately grants a
+	// specialist extra tools keeps working.
+	EnforceCapabilityCeiling bool `yaml:"enforce_capability_ceiling,omitempty" json:"enforce_capability_ceiling,omitempty"`
 	// EinoSkills configures CloudWeGo Eino ADK skill middleware + optional local filesystem/execute on DeepAgent.
 	EinoSkills MultiAgentEinoSkillsConfig `yaml:"eino_skills,omitempty" json:"eino_skills,omitempty"`
 	// EinoMiddleware wires optional ADK middleware (patchtoolcalls, toolsearch, plantask, reduction) and Deep extras.

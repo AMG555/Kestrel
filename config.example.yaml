@@ -344,6 +344,7 @@ multi_agent:
   sub_agent_user_context_max_runes: 0 # inject user original text into sub-agent task description; 0=no truncation (default), >0=total character limit, negative=disabled
   without_general_sub_agent: false # when false, keep Deep's built-in general-purpose sub-agent
   without_write_todos: false
+  enforce_capability_ceiling: false # when true, a delegated agent is narrowed to the primary agent's own tool set: it can never hold a capability the caller does not; denied tools are logged
   orchestrator_instruction: "" # Deep primary agent: agents/orchestrator.md (or a single .md with kind: orchestrator) body takes priority; use this when body is empty; both empty → Eino default
   orchestrator_instruction_plan_execute: "" # plan_execute primary agent: agents/orchestrator-plan-execute.md body takes priority; use this when body is empty; both empty → use built-in plan_execute prompt (does not use Deep's orchestrator_instruction)
   orchestrator_instruction_supervisor: "" # supervisor primary agent: agents/orchestrator-supervisor.md body takes priority; use this when body is empty; both empty → use built-in supervisor prompt (transfer/exit instructions are still appended at runtime; does not use Deep's orchestrator_instruction)

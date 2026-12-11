@@ -165,6 +165,9 @@ func RunDeepAgent(
 
 	toolInvokeNotify := einomcp.NewToolInvokeNotifyHolder()
 	mainDefs := ag.ToolsForRole(roleTools)
+	// The primary agent's tool names are the ceiling every delegated agent is
+	// bounded by when multi_agent.enforce_capability_ceiling is set.
+	parentCapabilityTools := toolDefinitionNames(mainDefs)
 
 	baseHTTPClient := newEinoBaseHTTPClient()
 	modelFactory := newEinoToolCallingChatModelFactory(baseHTTPClient, reasoningClient, logger)
@@ -230,6 +233,16 @@ func RunDeepAgent(
 			}
 
 			subDefs := ag.ToolsForRole(roleTools)
+			// A delegated agent may never hold a capability the primary agent does
+			// not, when the ceiling is enforced.
+			var denied []string
+			subDefs, denied = delegationCeiling(ma.EnforceCapabilityCeiling, parentCapabilityTools, subDefs)
+			if len(denied) > 0 && subLogger != nil {
+				subLogger.Warn("sub-agent capability ceiling denied tools outside the primary agent's capability set",
+					zap.String("agent", id),
+					zap.Strings("denied", denied),
+				)
+			}
 			subTools, err := einomcp.ToolsFromDefinitions(ag, holder, subDefs, recorder, nil, toolInvokeNotify, id, subModelCfg.Model)
 			if err != nil {
 				return nil, fmt.Errorf("sub-agent %q tool: %w", id, err)
