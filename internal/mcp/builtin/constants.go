@@ -27,6 +27,9 @@ const (
 	// Structured decision log
 	ToolRecordDecision = "record_decision"
 
+	// Confirmation/negotiation agent: adversarially confirm or refute a claim
+	ToolConfirmFinding = "confirm_finding"
+
 	// Test-object registry (stateful objects created on a target during a run)
 	ToolRegisterTestObject     = "register_test_object"
 	ToolUpdateTestObjectStatus = "update_test_object_status"
@@ -89,6 +92,7 @@ func IsBuiltinTool(toolName string) bool {
 	case ToolRecordVulnerability,
 		ToolListVulnerabilities,
 		ToolGetVulnerability,
+		ToolConfirmFinding,
 		ToolCreateAsset,
 		ToolGetAsset,
 		ToolQueryAssets,
@@ -150,6 +154,7 @@ func GetAllBuiltinTools() []string {
 		ToolRecordVulnerability,
 		ToolListVulnerabilities,
 		ToolGetVulnerability,
+		ToolConfirmFinding,
 		ToolCreateAsset,
 		ToolGetAsset,
 		ToolQueryAssets,

@@ -68,12 +68,13 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates, age-based edge freshness) |
 | ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
 | 🔎 **Cheap Triage** | Deterministic, non-LLM false-positive/priority label per finding (`finding_scoring.enabled`) — a hint in the Markdown report and a SARIF `triage` property, never a suppression |
+| 🥊 **Confirmation Agent** | An adversarial confirm/refute negotiation over a claim: a challenger objects from the finding's recorded shape, the claimant answers, and a deterministic ruling returns `confirmed` / `refuted` / `unresolved` — asymmetric, so silence never refutes; the `confirm_finding` MCP tool runs it inside a swarm and `kestrel confirm` runs it over a project |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
-| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion) and fails if one has become a trusted no-op |
+| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
@@ -887,6 +888,26 @@ KESTREL_AUTH_PASS='…' ./kestrel auth login \
   -auth-success-contains "Sign out"
 ```
 
+### 55. Confirmation Agent (`kestrel confirm` / `confirm_finding`)
+
+A finding is only as good as the case for it, and an agent that records its own conclusion is the least reliable judge of it. Kestrel ships a **confirmation/negotiation agent** (`internal/confirm`): one party, the *claimant*, states what a claim asserts and rests on; an adversarial *challenger* objects from the claim's recorded shape; and a **deterministic ruling** — the single arbiter — resolves the exchange into one of three verdicts:
+
+| Verdict | When |
+| --- | --- |
+| `confirmed` | every objection is answered; only minor gaps (if any) remain, and they cap the confidence band, not the verdict |
+| `refuted` | a **positive, decisive** refutation was recorded (for example the non-LLM oracle observed the signal is not specific to the claim) |
+| `unresolved` | a blocking gap stands (no target, no evidence, no reproduction) |
+
+The ruling is **asymmetric**, exactly like the verification oracle it complements: a missing field is an evidentiary *gap* that can only land a claim in `unresolved` — **silence never refutes**. The default parties are deterministic and read only recorded fields, so the common path needs no model and no network; the same protocol is exposed through interfaces so a model-backed agent can argue it, while the ruling keeps the verdict. Nothing here mutates a finding, changes its severity, or drops it from a report — the outcome is a second opinion, and it is a pure function of the claim and the parties.
+
+Inside a swarm the `confirm_finding` MCP tool runs the negotiation on a claim the agent is about to record, or on a finding already stored (`vulnerability_id`), returning the verdict, the standing objections and the transcript; with `record=true` it appends the verdict to the finding's verification history (`confirmed`→`verified`, `refuted`→`refuted`, `unresolved`→`inconclusive`, method `confirmation-agent`) — a write that needs `vulnerability:write`, while the read-only negotiation needs only `vulnerability:read`. From the shell the same negotiation runs over a project's findings (read through the fail-closed gate):
+
+```bash
+./kestrel confirm -project proj-acme-q4                 # verdict per finding
+./kestrel confirm <vuln-id> -confirm-record             # one finding, persist the verdict
+./kestrel confirm -project proj-acme-q4 -confirm-json   # machine-readable results
+```
+
 ---
 
 ## Architecture
@@ -906,6 +927,7 @@ Kestrel/
 │   ├── authsession/        One real login → saved cookie session; `-validate-auth` re-proves it
 │   ├── budget/             Per-run spend ceiling with a sub-agent reserve (keep budget to deliver)
 │   ├── capability/         Tool capability sets + delegation ceiling (a child never exceeds its caller)
+│   ├── confirm/            Adversarial claim confirmation/negotiation → confirmed | refuted | unresolved
 │   ├── config/             YAML loader with ${ENV_VAR} expansion
 │   ├── database/           SQLite (WAL) — all domain CRUD
 │   ├── einomcp/            Eino ADK MCP bridge

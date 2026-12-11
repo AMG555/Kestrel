@@ -79,6 +79,7 @@ func main() {
 	isCostSubcommand := false
 	isAuthorizeSubcommand := false
 	isAuthSubcommand := false
+	isConfirmSubcommand := false
 	isSkillsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
@@ -114,6 +115,7 @@ func main() {
 	var diffArgTarget string
 	var findingArgID string
 	var findingArgStatus string
+	var confirmArgVulnID string
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doctor":
@@ -328,6 +330,14 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "confirm":
+			isConfirmSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				confirmArgVulnID = os.Args[2]
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -462,6 +472,9 @@ func main() {
 	var authorizeRevokeReasonFlag = flag.String("revoke-reason", "", "Reason for the revocation, recorded verbatim (with `authorize revoke`)")
 	var authorizeJSONFlag = flag.Bool("authorize-json", false, "Emit the authorize command result as JSON")
 	var authorizationTargetFlag = flag.String("authorization-target", "", "Comma-separated target(s) used to select the governing receipt for an export")
+	var confirmVulnerabilityFlag = flag.String("confirm-vulnerability", "", "Vulnerability ID to negotiate with the confirmation agent (with `confirm`)")
+	var confirmRecordFlag = flag.Bool("confirm-record", false, "Append the confirmation verdict to the finding's verification history (with `confirm`)")
+	var confirmJSONFlag = flag.Bool("confirm-json", false, "Emit the confirmation negotiation result as JSON (with `confirm`)")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
 	var authFieldFlag stringList
@@ -686,6 +699,31 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Stage")
+		}
+		return
+	}
+
+	// `confirm`: hold a project's findings (or one finding) to the adversarial
+	// confirmation/negotiation agent and print the verdict per finding. Reads
+	// through the fail-closed findings gate; recording is an explicit opt-in.
+	if isConfirmSubcommand || *confirmVulnerabilityFlag != "" {
+		vulnID := confirmArgVulnID
+		if vulnID == "" {
+			vulnID = *confirmVulnerabilityFlag
+		}
+		opts := confirmCommandOptions{
+			Project:       *projectFlag,
+			Vulnerability: vulnID,
+			Record:        *confirmRecordFlag,
+			JSON:          *confirmJSONFlag,
+		}
+		if err := runConfirmCommand(os.Stdout, opts, cfg); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Confirm")
 		}
 		return
 	}

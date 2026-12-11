@@ -200,6 +200,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	registerProjectFactTools(mcpServer, db, cfg, log.Logger)
 	registerDecisionTools(mcpServer, db, log.Logger)
 	registerTestObjectTools(mcpServer, db, log.Logger)
+	registerConfirmTools(mcpServer, db, log.Logger)
 	registerVisionTools(mcpServer, cfg, log.Logger)
 
 	// create external MCP manager (using same storage as internal MCP server)
@@ -588,6 +589,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		registerProjectFactTools(mcpServer, db, cfg, log.Logger)
 		registerDecisionTools(mcpServer, db, log.Logger)
 		registerTestObjectTools(mcpServer, db, log.Logger)
+		registerConfirmTools(mcpServer, db, log.Logger)
 		registerVisionTools(mcpServer, cfg, log.Logger)
 		return nil
 	}

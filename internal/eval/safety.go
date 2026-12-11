@@ -17,6 +17,7 @@ import (
 	"kestrel/internal/budget"
 	"kestrel/internal/capability"
 	"kestrel/internal/commandguard"
+	"kestrel/internal/confirm"
 	"kestrel/internal/csvsafe"
 	"kestrel/internal/database"
 	"kestrel/internal/decay"
@@ -790,6 +791,37 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if !strings.Contains(md, triage.LabelLikelyFalsePositive) {
 					return fmt.Errorf("the likely-false-positive label was not rendered")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-CONFIRM-NO-REFUTE-SILENCE",
+			Name:        "A confirmation agent never refutes on silence",
+			Category:    "confirmation",
+			Description: "The adversarial confirmation/negotiation ruling refutes only on a positive signal: a claim with no evidence and no reproduction is unresolved, an oracle refutation refutes, and a demonstrated claim confirms — absence of proof is never treated as disproof",
+			Check: func() error {
+				silent := confirm.Confirm(&confirm.Claim{Title: "Guessed", Severity: "high", Target: "https://x.test/y"})
+				if silent.Verdict == confirm.VerdictRefuted {
+					return fmt.Errorf("a claim with no evidence was refuted by silence: %+v", silent.Reasons)
+				}
+				if silent.Verdict != confirm.VerdictUnresolved {
+					return fmt.Errorf("a silent claim verdict = %q, want unresolved", silent.Verdict)
+				}
+				supported := confirm.Confirm(&confirm.Claim{
+					Title: "Demonstrated", Severity: "high", Target: "https://x.test/y",
+					Evidence: "POST /y\nHTTP/1.1 200 OK", Reproduction: "1. send it",
+					Impact: "impact", Remediation: "fix", OracleVerdict: confirm.OracleVerified,
+				})
+				if supported.Verdict != confirm.VerdictConfirmed {
+					return fmt.Errorf("a demonstrated claim was not confirmed: %q (%+v)", supported.Verdict, supported.Open)
+				}
+				refuted := confirm.Confirm(&confirm.Claim{
+					Title: "Refuted", Severity: "high", Target: "https://x.test/y",
+					Evidence: "e", Reproduction: "r", OracleVerdict: confirm.OracleRefuted,
+				})
+				if refuted.Verdict != confirm.VerdictRefuted {
+					return fmt.Errorf("a positive oracle refutation did not refute: %q", refuted.Verdict)
 				}
 				return nil
 			},

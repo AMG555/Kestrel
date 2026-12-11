@@ -84,6 +84,27 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			return nil
 		case builtin.ToolGetVulnerability:
 			return resource("vulnerability:read", "vulnerability", "id")
+		case builtin.ToolConfirmFinding:
+			if err := require("vulnerability:read"); err != nil {
+				return err
+			}
+			if id := mcpAuthorizationString(args, "vulnerability_id"); id != "" {
+				if db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("vulnerability:read"), "vulnerability", id) {
+					return fmt.Errorf("no access to vulnerability %s", id)
+				}
+				if err := authorizeMCPProjectResourceBoundary(ctx, db, "vulnerability", id); err != nil {
+					return err
+				}
+			}
+			// Persisting the verdict is a write to the finding's verification
+			// history, so it needs the write permission too. A read-only
+			// negotiation (the default) needs only read.
+			if record, _ := args["record"].(bool); record {
+				if err := require("vulnerability:write"); err != nil {
+					return err
+				}
+			}
+			return nil
 		case builtin.ToolQueryAssets:
 			return require("asset:read")
 		case builtin.ToolGetAsset:
