@@ -62,7 +62,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🔐 **RBAC & Auth** | JWT HS256, bcrypt cost=12, forced password change, session revocation, 4 built-in system roles |
 | 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path; test-object registry records stateful objects created on a target and their teardown status |
 | 📁 **Projects** | Scoped work items with facts, attack chains, stats, and linked vulnerabilities |
-| 📥 **Workspace Staging** | `kestrel stage` copies operator wordlists/specs into the session workspace with path-safety guards (workspace confinement, symlink refusal, credential-path denial, size cap) and records SHA-256 provenance |
+| 📥 **Workspace Staging** | `kestrel stage` copies operator wordlists/specs into the session workspace with path-safety guards (workspace confinement, symlink refusal, credential-path denial, size cap) and records SHA-256 provenance; the `stage_workspace_file` MCP tool gives the agent the same guarded staging from inside a conversation |
 | 🔑 **Authenticated Testing** | `kestrel auth login` performs one real login (form or JSON, with credentials supplied from the environment) and saves the cookie session 0600 — cookies only, never credentials; `kestrel auth validate` / `-validate-auth` re-proves it against an authenticated URL before a run is spent; setting `security.auth_session_file` feeds the session to the agent's live web tooling through the `${KESTREL_AUTH_COOKIES}` template placeholder (the shipped `http-framework-test` tool carries it by default) |
 | 🔬 **PR Diff-Scope** | `kestrel diff-scope` turns a pull request's changed files (full git history) into the served target URLs a review scan should cover, and can write them as an enforced `scope.yaml` — no network, no datastore |
 | 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates, age-based edge freshness, `kestrel forge` drafts a template from an advisory with schema validation + human review, installed operator templates) |
@@ -70,7 +70,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🔎 **Cheap Triage** | Deterministic, non-LLM false-positive/priority label per finding (`finding_scoring.enabled`) — a hint in the Markdown report and a SARIF `triage` property, never a suppression |
 | 🥊 **Confirmation Agent** | An adversarial confirm/refute negotiation over a claim: a challenger objects from the finding's recorded shape, the claimant answers, and a deterministic ruling returns `confirmed` / `refuted` / `unresolved` — asymmetric, so silence never refutes; the `confirm_finding` MCP tool runs it inside a swarm and `kestrel confirm` runs it over a project |
 | 🧬 **Semantic Dedupe** | `dedupe_findings` / `kestrel dedupe` group near-duplicate findings (a paraphrased title, reworded evidence, the same weakness on the same target) deterministically and read-only — an annotation that never merges, edits or removes a finding, with an `Adjudicator` seam for a model to judge the ambiguous band |
-| 📖 **Playbooks** | `kestrel playbook list\|show\|install\|dry-run` ships named presets over the workflow engine (quick recon, web assessment, findings digest, regression re-test) — validated by the engine's own graph validator and seeded idempotently, so a common job is one command |
+| 📖 **Playbooks** | `kestrel playbook list\|show\|install\|dry-run` ships named presets over the workflow engine (quick recon, web assessment, findings digest, regression re-test) — validated by the engine's own graph validator and seeded idempotently, so a common job is one command; the `list_playbooks` / `get_playbook` / `install_playbook` MCP tools give the agent the same reach from inside a conversation |
 | 🧠 **Threat Models** | `get_threat_model` / `upsert_threat_model` / `list_threat_models` and `kestrel threat-model` store a reusable threat model keyed by the **normalized** identity of a target (host or CIDR network), so a later run reuses the trust boundaries, entry points and threats a previous run recorded instead of rebuilding them |
 | 📬 **Agent Mailbox** | `send_agent_message` / `check_agent_messages` / `ack_agent_message` let the agents of one run talk by name — a bounded, closed-kind message with an optional wait — so a supervisor tree is debuggable: a sub-agent can hand off a finding or flag a problem and know a peer read it |
 | 🕸️ **Agent Graph** | every supervised run persists its team — the coordinator and its sub-agents, each with a role and a status from a closed vocabulary (`view_agent_graph` / `record_agent_status`, `kestrel agent-graph`) — so an interrupted or budget-paused run can be inspected and resumed with its team intact |
@@ -1264,7 +1264,10 @@ Kestrel/
 Kestrel ships built-in **management** tools — asset/vulnerability CRUD
 (`create_asset`, `query_assets`, `record_vulnerability`, …), project facts, the structured
 decision log (`record_decision`), knowledge-base
-search, tool-execution control, batch tasks, and the opt-in C2/webshell tool sets. The
+search, tool-execution control, batch tasks, the opt-in C2/webshell tool sets, and the
+workflow-preset and workspace-staging tools (`list_playbooks` / `get_playbook` /
+`install_playbook`, `stage_workspace_file`) that give the agent the same reach as the
+`kestrel playbook` and `kestrel stage` commands. The
 core process exposes **no built-in network reconnaissance or exploitation tools**;
 those classes of capability are provided by **external tools registered through MCP
 servers** (see `mcp-servers/` and the `tools/*.yaml` catalog).

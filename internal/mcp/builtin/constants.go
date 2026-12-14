@@ -55,6 +55,15 @@ const (
 	ToolUpdateTestObjectStatus = "update_test_object_status"
 	ToolListTestObjects        = "list_test_objects"
 
+	// Named workflow presets (playbooks): discover, read and seed a built-in graph
+	ToolListPlaybooks   = "list_playbooks"
+	ToolGetPlaybook     = "get_playbook"
+	ToolInstallPlaybook = "install_playbook"
+
+	// Workspace file staging: bring an operator-supplied input (wordlist, spec)
+	// into the session workspace under the workspace path-safety guards
+	ToolStageWorkspaceFile = "stage_workspace_file"
+
 	// Knowledge base tools
 	ToolListKnowledgeRiskTypes = "list_knowledge_risk_types"
 	ToolSearchKnowledgeBase    = "search_knowledge_base"
@@ -135,6 +144,10 @@ func IsBuiltinTool(toolName string) bool {
 		ToolSearchProjectFacts,
 		ToolDeprecateProjectFact,
 		ToolRestoreProjectFact,
+		ToolListPlaybooks,
+		ToolGetPlaybook,
+		ToolInstallPlaybook,
+		ToolStageWorkspaceFile,
 		ToolListKnowledgeRiskTypes,
 		ToolSearchKnowledgeBase,
 		ToolAnalyzeImage,
@@ -207,6 +220,10 @@ func GetAllBuiltinTools() []string {
 		ToolSearchProjectFacts,
 		ToolDeprecateProjectFact,
 		ToolRestoreProjectFact,
+		ToolListPlaybooks,
+		ToolGetPlaybook,
+		ToolInstallPlaybook,
+		ToolStageWorkspaceFile,
 		ToolListKnowledgeRiskTypes,
 		ToolSearchKnowledgeBase,
 		ToolAnalyzeImage,

@@ -167,31 +167,19 @@ func runPlaybookInstall(out io.Writer, opts playbookCommandOptions, cfg *config.
 	}
 	defer db.Close()
 
-	id := playbook.ID(p.Name)
-	existing, err := db.GetWorkflowDefinition(id)
+	// The seed logic is shared with the agent-facing install_playbook MCP tool,
+	// so the CLI and the tool cannot drift on what "install" means.
+	_, res, err := playbook.Install(context.Background(), db, p.Name)
 	if err != nil {
-		return clierr.Wrap(clierr.CodeDatabase, fmt.Errorf("look up workflow: %w", err))
+		return clierr.Wrap(clierr.CodeRuntime, err)
 	}
-	// Idempotent: a byte-identical re-install is a no-op, not a version bump.
-	if existing != nil && existing.GraphJSON == p.Graph && existing.Name == p.Title && existing.Description == p.Description {
-		fmt.Fprintf(out, "Playbook %s already installed as %s (version %d, unchanged).\n", p.Name, id, existing.Version)
-		return nil
-	}
-	wf := &database.WorkflowDefinition{
-		ID:          id,
-		Name:        p.Title,
-		Description: p.Description,
-		Version:     1,
-		GraphJSON:   p.Graph,
-		Enabled:     true,
-	}
-	if err := db.UpsertWorkflowDefinition(wf); err != nil {
-		return clierr.Wrap(clierr.CodeDatabase, fmt.Errorf("install playbook: %w", err))
-	}
-	if existing == nil {
-		fmt.Fprintf(out, "Installed playbook %s as workflow %s (version 1, enabled).\n", p.Name, id)
-	} else {
-		fmt.Fprintf(out, "Updated playbook %s as workflow %s (version %d, enabled).\n", p.Name, id, existing.Version+1)
+	switch {
+	case !res.Changed:
+		fmt.Fprintf(out, "Playbook %s already installed as %s (version %d, unchanged).\n", p.Name, res.ID, res.Version)
+	case res.Created:
+		fmt.Fprintf(out, "Installed playbook %s as workflow %s (version 1, enabled).\n", p.Name, res.ID)
+	default:
+		fmt.Fprintf(out, "Updated playbook %s as workflow %s (version %d, enabled).\n", p.Name, res.ID, res.Version)
 	}
 	return nil
 }

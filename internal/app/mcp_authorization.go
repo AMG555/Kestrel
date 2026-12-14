@@ -118,6 +118,22 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 				return nil
 			}
 			return authorizeProjectTool(ctx, principal, db, "vulnerability:read")
+		case builtin.ToolListPlaybooks, builtin.ToolGetPlaybook:
+			return require("workflow:read")
+		case builtin.ToolInstallPlaybook:
+			return require("workflow:write")
+		case builtin.ToolStageWorkspaceFile:
+			// Staging reads a server-local file and writes it into the session
+			// workspace, so it needs the agent local-filesystem permission, and
+			// it is scoped to the conversation that owns the workspace.
+			if err := require("agent:local-execute"); err != nil {
+				return err
+			}
+			conversationID := mcpAuthorizationConversationID(ctx)
+			if conversationID == "" || db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("agent:local-execute"), "conversation", conversationID) {
+				return fmt.Errorf("no access to conversation %s", conversationID)
+			}
+			return nil
 		case builtin.ToolUpsertThreatModel:
 			return authorizeProjectTool(ctx, principal, db, "project:write")
 		case builtin.ToolGetThreatModel, builtin.ToolListThreatModels:
