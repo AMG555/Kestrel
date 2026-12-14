@@ -105,6 +105,32 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 				}
 			}
 			return nil
+		case builtin.ToolBindFindingEvidence:
+			if err := require("vulnerability:write"); err != nil {
+				return err
+			}
+			if id := mcpAuthorizationString(args, "vulnerability_id"); id != "" {
+				if db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("vulnerability:write"), "vulnerability", id) {
+					return fmt.Errorf("no access to vulnerability %s", id)
+				}
+				if err := authorizeMCPProjectResourceBoundary(ctx, db, "vulnerability", id); err != nil {
+					return err
+				}
+			}
+			return nil
+		case builtin.ToolGetFindingEvidence:
+			if err := require("vulnerability:read"); err != nil {
+				return err
+			}
+			if id := mcpAuthorizationString(args, "vulnerability_id"); id != "" {
+				if db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("vulnerability:read"), "vulnerability", id) {
+					return fmt.Errorf("no access to vulnerability %s", id)
+				}
+				if err := authorizeMCPProjectResourceBoundary(ctx, db, "vulnerability", id); err != nil {
+					return err
+				}
+			}
+			return nil
 		case builtin.ToolDedupeFindings:
 			if err := require("vulnerability:read"); err != nil {
 				return err

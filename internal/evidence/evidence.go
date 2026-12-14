@@ -48,6 +48,11 @@ type Set struct {
 	Suppressions map[string]string
 	// TestObjects is the registry of what the engagement created on the target.
 	TestObjects []*database.TestObject
+	// Artifacts maps a finding id to its bound, content-addressed evidence,
+	// oldest first. It rides the same fail-closed load as everything else, so a
+	// deliverable never publishes a finding set whose evidence was only partly
+	// read.
+	Artifacts map[string][]*database.FindingEvidence
 }
 
 // Load reads every component of a deliverable's evidence from the committed
@@ -90,6 +95,11 @@ func Load(db *database.DB, projectID string) (Set, error) {
 		return Set{}, fmt.Errorf("test objects: %w", err)
 	}
 
+	artifacts, err := db.EvidenceByVulnerability(projectID)
+	if err != nil {
+		return Set{}, fmt.Errorf("finding evidence: %w", err)
+	}
+
 	return Set{
 		Findings:     findingSet,
 		Executions:   executions,
@@ -97,6 +107,7 @@ func Load(db *database.DB, projectID string) (Set, error) {
 		Verdicts:     verdicts,
 		Suppressions: suppressions,
 		TestObjects:  testObjects,
+		Artifacts:    artifacts,
 	}, nil
 }
 
@@ -113,6 +124,10 @@ type Summary struct {
 	ToolExecutions  int            `json:"tool_executions"`
 	Decisions       int            `json:"decisions"`
 	TestObjects     int            `json:"test_objects"`
+	// EvidenceArtifacts counts the content-addressed artifacts bound to the
+	// finding set. Only their count is recorded here; the artifacts themselves
+	// ride the canonical report document.
+	EvidenceArtifacts int `json:"evidence_artifacts,omitempty"`
 	// Digest is a content address over the exact finding set and its verdicts.
 	// It contains no timestamps, so the same committed state always digests the
 	// same; a re-assembled deliverable can be proven to name the same evidence.
@@ -123,16 +138,26 @@ type Summary struct {
 // label recorded in the summary (the project name, when known).
 func (s Set) Summary(project string) Summary {
 	return Summary{
-		Project:         strings.TrimSpace(project),
-		Findings:        len(s.Findings.Items),
-		FindingsUnrated: s.Findings.UnratedCount(),
-		Verdicts:        verdictTally(s.Verdicts),
-		Suppressions:    len(s.Suppressions),
-		ToolExecutions:  len(s.Executions),
-		Decisions:       len(s.Decisions),
-		TestObjects:     len(s.TestObjects),
-		Digest:          s.Digest(),
+		Project:           strings.TrimSpace(project),
+		Findings:          len(s.Findings.Items),
+		FindingsUnrated:   s.Findings.UnratedCount(),
+		Verdicts:          verdictTally(s.Verdicts),
+		Suppressions:      len(s.Suppressions),
+		ToolExecutions:    len(s.Executions),
+		Decisions:         len(s.Decisions),
+		TestObjects:       len(s.TestObjects),
+		EvidenceArtifacts: s.artifactCount(),
+		Digest:            s.Digest(),
 	}
+}
+
+// artifactCount is the total number of bound artifacts across every finding.
+func (s Set) artifactCount() int {
+	n := 0
+	for _, list := range s.Artifacts {
+		n += len(list)
+	}
+	return n
 }
 
 // Digest is a SHA-256 over the canonical, sorted content of the finding set and

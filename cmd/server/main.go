@@ -87,6 +87,7 @@ func main() {
 	isDedupeSubcommand := false
 	isPlaybookSubcommand := false
 	isThreatModelSubcommand := false
+	isEvidenceSubcommand := false
 	isAgentGraphSubcommand := false
 	isSteerSubcommand := false
 	isConfigSubcommand := false
@@ -138,6 +139,8 @@ func main() {
 	var playbookNameArg string
 	var threatModelActionArg string
 	var threatModelTargetArg string
+	var evidenceActionArg string
+	var evidenceVulnArg string
 	var agentGraphActionArg string
 	var agentGraphConversationArg string
 	var steerActionArg string
@@ -395,6 +398,19 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "evidence":
+			isEvidenceSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				evidenceActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
+					evidenceVulnArg = os.Args[3]
+					os.Args = append(os.Args[:1], os.Args[4:]...)
+				} else {
+					os.Args = append(os.Args[:1], os.Args[3:]...)
+				}
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "threat-model", "threatmodel":
 			isThreatModelSubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
@@ -641,6 +657,7 @@ func main() {
 	var playbookJSONFlag = flag.Bool("playbook-json", false, "Emit playbook listings/results as JSON (with `playbook`)")
 	var threatModelFileFlag = flag.String("threat-model-file", "", "Path to a JSON threat model to store, or - for stdin (with `threat-model set`)")
 	var threatModelJSONFlag = flag.Bool("threat-model-json", false, "Emit threat-model output as JSON (with `threat-model`)")
+	var evidenceJSONFlag = flag.Bool("evidence-json", false, "Emit evidence output as JSON (with `evidence`)")
 	var agentGraphJSONFlag = flag.Bool("agent-graph-json", false, "Emit agent-graph output as JSON (with `agent-graph`)")
 	var steerKindFlag = flag.String("steer-kind", "", "Steering directive kind: focus | exclude | note (with `steer add`)")
 	var steerTargetFlag = flag.String("steer-target", "", "Target a focus/exclude directive refers to (with `steer add`)")
@@ -1186,6 +1203,27 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Threat model")
+		}
+		return
+	}
+
+	// `evidence`: read and re-verify the content-addressed artifacts bound to a
+	// finding. list/get read the manifest (and, with -evidence-json, the bytes);
+	// verify re-hashes every artifact and fails closed on a mismatch, so a
+	// tampered or truncated capture cannot pass a shell check silently.
+	if isEvidenceSubcommand {
+		opts := evidenceCommandOptions{
+			Action:        evidenceActionArg,
+			Vulnerability: evidenceVulnArg,
+			JSON:          *evidenceJSONFlag,
+		}
+		if err := runEvidenceCommand(os.Stdout, opts, cfg); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Evidence")
 		}
 		return
 	}
@@ -2514,6 +2552,10 @@ func runExportJSON(cfg *config.Config, projectID, outFile string, redactPoC bool
 	if err != nil {
 		return fmt.Errorf("failed to load test objects: %w", err)
 	}
+	evidenceMap, err := db.EvidenceByVulnerability(strings.TrimSpace(projectID))
+	if err != nil {
+		return fmt.Errorf("failed to load finding evidence: %w", err)
+	}
 
 	now := time.Now().UTC()
 	doc := report.BuildDocument(report.BuildInput{
@@ -2527,6 +2569,7 @@ func runExportJSON(cfg *config.Config, projectID, outFile string, redactPoC bool
 		Coverage:       report.BuildCoverage(execs),
 		Verdicts:       verdicts,
 		Suppressions:   suppressions,
+		Evidence:       evidenceMap,
 		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
 		Relevance:      decay.FromConfig(cfg.FindingRelevance),
 		Scoring:        triage.FromConfig(cfg.FindingScoring),
@@ -3074,6 +3117,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 		Coverage:       coverage,
 		Verdicts:       verdicts,
 		Suppressions:   suppressions,
+		Evidence:       ev.Artifacts,
 		RedactPoC:      redactPoC,
 		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
 		Relevance:      decay.FromConfig(cfg.FindingRelevance),

@@ -260,6 +260,9 @@ func RenderMarkdownDocument(doc *Document) string {
 				sb.WriteString("#### Verbatim Evidence / Proof of Concept\n\n")
 				sb.WriteString("```\n" + evidenceText + "\n```\n\n")
 			}
+			if len(f.Evidence) > 0 {
+				renderEvidenceSection(&sb, f.Evidence)
+			}
 			if v.Recommendation != "" {
 				sb.WriteString("#### Remediation Recommendation\n\n")
 				sb.WriteString(v.Recommendation + "\n\n")
@@ -412,6 +415,34 @@ func RenderMarkdownDocument(doc *Document) string {
 // renderAuthorizationSection writes the authorization receipt block: who
 // granted permission, over which exact scope text, for what window, and whether
 // that grant was still in force when the artifact was produced.
+// renderEvidenceSection renders a finding's bound, content-addressed evidence:
+// each artifact's kind, role, origin and verification state, then its bytes (or
+// a redaction notice). A reader can re-hash the bytes against the recorded
+// SHA-256 themselves, so the section is checkable rather than merely asserted.
+func renderEvidenceSection(sb *strings.Builder, artifacts []EvidenceArtifact) {
+	sb.WriteString("#### Verifiable Evidence\n\n")
+	sb.WriteString("Each artifact is content-addressed (SHA-256); a reader can re-hash the bytes and confirm they match.\n\n")
+	for _, a := range artifacts {
+		state := "⚠️ **UNVERIFIED** — bytes no longer match the recorded hash"
+		if a.Verified {
+			state = "✅ verified"
+		}
+		sb.WriteString(fmt.Sprintf("**`%s` / `%s`** (`%s`, %d bytes) — %s\n\n", a.Kind, a.Role, a.SHA256, a.Size, state))
+		if a.Origin != "" {
+			sb.WriteString(fmt.Sprintf("_origin: %s_\n\n", a.Origin))
+		}
+		if a.Note != "" {
+			sb.WriteString(a.Note + "\n\n")
+		}
+		switch {
+		case a.Redacted:
+			sb.WriteString("> 🛡️ Content withheld by policy (describe, don't embed).\n\n")
+		case a.Content != "":
+			sb.WriteString("```\n" + a.Content + "\n```\n\n")
+		}
+	}
+}
+
 func renderAuthorizationSection(sb *strings.Builder, a *AuthorizationEvidence) {
 	r := a.Receipt
 	status := strings.TrimSpace(string(a.Verdict.Status))

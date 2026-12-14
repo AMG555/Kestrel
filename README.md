@@ -72,6 +72,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🧬 **Semantic Dedupe** | `dedupe_findings` / `kestrel dedupe` group near-duplicate findings (a paraphrased title, reworded evidence, the same weakness on the same target) deterministically and read-only — an annotation that never merges, edits or removes a finding, with an `Adjudicator` seam for a model to judge the ambiguous band |
 | 📖 **Playbooks** | `kestrel playbook list\|show\|install\|dry-run` ships named presets over the workflow engine (quick recon, web assessment, findings digest, regression re-test) — validated by the engine's own graph validator and seeded idempotently, so a common job is one command; the `list_playbooks` / `get_playbook` / `install_playbook` MCP tools give the agent the same reach from inside a conversation |
 | 🧠 **Threat Models** | `get_threat_model` / `upsert_threat_model` / `list_threat_models` and `kestrel threat-model` store a reusable threat model keyed by the **normalized** identity of a target (host or CIDR network), so a later run reuses the trust boundaries, entry points and threats a previous run recorded instead of rebuilding them |
+| 🧾 **Verifiable Evidence** | `bind_finding_evidence` / `get_finding_evidence` and `kestrel evidence list\|get\|verify` bind the exact bytes that prove a finding — a request/response capture, a command and its output — content-addressed (SHA-256) and role-tagged, re-verified on read and export so a tampered or truncated capture is flagged rather than trusted; a ref naming a `tool_execution_id` is filled from the recorded execution and marked `machine_observed`, while agent-supplied bytes stay `agent_reported` |
 | 📬 **Agent Mailbox** | `send_agent_message` / `check_agent_messages` / `ack_agent_message` let the agents of one run talk by name — a bounded, closed-kind message with an optional wait — so a supervisor tree is debuggable: a sub-agent can hand off a finding or flag a problem and know a peer read it |
 | 🕸️ **Agent Graph** | every supervised run persists its team — the coordinator and its sub-agents, each with a role and a status from a closed vocabulary (`view_agent_graph` / `record_agent_status`, `kestrel agent-graph`) — so an interrupted or budget-paused run can be inspected and resumed with its team intact |
 | 🎛️ **Live Steering** | an operator watching a running scan can steer it without cancelling it: a bounded, typed directive (`focus` / `exclude` / `note`) is queued durably and delivered at the agent's next safe step (`POST /agent-loop/steer`, `check_steering_directives`, `kestrel steer`) — additive by construction, so a directive can only narrow or prioritise, never widen scope |
@@ -1267,7 +1268,8 @@ decision log (`record_decision`), knowledge-base
 search, tool-execution control, batch tasks, the opt-in C2/webshell tool sets, and the
 workflow-preset and workspace-staging tools (`list_playbooks` / `get_playbook` /
 `install_playbook`, `stage_workspace_file`) that give the agent the same reach as the
-`kestrel playbook` and `kestrel stage` commands. The
+`kestrel playbook` and `kestrel stage` commands, and the content-addressed finding
+evidence tools (`bind_finding_evidence` / `get_finding_evidence`). The
 core process exposes **no built-in network reconnaissance or exploitation tools**;
 those classes of capability are provided by **external tools registered through MCP
 servers** (see `mcp-servers/` and the `tools/*.yaml` catalog).

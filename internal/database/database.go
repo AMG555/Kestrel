@@ -524,6 +524,25 @@ func (db *DB) initTables() error {
 		created_at DATETIME NOT NULL
 	);`
 
+	// content-addressed evidence artifacts bound to a finding
+	createFindingEvidenceTable := `
+	CREATE TABLE IF NOT EXISTS finding_evidence (
+		id TEXT PRIMARY KEY,
+		vulnerability_id TEXT NOT NULL,
+		project_id TEXT NOT NULL DEFAULT '',
+		conversation_id TEXT NOT NULL DEFAULT '',
+		kind TEXT NOT NULL,
+		role TEXT NOT NULL DEFAULT 'supporting',
+		note TEXT NOT NULL DEFAULT '',
+		content TEXT NOT NULL DEFAULT '',
+		sha256 TEXT NOT NULL DEFAULT '',
+		size INTEGER NOT NULL DEFAULT 0,
+		origin TEXT NOT NULL DEFAULT 'agent_reported',
+		source_execution_id TEXT NOT NULL DEFAULT '',
+		actor TEXT NOT NULL DEFAULT '',
+		created_at DATETIME NOT NULL
+	);`
+
 	// create vulnerabilities table
 	createVulnerabilitiesTable := `
 	CREATE TABLE IF NOT EXISTS vulnerabilities (
@@ -1052,6 +1071,7 @@ func (db *DB) initTables() error {
 	CREATE INDEX IF NOT EXISTS idx_agent_messages_recipient ON agent_messages(conversation_id, to_agent, status, created_at);
 	CREATE INDEX IF NOT EXISTS idx_agent_graph_snapshots_project ON agent_graph_snapshots(project_id);
 	CREATE INDEX IF NOT EXISTS idx_steering_directives_conversation ON steering_directives(conversation_id, status, created_at);
+	CREATE INDEX IF NOT EXISTS idx_finding_evidence_vulnerability ON finding_evidence(vulnerability_id, created_at);
 	`
 
 	tx, err := db.Begin()
@@ -1083,6 +1103,7 @@ func (db *DB) initTables() error {
 		{"test_objects", createTestObjectsTable},
 		{"finding_suppressions", createFindingSuppressionsTable},
 		{"finding_verifications", createFindingVerificationsTable},
+		{"finding_evidence", createFindingEvidenceTable},
 		{"vulnerabilities", createVulnerabilitiesTable},
 		{"assets", createAssetsTable},
 		{"batch_task_queues", createBatchTaskQueuesTable},

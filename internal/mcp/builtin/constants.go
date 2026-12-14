@@ -64,6 +64,10 @@ const (
 	// into the session workspace under the workspace path-safety guards
 	ToolStageWorkspaceFile = "stage_workspace_file"
 
+	// Content-addressed, role-tagged evidence bound to a finding
+	ToolBindFindingEvidence = "bind_finding_evidence"
+	ToolGetFindingEvidence  = "get_finding_evidence"
+
 	// Knowledge base tools
 	ToolListKnowledgeRiskTypes = "list_knowledge_risk_types"
 	ToolSearchKnowledgeBase    = "search_knowledge_base"
@@ -148,6 +152,8 @@ func IsBuiltinTool(toolName string) bool {
 		ToolGetPlaybook,
 		ToolInstallPlaybook,
 		ToolStageWorkspaceFile,
+		ToolBindFindingEvidence,
+		ToolGetFindingEvidence,
 		ToolListKnowledgeRiskTypes,
 		ToolSearchKnowledgeBase,
 		ToolAnalyzeImage,
@@ -224,6 +230,8 @@ func GetAllBuiltinTools() []string {
 		ToolGetPlaybook,
 		ToolInstallPlaybook,
 		ToolStageWorkspaceFile,
+		ToolBindFindingEvidence,
+		ToolGetFindingEvidence,
 		ToolListKnowledgeRiskTypes,
 		ToolSearchKnowledgeBase,
 		ToolAnalyzeImage,

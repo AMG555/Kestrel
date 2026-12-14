@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"kestrel/internal/artifact"
 	"kestrel/internal/database"
 	"kestrel/internal/decay"
 	"kestrel/internal/mcp"
@@ -131,6 +132,26 @@ type Finding struct {
 	PoCRedacted bool   `json:"poc_redacted,omitempty"`
 	PoCDigest   string `json:"poc_digest,omitempty"`
 	PoCBytes    int    `json:"poc_bytes,omitempty"`
+	// Evidence is the finding's bound, content-addressed artifacts, each with
+	// its verification recomputed from the stored bytes.
+	Evidence []EvidenceArtifact `json:"evidence,omitempty"`
+}
+
+// EvidenceArtifact is one content-addressed capture bound to a finding. Its
+// Verified flag is the recorded SHA-256 re-checked against the stored bytes, so
+// a renderer can show a verified artifact and flag one that no longer matches
+// what was recorded rather than trusting it silently.
+type EvidenceArtifact struct {
+	ID       string `json:"id,omitempty"`
+	Kind     string `json:"kind"`
+	Role     string `json:"role"`
+	Origin   string `json:"origin"`
+	Note     string `json:"note,omitempty"`
+	Content  string `json:"content,omitempty"`
+	SHA256   string `json:"sha256"`
+	Size     int64  `json:"size"`
+	Verified bool   `json:"verified"`
+	Redacted bool   `json:"redacted,omitempty"`
 }
 
 // ReliabilityAnnotation is a machine-derived confidence cap bound to the model
@@ -179,6 +200,9 @@ type BuildInput struct {
 	Verdicts map[string]string
 	// Suppressions maps a finding fingerprint to a justification.
 	Suppressions map[string]string
+	// Evidence maps a vulnerability ID to its bound, content-addressed
+	// artifacts, oldest first.
+	Evidence map[string][]*database.FindingEvidence
 
 	Reliability modeltier.Policy
 	Relevance   decay.Policy
@@ -348,6 +372,13 @@ func BuildDocument(in BuildInput) *Document {
 			doc.Summary.Verified++
 		}
 
+		if refs := in.Evidence[v.ID]; len(refs) > 0 {
+			f.Evidence = buildEvidence(refs)
+			if in.RedactPoC {
+				f.Evidence = redactEvidence(f.Evidence)
+			}
+		}
+
 		switch strings.ToLower(strings.TrimSpace(v.Severity)) {
 		case "critical":
 			doc.Summary.Critical++
@@ -394,6 +425,46 @@ func redactFinding(f Finding) Finding {
 	f.PoCDigest = digest
 	f.PoCBytes = omitted
 	return f
+}
+
+// buildEvidence projects a finding's stored artifacts into the canonical
+// document, re-verifying each recorded SHA-256 against the stored bytes so the
+// document carries the verification result rather than a claim of one.
+func buildEvidence(refs []*database.FindingEvidence) []EvidenceArtifact {
+	out := make([]EvidenceArtifact, 0, len(refs))
+	for _, e := range refs {
+		if e == nil {
+			continue
+		}
+		out = append(out, EvidenceArtifact{
+			ID:       e.ID,
+			Kind:     e.Kind,
+			Role:     e.Role,
+			Origin:   e.Origin,
+			Note:     e.Note,
+			Content:  e.Content,
+			SHA256:   e.SHA256,
+			Size:     e.Size,
+			Verified: artifact.Verify(e.Content, e.SHA256),
+		})
+	}
+	return out
+}
+
+// redactEvidence withholds each artifact's bytes under "describe, don't embed",
+// keeping the manifest (id, kind, role, origin, sha256, size) so an artifact is
+// still identifiable and correlatable with the copy held in Kestrel. The content
+// address is unchanged, so a reader can re-hash the withheld artifact elsewhere.
+func redactEvidence(in []EvidenceArtifact) []EvidenceArtifact {
+	out := make([]EvidenceArtifact, 0, len(in))
+	for _, a := range in {
+		if a.Content != "" {
+			a.Content = poCOmittedPlaceholder
+			a.Redacted = true
+		}
+		out = append(out, a)
+	}
+	return out
 }
 
 // FindFinding returns the canonical finding for a vulnerability id and whether
