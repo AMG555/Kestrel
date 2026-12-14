@@ -523,6 +523,7 @@ func setupRoutes(
 		protected.GET("/vulnerabilities", vulnerabilityHandler.ListVulnerabilities)
 		protected.GET("/vulnerabilities/export", vulnerabilityHandler.ExportVulnerabilities)
 		protected.GET("/vulnerabilities/export/sarif", vulnerabilityHandler.ExportSARIF)
+		protected.GET("/vulnerabilities/export/report", vulnerabilityHandler.ExportReportJSON)
 		protected.GET("/vulnerabilities/export/siem", vulnerabilityHandler.ExportSIEM)
 		protected.GET("/vulnerabilities/suppressions", vulnerabilityHandler.ListFindingSuppressions)
 		protected.POST("/vulnerabilities/:id/suppress", vulnerabilityHandler.SuppressFinding)

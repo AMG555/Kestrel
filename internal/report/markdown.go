@@ -72,77 +72,65 @@ type AuthorizationEvidence struct {
 	Verdict authorization.Verdict
 }
 
-// RenderMarkdownReport generates a structured, audit-ready Markdown pentest assessment report.
+// RenderMarkdownReport generates a structured, audit-ready Markdown pentest
+// assessment report. It builds the canonical report document (document.go) and
+// renders that, so the Markdown deliverable and the SARIF, HTML and PDF
+// deliverables can never disagree about a finding's derived facts.
 func RenderMarkdownReport(opts MarkdownReportOptions) string {
+	return RenderMarkdownDocument(BuildDocument(BuildInput{
+		Project:        opts.Project,
+		Vulns:          opts.Vulns,
+		ToolExecutions: opts.ToolExecutions,
+		Decisions:      opts.Decisions,
+		TestObjects:    opts.TestObjects,
+		Authorization:  opts.Authorization,
+		Assessment:     opts.Assessment,
+		Coverage:       opts.Coverage,
+		Verdicts:       opts.Verdicts,
+		Reliability:    opts.Reliability,
+		Relevance:      opts.Relevance,
+		Scoring:        opts.Scoring,
+		RedactPoC:      opts.RedactPoC,
+		GeneratedAt:    opts.GeneratedAt,
+		Now:            opts.Now,
+	}))
+}
+
+// RenderMarkdownDocument renders the canonical report document as Markdown. It
+// is a pure function of the document: every severity bucket, verdict, confidence
+// cap, freshness signal and triage label it prints was computed once by
+// BuildDocument, never re-derived here.
+func RenderMarkdownDocument(doc *Document) string {
+	if doc == nil {
+		return ""
+	}
 	projectName := "Target Assessment"
-	if opts.Project != nil && strings.TrimSpace(opts.Project.Name) != "" {
-		projectName = opts.Project.Name
+	if strings.TrimSpace(doc.Project.Name) != "" {
+		projectName = doc.Project.Name
 	}
+	genTime := doc.GeneratedAt
 
-	genTime := opts.GeneratedAt
-	if genTime.IsZero() {
-		genTime = time.Now().UTC()
-	}
-	// Age-based annotations are relative to a single reference instant so every
-	// finding in one report ages against the same clock.
-	now := opts.Now
-	if now.IsZero() {
-		now = genTime
-	}
-	staleCount := 0
-	if opts.Relevance.Annotates() {
-		for _, v := range opts.Vulns {
-			if opts.Relevance.IsStale(decay.Since(v.UpdatedAt, v.CreatedAt), now) {
-				staleCount++
-			}
-		}
-	}
-
-	var critical, high, medium, low, info, unrated int
-	for _, v := range opts.Vulns {
-		switch strings.ToLower(strings.TrimSpace(v.Severity)) {
-		case "critical":
-			critical++
-		case "high":
-			high++
-		case "medium":
-			medium++
-		case "low":
-			low++
-		case "info":
-			info++
-		default:
-			// An unrecognized severity is never folded into "Informational":
-			// that would launder an unrated finding into a rated one. It is
-			// counted and named separately so the buckets still sum to the total.
-			unrated++
-		}
-	}
-	total := len(opts.Vulns)
-
-	// Cheap, non-LLM triage labels (see internal/triage). Computed once so the
-	// summary and the per-finding bodies agree.
-	triageAssessments := map[string]triage.Assessment{}
-	if opts.Scoring.EnabledEffective() {
-		triageAssessments = buildTriageAssessments(opts, now)
-	}
+	summary := doc.Summary
+	total := summary.Total
+	critical, high, medium, low, info, unrated := summary.Critical, summary.High, summary.Medium, summary.Low, summary.Info, summary.Unrated
+	staleCount := summary.Stale
 
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("# Security Assessment Report — %s\n\n", projectName))
 	sb.WriteString(fmt.Sprintf("- **Generated:** %s\n", genTime.Format("2006-01-02 15:04:05 UTC")))
 	sb.WriteString("- **Platform:** Kestrel Security Workbench (Self-Hosted)\n")
-	if opts.Project != nil && opts.Project.ID != "" {
-		sb.WriteString(fmt.Sprintf("- **Project ID:** `%s`\n", opts.Project.ID))
+	if doc.Project.ID != "" {
+		sb.WriteString(fmt.Sprintf("- **Project ID:** `%s`\n", doc.Project.ID))
 	}
 	sb.WriteString("- **Verification:** SHA-256 Hash-Chained Audit Ledger & Verbatim Evidence\n\n")
 
-	if a := opts.Authorization; a != nil && a.Receipt != nil {
+	if a := doc.Authorization; a != nil && a.Receipt != nil {
 		renderAuthorizationSection(&sb, a)
 	}
 
 	sb.WriteString("## Executive Summary\n\n")
 	sb.WriteString(fmt.Sprintf("This security assessment report summarizes findings identified for **%s**. ", projectName))
-	incomplete := opts.Assessment != nil && opts.Assessment.Incomplete()
+	incomplete := doc.Assessment != nil && doc.Assessment.Incomplete()
 	if total == 0 {
 		if incomplete {
 			sb.WriteString("**No findings were recorded, but this assessment did not fully complete** — see *Coverage & Assessment Completeness* below. An incomplete run must not be read as a clean one.\n\n")
@@ -172,55 +160,39 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 
 	if staleCount > 0 {
 		sb.WriteString(fmt.Sprintf("> ⏳ **%d of %d finding(s) are stale** — no recorded change for %s or more. Stale evidence is flagged, never hidden, and stays in the finding list below.\n\n",
-			staleCount, total, decay.HumanizeDays(opts.Relevance.StaleAfter)))
+			staleCount, total, doc.staleThreshold()))
 	}
 
-	if opts.Scoring.EnabledEffective() {
-		var likelyFP, supported int
-		for _, a := range triageAssessments {
-			switch a.Label {
-			case triage.LabelLikelyFalsePositive:
-				likelyFP++
-			case triage.LabelSupported:
-				supported++
-			}
-		}
-		if likelyFP > 0 || supported > 0 {
-			sb.WriteString(fmt.Sprintf("> 🔎 **Cheap non-LLM triage:** %d finding(s) labeled likely-false-positive, %d supported. A label is a hint, never a suppression — every finding is still listed below.\n\n",
-				likelyFP, supported))
-		}
+	if likelyFP, supported := summary.TriageLikelyFalsePositive, summary.TriageSupported; likelyFP > 0 || supported > 0 {
+		sb.WriteString(fmt.Sprintf("> 🔎 **Cheap non-LLM triage:** %d finding(s) labeled likely-false-positive, %d supported. A label is a hint, never a suppression — every finding is still listed below.\n\n",
+			likelyFP, supported))
 	}
 
 	sb.WriteString("## Detailed Findings\n\n")
 	if total == 0 {
 		sb.WriteString("*No findings recorded.*\n\n")
 	} else {
-		for i, v := range opts.Vulns {
-			// A severity outside the closed vocabulary is named Unrated in the
-			// body too, so a finding the summary counts as unrated is not shown
-			// here with a fabricated band.
-			sevLabel := strings.ToUpper(strings.TrimSpace(v.Severity))
-			if !database.IsKnownFindingSeverity(v.Severity) {
-				sevLabel = "UNRATED"
+		for i, f := range doc.Findings {
+			v := f.Vuln
+			if v == nil {
+				continue
 			}
-			sb.WriteString(fmt.Sprintf("### %d. [%s] %s\n\n", i+1, sevLabel, v.Title))
-			if len(opts.Verdicts) > 0 {
-				if verdict := strings.TrimSpace(opts.Verdicts[v.ID]); verdict != "" {
-					sb.WriteString(fmt.Sprintf("- **Verification:** `%s` (non-LLM oracle)\n", strings.ToUpper(verdict)))
-				}
+			sb.WriteString(fmt.Sprintf("### %d. [%s] %s\n\n", i+1, f.SeverityLabel, v.Title))
+			if verdict := strings.TrimSpace(f.Verdict); verdict != "" {
+				sb.WriteString(fmt.Sprintf("- **Verification:** `%s` (non-LLM oracle)\n", strings.ToUpper(verdict)))
 			}
 			sb.WriteString(fmt.Sprintf("- **Finding ID:** `%s`\n", v.ID))
-			sb.WriteString(fmt.Sprintf("- **Severity:** `%s`\n", sevLabel))
+			sb.WriteString(fmt.Sprintf("- **Severity:** `%s`\n", f.SeverityLabel))
 			if v.Status != "" {
 				sb.WriteString(fmt.Sprintf("- **Status:** `%s`\n", v.Status))
 			}
 			if v.Confidence != "" {
 				sb.WriteString(fmt.Sprintf("- **Confidence:** `%s` (analysis-only)\n", strings.ToUpper(v.Confidence)))
 			}
-			if ann, ok := opts.Reliability.EffectiveConfidence(v.Confidence, opts.Verdicts[v.ID] == "verified", v.SourceModel); ok {
+			if ann := f.Reliability; ann != nil {
 				note := fmt.Sprintf("- **Reliability:** `%s` (model tier: %s", strings.ToUpper(ann.Label), ann.Tier)
-				if v.SourceModel != "" {
-					note += fmt.Sprintf("; source model: %s", v.SourceModel)
+				if ann.SourceModel != "" {
+					note += fmt.Sprintf("; source model: %s", ann.SourceModel)
 				}
 				note += ")"
 				if ann.Discounted {
@@ -230,16 +202,13 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 			}
 			// Age-based freshness: only rendered when the finding is stale, so a
 			// report stays readable while a stale lead is impossible to miss.
-			if opts.Relevance.Annotates() {
-				observedAt := decay.Since(v.UpdatedAt, v.CreatedAt)
-				if opts.Relevance.IsStale(observedAt, now) {
-					sb.WriteString(fmt.Sprintf("- **Staleness:** ⚠️ stale — last recorded change %s (relevance %d/100)\n",
-						observedAt.UTC().Format("2006-01-02"), opts.Relevance.Percent(observedAt, now)))
-				}
+			if rel := f.Relevance; rel != nil && rel.Stale {
+				sb.WriteString(fmt.Sprintf("- **Staleness:** ⚠️ stale — last recorded change %s (relevance %d/100)\n",
+					rel.ObservedAt.UTC().Format("2006-01-02"), rel.Score))
 			}
-			if a, ok := triageAssessments[v.ID]; ok && a.Annotates() {
+			if t := f.Triage; t != nil {
 				sb.WriteString(fmt.Sprintf("- **Triage (heuristic):** `%s` — false-positive likelihood %d/100, priority %d/100\n",
-					a.Label, a.FPLikelihood, a.Priority))
+					t.Label, t.FPLikelihood, t.Priority))
 			}
 			if v.Type != "" {
 				sb.WriteString(fmt.Sprintf("- **Type / Taxonomy:** `%s`\n", v.Type))
@@ -280,12 +249,8 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 				sb.WriteString(v.Preconditions + "\n\n")
 			}
 			reproText, evidenceText := v.ReproSteps, v.Evidence
-			if opts.RedactPoC {
-				redEvidence, redRepro, digest, omitted := RedactPoC(v)
-				evidenceText, reproText = redEvidence, redRepro
-				if omitted > 0 {
-					sb.WriteString(fmt.Sprintf("\n> 🛡️ **PoC redacted by policy** — %d bytes withheld (SHA-256 `%s`). Full evidence remains available in Kestrel.\n\n", omitted, digest))
-				}
+			if f.PoCRedacted {
+				sb.WriteString(fmt.Sprintf("\n> 🛡️ **PoC redacted by policy** — %d bytes withheld (SHA-256 `%s`). Full evidence remains available in Kestrel.\n\n", f.PoCBytes, f.PoCDigest))
 			}
 			if reproText != "" {
 				sb.WriteString("#### Steps to Reproduce\n\n")
@@ -303,16 +268,16 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 		}
 	}
 
-	if opts.Assessment != nil || (opts.Coverage != nil && !opts.Coverage.Empty()) {
+	if doc.Assessment != nil || (doc.Coverage != nil && !doc.Coverage.Empty()) {
 		sb.WriteString("## Coverage & Assessment Completeness\n\n")
-		if opts.Assessment != nil {
+		if doc.Assessment != nil {
 			state := "COMPLETE"
-			if opts.Assessment.Incomplete() {
+			if doc.Assessment.Incomplete() {
 				state = "INCOMPLETE"
 			}
 			sb.WriteString(fmt.Sprintf("**Assessment state:** `%s`\n\n", state))
-			sb.WriteString(opts.Assessment.Summary() + "\n\n")
-			if reasons := opts.Assessment.Reasons(); len(reasons) > 0 {
+			sb.WriteString(doc.Assessment.Summary() + "\n\n")
+			if reasons := doc.Assessment.Reasons(); len(reasons) > 0 {
 				sb.WriteString("| Reason | Severity | Occurrences | Meaning |\n")
 				sb.WriteString("| :--- | :---: | :---: | :--- |\n")
 				for _, r := range reasons {
@@ -326,12 +291,12 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 				sb.WriteString("\n")
 			}
 		}
-		if opts.Coverage != nil && !opts.Coverage.Empty() {
+		if doc.Coverage != nil && !doc.Coverage.Empty() {
 			sb.WriteString("### Coverage Ledger\n\n")
-			sb.WriteString(opts.Coverage.Summary() + "\n\n")
+			sb.WriteString(doc.Coverage.Summary() + "\n\n")
 			sb.WriteString("| Surface | Tested | Provenance | Observations | Notes |\n")
 			sb.WriteString("| :--- | :---: | :--- | :---: | :--- |\n")
-			for _, e := range opts.Coverage.Entries() {
+			for _, e := range doc.Coverage.Entries() {
 				tested := "No"
 				if e.Tested {
 					tested = "Yes"
@@ -343,10 +308,10 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 		}
 	}
 
-	if len(opts.Decisions) > 0 {
+	if len(doc.Decisions) > 0 {
 		sb.WriteString("## Decision Log\n\n")
 		sb.WriteString("Structured record of the reasoning steps taken during this assessment (hypothesis → action → why → result).\n\n")
-		for i, d := range opts.Decisions {
+		for i, d := range doc.Decisions {
 			if d == nil {
 				continue
 			}
@@ -367,9 +332,9 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 		}
 	}
 
-	if len(opts.TestObjects) > 0 {
+	if len(doc.TestObjects) > 0 {
 		leftBehind := 0
-		for _, o := range opts.TestObjects {
+		for _, o := range doc.TestObjects {
 			if o != nil && o.Status != database.TestObjectStatusCleaned {
 				leftBehind++
 			}
@@ -377,13 +342,13 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 		sb.WriteString("## Test-Object Registry\n\n")
 		sb.WriteString("Stateful objects created on the target during this assessment and their teardown status. ")
 		if leftBehind > 0 {
-			sb.WriteString(fmt.Sprintf("**%d of %d are not confirmed cleaned** — verify and remove them, or record why they were intentionally left.\n\n", leftBehind, len(opts.TestObjects)))
+			sb.WriteString(fmt.Sprintf("**%d of %d are not confirmed cleaned** — verify and remove them, or record why they were intentionally left.\n\n", leftBehind, len(doc.TestObjects)))
 		} else {
 			sb.WriteString("All tracked objects are confirmed cleaned.\n\n")
 		}
 		sb.WriteString("| Kind | Identifier | Status | Cleanup |\n")
 		sb.WriteString("|---|---|---|---|\n")
-		for _, o := range opts.TestObjects {
+		for _, o := range doc.TestObjects {
 			if o == nil {
 				continue
 			}
@@ -397,11 +362,11 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 		sb.WriteString("\n")
 	}
 
-	if len(opts.ToolExecutions) > 0 {
+	if len(doc.ToolExecutions) > 0 {
 		sb.WriteString("## Tool Execution & Verbatim Forensic Log\n\n")
 		sb.WriteString("The following verbatim tool execution records document the commands, arguments, timestamps, and stdout/stderr outputs captured during the assessment.\n\n")
 
-		for i, exec := range opts.ToolExecutions {
+		for i, exec := range doc.ToolExecutions {
 			durationStr := ""
 			if exec.Duration > 0 {
 				durationStr = fmt.Sprintf(" (Duration: %s)", exec.Duration.Round(time.Millisecond))
@@ -521,27 +486,6 @@ func renderAuthorizationSection(sb *strings.Builder, a *AuthorizationEvidence) {
 	}
 }
 
-// firstNonEmpty returns the first non-blank argument, or "" if all are blank.
-// buildTriageAssessments scores every finding once, keyed by finding ID. A
-// duplicate count is derived from the stable fingerprint so a repeated finding
-// raises the false-positive likelihood; it is computed from the report's own
-// finding set, never from hidden state.
-func buildTriageAssessments(opts MarkdownReportOptions, now time.Time) map[string]triage.Assessment {
-	dup := make(map[string]int, len(opts.Vulns))
-	for _, v := range opts.Vulns {
-		dup[FindingFingerprint(v)]++
-	}
-	out := make(map[string]triage.Assessment, len(opts.Vulns))
-	for _, v := range opts.Vulns {
-		stale := false
-		if opts.Relevance.Annotates() {
-			stale = opts.Relevance.IsStale(decay.Since(v.UpdatedAt, v.CreatedAt), now)
-		}
-		out[v.ID] = opts.Scoring.Assess(triageSignals(v, opts.Verdicts[v.ID], dup[FindingFingerprint(v)]-1, stale))
-	}
-	return out
-}
-
 // triageSignals reads the finding's own recorded fields into the scorer's input.
 func triageSignals(v *database.Vulnerability, verdict string, duplicateCount int, stale bool) triage.Signals {
 	evidence := strings.TrimSpace(v.Evidence)
@@ -560,6 +504,7 @@ func triageSignals(v *database.Vulnerability, verdict string, duplicateCount int
 	}
 }
 
+// firstNonEmpty returns the first non-blank argument, or "" if all are blank.
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {
 		if strings.TrimSpace(v) != "" {

@@ -797,6 +797,7 @@ This explains why a failure may live in auth, config, model, MCP, HITL, DB, SSE,
 - Monitor records tool execution and supports cancellation/review.
 - Audit records platform management actions.
 - Tool search controls what tools the model can currently see.
+- Every report renderer (Markdown, SARIF, HTML share, printable PDF, evidence bundle) reads one canonical document (`internal/report/document.go`), so a severity count or verdict cannot differ between formats.
 
 These are not just pages; they affect many runtime paths.
 
@@ -823,6 +824,7 @@ The project uses a single Go service, static frontend, and SQLite to keep deploy
 - Multi-agent: `internal/multiagent/`
 - MCP: `internal/mcp/`
 - DB: `internal/database/`
+- Report document (one projection behind every renderer): `internal/report/document.go` (`kestrel.report/v1`)
 
 ---
 

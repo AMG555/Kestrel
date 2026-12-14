@@ -1,7 +1,10 @@
 package runstate
 
 import (
+	"encoding/json"
+	"fmt"
 	"sort"
+	"strings"
 )
 
 // Provenance records how a coverage observation was obtained. Machine-observed
@@ -171,4 +174,37 @@ func (c *Coverage) Map() map[string]interface{} {
 		"entries":  c.Entries(),
 		"gaps":     c.Gaps(),
 	}
+}
+
+// CoverageFromMap rebuilds a ledger from its Map view, so a report document
+// round-tripped through JSON can be re-rendered without the original in-memory
+// record. An entry with a blank surface is skipped; unrecognized provenance
+// degrades to the weaker agent-reported value (see normalizeProvenance), so a
+// tampered document can never be read as stronger than machine-observed. A nil
+// map yields a nil ledger.
+func CoverageFromMap(m map[string]interface{}) (*Coverage, error) {
+	if m == nil {
+		return nil, nil
+	}
+	c := NewCoverage()
+	raw, ok := m["entries"]
+	if !ok || raw == nil {
+		return c, nil
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return nil, fmt.Errorf("coverage entries: %w", err)
+	}
+	var entries []CoverageEntry
+	if err := json.Unmarshal(b, &entries); err != nil {
+		return nil, fmt.Errorf("coverage entries: %w", err)
+	}
+	for _, e := range entries {
+		if strings.TrimSpace(e.Surface) == "" {
+			continue
+		}
+		e.Provenance = normalizeProvenance(e.Provenance)
+		c.entries[e.Surface] = e
+	}
+	return c, nil
 }

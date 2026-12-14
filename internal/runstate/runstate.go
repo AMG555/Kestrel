@@ -9,6 +9,8 @@
 package runstate
 
 import (
+	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"unicode"
@@ -302,6 +304,57 @@ func (a *Assessment) Map() map[string]interface{} {
 		"summary":  a.Summary(),
 		"reasons":  a.Reasons(),
 	}
+}
+
+// Clone returns an independent copy of the assessment, so a caller can annotate
+// a derived view (for example a report document) without mutating the record the
+// caller still holds.
+func (a *Assessment) Clone() *Assessment {
+	if a == nil {
+		return nil
+	}
+	c := NewAssessment()
+	for code, r := range a.reasons {
+		cp := *r
+		if r.Samples != nil {
+			cp.Samples = append([]string(nil), r.Samples...)
+		}
+		c.reasons[code] = &cp
+	}
+	return c
+}
+
+// AssessmentFromMap rebuilds an assessment from its Map view, so a report
+// document round-tripped through JSON can be re-rendered without the original
+// in-memory record. An unknown reason code is rejected: the vocabulary is closed
+// here too, so a tampered document cannot smuggle in an unrecognized
+// incompleteness reason. A nil map yields a nil assessment.
+func AssessmentFromMap(m map[string]interface{}) (*Assessment, error) {
+	if m == nil {
+		return nil, nil
+	}
+	a := NewAssessment()
+	raw, ok := m["reasons"]
+	if !ok || raw == nil {
+		return a, nil
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return nil, fmt.Errorf("assessment reasons: %w", err)
+	}
+	var reasons []PartialReason
+	if err := json.Unmarshal(b, &reasons); err != nil {
+		return nil, fmt.Errorf("assessment reasons: %w", err)
+	}
+	for i := range reasons {
+		r := reasons[i]
+		if !r.Code.Valid() {
+			return nil, fmt.Errorf("assessment reasons: unknown code %q", r.Code)
+		}
+		cp := r
+		a.reasons[r.Code] = &cp
+	}
+	return a, nil
 }
 
 func sanitize(s string, maxRunes int) string {

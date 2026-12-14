@@ -340,56 +340,57 @@ func GenerateSARIF(vulns []*database.Vulnerability, toolVersion string) *SARIFRe
 	return GenerateSARIFReport(vulns, RunOptions{ToolVersion: toolVersion})
 }
 
-// GenerateSARIFReport builds a SARIF 2.1.0 report with full run provenance.
-// The output is valid even when there are no findings (rules and results are
-// emitted as empty arrays, never null), and an incomplete assessment is encoded
-// as executionSuccessful=false with error-level notifications.
+// GenerateSARIFReport builds a SARIF 2.1.0 report with full run provenance. It
+// builds the canonical report document (document.go) and renders that, so every
+// rule id, level, CVSS default, fingerprint, suppression, verdict and annotation
+// it emits was computed once by BuildDocument, never re-derived here.
 func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARIFReport {
-	toolVersion := opts.ToolVersion
-	if toolVersion == "" {
-		toolVersion = DefaultToolVersion
-	}
+	doc := BuildDocument(BuildInput{
+		Vulns:         vulns,
+		Assessment:    opts.Assessment,
+		Coverage:      opts.Coverage,
+		Verdicts:      opts.Verdicts,
+		Suppressions:  opts.Suppressions,
+		Reliability:   opts.Reliability,
+		Relevance:     opts.Relevance,
+		Scoring:       opts.Scoring,
+		RedactPoC:     opts.RedactPoC,
+		GeneratedAt:   opts.StartTime,
+		Now:           opts.Now,
+		StartTime:     opts.StartTime,
+		EndTime:       opts.EndTime,
+		CommandLine:   opts.CommandLine,
+		ToolVersion:   opts.ToolVersion,
+		Authorization: opts.Authorization,
+	})
+	return GenerateSARIFDocument(doc, opts.VerifiedOnly)
+}
 
-	assessment := opts.Assessment
-	if assessment != nil && opts.Coverage != nil {
-		ObserveCoverage(assessment, opts.Coverage)
-	}
-
-	// One reference instant for every age-based annotation, so results in a
-	// single log age against the same clock.
-	now := opts.Now
-	if now.IsZero() {
-		now = opts.StartTime
-	}
-	if now.IsZero() {
-		now = time.Now().UTC()
+// GenerateSARIFDocument renders the canonical report document as an OASIS SARIF
+// 2.1.0 log. The output is valid even when there are no findings (rules and
+// results are emitted as empty arrays, never null), and an incomplete assessment
+// is encoded as executionSuccessful=false with error-level notifications. The
+// verifiedOnly policy marks every result the oracle did not prove as
+// analysis-only, so a build cannot be failed by an unproven guess.
+func GenerateSARIFDocument(doc *Document, verifiedOnly bool) *SARIFReport {
+	if doc == nil {
+		doc = BuildDocument(BuildInput{})
 	}
 
 	rules := make([]Rule, 0)
 	ruleIndexMap := make(map[string]int)
-	results := make([]Result, 0, len(vulns))
+	results := make([]Result, 0, len(doc.Findings))
 
-	// Cheap non-LLM triage (see internal/triage): a repeated fingerprint raises
-	// the false-positive likelihood. Counted from this log's own findings.
-	dupCounts := map[string]int{}
-	if opts.Scoring.EnabledEffective() {
-		for _, v := range vulns {
-			if v == nil {
-				continue
-			}
-			dupCounts[FindingFingerprint(v)]++
-		}
-	}
-
-	for _, v := range vulns {
+	for _, f := range doc.Findings {
+		v := f.Vuln
 		if v == nil {
 			continue
 		}
 
-		ruleID := NormalizeRuleID(v.Type, v.Title)
-		unrated := !database.IsKnownFindingSeverity(v.Severity)
-		level, score := MapSeverityToLevel(v.Severity)
-		cvss := DefaultCVSSForSeverity(v.Severity)
+		ruleID := f.RuleID
+		unrated := f.Unrated
+		level, score := f.Level, f.SecuritySeverity
+		cvss := f.CVSS
 
 		idx, exists := ruleIndexMap[ruleID]
 		if !exists {
@@ -471,18 +472,14 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 			resultProps["cvss-score"] = cvss.Score
 			resultProps["cvss-vector"] = cvss.Vector
 		}
-		// "Describe, don't embed": replace the raw PoC text with a placeholder
-		// and record a digest of what was withheld. The result stays triageable
-		// but a shared log cannot be replayed as an exploit.
-		if opts.RedactPoC {
-			evidence, repro, digest, omitted := RedactPoC(v)
-			resultProps["evidence"] = evidence
-			resultProps["reproductionSteps"] = repro
-			if omitted > 0 {
-				resultProps["pocOmitted"] = true
-				resultProps["pocDigest"] = digest
-				resultProps["pocBytes"] = omitted
-			}
+		// "Describe, don't embed": a redacted document already carries the
+		// placeholder text in evidence/reproductionSteps, so only the record of
+		// what was withheld is added here. The result stays triageable without
+		// being replayable as an exploit.
+		if f.PoCRedacted {
+			resultProps["pocOmitted"] = true
+			resultProps["pocDigest"] = f.PoCDigest
+			resultProps["pocBytes"] = f.PoCBytes
 		}
 		if v.ProjectID != "" {
 			resultProps["projectId"] = v.ProjectID
@@ -493,26 +490,21 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 		if v.Confidence != "" {
 			resultProps["confidence"] = v.Confidence
 		}
-		if len(opts.Verdicts) > 0 {
-			if verdict, ok := opts.Verdicts[v.ID]; ok && verdict != "" {
-				resultProps["verification"] = verdict
-			}
+		if f.Verdict != "" {
+			resultProps["verification"] = f.Verdict
 		}
 		// Under the verified-only policy a result that the oracle did not prove
 		// is labeled as analysis-only so consumers can keep it separate from a
 		// demonstrated finding instead of treating every result alike.
-		if opts.VerifiedOnly && opts.Verdicts[v.ID] != "verified" {
+		if verifiedOnly && f.Verdict != "verified" {
 			resultProps["analysisOnly"] = true
 		}
-		// Machine-derived reliability: cap an inferential finding's confidence by
-		// the tier of the model that produced it, so a finding a cheap model
-		// inferred is not read the same as one a strong model stood behind. The
-		// agent's own confidence is left untouched; the cap is a separate field.
-		if ann, ok := opts.Reliability.EffectiveConfidence(v.Confidence, opts.Verdicts[v.ID] == "verified", v.SourceModel); ok {
+		// Machine-derived reliability: the cap computed once by BuildDocument.
+		if ann := f.Reliability; ann != nil {
 			resultProps["reliability"] = ann.Label
-			resultProps["modelTier"] = string(ann.Tier)
-			if v.SourceModel != "" {
-				resultProps["sourceModel"] = v.SourceModel
+			resultProps["modelTier"] = ann.Tier
+			if ann.SourceModel != "" {
+				resultProps["sourceModel"] = ann.SourceModel
 			}
 			if ann.Discounted {
 				resultProps["reliabilityDiscounted"] = true
@@ -520,45 +512,32 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 		}
 		// Age-based freshness: a separate property, never a severity change, so a
 		// consumer can gate on staleness deliberately while the result stays.
-		if opts.Relevance.Annotates() {
-			observedAt := decay.Since(v.UpdatedAt, v.CreatedAt)
-			if !observedAt.IsZero() {
-				resultProps["relevance"] = opts.Relevance.Percent(observedAt, now)
-				resultProps["observedAt"] = observedAt.UTC().Format(time.RFC3339)
-				if opts.Relevance.IsStale(observedAt, now) {
-					resultProps["stale"] = true
-				}
+		if rel := f.Relevance; rel != nil && !rel.ObservedAt.IsZero() {
+			resultProps["relevance"] = rel.Score
+			resultProps["observedAt"] = rel.ObservedAt.UTC().Format(time.RFC3339)
+			if rel.Stale {
+				resultProps["stale"] = true
 			}
 		}
 		// Cheap, labeled, non-LLM triage. A separate property, never a
 		// suppression: the result is still exported in full.
-		if opts.Scoring.EnabledEffective() {
-			stale := false
-			if opts.Relevance.Annotates() {
-				stale = opts.Relevance.IsStale(decay.Since(v.UpdatedAt, v.CreatedAt), now)
-			}
-			a := opts.Scoring.Assess(triageSignals(v, opts.Verdicts[v.ID], dupCounts[FindingFingerprint(v)]-1, stale))
-			if a.Annotates() {
-				resultProps["triage"] = map[string]interface{}{
-					"label":        a.Label,
-					"fpLikelihood": a.FPLikelihood,
-					"priority":     a.Priority,
-				}
+		if t := f.Triage; t != nil {
+			resultProps["triage"] = map[string]interface{}{
+				"label":        t.Label,
+				"fpLikelihood": t.FPLikelihood,
+				"priority":     t.Priority,
 			}
 		}
 
 		loc := ParseTargetLocation(v.Target)
 
-		fingerprint := resultFingerprint(v, ruleID)
 		var suppressions []Suppression
-		if len(opts.Suppressions) > 0 {
-			if just, ok := opts.Suppressions[fingerprint]; ok {
-				suppressions = []Suppression{{
-					Kind:          "external",
-					Justification: just,
-					Status:        "accepted",
-				}}
-			}
+		if f.Suppressed {
+			suppressions = []Suppression{{
+				Kind:          "external",
+				Justification: f.Suppression,
+				Status:        "accepted",
+			}}
 		}
 
 		results = append(results, Result{
@@ -566,37 +545,37 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 			RuleIndex: idx,
 			Level:     level,
 			Message: MultiformatMessage{
-				Text: fmt.Sprintf("[%s] %s: %s", severityDisplayLabel(v.Severity), v.Title, msgText),
+				Text: fmt.Sprintf("[%s] %s: %s", f.SeverityLabel, v.Title, msgText),
 			},
 			Locations:           []Location{loc},
-			PartialFingerprints: map[string]string{FingerprintKey: fingerprint},
+			PartialFingerprints: map[string]string{FingerprintKey: f.Fingerprint},
 			Suppressions:        suppressions,
 			Properties:          resultProps,
 		})
 	}
 
 	runProps := map[string]interface{}{}
-	if opts.Coverage != nil {
-		runProps["coverage"] = opts.Coverage.Map()
+	if doc.Coverage != nil {
+		runProps["coverage"] = doc.Coverage.Map()
+	}
+	if doc.Assessment != nil {
+		runProps["assessment"] = doc.Assessment.Map()
 	}
 
 	invocation := Invocation{
-		ExecutionSuccessful: opts.Assessment == nil || !opts.Assessment.Incomplete(),
-		CommandLine:         opts.CommandLine,
+		ExecutionSuccessful: doc.Assessment == nil || !doc.Assessment.Incomplete(),
+		CommandLine:         doc.Tool.CommandLine,
 	}
-	if opts.Assessment != nil {
-		invocation.ToolExecutionNotifications = SARIFNotifications(opts.Assessment)
+	if doc.Assessment != nil {
+		invocation.ToolExecutionNotifications = SARIFNotifications(doc.Assessment)
 	}
-	if !opts.StartTime.IsZero() {
-		invocation.StartTimeUtc = opts.StartTime.UTC().Format(time.RFC3339)
+	if !doc.Tool.StartTime.IsZero() {
+		invocation.StartTimeUtc = doc.Tool.StartTime.UTC().Format(time.RFC3339)
 	}
-	if !opts.EndTime.IsZero() {
-		invocation.EndTimeUtc = opts.EndTime.UTC().Format(time.RFC3339)
+	if !doc.Tool.EndTime.IsZero() {
+		invocation.EndTimeUtc = doc.Tool.EndTime.UTC().Format(time.RFC3339)
 	}
-	if opts.Assessment != nil {
-		runProps["assessment"] = opts.Assessment.Map()
-	}
-	if a := opts.Authorization; a != nil && a.Receipt != nil {
+	if a := doc.Authorization; a != nil && a.Receipt != nil {
 		invocation.Properties = map[string]any{
 			"authorization": map[string]any{
 				"receiptId":    a.Receipt.ID,
@@ -616,7 +595,7 @@ func GenerateSARIFReport(vulns []*database.Vulnerability, opts RunOptions) *SARI
 		Tool: Tool{
 			Driver: Driver{
 				Name:           ToolName,
-				Version:        toolVersion,
+				Version:        doc.Tool.Version,
 				InformationURI: ToolInformationURI,
 				Rules:          rules,
 			},
@@ -670,6 +649,17 @@ func ToJSON(vulns []*database.Vulnerability, toolVersion string, pretty bool) ([
 // ToJSONReport serializes vulnerabilities into SARIF JSON bytes with run metadata.
 func ToJSONReport(vulns []*database.Vulnerability, opts RunOptions, pretty bool) ([]byte, error) {
 	sarifReport := GenerateSARIFReport(vulns, opts)
+	if pretty {
+		return json.MarshalIndent(sarifReport, "", "  ")
+	}
+	return json.Marshal(sarifReport)
+}
+
+// ToJSONDocument serializes an already-built canonical document as SARIF JSON
+// bytes, so a caller that holds a Document (for example the evidence bundle)
+// renders SARIF from it rather than rebuilding the derived facts.
+func ToJSONDocument(doc *Document, verifiedOnly, pretty bool) ([]byte, error) {
+	sarifReport := GenerateSARIFDocument(doc, verifiedOnly)
 	if pretty {
 		return json.MarshalIndent(sarifReport, "", "  ")
 	}

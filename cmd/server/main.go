@@ -68,6 +68,7 @@ func main() {
 	isExportReportSubcommand := false
 	isExportPDFSubcommand := false
 	isExportSarifSubcommand := false
+	isExportJSONSubcommand := false
 	isExportCEFSubcommand := false
 	isExportSTIXSubcommand := false
 	isExportBundleSubcommand := false
@@ -123,6 +124,7 @@ func main() {
 	var exportReportArgOut string
 	var exportPDFArgOut string
 	var exportSarifArgOut string
+	var exportJSONArgOut string
 	var exportCEFArgOut string
 	var exportSTIXArgOut string
 	var exportBundleArgOut string
@@ -271,6 +273,14 @@ func main() {
 					} else {
 						os.Args = append(os.Args[:1], os.Args[3:]...)
 					}
+				case "json":
+					isExportJSONSubcommand = true
+					if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
+						exportJSONArgOut = os.Args[3]
+						os.Args = append(os.Args[:1], os.Args[4:]...)
+					} else {
+						os.Args = append(os.Args[:1], os.Args[3:]...)
+					}
 				case "cef":
 					isExportCEFSubcommand = true
 					if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
@@ -304,10 +314,10 @@ func main() {
 						os.Args = append(os.Args[:1], os.Args[3:]...)
 					}
 				default:
-					usageFail(fmt.Sprintf("unknown export subcommand %q (supported: report, pdf, sarif, cef, stix, bundle, fpshare)", os.Args[2]))
+					usageFail(fmt.Sprintf("unknown export subcommand %q (supported: report, json, pdf, sarif, cef, stix, bundle, fpshare)", os.Args[2]))
 				}
 			} else {
-				usageFail("export requires a subcommand: report, pdf, sarif, cef, stix, bundle, or fpshare (e.g. kestrel export report [out.md])")
+				usageFail("export requires a subcommand: report, json, pdf, sarif, cef, stix, bundle, or fpshare (e.g. kestrel export report [out.md])")
 			}
 		case "audit":
 			if len(os.Args) > 2 {
@@ -526,6 +536,10 @@ func main() {
 	var exportReport = flag.Bool("export-report", false, "Export assessment report as Markdown to stdout or -report-out file and exit")
 	var reportProject = flag.String("report-project", "", "Filter findings for specific project ID in Markdown report export")
 	var reportOut = flag.String("report-out", "", "Output destination file path for Markdown report export (defaults to stdout)")
+	var exportJSON = flag.Bool("export-json", false, "Export the canonical, versioned report JSON (the document every other renderer is derived from) to stdout or -json-out file and exit")
+	var jsonProject = flag.String("json-project", "", "Filter findings for specific project ID in canonical report JSON export")
+	var jsonOut = flag.String("json-out", "", "Output destination file path for canonical report JSON export (defaults to stdout)")
+	var jsonRedactPoC = flag.Bool("json-redact-poc", false, "Describe-don't-embed: replace literal PoC evidence/reproduction text in the canonical report JSON with a placeholder and a content digest so a shared document cannot be replayed as an exploit")
 	var projectFlag = flag.String("project", "", "Project ID (export/import filter, or the target workspace for `stage`)")
 	var outFlag = flag.String("out", "", "Optional destination output file path for export operations")
 	var bundleProject = flag.String("bundle-project", "", "Project ID filter for the evidence bundle (falls back to -project)")
@@ -1514,6 +1528,28 @@ func main() {
 		return
 	}
 
+	if isExportJSONSubcommand || *exportJSON {
+		outFile := exportJSONArgOut
+		if outFile == "" {
+			outFile = *jsonOut
+		}
+		if outFile == "" && *outFlag != "" {
+			outFile = *outFlag
+		}
+		projID := *jsonProject
+		if projID == "" && *projectFlag != "" {
+			projID = *projectFlag
+		}
+		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, *scopeFilePath, *authorizationTargetFlag)
+		if authErr != nil {
+			fail(authErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
+		}
+		if err := runExportJSON(cfg, projID, outFile, *jsonRedactPoC, evidence); err != nil {
+			fail(err, clierr.CodeExportFailed, 1, "Report JSON export error")
+		}
+		return
+	}
+
 	if isExportSarifSubcommand || *exportSarif || *sarifProject != "" {
 		outFile := exportSarifArgOut
 		if outFile == "" {
@@ -2418,6 +2454,104 @@ func runExportReport(cfg *config.Config, projectID, outFile string, evidence *re
 	return nil
 }
 
+// runExportJSON writes the canonical report document (internal/report
+// document.go) as versioned, deterministic JSON. It is the artifact every other
+// renderer is derived from, so a consumer can attach this file to a ticket or
+// feed it to a downstream tool without parsing a presentation format — and can
+// trust that the Markdown, SARIF, HTML and PDF reports for the same state carry
+// exactly these facts.
+func runExportJSON(cfg *config.Config, projectID, outFile string, redactPoC bool, evidence *report.AuthorizationEvidence) error {
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		dbPath = "data/conversations.db"
+	}
+	if dir := filepath.Dir(dbPath); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("failed to create database directory: %w", err)
+		}
+	}
+
+	db, err := database.NewDB(dbPath, zap.NewNop())
+	if err != nil {
+		return fmt.Errorf("failed to open database: %w", err)
+	}
+	defer db.Close()
+
+	var proj *database.Project
+	if strings.TrimSpace(projectID) != "" {
+		proj, err = db.GetProject(strings.TrimSpace(projectID))
+		if err != nil {
+			return fmt.Errorf("project %q not found: %w", projectID, err)
+		}
+	}
+
+	filter := database.VulnerabilityListFilter{ProjectID: strings.TrimSpace(projectID)}
+	access := database.RBACListAccess{Scope: database.RBACScopeAll}
+	set, err := findings.Load(db, filter, access)
+	if err != nil {
+		return fmt.Errorf("failed to load findings: %w", err)
+	}
+	vulns := set.Items
+	reportFindingValidation(os.Stderr, set)
+
+	execs, err := db.GetToolExecutionsForProject(strings.TrimSpace(projectID), 0)
+	if err != nil {
+		return fmt.Errorf("failed to load tool executions: %w", err)
+	}
+	decisions, err := db.ListDecisions(database.DecisionLogFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
+	if err != nil {
+		return fmt.Errorf("failed to load decision log: %w", err)
+	}
+	verdicts, err := db.VerificationMap(strings.TrimSpace(projectID))
+	if err != nil {
+		return fmt.Errorf("failed to load verification state: %w", err)
+	}
+	suppressions, err := db.SuppressionMap(strings.TrimSpace(projectID))
+	if err != nil {
+		return fmt.Errorf("failed to load finding suppressions: %w", err)
+	}
+	testObjects, err := db.ListTestObjects(database.TestObjectFilter{ProjectID: strings.TrimSpace(projectID)}, 500, 0)
+	if err != nil {
+		return fmt.Errorf("failed to load test objects: %w", err)
+	}
+
+	now := time.Now().UTC()
+	doc := report.BuildDocument(report.BuildInput{
+		Project:        proj,
+		Vulns:          vulns,
+		ToolExecutions: execs,
+		Decisions:      decisions,
+		TestObjects:    testObjects,
+		Authorization:  evidence,
+		Assessment:     report.BuildAssessment(execs),
+		Coverage:       report.BuildCoverage(execs),
+		Verdicts:       verdicts,
+		Suppressions:   suppressions,
+		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
+		Relevance:      decay.FromConfig(cfg.FindingRelevance),
+		Scoring:        triage.FromConfig(cfg.FindingScoring),
+		RedactPoC:      redactPoC,
+		GeneratedAt:    now,
+		StartTime:      now,
+		CommandLine:    strings.Join(os.Args, " "),
+	})
+
+	data, err := report.MarshalDocument(doc, report.MarshalOptions{Pretty: true})
+	if err != nil {
+		return fmt.Errorf("failed to encode canonical report: %w", err)
+	}
+
+	if outFile != "" {
+		if err := atomicfile.WriteFile(outFile, append(data, '\n'), 0o644); err != nil {
+			return fmt.Errorf("failed to write report JSON to %s: %w", outFile, err)
+		}
+		fmt.Fprintf(os.Stderr, "Exported canonical report JSON (%s, %d findings) to %s\n", doc.SchemaVersion, doc.Summary.Total, outFile)
+		return nil
+	}
+	fmt.Println(string(data))
+	return nil
+}
+
 // runExportPDF renders the printable PDF deliverable. It loads the same
 // fail-closed finding set as the Markdown report and lays it out with
 // internal/pdfreport, which is a pure function of the findings and the clock
@@ -2439,13 +2573,13 @@ func runExportPDF(cfg *config.Config, projectID, outFile string, evidence *repor
 	}
 	defer db.Close()
 
-	projectName := ""
+	var proj *database.Project
 	if strings.TrimSpace(projectID) != "" {
-		proj, projErr := db.GetProject(strings.TrimSpace(projectID))
+		p, projErr := db.GetProject(strings.TrimSpace(projectID))
 		if projErr != nil {
 			return fmt.Errorf("project %q not found: %w", projectID, projErr)
 		}
-		projectName = strings.TrimSpace(proj.Name)
+		proj = p
 	}
 
 	filter := database.VulnerabilityListFilter{ProjectID: strings.TrimSpace(projectID)}
@@ -2462,17 +2596,27 @@ func runExportPDF(cfg *config.Config, projectID, outFile string, evidence *repor
 		return fmt.Errorf("failed to load verification state: %w", err)
 	}
 
-	summary := pdfSummary(vulns)
+	// The printable deliverable is a rendering of the same canonical document
+	// the Markdown, SARIF and HTML artifacts read, so its severity counts and
+	// per-finding verdicts cannot drift from theirs.
+	doc := report.BuildDocument(report.BuildInput{
+		Project:     proj,
+		Vulns:       vulns,
+		Verdicts:    verdicts,
+		GeneratedAt: time.Now().UTC(),
+	})
+
+	summary := pdfSummary(doc.Summary)
 	if line := pdfAuthorizationLine(evidence); line != "" {
 		summary = append(summary, line)
 	}
 
 	pdfBytes := pdfreport.Render(pdfreport.Options{
 		Title:       "Security Assessment Report",
-		Project:     projectName,
-		GeneratedAt: time.Now().UTC(),
+		Project:     strings.TrimSpace(doc.Project.Name),
+		GeneratedAt: doc.GeneratedAt,
 		Summary:     summary,
-		Findings:    pdfFindings(vulns, verdicts),
+		Findings:    pdfFindings(doc.Findings),
 	})
 
 	if outFile != "" {
@@ -2488,48 +2632,35 @@ func runExportPDF(cfg *config.Config, projectID, outFile string, evidence *repor
 	return nil
 }
 
-// pdfSummary counts findings by the closed severity vocabulary plus an Unrated
-// line for anything outside it, so the printable report never hides a finding
-// behind a fabricated band.
-func pdfSummary(vulns []*database.Vulnerability) []string {
-	var critical, high, medium, low, info, unrated int
-	for _, v := range vulns {
-		switch strings.ToLower(strings.TrimSpace(v.Severity)) {
-		case "critical":
-			critical++
-		case "high":
-			high++
-		case "medium":
-			medium++
-		case "low":
-			low++
-		case "info":
-			info++
-		default:
-			unrated++
-		}
-	}
-	lines := []string{fmt.Sprintf("Total: %d", len(vulns))}
+// pdfSummary renders the canonical document's severity summary as printable
+// lines. It reads the document's counts rather than re-counting, so the PDF
+// cover page agrees with every other format's header.
+func pdfSummary(summary report.ReportSummary) []string {
+	lines := []string{fmt.Sprintf("Total: %d", summary.Total)}
 	add := func(label string, n int) {
 		if n > 0 {
 			lines = append(lines, fmt.Sprintf("%s: %d", label, n))
 		}
 	}
-	add("Critical", critical)
-	add("High", high)
-	add("Medium", medium)
-	add("Low", low)
-	add("Info", info)
-	add("Unrated", unrated)
+	add("Critical", summary.Critical)
+	add("High", summary.High)
+	add("Medium", summary.Medium)
+	add("Low", summary.Low)
+	add("Info", summary.Info)
+	add("Unrated", summary.Unrated)
 	return lines
 }
 
-// pdfFindings composes one printable block per finding from the finding's own
-// recorded fields. Evidence is bounded so a huge payload cannot bloat the
-// deliverable; the full evidence stays in the bundle.
-func pdfFindings(vulns []*database.Vulnerability, verdicts map[string]string) []pdfreport.Finding {
-	out := make([]pdfreport.Finding, 0, len(vulns))
-	for _, v := range vulns {
+// pdfFindings composes one printable block per canonical finding from the
+// finding's own recorded fields. Evidence is bounded so a huge payload cannot
+// bloat the deliverable; the full evidence stays in the bundle.
+func pdfFindings(findings []report.Finding) []pdfreport.Finding {
+	out := make([]pdfreport.Finding, 0, len(findings))
+	for _, f := range findings {
+		v := f.Vuln
+		if v == nil {
+			continue
+		}
 		var lines []string
 		if d := strings.TrimSpace(v.Description); d != "" {
 			lines = append(lines, d)
@@ -2540,7 +2671,7 @@ func pdfFindings(vulns []*database.Vulnerability, verdicts map[string]string) []
 		if r := strings.TrimSpace(v.Recommendation); r != "" {
 			lines = append(lines, "Remediation: "+r)
 		}
-		if verdict := strings.TrimSpace(verdicts[v.ID]); verdict != "" {
+		if verdict := strings.TrimSpace(f.Verdict); verdict != "" {
 			lines = append(lines, "Verification: "+verdict)
 		}
 		out = append(out, pdfreport.Finding{
@@ -2926,38 +3057,42 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 	assessment := report.BuildAssessment(execs)
 	coverage := report.BuildCoverage(execs)
 
-	markdown := report.RenderMarkdownReport(report.MarkdownReportOptions{
+	// One canonical document, many formats: the Markdown, the SARIF and the
+	// versioned report JSON in this bundle are all rendered from the same
+	// document, so the facts they carry — severity buckets, levels, fingerprints,
+	// suppressions, verdicts, coverage and completeness — cannot drift between
+	// them.
+	now := time.Now().UTC()
+	doc := report.BuildDocument(report.BuildInput{
 		Project:        proj,
 		Vulns:          vulns,
 		ToolExecutions: execs,
-		GeneratedAt:    time.Now().UTC(),
-		Assessment:     assessment,
-		Coverage:       coverage,
 		Decisions:      decisions,
 		TestObjects:    testObjects,
+		Authorization:  authEvidence,
+		Assessment:     assessment,
+		Coverage:       coverage,
 		Verdicts:       verdicts,
+		Suppressions:   suppressions,
 		RedactPoC:      redactPoC,
 		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
 		Relevance:      decay.FromConfig(cfg.FindingRelevance),
 		Scoring:        triage.FromConfig(cfg.FindingScoring),
-		Authorization:  authEvidence,
+		GeneratedAt:    now,
+		StartTime:      now,
+		CommandLine:    "kestrel export bundle",
 	})
 
-	sarifBytes, err := report.ToJSONReport(vulns, report.RunOptions{
-		Assessment:    assessment,
-		Coverage:      coverage,
-		CommandLine:   "kestrel export bundle",
-		StartTime:     time.Now().UTC(),
-		Suppressions:  suppressions,
-		Verdicts:      verdicts,
-		RedactPoC:     redactPoC,
-		Reliability:   modeltier.FromConfig(cfg.FindingReliability),
-		Relevance:     decay.FromConfig(cfg.FindingRelevance),
-		Scoring:       triage.FromConfig(cfg.FindingScoring),
-		Authorization: authEvidence,
-	}, true)
+	markdown := report.RenderMarkdownDocument(doc)
+
+	sarifBytes, err := report.ToJSONDocument(doc, false, true)
 	if err != nil {
 		return fmt.Errorf("failed to generate SARIF: %w", err)
+	}
+
+	reportJSON, err := report.MarshalDocument(doc, report.MarshalOptions{Pretty: true})
+	if err != nil {
+		return fmt.Errorf("failed to encode canonical report: %w", err)
 	}
 
 	cef, err := siemexport.RenderCEF(vulns)
@@ -2983,6 +3118,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 
 	artifacts := map[string][]byte{
 		"report.md":       []byte(markdown),
+		"report.json":     append(reportJSON, '\n'),
 		"findings.sarif":  sarifBytes,
 		"findings.cef":    cef,
 		"coverage.json":   append(coverageJSON, '\n'),

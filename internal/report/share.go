@@ -106,37 +106,38 @@ type HTMLReportOptions struct {
 	PassphraseRequired bool
 }
 
-// RenderHTMLReport generates a standalone, accessible, mobile-responsive HTML assessment report.
+// RenderHTMLReport generates a standalone, accessible, mobile-responsive HTML
+// assessment report. It builds the canonical report document (document.go) and
+// renders that, so the HTML permalink's severity counts cannot drift from the
+// Markdown, SARIF and PDF deliverables.
 func RenderHTMLReport(opts HTMLReportOptions) []byte {
+	doc := BuildDocument(BuildInput{
+		Project:        opts.Project,
+		Vulns:          opts.Vulns,
+		ToolExecutions: opts.ToolExecutions,
+	})
+	return RenderHTMLDocument(doc, opts)
+}
+
+// RenderHTMLDocument renders the canonical report document as a standalone HTML
+// permalink. Every severity count it prints comes from the document summary.
+func RenderHTMLDocument(doc *Document, opts HTMLReportOptions) []byte {
+	if doc == nil {
+		return nil
+	}
 	projectName := "Target Assessment"
-	if opts.Project != nil && strings.TrimSpace(opts.Project.Name) != "" {
-		projectName = opts.Project.Name
+	if strings.TrimSpace(doc.Project.Name) != "" {
+		projectName = doc.Project.Name
 	}
 
 	if opts.PassphraseRequired {
 		return renderPassphraseChallenge(projectName, opts.ShareToken)
 	}
 
-	var critical, high, medium, low, info, unrated int
-	for _, v := range opts.Vulns {
-		switch strings.ToLower(strings.TrimSpace(v.Severity)) {
-		case "critical":
-			critical++
-		case "high":
-			high++
-		case "medium":
-			medium++
-		case "low":
-			low++
-		case "info":
-			info++
-		default:
-			// Never fold an unrecognized severity into another bucket: an
-			// unrated finding is reported as such, not silently re-rated.
-			unrated++
-		}
-	}
-	total := len(opts.Vulns)
+	summary := doc.Summary
+	critical, high, medium, low, info := summary.Critical, summary.High, summary.Medium, summary.Low, summary.Info
+	unrated := summary.Unrated
+	total := summary.Total
 	summaryText := fmt.Sprintf("%d Critical, %d High, %d Medium findings (%d total)", critical, high, medium, total)
 	if unrated > 0 {
 		summaryText = fmt.Sprintf("%s — %d unrated", summaryText, unrated)
@@ -245,16 +246,20 @@ function copyCLI() {
   <h2 style="font-size:16px; font-weight:600; margin-bottom:14px;">Assessment Findings</h2>
 `)
 
-	if len(opts.Vulns) == 0 {
+	if len(doc.Findings) == 0 {
 		sb.WriteString(`<div class="card" style="text-align:center; padding:32px; color:var(--success);">
       ✓ No confirmed vulnerabilities detected. Target posture verified.
     </div>`)
 	} else {
-		for _, v := range opts.Vulns {
+		for _, f := range doc.Findings {
+			v := f.Vuln
+			if v == nil {
+				continue
+			}
 			// A severity outside the closed vocabulary is shown as an explicit
 			// slate "Unrated" badge — never a fabricated info/low band and never
 			// a bare empty label.
-			sevLabel := strings.ToUpper(strings.TrimSpace(v.Severity))
+			sevLabel := f.SeverityLabel
 			sevClass := "badge-info"
 			switch strings.ToLower(strings.TrimSpace(v.Severity)) {
 			case "critical":
@@ -298,9 +303,9 @@ function copyCLI() {
 		}
 	}
 
-	if len(opts.ToolExecutions) > 0 {
+	if len(doc.ToolExecutions) > 0 {
 		sb.WriteString(`<h2 style="font-size:16px; font-weight:600; margin:28px 0 14px;">Tool Execution & Verbatim Evidence Log</h2>`)
-		for _, exec := range opts.ToolExecutions {
+		for _, exec := range doc.ToolExecutions {
 			statusClass := "badge-info"
 			switch strings.ToLower(exec.Status) {
 			case "completed":

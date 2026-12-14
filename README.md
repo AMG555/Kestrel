@@ -45,7 +45,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 - **Verbatim Tool Evidence** — Preserves raw tool outputs, execution arguments, target IPs, and exit codes.
 - **Fail-Closed Egress Guard** — Enforces CIDR and domain scope boundaries at the socket level; blocks cloud IMDS (169.254.169.254) and link-local by default.
 - **Cryptographic Audit Trail** — SHA-256 hash-chained operation ledger with immutable database triggers, pinned head verification, offline checkpointing, and optional per-write Ed25519 **provenance signatures** bound to a signing identity (`audit.provenance_identity`).
-- **Standardized Client Delivery** — Direct OASIS SARIF 2.1.0 and Markdown exports with CVSS/CWE mappings (plus browser-side CSV of the current findings/asset lists).
+- **Standardized Client Delivery** — One canonical, versioned report document drives every format: OASIS SARIF 2.1.0, Markdown, PDF and HTML cannot drift apart, and the document itself exports as deterministic JSON with CVSS/CWE mappings (plus browser-side CSV of the current findings/asset lists).
 - **Honest by Construction** — Every run is explicitly *complete* or *INCOMPLETE*. A closed vocabulary of reasons (tool timeout, blocked/out-of-scope operation, uncovered surface) drives SARIF `executionSuccessful=false` plus error-level notifications, a CI exit code (3 = incomplete), a per-surface coverage ledger with provenance, and a structured decision log. A findings-free run is never silently reported as clean.
 
 ---
@@ -92,7 +92,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
 | 🚨 **Security Webhooks** | Real-time Slack, Discord, and SIEM incident dispatch with severity ranking filters |
 | 📚 **Knowledge Base** | RAG pipeline (chunk/ingest/keyword search; vector slot ready for embedding model) |
-| 📊 **Reports** | OASIS SARIF 2.1.0, Markdown and printable **PDF** report export; content-addressed evidence bundles with a `PUBLICATION.json` manifest and a `REPORT-CHECKPOINT.json` lineage (manifest-digest + ancestor proof); browser-side CSV of the current findings list |
+| 📊 **Reports** | one canonical, versioned report document (`kestrel export json`, `kestrel.report/v1`) that every renderer reads — OASIS SARIF 2.1.0, Markdown, printable **PDF** and HTML permalink cannot drift apart; content-addressed evidence bundles with a `PUBLICATION.json` manifest and a `REPORT-CHECKPOINT.json` lineage (manifest-digest + ancestor proof); browser-side CSV of the current findings list |
 | 🔒 **TLS** | Self-signed cert for local dev; configurable cert/key paths for production |
 | 📡 **C2 Emulation** | Listener/session/payload management for authorized adversary emulation |
 | 🌐 **i18n** | English, Simplified Chinese, and Russian UI with live language switching |
@@ -376,7 +376,7 @@ Re-executes tool executions verbatim and verifies whether a discovered vulnerabi
 # Exits 0 if resolved/fixed, exits 1 if still vulnerable, exits 2 on runtime error
 ```
 
-### 5. Audit-Ready Markdown Report Export (`kestrel export report`)
+### 5. Reports — One Canonical Document, Many Renderers (`kestrel export report` / `export json`)
 Generates comprehensive client pentest assessment reports in Markdown, including executive summary, finding taxonomy (CVSS v3.1, EPSS, CISA KEV), remediation, and verbatim forensic tool execution logs:
 ```bash
 # Export Markdown report to file
@@ -385,6 +385,15 @@ Generates comprehensive client pentest assessment reports in Markdown, including
 # Stream Markdown report directly to stdout
 ./kestrel export report --project="proj-acme-q4"
 ```
+Every deliverable Kestrel renders — the Markdown report, the OASIS SARIF log, the HTML permalink, the printable PDF and the evidence bundle — is derived from **one canonical report document** rather than re-counting per format. The document (`internal/report`, `kestrel.report/v1`) is the single place the derived facts are computed: severity buckets (with an explicit **Unrated** count for anything outside the closed vocabulary), each finding's SARIF level and `security-severity`, its CVSS, its stable `partialFingerprints` identity, its duplicate count, its oracle verdict, its model-tier reliability cap, its age-based freshness, its heuristic triage label, its suppression, and the run's completeness and coverage. One computation means the counts in a Markdown header cannot disagree with the SARIF run or the PDF cover page.
+
+```bash
+# The canonical document itself, as versioned, deterministic JSON
+./kestrel export json report.json --project="proj-acme-q4"
+./kestrel export json --project="proj-acme-q4" | jq '.summary.total'
+./kestrel export json --json-redact-poc --project="proj-acme-q4"   # describe-don't-embed
+```
+The JSON is **byte-stable for a given recorded state** — timestamps are normalized to whole seconds and the field order is fixed — so re-exporting the same findings is byte-identical and a stored document can be diffed, signed or handed to a downstream tool. A consumer that does not want to parse Markdown or SARIF can attach `report.json` to a ticket and trust that the rendered artifacts for the same state carry exactly those facts. `GET /api/vulnerabilities/export/report` (honours `?redact_poc=true`) returns the same document over HTTP, and `kestrel export bundle` publishes it as a manifest-covered `report.json` alongside the other artifacts.
 
 ### 6. Retainer Scan Run Diffing (`kestrel diff`)
 Compares baseline scans against subsequent test runs across projects or raw scan files (Nuclei JSONL, Burp XML, Nmap XML) to detect Regressed, New, Fixed, and Persistent findings:
@@ -524,7 +533,7 @@ Targets that are link-local, or that resolve to a cloud instance-metadata (IMDS)
 A specification that cannot be read, is not OpenAPI 3.x or Swagger 2.0, or declares no absolute base URL is a **blocking failure**: ingesting a spec and then testing an empty surface is the silent under-scoping mistake this check exists to prevent. A spec that declares some resolvable and some unresolvable base URLs proceeds with a warning that names the unresolved ones, so a partial surface is never mistaken for the whole one.
 
 ### 15. Content-Addressed Evidence Bundles (`kestrel export bundle`)
-Publishes a complete deliverable set — Markdown report, SARIF, CEF, coverage and assessment JSON — with a `PUBLICATION.json` manifest that records each artifact's SHA-256, size, and a whole-set digest:
+Publishes a complete deliverable set — the canonical `report.json`, Markdown report, SARIF, CEF, coverage and assessment JSON — with a `PUBLICATION.json` manifest that records each artifact's SHA-256, size, and a whole-set digest:
 ```bash
 # Publish (idempotent: a byte-identical re-drive is adopted, not rewritten)
 ./kestrel export bundle ./deliverables --project="proj-acme-q4" --bundle-scrub
@@ -678,7 +687,7 @@ The destination is confined to the workspace — an absolute name or a `..` esca
 
 A security deliverable is only as trustworthy as its reading of the findings store, and there are two ways a finding can vanish without anyone noticing. The first is a **read error rendered as "no findings"**: a store that cannot be read looks clean, and a clean run passes CI. The second is quieter — a finding whose **severity is outside the closed vocabulary** (`critical`/`high`/`medium`/`low`/`info`) still appears in a report, but no severity bucket and no `-sarif-fail-on` threshold can see it, so the very finding that should fail a build silently fails to. The **finding-validation gate** (`internal/findings`) is one fail-closed seam between the store and every surface that counts, renders or gates findings.
 
-- **Reads fail closed.** `findings.Load` reads a filter+access scope once and returns a typed error rather than an empty slice. Every surface that summarises findings now uses it: the public report share returns `500` instead of rendering an empty assessment, the project badge returns `503` instead of a green "0 vulnerabilities" image, and the `export report` / `export sarif` / `export siem` commands error instead of exporting a clean-looking report. The share's reader also no longer truncates at a fixed row cap: it exports the whole set.
+- **Reads fail closed.** `findings.Load` reads a filter+access scope once and returns a typed error rather than an empty slice. Every surface that summarises findings now uses it: the public report share returns `500` instead of rendering an empty assessment, the project badge returns `503` instead of a green "0 vulnerabilities" image, and the `export report` / `export json` / `export sarif` / `export siem` commands error instead of exporting a clean-looking report. The share's reader also no longer truncates at a fixed row cap: it exports the whole set.
 - **An unreadable row is an error, not a smaller set.** A finding the reader cannot decode (a corrupted or drifted value) used to be skipped with only a log line, so the report quietly shrank; the list reader now returns an error, and every fail-closed surface above turns that into a failure rather than a smaller — possibly empty — set.
 - **Validation never hides a finding.** Each finding is classified against the closed severity vocabulary. Reported-but-unrated findings stay in every report and export, are named as **Unrated** in the Markdown/HTML severity summary (never folded into Informational) and on the badge (`N unrated`, slate — never the green zero state), and with `-sarif-fail-on` a single invalid finding makes the export **refuse**, because a gate that cannot validate its input must not pass. A bounded warning (`[FINDINGS] …`) is printed to stderr when findings fail validation, so the problem is visible instead of silent.
 
@@ -1074,7 +1083,7 @@ YAML decoding accepts a value it should refuse: a closed-vocabulary field set to
 
 ### 63. Run Browser (`kestrel runs list` / `kestrel runs html`)
 
-An exported run is a self-describing artifact set that is useless if the only way to read it is the server that wrote it. `kestrel export bundle` publishes a content-addressed directory — `PUBLICATION.json` naming `report.md`, `findings.sarif`, `findings.cef`, `coverage.json`, `assessment.json` and `evidence.json` by SHA-256, plus a `REPORT-CHECKPOINT.json` lineage sidecar — and the **run browser** (`internal/runbrowser`) is the reader that needs neither the datastore nor the network.
+An exported run is a self-describing artifact set that is useless if the only way to read it is the server that wrote it. `kestrel export bundle` publishes a content-addressed directory — `PUBLICATION.json` naming `report.json` (the canonical document), `report.md`, `findings.sarif`, `findings.cef`, `coverage.json`, `assessment.json` and `evidence.json` by SHA-256, plus a `REPORT-CHECKPOINT.json` lineage sidecar — and the **run browser** (`internal/runbrowser`) is the reader that needs neither the datastore nor the network.
 
 ```bash
 ./kestrel runs list -runs-dir ./runs              # every bundle under ./runs, summarized
