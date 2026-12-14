@@ -56,14 +56,25 @@ func SeedDemoProject(db *database.DB, jwtSecret []byte, baseURL string) (*DemoSe
 	if user == nil {
 		return nil, fmt.Errorf("failed to initialize demo admin user: %v", err)
 	}
-	_ = db.SetRBACUserMustChangePassword(user.ID, true)
+
+	// The application bootstraps the built-in admin with a randomly generated
+	// password while it is being constructed (AttachRBACStore), and that runs
+	// before this seeding. The admin account therefore already exists by the
+	// time we get here, so the demo credential the banner advertises would never
+	// take effect — the demo login would fail even though the correct-looking
+	// password was printed. Pin the advertised password explicitly. This also
+	// clears the forced password change: a public demo should open straight on
+	// the console, and forcing a change would let one visitor lock out the rest.
+	if err := db.UpdateRBACUserPassword(user.ID, hash); err != nil {
+		return nil, fmt.Errorf("failed to set demo admin password: %w", err)
+	}
 
 	// 2. Mint admin JWT token
 	claims := security.JWTClaims{
 		Subject:            user.ID,
 		Username:           user.Username,
 		DisplayName:        user.DisplayName,
-		MustChangePassword: true,
+		MustChangePassword: false,
 		Roles:              []string{"admin"},
 		Scope:              "all",
 		IssuedAt:           time.Now().Unix() + 1,

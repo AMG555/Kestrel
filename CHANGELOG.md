@@ -8,6 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Fixed
+- **Demo mode advertised a login that did not work.** The application bootstraps the built-in admin with a *randomly generated* password while it is being constructed, and that happens before `demo` seeds anything — so by the time demo seeding ran, the admin account already existed and the credential its banner advertised (`admin` / `kestrel-demo-admin`) was never applied. `kestrel demo` printed the correct-looking password and then rejected it. Demo seeding now pins the advertised password explicitly (and clears the forced password change, so a public demo opens straight on the console instead of a change-password wall that one visitor could use to lock out everyone else).
 - The scope/egress guard's start-up banner (`[SCOPE GUARD] …` / `[EGRESS GUARD] …`) was printed to **stdout**, so `kestrel export sarif > findings.sarif` (or a report export) with `-scope-file` produced a file that was no longer valid JSON. It now goes to stderr.
 - Documentation claim accuracy: corrected over-stated export/capability wording. Report export is OASIS SARIF 2.1.0, Markdown and the canonical report JSON (`kestrel export json` — added below; the CSV of the current findings/asset lists remains browser-side). The Attack Chain DAG renders SVG but has no PNG/SVG export control. Touched `README.md`, `CHANGELOG.md`, and `internal/report/doc.go`.
 
