@@ -86,6 +86,7 @@ export const api = {
     }
   },
   systemInfo:     ()      => request('GET',  '/system/info'),
+  health:         ()      => request('GET',  '/healthz'),
 
   // Users
   listUsers:      ()      => request('GET',  '/rbac/users'),
@@ -231,7 +232,10 @@ export const api = {
   getWorkflowRun:      (runId)       => request('GET',    `/workflows/runs/${runId}`),
 
   // Agent Skills
-  listSkills:            ()              => request('GET',    '/skills'),
+  // The endpoint paginates (default 20), but the registry renders every pack
+  // at once, so ask for the full list explicitly — otherwise the last packs
+  // silently vanish from the UI.
+  listSkills:            ()              => request('GET',    '/skills?limit=1000'),
   getSkill:              (id)            => request('GET',    `/skills/${encodeURIComponent(id)}`),
   createSkill:           (d)             => request('POST',   '/skills', d),
   updateSkill:           (id, d)         => request('PUT',    `/skills/${encodeURIComponent(id)}`, d),

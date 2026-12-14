@@ -6,11 +6,9 @@ This directory holds UI screenshots used in the root README.
 
 | File | Content |
 |------|---------|
-| `dashboard.png` | Main dashboard — stats, recent activity |
-| `agent-chat.png` | Agent chat with streaming tool calls |
-| `attack-chain.png` | SVG attack-chain graph for a project |
-| `workflows.png` | Workflow graph editor |
-| `hitl-queue.png` | Human-in-the-loop approval queue |
+| `dashboard.png` | Main dashboard — stats, activity, platform state |
+| `agent-chat.png` | Agent console — intent, tool/skill picker, execution stream |
+| `vulnerabilities.png` | Vulnerability list with severity and verification state |
 | `audit-log.png` | Append-only audit log table |
 
 ## How to add
@@ -24,13 +22,13 @@ This directory holds UI screenshots used in the root README.
 ```markdown
 ## Screenshots
 
-| Dashboard | Agent Chat |
-|-----------|-----------|
+| Dashboard | Agent |
+|-----------|-------|
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Agent](docs/screenshots/agent-chat.png) |
 
-| Attack Chain | Workflows |
-|-------------|-----------|
-| ![Attack Chain](docs/screenshots/attack-chain.png) | ![Workflows](docs/screenshots/workflows.png) |
+| Vulnerabilities | Audit Log |
+|-----------------|-----------|
+| ![Vulnerabilities](docs/screenshots/vulnerabilities.png) | ![Audit Log](docs/screenshots/audit-log.png) |
 ```
 
 6. Commit: `git add docs/screenshots/ README.md && git commit -m "docs: add UI screenshots"`

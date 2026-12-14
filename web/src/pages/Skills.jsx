@@ -21,6 +21,7 @@ const QUICK_CATEGORIES = [
 
 export default function Skills() {
   const [skills, setSkills] = useState([])
+  const [totalSkills, setTotalSkills] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [successMsg, setSuccessMsg] = useState('')
@@ -72,6 +73,7 @@ export default function Skills() {
     try {
       const data = await api.listSkills()
       setSkills(data.skills || [])
+      setTotalSkills(data.total ?? (data.skills || []).length)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -341,7 +343,7 @@ export default function Skills() {
         <div className="card" style={{ padding: '14px 16px' }}>
           <div style={{ fontSize: '11px', color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Installed Skills</div>
           <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--accent)', marginTop: '4px' }}>
-            {skills.length}
+            {totalSkills || skills.length}
           </div>
           <div style={{ fontSize: '11px', color: '#22c55e', marginTop: '2px' }}>✓ All packages validated</div>
         </div>
@@ -516,7 +518,7 @@ export default function Skills() {
 
       {/* Count & Layout Information */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', color: 'var(--muted)', fontSize: '13px' }}>
-        <span>Showing <strong>{filtered.length}</strong> of <strong>{skills.length}</strong> available skills</span>
+        <span>Showing <strong>{filtered.length}</strong> of <strong>{totalSkills || skills.length}</strong> available skills</span>
         <span>Standard Agent Skills Layout (SKILL.md)</span>
       </div>
 

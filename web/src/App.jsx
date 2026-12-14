@@ -78,32 +78,77 @@ function Protected({ children }) {
 }
 
 // ── Sidebar nav ─────────────────────────────────────────────────────────────
+// Inline stroke icons replace the emoji glyphs: they inherit currentColor, so a
+// nav item's icon tints with its active/hover state without any extra CSS.
+const ICONS = {
+  dashboard: <><rect x="3" y="3" width="7" height="7" rx="1.6" /><rect x="14" y="3" width="7" height="7" rx="1.6" /><rect x="3" y="14" width="7" height="7" rx="1.6" /><rect x="14" y="14" width="7" height="7" rx="1.6" /></>,
+  agent: <><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M9 13h.01M15 13h.01" /></>,
+  sessions: <path d="M4 7h16M4 12h16M4 17h10" />,
+  wrench: <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2z" />,
+  chat: <path d="M20 15a3 3 0 0 1-3 3H8l-4 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z" />,
+  batch: <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M8 9h8M8 13h8M8 17h5" /></>,
+  workflow: <><circle cx="6" cy="6" r="2.4" /><circle cx="18" cy="18" r="2.4" /><path d="M6 8.4V15a3 3 0 0 0 3 3h6.6M18 15.6V9a3 3 0 0 0-3-3H8.4" /></>,
+  approve: <><circle cx="12" cy="12" r="9" /><path d="m8.5 12 2.4 2.4L15.5 9.8" /></>,
+  projects: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
+  assets: <><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5 12 12l8-4.5M12 12v9" /></>,
+  vulns: <><path d="M12 3 5 6v5c0 4.4 3 8.2 7 10 4-1.8 7-5.6 7-10V6z" /><path d="m9.3 12 1.9 1.9 3.5-3.6" /></>,
+  knowledge: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" /><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5" /></>,
+  skills: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r="1" /></>,
+  tools: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h8M16 18h4" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="14" cy="18" r="2" /></>,
+  terminal: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m7 9 3 3-3 3M13 15h4" /></>,
+  osint: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.6 2.7 2.6 15.3 0 18M12 3c-2.6 2.7-2.6 15.3 0 18" /></>,
+  webshell: <path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12" />,
+  bot: <><path d="M12 3v3M6 9h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z" /><path d="M9 14h.01M15 14h.01" /></>,
+  telemetry: <path d="M3 12h4l2-6 4 14 2-8h6" />,
+  c2: <><path d="M5 12a9 9 0 0 1 14-7M19 12a9 9 0 0 1-14 7" /><circle cx="12" cy="12" r="2" /><path d="M12 12 4 4M20 20l-8-8" /></>,
+  docs: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 16h6" /></>,
+  audit: <><path d="M4 5h16M4 12h16M4 19h10" /><circle cx="18" cy="19" r="2" /></>,
+  users: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></>,
+  roles: <><circle cx="8" cy="12" r="3.5" /><path d="M11.5 12H21l-2 2M17 12v2.4" /></>,
+  settings: <><circle cx="12" cy="12" r="3" /><path d="M12 3v3M12 18v3M4.2 7.5l2.6 1.5M17.2 15l2.6 1.5M4.2 16.5l2.6-1.5M17.2 9l2.6-1.5" /></>,
+}
+
+function Icon({ name }) {
+  return (
+    <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {ICONS[name] || ICONS.dashboard}
+    </svg>
+  )
+}
+
+// Grouped so the console reads as a workflow, not an alphabet soup of features.
 const NAV = [
-  { to: '/',               label: '⬡  Dashboard' },
-  { to: '/projects',       label: '📁 Projects' },
-  { to: '/agent',          label: '🤖 Agent' },
-  { to: '/skills',         label: '🎯 Skills' },
-  { to: '/tools-catalog',  label: '🧰 Tools Catalog' },
-  { to: '/sessions',       label: '🗂  Sessions' },
-  { to: '/tool-executions',label: '🔧 Tool History' },
-  { to: '/conversations',  label: '💬 Conversations' },
-  { to: '/batch',          label: '⚙  Batch Tasks' },
-  { to: '/workflows',      label: '🔀 Workflows' },
-  { to: '/hitl',           label: '✋ Approvals' },
-  { to: '/assets',         label: '📦 Assets' },
-  { to: '/vulns',          label: '🛡  Vulnerabilities' },
-  { to: '/knowledge',      label: '📚 Knowledge' },
-  { to: '/robots',         label: '🔔 Alert Bots' },
-  { to: '/terminal',       label: '💻 Terminal' },
-  { to: '/osint',          label: '🌐 OSINT Search' },
-  { to: '/webshell',       label: '🐚 WebShell' },
-  { to: '/monitor',        label: '📈 Telemetry' },
-  { to: '/c2',             label: '📡 C2 Emulation' },
-  { to: '/api-docs',       label: '📜 API Docs' },
-  { to: '/audit',          label: '📋 Audit Logs' },
-  { to: '/users',          label: '👤 Users' },
-  { to: '/roles',          label: '🔑 Roles' },
-  { to: '/settings',       label: '⚙  Settings' },
+  { group: 'Operate' },
+  { to: '/',                label: 'Dashboard',     icon: 'dashboard' },
+  { to: '/agent',           label: 'Agent',         icon: 'agent' },
+  { to: '/sessions',        label: 'Sessions',      icon: 'sessions' },
+  { to: '/tool-executions', label: 'Tool History',  icon: 'wrench' },
+  { to: '/conversations',   label: 'Conversations', icon: 'chat' },
+  { to: '/batch',           label: 'Batch Tasks',   icon: 'batch' },
+  { to: '/workflows',       label: 'Workflows',     icon: 'workflow' },
+  { to: '/hitl',            label: 'Approvals',     icon: 'approve' },
+  { group: 'Findings' },
+  { to: '/projects',        label: 'Projects',        icon: 'projects' },
+  { to: '/assets',          label: 'Assets',          icon: 'assets' },
+  { to: '/vulns',           label: 'Vulnerabilities', icon: 'vulns' },
+  { to: '/knowledge',       label: 'Knowledge',       icon: 'knowledge' },
+  { group: 'Capability' },
+  { to: '/skills',          label: 'Skills',         icon: 'skills' },
+  { to: '/tools-catalog',   label: 'Tools Catalog',  icon: 'tools' },
+  { to: '/terminal',        label: 'Terminal',       icon: 'terminal' },
+  { to: '/osint',           label: 'OSINT Search',   icon: 'osint' },
+  { to: '/webshell',        label: 'WebShell',       icon: 'webshell' },
+  { group: 'Signals' },
+  { to: '/robots',          label: 'Alert Bots',     icon: 'bot' },
+  { to: '/monitor',         label: 'Telemetry',      icon: 'telemetry' },
+  { to: '/c2',              label: 'C2 Emulation',   icon: 'c2' },
+  { group: 'Admin' },
+  { to: '/api-docs',        label: 'API Docs',       icon: 'docs' },
+  { to: '/audit',           label: 'Audit Logs',     icon: 'audit' },
+  { to: '/users',           label: 'Users',          icon: 'users' },
+  { to: '/roles',           label: 'Roles',          icon: 'roles' },
+  { to: '/settings',        label: 'Settings',       icon: 'settings' },
 ]
 
 function Sidebar() {
@@ -123,31 +168,39 @@ function Sidebar() {
   }
 
   return (
-    <aside style={{
-      width: 220, minHeight: '100vh', background: 'var(--surface)',
-      borderRight: '1px solid var(--border)', display: 'flex', flexDirection: 'column',
-      position: 'fixed', top: 0, left: 0, bottom: 0, zIndex: 10,
-    }}>
-      <div style={{ padding: '20px 16px 12px', borderBottom: '1px solid var(--border)' }}>
-        <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--accent)' }}>⚔ Kestrel</div>
-        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>Security Operations Platform</div>
+    <aside className="sidebar">
+      <div className="sidebar-brand">
+        <div className="mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 20 12 4l3 7 5-2-6 11-2.2-5.2z" />
+          </svg>
+        </div>
+        <div>
+          <div className="name">Kestrel</div>
+          <div className="tag">Security Operations</div>
+        </div>
       </div>
-      <nav style={{ flex: 1, padding: '8px 0', overflowY: 'auto' }}>
-        {NAV.map(({ to, label }) => (
-          <Link key={to} to={to} style={{
-            display: 'block', padding: '7px 16px', fontSize: 13,
-            color: isActive(to) ? 'var(--accent)' : 'var(--text)',
-            background: isActive(to) ? 'var(--surface2)' : 'transparent',
-            textDecoration: 'none', borderLeft: isActive(to) ? '3px solid var(--accent)' : '3px solid transparent',
-            transition: 'background .1s',
-          }}>
-            {label}
-          </Link>
-        ))}
+
+      <nav className="sidebar-nav">
+        {NAV.map((item, i) =>
+          item.group ? (
+            <div key={`group-${i}`} className="nav-group">{item.group}</div>
+          ) : (
+            <Link key={item.to} to={item.to} className={`nav-item${isActive(item.to) ? ' active' : ''}`}>
+              <Icon name={item.icon} />
+              <span>{item.label}</span>
+            </Link>
+          )
+        )}
       </nav>
-      <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border)', fontSize: 12 }}>
-        <div style={{ color: 'var(--muted)', marginBottom: 6 }}>{user?.username}</div>
-        <button onClick={handleLogout} style={{ width: '100%', fontSize: 12 }}>Sign out</button>
+
+      <div className="sidebar-foot">
+        <div className="sidebar-user">
+          <span className="dot" />
+          <span>{user?.username || 'operator'}</span>
+        </div>
+        <button className="ghost" onClick={handleLogout} style={{ width: '100%' }}>Sign out</button>
       </div>
     </aside>
   )
@@ -155,11 +208,9 @@ function Sidebar() {
 
 function Layout({ children }) {
   return (
-    <div style={{ display: 'flex' }}>
+    <div className="app-shell">
       <Sidebar />
-      <main style={{ marginLeft: 220, flex: 1, padding: 24, minHeight: '100vh' }}>
-        {children}
-      </main>
+      <main className="main">{children}</main>
     </div>
   )
 }

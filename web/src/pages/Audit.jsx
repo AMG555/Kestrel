@@ -25,6 +25,14 @@ export default function AuditPage() {
     return 'badge-info'
   }
 
+  // The audit API returns ISO-8601 timestamps under `createdAt`. Format
+  // defensively: a single malformed row must not blank the whole page.
+  const fmtTime = (s) => {
+    if (!s) return '—'
+    const d = new Date(s)
+    return Number.isNaN(d.getTime()) ? '—' : d.toISOString().replace('T', ' ').slice(0, 19)
+  }
+
   const exportCSV = () => {
     api.exportAuditLogs('csv')
       .then(r => {
@@ -80,17 +88,17 @@ export default function AuditPage() {
         </div>
         <table>
           <thead>
-            <tr><th>Timestamp</th><th>Actor</th><th>Category</th><th>Action</th><th>Resource</th><th>Result</th><th>Message</th></tr>
+            <tr><th>Timestamp</th><th>Actor</th><th>Category</th><th>Action</th><th>Client</th><th>Result</th><th>Message</th></tr>
           </thead>
           <tbody>
             {(logs || []).length === 0 && <tr><td colSpan={7} style={{ color: 'var(--muted)', textAlign: 'center', padding: 24 }}>No audit records found.</td></tr>}
             {(logs || []).map(l => (
               <tr key={l.id}>
-                <td style={{ color: 'var(--muted)', fontSize: 11, whiteSpace: 'nowrap' }}>{new Date(l.created_at).toISOString().replace('T', ' ').slice(0, 19)}</td>
-                <td style={{ fontSize: 12 }}>{l.actor_name || l.actor_id || '—'}</td>
+                <td style={{ color: 'var(--muted)', fontSize: 11, whiteSpace: 'nowrap' }}>{fmtTime(l.createdAt)}</td>
+                <td style={{ fontSize: 12 }}>{l.actor || '—'}</td>
                 <td style={{ fontSize: 12 }}>{l.category}</td>
                 <td style={{ fontSize: 12, fontFamily: 'monospace' }}>{l.action}</td>
-                <td style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'monospace' }}>{l.resource_type}{l.resource_id ? ' / ' + l.resource_id.slice(0, 8) + '…' : ''}</td>
+                <td style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'monospace' }}>{l.clientIp || '—'}</td>
                 <td><span className={`badge ${resultBadge(l.result)}`}>{l.result}</span></td>
                 <td style={{ color: 'var(--muted)', fontSize: 12, maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.message}</td>
               </tr>

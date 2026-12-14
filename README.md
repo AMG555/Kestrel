@@ -101,13 +101,13 @@ Most security tooling is either a loose collection of bash scripts or complex en
 
 ## Screenshots
 
-| Dashboard | Agent Chat |
-|-----------|------------|
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Agent Chat](docs/screenshots/agent-chat.png) |
+| Dashboard | Agent |
+|-----------|-------|
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Agent](docs/screenshots/agent-chat.png) |
 
-| Vulnerability Management | Human-in-the-Loop |
-|--------------------------|-------------------|
-| ![Vulnerability Management](docs/screenshots/attack-chain.png) | ![Human-in-the-Loop](docs/screenshots/audit-log.png) |
+| Vulnerabilities | Audit Log |
+|-----------------|-----------|
+| ![Vulnerabilities](docs/screenshots/vulnerabilities.png) | ![Audit Log](docs/screenshots/audit-log.png) |
 
 ---
 

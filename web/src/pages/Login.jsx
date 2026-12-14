@@ -2,6 +2,19 @@ import { useState, useContext } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { AuthCtx } from '../App.jsx'
 
+function Point({ children }) {
+  return (
+    <div className="auth-point">
+      <svg className="ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m8.5 12 2.4 2.4L15.5 9.8" />
+      </svg>
+      <div>{children}</div>
+    </div>
+  )
+}
+
 export default function LoginPage() {
   const { login } = useContext(AuthCtx)
   const navigate = useNavigate()
@@ -29,48 +42,70 @@ export default function LoginPage() {
   }
 
   return (
-    <div style={{
-      minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
-      background: 'var(--bg)',
-    }}>
-      <div className="card" style={{ width: 360, padding: 32 }}>
-        <div style={{ textAlign: 'center', marginBottom: 28 }}>
-          <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--accent)' }}>⚔ Kestrel</div>
-          <div style={{ color: 'var(--muted)', fontSize: 12, marginTop: 4 }}>
-            Orchestrate. Investigate. Operate.<br/>
-            <span style={{ color: 'var(--warn)', fontWeight: 600 }}>AUTHORIZED USE ONLY</span>
+    <div className="auth">
+      <section className="auth-brand">
+        <div className="brand-row">
+          <div className="mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 20 12 4l3 7 5-2-6 11-2.2-5.2z" />
+            </svg>
+          </div>
+          <div className="name">Kestrel</div>
+        </div>
+
+        <div>
+          <h1>Security operations,<br />under one roof.</h1>
+          <p className="lead">
+            Plan an engagement, run it with an agent that works from a live
+            asset graph, verify what it finds, and hand over a report that
+            stands up to scrutiny.
+          </p>
+          <div className="auth-points">
+            <Point><b>Autonomous, scoped execution</b><span>Every action is checked against the engagement scope and the authorization you supplied.</span></Point>
+            <Point><b>Verified findings, honest coverage</b><span>Findings carry a verdict and a provenance, so an empty report cannot be mistaken for a clean target.</span></Point>
+            <Point><b>One canonical report</b><span>The same facts render as Markdown, SARIF, HTML, PDF or JSON, and gate your pipeline.</span></Point>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: 14 }}>
-            <label style={{ display: 'block', color: 'var(--muted)', fontSize: 12, marginBottom: 4 }}>Username</label>
-            <input
-              type="text" autoComplete="username" autoFocus
-              value={username} onChange={e => setUsername(e.target.value)}
-              placeholder="admin"
-            />
-          </div>
-          <div style={{ marginBottom: 20 }}>
-            <label style={{ display: 'block', color: 'var(--muted)', fontSize: 12, marginBottom: 4 }}>Password</label>
-            <input
-              type="password" autoComplete="current-password"
-              value={password} onChange={e => setPassword(e.target.value)}
-            />
-          </div>
+        <p className="auth-legal">
+          Authorized use only. Sign in only to assess systems you own or are
+          explicitly permitted to test. All tool executions are written to an
+          append-only audit trail.
+        </p>
+      </section>
 
-          {error && <div className="error-msg" style={{ marginBottom: 12 }}>{error}</div>}
+      <section className="auth-panel">
+        <div className="auth-card">
+          <h2>Sign in</h2>
+          <p className="sub">Use the credentials issued for your account.</p>
 
-          <button type="submit" className="primary" disabled={loading} style={{ width: '100%', padding: '10px 0' }}>
-            {loading ? 'Signing in…' : 'Sign in'}
-          </button>
-        </form>
+          <form onSubmit={handleSubmit}>
+            <div className="auth-field">
+              <label htmlFor="username">Username</label>
+              <input
+                id="username" type="text" autoComplete="username" autoFocus
+                value={username} placeholder="admin"
+                onChange={e => setUsername(e.target.value)}
+              />
+            </div>
+            <div className="auth-field">
+              <label htmlFor="password">Password</label>
+              <input
+                id="password" type="password" autoComplete="current-password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+              />
+            </div>
 
-        <div style={{ marginTop: 20, fontSize: 11, color: 'var(--muted)', textAlign: 'center', lineHeight: 1.5 }}>
-          By signing in you agree to use this platform only on systems
-          you own or are explicitly authorized to test.
+            {error && <div className="error-msg" style={{ marginBottom: 14 }}>{error}</div>}
+
+            <button type="submit" className="primary" disabled={loading} style={{ width: '100%', padding: '11px 0', fontSize: 14 }}>
+              {loading ? 'Signing in…' : 'Sign in'}
+            </button>
+          </form>
         </div>
-      </div>
+      </section>
     </div>
   )
 }

@@ -12,6 +12,7 @@ function applyTheme(theme) {
 
 export default function SettingsPage() {
   const [info, setInfo]         = useState(null)
+  const [health, setHealth]     = useState(null)
   const [mcpServers, setMcpSvrs] = useState([])
   const [loading, setLoading]   = useState(true)
   const [error, setError]       = useState('')
@@ -61,8 +62,10 @@ export default function SettingsPage() {
 
   const load = () => {
     setLoading(true)
-    Promise.all([api.systemInfo(), api.listMCPServers()])
-      .then(([i, m]) => {
+    Promise.all([api.systemInfo(), api.health().catch(() => null), api.listMCPServers()])
+      .then(([i, h, m]) => {
+        setInfo(i)
+        setHealth(h)
         const svrs = Array.isArray(m?.servers)
           ? m.servers
           : Object.entries(m?.servers || {}).map(([name, s]) => ({
@@ -144,11 +147,13 @@ export default function SettingsPage() {
             <table style={{ fontSize: 13, borderCollapse: 'collapse' }}>
               <tbody>
                 {[
-                  ['Version', info?.version],
-                  ['Status', info?.status],
-                  ['Agent modes', info?.agent_modes?.join(', ')],
-                  ['HITL modes', info?.hitl_modes?.join(', ')],
-                  ['LLM provider', info?.llm_provider || 'stub (rule-based)'],
+                  ['Version', health?.version],
+                  ['Status', health?.status],
+                  ['Agent modes', health?.agent_modes?.join(', ')],
+                  ['HITL modes', health?.hitl_modes?.join(', ')],
+                  ['LLM provider', health?.llm_provider || 'stub (rule-based)'],
+                  ['Uptime', info?.system?.uptime_secs != null ? `${Math.floor(info.system.uptime_secs / 60)}m` : undefined],
+                  ['Database size', info?.database?.size_mb != null ? `${info.database.size_mb.toFixed(1)} MB` : undefined],
                 ].map(([k, v]) => (
                   <tr key={k}>
                     <td style={{ color: 'var(--muted)', width: 180, padding: '4px 0' }}>{k}</td>
@@ -161,9 +166,16 @@ export default function SettingsPage() {
 
           {/* Built-in tools */}
           <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: 20 }}>
-            <h3 style={{ margin: '0 0 16px', fontSize: 15 }}>Built-in Tools</h3>
+            <h3 style={{ margin: '0 0 16px', fontSize: 15 }}>
+              Built-in Tools
+              {Array.isArray(health?.tools) && (
+                <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 500, color: 'var(--muted)' }}>
+                  {health.tools.length} registered
+                </span>
+              )}
+            </h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 8 }}>
-              {(info?.tools || []).map(t => (
+              {(Array.isArray(health?.tools) ? health.tools : []).map(t => (
                 <div key={t} style={{
                   background: 'var(--surface2)', borderRadius: 6, padding: '8px 12px',
                   fontSize: 12, border: '1px solid var(--border)',
