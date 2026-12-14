@@ -80,6 +80,7 @@ Most security tooling is either a loose collection of bash scripts or complex en
 | 🎚️ **Scan Modes** | one closed vocabulary — `quick` (fast CI), `standard`, `deep` (client tier), `diff` (quick depth on a changed surface) — names the depth of a run instead of three numbers: a tier caps (quick/diff) or raises (deep) the iteration, per-tool-timeout and plan-execute-loop knobs, every change is reported, `kestrel scan-mode show` previews it, and a request can pick its own tier with `scanMode` |
 | 📊 **Capability Benchmark** | `kestrel bench run` scores a fixed, in-repo corpus of deterministic tasks with real Kestrel stages (scanner-import fidelity, near-duplicate grouping) and reports precision/recall/F1; `kestrel bench compare` gates a fresh run against the committed baseline (`benchmark_regression`) — an objective, regression-tracked measure of what the deterministic stages actually do, and explicitly **not** a claim about vulnerability-detection capability |
 | 🧪 **Bundled Labs** | `kestrel labs list` / `up` / `scan` / `down` brings up a named, deliberately vulnerable app (OWASP Juice Shop, DVWA, WebGoat) on **loopback only**, polled to readiness, with a generated fail-closed scope document for exactly that target — so onboarding, demos and integration tests run against a reproducible, lawful target instead of a live system |
+| 🖥️ **TUI Launcher** | `kestrel tui` is a keyboard-driven front door for a headless or self-hosted operator: a menu that shows what would be served (config, listen address, scan mode) and offers only wired actions — run the validate-only preflight, validate the config against its schema, list the scan-depth tiers — with "start the server" as the default Enter, so nothing is a second implementation of an action the CLI already does (`kestrel tui -tui-json` prints the menu for a script or CI) |
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
@@ -1149,6 +1150,23 @@ The scope is a real scope document (`in_scope`, `fail_closed: true`, metadata bl
 
 ---
 
+### 67. Interactive TUI Launcher (`kestrel tui`)
+
+A self-hosted or headless operator starts Kestrel from a shell with no GUI, and the useful first action — "is this host ready?" — is a handful of commands to remember. `kestrel tui` is a small keyboard-driven front door: one menu that shows what would be served and offers the actions the host has wired.
+
+```bash
+./kestrel tui                    # ↑/↓ or j/k to move, Enter to select, q to quit
+./kestrel tui -tui-json          # print the menu as JSON (no terminal needed) — for a script or CI
+```
+
+The menu **cannot drift** from the CLI, because it does not reimplement anything. Each item calls the same code path the command does: *Run preflight* calls the validate-only preflight against the loaded config (no target, so it checks the host); *Validate config file* runs the same schema validation and unknown-key detection as `kestrel config validate`; *List scan modes* prints the tiers through `kestrel scan-mode list`. Only the actions the host wires appear in the menu, so the launcher cannot quietly grow a second implementation of a check.
+
+- **The default is the server.** The first item is *Start the server*, so an operator who just wants the server runs `kestrel tui` and presses Enter; choosing it **falls through into the ordinary start-up path** rather than spawning a second server. *Quit* (or `q`, `ESC`, `Ctrl-C`) exits without starting anything. A blocking preflight is reported in the log — the session stays open so the operator can read it and fix the host.
+- **It is split so it is testable.** `internal/tui` is a **pure model** (menu state, key handling, rendering — no terminal, no I/O) plus a thin driver that puts the terminal in raw mode, renders, and decodes keys (ANSI arrows, `j`/`k`, Enter, `q`/`ESC`/`Ctrl-C`). Tests drive the model and the render directly; the driver's key decoder is tested as a pure function, and a terminal escape sequence split across two reads is reassembled rather than misread as a quit.
+- **It fails honestly off a terminal.** With no TTY on stdin, `kestrel tui` refuses with a usage error and tells you to use `-tui-json` or start the server directly, instead of hanging. Nothing here reads the config a second way — the launcher runs only after the config is loaded, so its banner and actions describe the same configuration the server would use.
+
+---
+
 ## Architecture
 
 ```
@@ -1211,6 +1229,7 @@ Kestrel/
 │   ├── steering/           Live operator steering directives for a running scan
 │   ├── termout/            Terminal output formatting and streaming
 │   ├── threatmodel/        Threat-model store keyed by normalized target identity
+│   ├── tui/                Dependency-free interactive launcher: pure menu model + thin raw-mode driver
 │   ├── typesafe/           Generic type-safe helpers
 │   ├── triage/             Cheap, deterministic, non-LLM false-positive / priority scorer
 │   ├── untrusted/          Nonce-tagged framing of untrusted tool output (prompt-injection defense)

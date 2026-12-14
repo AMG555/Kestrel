@@ -96,6 +96,7 @@ func main() {
 	isForgeSubcommand := false
 	isSkillsSubcommand := false
 	isLabsSubcommand := false
+	isTUICommand := false
 	var mcpActionArg string
 	var skillsActionArg string
 	var skillsArgNames []string
@@ -479,6 +480,9 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "tui", "menu", "launcher":
+			isTUICommand = true
+			os.Args = append(os.Args[:1], os.Args[2:]...)
 		case "finding", "vuln":
 			if len(os.Args) > 2 {
 				sub := strings.ToLower(strings.TrimSpace(os.Args[2]))
@@ -654,6 +658,7 @@ func main() {
 	var forgeJSONFlag = flag.Bool("forge-json", false, "Emit forge output as JSON")
 	var labsDirFlag = flag.String("labs-dir", "", "Directory for a lab's generated compose and scope files (default labs)")
 	var labsJSONFlag = flag.Bool("labs-json", false, "Emit `labs` output as JSON")
+	var tuiJSONFlag = flag.Bool("tui-json", false, "Print the interactive launcher's menu as JSON and exit (no terminal required)")
 	var benchOutFlag = flag.String("bench-out", "", "Write the `bench run` report as tracked JSON to this path")
 	var authURLFlag = flag.String("auth-url", "", "Login (or check) URL for `auth login` / `auth validate`")
 	var authMethodFlag = flag.String("auth-method", "", "HTTP method for the auth request (GET or POST; default POST for login, GET for validate)")
@@ -1007,6 +1012,27 @@ func main() {
 			fail(err, code, exit, "Labs")
 		}
 		return
+	}
+
+	// `tui`: the interactive launcher for a headless or self-hosted operator.
+	// It offers only the actions the host wires (preflight, config check, scan
+	// modes) plus starting the server: choosing "start the server" falls
+	// through into the ordinary start-up path below, while quit (or a JSON
+	// listing) returns without starting anything.
+	if isTUICommand {
+		opts := tuiCommandOptions{ConfigPath: cp, JSON: *tuiJSONFlag, Out: os.Stdout}
+		start, err := runTUICommand(opts, cfg)
+		if err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "TUI")
+		}
+		if !start {
+			return
+		}
 	}
 
 	// --strict: disable silent LLM degradation (no cross-model failover, no
