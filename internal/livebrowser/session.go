@@ -258,32 +258,72 @@ func (s *Session) refresh(ctx context.Context) {
 	s.mu.Unlock()
 }
 
-// Snapshot returns the page's URL, title and a bounded text extraction, which is
-// what lets an agent reason about a page without receiving pixels.
-func (s *Session) Snapshot(ctx context.Context) (url, title, text string, err error) {
-	expr := `JSON.stringify({url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').slice(0, 4000)})`
+// Element is one interactive thing on the page with its box in CSS pixels. It is
+// what lets an agent click a control it has read about, since it never receives
+// pixels and cannot guess where a button is.
+type Element struct {
+	Tag      string `json:"tag"`
+	Type     string `json:"type,omitempty"`
+	Text     string `json:"text,omitempty"`
+	X        int    `json:"x"`
+	Y        int    `json:"y"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+	Disabled bool   `json:"disabled,omitempty"`
+}
+
+// Page is what the live page currently says: its address, title, bounded text
+// and the interactive elements, each with the box a click must target.
+type Page struct {
+	URL      string    `json:"url"`
+	Title    string    `json:"title"`
+	Text     string    `json:"text"`
+	Elements []Element `json:"elements"`
+}
+
+// Snapshot returns the page's URL, title, a bounded text extraction and the
+// positioned interactive elements, which is what lets an agent reason about and
+// drive a page without receiving pixels.
+func (s *Session) Snapshot(ctx context.Context) (Page, error) {
+	expr := `JSON.stringify((() => {
+  const els = [];
+  const sel = 'a,button,input,textarea,select,summary,[role="button"],[role="link"],[contenteditable="true"],[onclick]';
+  for (const el of document.querySelectorAll(sel)) {
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    if (r.width < 1 || r.height < 1 || st.visibility === 'hidden' || st.display === 'none') continue;
+    const label = (el.innerText || el.value || el.getAttribute('aria-label') ||
+      el.getAttribute('placeholder') || el.getAttribute('name') || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    els.push({tag: el.tagName.toLowerCase(), type: el.type || '', text: label,
+      x: Math.round(r.left), y: Math.round(r.top),
+      width: Math.round(r.width), height: Math.round(r.height),
+      disabled: !!el.disabled});
+    if (els.length >= 40) break;
+  }
+  return {url: location.href, title: document.title,
+    text: (document.body ? document.body.innerText : '').slice(0, 4000), elements: els};
+})())`
 	var out evalResult
 	if err := s.cdp.Call(ctx, "Runtime.evaluate", map[string]interface{}{
 		"expression": expr, "returnByValue": true,
 	}, &out); err != nil {
-		return "", "", "", err
+		return Page{}, err
 	}
-	var page struct {
-		URL   string `json:"url"`
-		Title string `json:"title"`
-		Text  string `json:"text"`
-	}
+	var page Page
 	// The expression evaluates to a JSON string, so the value is decoded
 	// twice: once out of the protocol envelope, once out of the string.
 	if err := json.Unmarshal([]byte(out.String()), &page); err != nil {
-		return "", "", "", fmt.Errorf("decode page snapshot: %w", err)
+		return Page{}, fmt.Errorf("decode page snapshot: %w", err)
+	}
+	if page.Elements == nil {
+		page.Elements = []Element{}
 	}
 	s.mu.Lock()
 	s.url = page.URL
 	s.title = page.Title
 	s.lastActivity = s.now()
 	s.mu.Unlock()
-	return page.URL, page.Title, page.Text, nil
+	return page, nil
 }
 
 // Screenshot captures the current viewport as JPEG, caching a frame for a short

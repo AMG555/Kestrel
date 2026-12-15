@@ -37,7 +37,7 @@ func registerBrowserTools(mcpServer *mcp.Server, manager *livebrowser.Manager, l
 		Name:             builtin.ToolBrowserOpen,
 		ShortDescription: "Open a page in the operator-visible live browser",
 		Description: "Start a live browser session the operator can watch and take over, optionally navigating to url, and return " +
-			"the session id plus the page's URL, title and extracted text. Use the id with browser_snapshot and browser_act. " +
+			"the session id plus the page's URL, title, extracted text and interactive elements with clickable boxes. Use the id with browser_snapshot and browser_act. " +
 			"Only http/https are allowed; cloud metadata endpoints and, unless browser.allow_private is set, loopback and " +
 			"private addresses are refused.",
 		InputSchema: map[string]interface{}{
@@ -78,8 +78,9 @@ func registerBrowserTools(mcpServer *mcp.Server, manager *livebrowser.Manager, l
 	mcpServer.RegisterTool(mcp.Tool{
 		Name:             builtin.ToolBrowserSnapshot,
 		ShortDescription: "Read the live browser's current page",
-		Description: "Return the live browser session's current URL, title and a bounded text extraction of the page. " +
-			"This is what the agent reasons about; it does not receive a screenshot.",
+		Description: "Return the live browser session's current URL, title, a bounded text extraction of the page and the " +
+			"interactive elements with their x, y, width and height in CSS pixels. Click an element by passing its center " +
+			"to browser_act. This is what the agent reasons about; it does not receive a screenshot.",
 		InputSchema: map[string]interface{}{
 			"type":     "object",
 			"required": []string{"session_id"},
@@ -188,20 +189,21 @@ func browserSession(manager *livebrowser.Manager, args map[string]interface{}) (
 // browserPage reads the page and clips the text to a size that is useful to a
 // model without flooding the context.
 func browserPage(ctx context.Context, session *livebrowser.Session) (map[string]interface{}, error) {
-	url, title, text, err := session.Snapshot(ctx)
+	page, err := session.Snapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
 	const maxText = 3000
 	truncated := false
-	if len(text) > maxText {
-		text = text[:maxText]
+	if len(page.Text) > maxText {
+		page.Text = page.Text[:maxText]
 		truncated = true
 	}
 	return map[string]interface{}{
-		"url":       url,
-		"title":     title,
-		"text":      text,
+		"url":       page.URL,
+		"title":     page.Title,
+		"text":      page.Text,
+		"elements":  page.Elements,
 		"truncated": truncated,
 	}, nil
 }

@@ -167,7 +167,7 @@ func (f *fakeCDP) servePage(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = json.Unmarshal(msg.Params, &p)
 			f.mu.Lock()
-			page := fmt.Sprintf(`{"url":%q,"title":%q,"text":"body text"}`, f.pageURL, f.title)
+			page := fmt.Sprintf(`{"url":%q,"title":%q,"text":"body text","elements":[{"tag":"input","type":"text","text":"name","x":40,"y":80,"width":120,"height":24}]}`, f.pageURL, f.title)
 			f.mu.Unlock()
 			if strings.Contains(p.Expression, "readyState") {
 				out = "complete"
@@ -244,12 +244,16 @@ func TestManager_CreateNavigateSnapshotScreenshot(t *testing.T) {
 		t.Fatalf("status after navigate = %+v", st)
 	}
 
-	url, title, text, err := s.Snapshot(ctx)
+	page, err := s.Snapshot(ctx)
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
-	if url != "https://example.com/next" || title != "Example" || text != "body text" {
-		t.Fatalf("snapshot = %q %q %q", url, title, text)
+	if page.URL != "https://example.com/next" || page.Title != "Example" || page.Text != "body text" {
+		t.Fatalf("snapshot = %q %q %q", page.URL, page.Title, page.Text)
+	}
+	if len(page.Elements) != 1 || page.Elements[0].Tag != "input" || page.Elements[0].X != 40 || page.Elements[0].Y != 80 ||
+		page.Elements[0].Width != 120 || page.Elements[0].Height != 24 {
+		t.Fatalf("snapshot elements = %+v", page.Elements)
 	}
 
 	frame, _, err := s.Screenshot(ctx)

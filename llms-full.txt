@@ -2380,9 +2380,15 @@ Four MCP tools:
 | Tool | What it does |
 | --- | --- |
 | `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. |
-| `browser_snapshot` | Return the current URL, title and a bounded text extraction. |
+| `browser_snapshot` | Return the current URL, title, a bounded text extraction and the interactive elements with their boxes. |
 | `browser_act` | Click, move, scroll, type or press a key — only while the agent holds the lease. |
 | `browser_close` | Close the session and its throwaway profile. |
+
+The snapshot also lists the interactive elements — links, buttons, inputs,
+selects, `[role=button]`, `[onclick]`, `contenteditable` — each with `x`, `y`,
+`width` and `height` in CSS pixels. The agent clicks one by sending its center to
+`browser_act`; without the boxes it would have to guess where a control sits,
+since it never receives pixels. The list is capped at 40 visible elements.
 
 The agent reasons about **text, not pixels**. It reads the extracted page text
 and drives the page; it does not receive screenshots, and no image model is
@@ -2400,7 +2406,7 @@ All routes require a session and are permission-checked: reading needs
 | `GET /api/browser/:id` | Session status. |
 | `DELETE /api/browser/:id` | Close a session. |
 | `POST /api/browser/:id/navigate` | Open a URL. |
-| `GET /api/browser/:id/snapshot` | URL, title, bounded text. |
+| `GET /api/browser/:id/snapshot` | URL, title, bounded text, and interactive elements with x/y/width/height. |
 | `GET /api/browser/:id/frame` | One JPEG of the viewport. |
 | `GET /api/browser/:id/stream` | `multipart/x-mixed-replace` frame stream for a client that can send the auth header. |
 | `POST /api/browser/:id/control` | `{"controller":"operator"}` or `"agent"`. |

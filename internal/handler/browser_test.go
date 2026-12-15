@@ -86,7 +86,7 @@ func (f *browserFakeCDP) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = json.Unmarshal(msg.Params, &p)
 			f.mu.Lock()
-			page := fmt.Sprintf(`{"url":%q,"title":"Fake","text":"hello from the fake page"}`, f.pageURL)
+			page := fmt.Sprintf(`{"url":%q,"title":"Fake","text":"hello from the fake page","elements":[{"tag":"input","type":"text","text":"name","x":40,"y":80,"width":120,"height":24}]}`, f.pageURL)
 			f.mu.Unlock()
 			out := page
 			if strings.Contains(p.Expression, "readyState") {
@@ -226,12 +226,20 @@ func TestBrowserHandler_Lifecycle(t *testing.T) {
 		t.Fatalf("snapshot = %d: %s", w.Code, w.Body.String())
 	}
 	var snap struct {
-		URL  string `json:"url"`
-		Text string `json:"text"`
+		URL      string `json:"url"`
+		Text     string `json:"text"`
+		Elements []struct {
+			Tag string `json:"tag"`
+			X   int    `json:"x"`
+			Y   int    `json:"y"`
+		} `json:"elements"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &snap)
 	if snap.URL != "https://example.com/app" || !strings.Contains(snap.Text, "hello from the fake page") {
 		t.Fatalf("snapshot = %+v", snap)
+	}
+	if len(snap.Elements) == 0 || snap.Elements[0].Tag == "" {
+		t.Fatalf("snapshot has no positioned elements: %+v", snap)
 	}
 
 	w = doJSON(t, router, http.MethodGet, "/browser/"+created.ID+"/frame", "")

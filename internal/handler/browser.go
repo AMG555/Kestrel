@@ -186,12 +186,12 @@ func (h *BrowserHandler) Snapshot(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 	defer cancel()
-	url, title, text, err := s.Snapshot(ctx)
+	page, err := s.Snapshot(ctx)
 	if err != nil {
 		h.fail(c, "snapshot", err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"url": url, "title": title, "text": text})
+	c.JSON(http.StatusOK, page)
 }
 
 // Frame writes the current viewport as one JPEG.
