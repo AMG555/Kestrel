@@ -8,8 +8,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"kestrel/internal/processguard"
+	"kestrel/internal/toolsandbox"
+
+	"github.com/google/uuid"
 )
 
 var ErrProcessScopeClosed = errors.New("task is ending; new processes are not allowed")
@@ -33,10 +35,28 @@ type ProcessScope struct {
 	// Close. cleanupSeq assigns each entry a stable id for unregister.
 	cleanups   []cleanupEntry
 	cleanupSeq uint64
+	// sandbox is the run's ephemeral tool sandbox (see internal/toolsandbox); it
+	// is inert unless the sandbox is configured on. sandboxErr records a sandbox
+	// that could not be built, so readiness is refused rather than a tool being
+	// run unsandboxed.
+	sandbox    *toolsandbox.Sandbox
+	sandboxErr error
 }
 
 func NewProcessScope() *ProcessScope {
-	return &ProcessScope{ID: uuid.NewString(), sessions: make(map[*ShellSession]struct{})}
+	s := &ProcessScope{ID: uuid.NewString(), sessions: make(map[*ShellSession]struct{})}
+	sb, err := toolsandbox.New(s.ID)
+	if err != nil {
+		s.sandboxErr = err
+		return s
+	}
+	s.sandbox = sb
+	if sb.Dir() != "" {
+		// Register the ephemeral directory's removal as a run undo, so it is
+		// torn down on success, failure, cancel or timeout with the rest.
+		_, _ = s.registerCleanup("tool-sandbox", func(context.Context) error { return sb.Close() })
+	}
+	return s
 }
 
 func WithProcessScope(ctx context.Context, scope *ProcessScope) context.Context {
@@ -78,6 +98,18 @@ func startShellSessionContext(ctx context.Context, cmd *exec.Cmd, start func() e
 
 	var launch *processguard.Launch
 	if scope != nil {
+		// The sandbox is applied before the process guard so the tool's working
+		// directory, identity and confinement are all in place before the guard
+		// establishes containment. A sandbox that could not be built is refused
+		// here rather than letting a tool run without it.
+		if scope.sandboxErr != nil {
+			return nil, scope.sandboxErr
+		}
+		if scope.sandbox != nil {
+			if err := scope.sandbox.Prepare(cmd); err != nil {
+				return nil, err
+			}
+		}
 		if scope.guard == nil && scope.guardErr == nil {
 			scope.guard, scope.guardErr = processguard.New(scope.ID)
 		}
@@ -226,4 +258,14 @@ func (s *ProcessScope) IsolationBackend() string {
 		return "unavailable"
 	}
 	return "pending"
+}
+
+// SandboxLevel reports how strongly this run's ephemeral tool sandbox is
+// enforced ("none", "dir", "read-only" or "full"), for a status line or a
+// doctor check.
+func (s *ProcessScope) SandboxLevel() string {
+	if s == nil || s.sandbox == nil {
+		return string(toolsandbox.LevelNone)
+	}
+	return string(s.sandbox.Level())
 }

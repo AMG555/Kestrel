@@ -430,6 +430,19 @@ security:
     max_processes: 256
     memory_max_bytes: 2147483648
     cpu_quota_micros: 0 # 0=no CPU cap; 100000=one core (100 ms period)
+  # Per-run tool sandbox: give every run a fresh, throwaway working directory and
+  # (on Linux 5.13+, via Landlock) confine the tools it starts to read-only
+  # access everywhere except that directory. A tool can still read the host, but
+  # it cannot modify the operator's files or the engagement workspace. Off by
+  # default; set mode to auto to apply what the host supports, or required to
+  # fail start-up when the requested confinement is unavailable.
+  # sandbox:
+  #   mode: auto # off (default) | auto | required
+  #   root: "" # parent for the per-run ephemeral dirs; default <tmp>/kestrel-tool-sandbox
+  #   read_only: true # read-only confinement outside the ephemeral dir; default true
+  #   writable_dirs: [] # extra directories a tool may write to
+  #   uid: 0 # both uid and gid drop the tool to an unprivileged identity (needs privilege)
+  #   gid: 0
   tools_dir: tools # Tool configuration directory (relative to config file location)
   # Tool description mode: source of description exposed to AI/API when loading tools
   #   short - prefer short_description (concise, saves tokens); falls back to description if empty

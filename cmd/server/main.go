@@ -42,6 +42,7 @@ import (
 	"kestrel/internal/siemexport"
 	"kestrel/internal/termout"
 	"kestrel/internal/toolguard"
+	"kestrel/internal/toolsandbox"
 	"kestrel/internal/triage"
 	"kestrel/internal/verify"
 	"os"
@@ -56,6 +57,13 @@ import (
 )
 
 func main() {
+	// The tool sandbox helper re-executes this binary to confine a single tool
+	// subprocess (see internal/toolsandbox). It must run before any
+	// configuration, logging or server start-up, so it is handled first and
+	// exits without touching anything else.
+	if len(os.Args) > 1 && os.Args[1] == toolsandbox.HelperCommand {
+		os.Exit(toolsandbox.RunHelper(os.Args[2:]))
+	}
 	isDoctorSubcommand := false
 	isDemoSubcommand := false
 	isEvalSubcommand := false
@@ -1543,6 +1551,9 @@ func main() {
 		if err := configureProcessIsolation(cfg); err != nil {
 			fail(err, clierr.CodeRuntime, 1, "")
 		}
+		if err := configureToolSandbox(cfg); err != nil {
+			fail(err, clierr.CodeRuntime, 1, "")
+		}
 		checkCtx, cancelCheck := context.WithTimeout(context.Background(), 15*time.Second)
 		backend, checkErr := processguard.Check(checkCtx)
 		cancelCheck()
@@ -1895,6 +1906,10 @@ func main() {
 
 	if err := configureProcessIsolation(cfg); err != nil {
 		logFatal("process isolation initialization failed", err)
+	}
+
+	if err := configureToolSandbox(cfg); err != nil {
+		logFatal("tool sandbox initialization failed", err)
 	}
 
 	probeCtx, probeCancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -2317,6 +2332,18 @@ func readHiddenPassword(prompt string) (string, error) {
 func configureProcessIsolation(cfg *config.Config) error {
 	isolation := cfg.Security.ProcessIsolation
 	return processguard.Configure(processguard.Options{Mode: isolation.Mode, CgroupRoot: isolation.CgroupRoot, MaxProcesses: isolation.MaxProcesses, MemoryMaxBytes: isolation.MemoryMaxBytes, CPUQuotaMicros: isolation.CPUQuotaMicros})
+}
+
+func configureToolSandbox(cfg *config.Config) error {
+	sandbox := cfg.Security.Sandbox
+	return toolsandbox.Configure(toolsandbox.Policy{
+		Mode:         sandbox.Mode,
+		Root:         sandbox.Root,
+		WritableDirs: sandbox.WritableDirs,
+		ReadOnly:     sandbox.ReadOnly,
+		UID:          sandbox.UID,
+		GID:          sandbox.GID,
+	})
 }
 
 type qualityGateFailedError struct {

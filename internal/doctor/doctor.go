@@ -21,6 +21,7 @@ import (
 	"kestrel/internal/pathguard"
 	"kestrel/internal/pricing"
 	"kestrel/internal/processguard"
+	"kestrel/internal/toolsandbox"
 	"kestrel/web"
 )
 
@@ -94,6 +95,9 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 
 	// 13. Findings store
 	rep.addCheck(checkFindingsStore(cfg))
+
+	// 14. Per-run tool sandbox
+	rep.addCheck(checkToolSandbox(cfg))
 
 	return rep
 }
@@ -241,6 +245,59 @@ func checkRunBudget(cfg *config.Config) CheckResult {
 		Status:      StatusOK,
 		Description: "Per-run spend ceiling",
 		Details:     details,
+	}
+}
+
+// checkToolSandbox reports the ephemeral per-run tool sandbox. It is honest
+// about what the host can actually enforce: a requested read-only confinement
+// that the kernel cannot provide, or a requested uid/gid remap the process is
+// not privileged for, is called out rather than reported as active.
+func checkToolSandbox(cfg *config.Config) CheckResult {
+	const name = "Tool Sandbox"
+	if cfg == nil || !sandboxEnabled(cfg.Security.Sandbox.Mode) {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Ephemeral per-run tool sandbox",
+			Details:     "off (set security.sandbox.mode to auto or required to confine tool writes to an ephemeral per-run directory)",
+		}
+	}
+	sb := cfg.Security.Sandbox
+	readOnly := sb.ReadOnly == nil || *sb.ReadOnly
+	remap := sb.UID > 0 || sb.GID > 0
+	details := fmt.Sprintf("mode %s", strings.ToLower(strings.TrimSpace(sb.Mode)))
+	unmet := false
+	if readOnly {
+		if toolsandbox.Supported() {
+			details += "; read-only confinement available (landlock)"
+		} else {
+			details += "; read-only confinement requested but unavailable on this host"
+			unmet = true
+		}
+	}
+	if remap {
+		if toolsandbox.RemapPermitted() {
+			details += fmt.Sprintf("; uid/gid remap to %d:%d available", sb.UID, sb.GID)
+		} else {
+			details += fmt.Sprintf("; uid/gid remap to %d:%d requested but needs privilege", sb.UID, sb.GID)
+			unmet = true
+		}
+	}
+	status := StatusOK
+	if unmet {
+		status = StatusWarn
+	}
+	return CheckResult{Name: name, Status: status, Description: "Ephemeral per-run tool sandbox", Details: details}
+}
+
+// sandboxEnabled reports whether a sandbox mode string turns the sandbox on,
+// case-insensitively, matching the way the sandbox normalizes it.
+func sandboxEnabled(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "auto", "required":
+		return true
+	default:
+		return false
 	}
 }
 

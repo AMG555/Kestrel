@@ -1228,8 +1228,31 @@ type ProcessIsolationConfig struct {
 	CPUQuotaMicros int64  `yaml:"cpu_quota_micros" json:"cpu_quota_micros"`
 }
 
+// SandboxConfig configures the ephemeral per-run tool sandbox (see
+// internal/toolsandbox). It is off unless mode is auto or required.
+type SandboxConfig struct {
+	// Mode is off (default), auto or required. required fails start-up when the
+	// host cannot apply the requested confinement.
+	Mode string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	// Root is the parent directory the per-run ephemeral directories live under;
+	// empty defaults to a `kestrel-tool-sandbox` directory in the OS temp dir.
+	Root string `yaml:"root,omitempty" json:"root,omitempty"`
+	// WritableDirs are extra directories a tool may write to, besides its
+	// ephemeral working directory.
+	WritableDirs []string `yaml:"writable_dirs,omitempty" json:"writable_dirs,omitempty"`
+	// ReadOnly enables the read-only filesystem confinement; defaults to true
+	// whenever the sandbox is on.
+	ReadOnly *bool `yaml:"read_only,omitempty" json:"read_only,omitempty"`
+	// UID/GID, when both non-zero, drop a tool to that unprivileged identity
+	// (needs privilege).
+	UID int `yaml:"uid,omitempty" json:"uid,omitempty"`
+	GID int `yaml:"gid,omitempty" json:"gid,omitempty"`
+}
+
 type SecurityConfig struct {
 	ProcessIsolation ProcessIsolationConfig `yaml:"process_isolation,omitempty" json:"process_isolation"`
+	// Sandbox is the ephemeral per-run tool sandbox (see internal/toolsandbox).
+	Sandbox SandboxConfig `yaml:"sandbox,omitempty" json:"sandbox,omitempty"`
 
 	Tools               []ToolConfig `yaml:"tools,omitempty"`                                                      // backward compatible: supports defining tools in main config file
 	ToolsDir            string       `yaml:"tools_dir,omitempty"`                                                  // tool configuration file directory (new method)

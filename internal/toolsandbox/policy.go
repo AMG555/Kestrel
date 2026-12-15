@@ -1,0 +1,208 @@
+// Package toolsandbox provides an ephemeral, per-run sandbox for the tools a
+// run executes.
+//
+// A run shells out to a great deal of third-party tooling — scanners, exploit
+// frameworks, one-off scripts — as the same user that runs Kestrel, with the
+// same access to the host and the engagement workspace. The sandbox gives every
+// run a fresh, throwaway working directory and, where the host supports it,
+// confines the tools and everything they spawn to read-only access everywhere
+// except that directory, so a tool cannot modify the operator's files or the
+// host. It never changes what a tool is asked to do; it only narrows what the
+// tool is able to reach.
+//
+// Two mechanisms are composed, strongest last:
+//
+//   - an ephemeral working directory created per run and removed when the run
+//     ends, so scratch files are cleaned up with the run and never accumulate;
+//   - a Landlock read-only confinement (Linux 5.13+) applied to the tool and its
+//     whole process tree before it starts, leaving the ephemeral directory (and
+//     any operator-declared writable directory) as the only place a tool may
+//     write;
+//   - an optional uid/gid remap that drops the tool to an unprivileged identity
+//     when the platform is privileged enough to do so.
+//
+// The zero value of everything here is inert: with the sandbox off it creates
+// nothing and changes no command. `required` mode fails closed at start-up when
+// a host cannot provide the confinement it was asked for, so a deployment never
+// believes it is sandboxed when it is not.
+package toolsandbox
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+)
+
+// Mode selects whether and how firmly a sandbox is applied.
+type Mode string
+
+const (
+	// ModeOff disables the sandbox entirely; nothing is created and no command
+	// is changed.
+	ModeOff Mode = "off"
+	// ModeAuto applies whatever isolation the host supports and reports what it
+	// could not apply, without failing the run.
+	ModeAuto Mode = "auto"
+	// ModeRequired fails closed at start-up when the requested confinement
+	// cannot be applied, so the sandbox is never silently weaker than asked.
+	ModeRequired Mode = "required"
+)
+
+// Level reports how strongly a sandbox is really enforced, as opposed to how
+// strongly it was requested. It is what `kestrel doctor` and the log line show,
+// so an operator can tell a read-only confinement from a bare working
+// directory.
+type Level string
+
+const (
+	// LevelNone means no sandbox is active.
+	LevelNone Level = "none"
+	// LevelDir means only the ephemeral working directory is in force; the host
+	// provides no filesystem confinement.
+	LevelDir Level = "dir"
+	// LevelReadOnly means the tool tree is confined to read-only access outside
+	// the ephemeral directory (Landlock).
+	LevelReadOnly Level = "read-only"
+	// LevelFull means the read-only confinement is in force and the tool runs as
+	// a remapped, unprivileged identity.
+	LevelFull Level = "full"
+)
+
+// Policy is the operator-facing configuration for the sandbox. Its zero value
+// disables the sandbox.
+type Policy struct {
+	// Mode is off, auto or required.
+	Mode string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	// Root is the parent directory the per-run ephemeral directories are created
+	// under. Empty defaults to a `kestrel-tool-sandbox` directory in the OS temp
+	// directory.
+	Root string `yaml:"root,omitempty" json:"root,omitempty"`
+	// WritableDirs are extra directories a tool may write to, in addition to its
+	// ephemeral working directory. They exist for the odd tool that insists on a
+	// fixed output location; each is declared explicitly rather than the whole
+	// filesystem being left writable.
+	WritableDirs []string `yaml:"writable_dirs,omitempty" json:"writable_dirs,omitempty"`
+	// ReadOnly enables the read-only filesystem confinement. Defaults to true
+	// whenever the sandbox is on, because a working directory a tool can leave
+	// while writing anywhere else is not isolation.
+	ReadOnly *bool `yaml:"read_only,omitempty" json:"read_only,omitempty"`
+	// UID and GID, when both are greater than zero, drop the tool to that
+	// unprivileged identity. This needs the privilege to change identity; a host
+	// without it leaves the remap unenforced (or fails, in required mode).
+	UID int `yaml:"uid,omitempty" json:"uid,omitempty"`
+	GID int `yaml:"gid,omitempty" json:"gid,omitempty"`
+}
+
+// readOnly reports whether the read-only confinement is requested, defaulting on
+// whenever the sandbox is not off.
+func (p Policy) readOnly() bool {
+	if p.ReadOnly == nil {
+		return true
+	}
+	return *p.ReadOnly
+}
+
+// remap reports whether a uid/gid remap is requested.
+func (p Policy) remap() bool {
+	return p.UID > 0 && p.GID > 0
+}
+
+// enabled reports whether the sandbox does anything at all.
+func (p Policy) enabled() bool {
+	return p.Mode == string(ModeAuto) || p.Mode == string(ModeRequired)
+}
+
+// required reports whether the sandbox must fail closed when it cannot be fully
+// applied.
+func (p Policy) required() bool {
+	return p.Mode == string(ModeRequired)
+}
+
+// normalize validates a policy and fills in its defaults. An unknown mode is an
+// error rather than a silent downgrade to off, so a typo cannot leave a
+// deployment believing it is sandboxed when it is not.
+func normalize(p Policy) (Policy, error) {
+	switch strings.ToLower(strings.TrimSpace(p.Mode)) {
+	case "", "off":
+		p.Mode = string(ModeOff)
+	case "auto":
+		p.Mode = string(ModeAuto)
+	case "required":
+		p.Mode = string(ModeRequired)
+	default:
+		return p, fmt.Errorf("invalid tool sandbox mode %q (want off, auto or required)", p.Mode)
+	}
+	if p.UID < 0 || p.GID < 0 {
+		return p, fmt.Errorf("tool sandbox uid/gid must not be negative")
+	}
+	if (p.UID > 0) != (p.GID > 0) {
+		return p, fmt.Errorf("tool sandbox needs both uid and gid to remap identity, not one")
+	}
+	if p.Root == "" && p.enabled() {
+		p.Root = filepath.Join(os.TempDir(), "kestrel-tool-sandbox")
+	}
+	p.WritableDirs = cleanDirs(p.WritableDirs)
+	return p, nil
+}
+
+// cleanDirs drops empty entries from a directory list, resolves each to an
+// absolute path and removes duplicates while keeping order, so two spellings of
+// the same directory do not become two rules.
+func cleanDirs(in []string) []string {
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, d := range in {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			continue
+		}
+		if abs, err := filepath.Abs(d); err == nil {
+			d = abs
+		}
+		if _, ok := seen[d]; ok {
+			continue
+		}
+		seen[d] = struct{}{}
+		out = append(out, d)
+	}
+	return out
+}
+
+var configured = struct {
+	sync.RWMutex
+	policy Policy
+}{}
+
+// Configure validates a policy and records it for the process, failing closed
+// when required mode asks for confinement the host cannot provide. It is called
+// once at start-up, mirroring the process-isolation configuration, so a
+// misconfiguration is caught before any run is accepted rather than at the first
+// tool call.
+func Configure(p Policy) error {
+	p, err := normalize(p)
+	if err != nil {
+		return err
+	}
+	if p.required() {
+		if p.readOnly() && !landlockSupported() {
+			return fmt.Errorf("tool sandbox: mode required but read-only confinement (landlock) is unavailable on this host")
+		}
+		if p.remap() && !credentialPermitted() {
+			return fmt.Errorf("tool sandbox: mode required but uid/gid remap needs privilege this process does not have")
+		}
+	}
+	configured.Lock()
+	configured.policy = p
+	configured.Unlock()
+	return nil
+}
+
+// Configured returns the policy recorded by Configure; the zero value (off)
+// until it is called.
+func Configured() Policy {
+	configured.RLock()
+	defer configured.RUnlock()
+	return configured.policy
+}

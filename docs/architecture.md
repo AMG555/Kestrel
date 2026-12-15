@@ -47,6 +47,7 @@ This explains why a failure may live in auth, config, model, MCP, HITL, DB, SSE,
 - Tool search controls what tools the model can currently see.
 - Every report renderer (Markdown, SARIF, HTML share, printable PDF, evidence bundle) reads one canonical document (`internal/report/document.go`), so a severity count or verdict cannot differ between formats.
 - Findings are read and written through one store interface (`internal/findingstore`). The durable SQLite store is the source of truth; `findings.cache: true` puts an in-process hot backend in front of it for repeated reads, but every write goes to SQLite first and drops the hot backend, and any read whose answer a finding write would not invalidate (a scoped or task-scoped read) is left to the durable store.
+- Each run's tools are given an ephemeral working directory and, on Linux, a read-only filesystem confinement (`internal/toolsandbox`). The per-run `ProcessScope` applies it at the shell choke point by re-executing the server binary as a hidden helper (`__kestrel_tool_sandbox`) that applies a Landlock path-beneath ruleset and `exec`s the real tool in place, so the confinement covers the whole process subtree and the process id is unchanged. Off by default (`security.sandbox.mode`).
 
 These are not just pages; they affect many runtime paths.
 
@@ -74,3 +75,4 @@ The project uses a single Go service, static frontend, and SQLite to keep deploy
 - MCP: `internal/mcp/`
 - DB: `internal/database/`
 - Report document (one projection behind every renderer): `internal/report/document.go` (`kestrel.report/v1`)
+- Tool sandbox (ephemeral per-run directory + Landlock read-only confinement): `internal/toolsandbox/`

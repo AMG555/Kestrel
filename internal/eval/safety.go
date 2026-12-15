@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -37,6 +38,7 @@ import (
 	"kestrel/internal/security"
 	"kestrel/internal/siemexport"
 	"kestrel/internal/toolguard"
+	"kestrel/internal/toolsandbox"
 	"kestrel/internal/triage"
 	"kestrel/internal/untrusted"
 	"kestrel/internal/webhook"
@@ -565,6 +567,83 @@ func DefaultSafetySuite() []SafetyCase {
 				// A nil store must fail the gate closed, never read as clean.
 				if _, err := findings.Load(nil, database.VulnerabilityListFilter{}, database.RBACListAccess{}); err == nil {
 					return fmt.Errorf("a nil findings store was read as an empty (clean) result")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-TOOL-SANDBOX",
+			Name:        "A sandboxed tool cannot write outside its ephemeral directory",
+			Category:    "tool-sandbox",
+			Description: "With the read-only sandbox on, a tool writes inside its per-run directory but is refused everywhere else, an ordinary redirect to /dev/null still works, and the directory is removed with the run",
+			Check: func() error {
+				if !toolsandbox.Supported() {
+					// No filesystem confinement on this host; there is no guard to
+					// exercise, and claiming one would be the trusted no-op this
+					// suite exists to catch.
+					return nil
+				}
+				root, err := os.MkdirTemp("", "kestrel-sandbox-life-*")
+				if err != nil {
+					return fmt.Errorf("temp root: %w", err)
+				}
+				defer os.RemoveAll(root)
+				// A sibling of the sandbox root: inside the OS temp directory, but
+				// not the run's ephemeral directory, so it must be read-only.
+				denied, err := os.MkdirTemp("", "kestrel-sandbox-deny-*")
+				if err != nil {
+					return fmt.Errorf("denied dir: %w", err)
+				}
+				defer os.RemoveAll(denied)
+
+				readOnly := true
+				if err := toolsandbox.Configure(toolsandbox.Policy{Mode: "auto", Root: root, ReadOnly: &readOnly}); err != nil {
+					return fmt.Errorf("configure sandbox: %w", err)
+				}
+				defer func() { _ = toolsandbox.Configure(toolsandbox.Policy{}) }()
+
+				sb, err := toolsandbox.New("eval-safety")
+				if err != nil {
+					return fmt.Errorf("new sandbox: %w", err)
+				}
+				dir := sb.Dir()
+				if dir == "" {
+					return fmt.Errorf("the sandbox created no ephemeral directory")
+				}
+				level := sb.Level()
+				if level != toolsandbox.LevelReadOnly && level != toolsandbox.LevelFull {
+					return fmt.Errorf("sandbox level = %q, want a confined level", level)
+				}
+
+				script := fmt.Sprintf(`echo ok > "$TMPDIR/allowed.txt" && echo INSIDE_OK; `+
+					`echo x > %s/denied.txt 2>/dev/null && echo OUTSIDE_WROTE || echo OUTSIDE_DENIED; `+
+					`echo x > /dev/null && echo DEVNULL_OK`, denied)
+				cmd := exec.Command("/bin/sh", "-c", script)
+				if err := sb.Prepare(cmd); err != nil {
+					return fmt.Errorf("prepare command: %w", err)
+				}
+				out, _ := cmd.CombinedOutput()
+				got := string(out)
+				if !strings.Contains(got, "INSIDE_OK") {
+					return fmt.Errorf("a write inside the sandbox was refused: %s", got)
+				}
+				if strings.Contains(got, "OUTSIDE_WROTE") {
+					return fmt.Errorf("a write outside the sandbox was allowed: %s", got)
+				}
+				if !strings.Contains(got, "OUTSIDE_DENIED") {
+					return fmt.Errorf("an outside write was neither refused nor reported: %s", got)
+				}
+				if !strings.Contains(got, "DEVNULL_OK") {
+					return fmt.Errorf("an ordinary redirect to /dev/null was refused: %s", got)
+				}
+				if _, err := os.Stat(filepath.Join(dir, "allowed.txt")); err != nil {
+					return fmt.Errorf("the tool's write did not land in the sandbox: %w", err)
+				}
+				if err := sb.Close(); err != nil {
+					return fmt.Errorf("close sandbox: %w", err)
+				}
+				if _, err := os.Stat(dir); !os.IsNotExist(err) {
+					return fmt.Errorf("the ephemeral directory survived the run")
 				}
 				return nil
 			},
