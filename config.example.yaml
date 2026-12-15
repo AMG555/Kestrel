@@ -801,3 +801,16 @@ pricing:
 scan:
   mode: standard
 
+# ============================================
+# Findings store (one interface, two backends)
+# ============================================
+# The durable SQLite store is always the source of truth. Setting cache: true
+# puts an in-process hot backend in front of it so repeated finding reads during
+# a run (the report, the gate, the evidence bundle, the dashboard) are answered
+# from memory. Every write still lands in SQLite and drops the hot backend, so a
+# read can never be newer than the durable store. Off by default; `kestrel
+# doctor` reports which backends are active.
+findings:
+  cache: false
+  # cache_max_entries: 2048
+

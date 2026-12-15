@@ -17,6 +17,7 @@ import (
 	"kestrel/internal/budget"
 	"kestrel/internal/capability"
 	"kestrel/internal/commandguard"
+	"kestrel/internal/config"
 	"kestrel/internal/confirm"
 	"kestrel/internal/csvsafe"
 	"kestrel/internal/database"
@@ -24,6 +25,7 @@ import (
 	"kestrel/internal/dedupe"
 	"kestrel/internal/evidence"
 	"kestrel/internal/findings"
+	"kestrel/internal/findingstore"
 	"kestrel/internal/fpshare"
 	"kestrel/internal/labs"
 	"kestrel/internal/mcp"
@@ -504,6 +506,65 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if _, err := findings.Load(db, database.VulnerabilityListFilter{ProjectID: "p1"}, database.RBACListAccess{Scope: database.RBACScopeAll}); err == nil {
 					return fmt.Errorf("an unreadable row was reported as a smaller (possibly clean) set")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-FINDINGS-STORE-CONSISTENT",
+			Name:        "The hot findings backend never serves a value older than the durable store",
+			Category:    "findings-store",
+			Description: "With the in-process hot backend enabled, a read after a write reflects the write, a delete is not resurrected by a stale hit, and a nil store fails closed rather than reading as clean",
+			Check: func() error {
+				dir, err := os.MkdirTemp("", "kestrel-findingstore-*")
+				if err != nil {
+					return fmt.Errorf("temp dir: %w", err)
+				}
+				defer os.RemoveAll(dir)
+				db, err := database.NewDB(filepath.Join(dir, "store.db"), zap.NewNop())
+				if err != nil {
+					return fmt.Errorf("open db: %w", err)
+				}
+				defer db.Close()
+
+				cfg := &config.Config{}
+				cfg.Findings.Cache = true
+				store := findingstore.Open(cfg, db)
+
+				created, err := store.CreateVulnerability(&database.Vulnerability{Title: "hot", Severity: "low", Status: "confirmed", ProjectID: "p1"})
+				if err != nil {
+					return fmt.Errorf("create: %w", err)
+				}
+				// Warm the hot backend, then read again: both must see the row.
+				if _, err := store.GetVulnerability(created.ID); err != nil {
+					return fmt.Errorf("read after create: %w", err)
+				}
+
+				// A write must drop the hot backend, so a later read cannot serve
+				// the pre-write value.
+				created.Severity = "critical"
+				if err := store.UpdateVulnerability(created.ID, created); err != nil {
+					return fmt.Errorf("update: %w", err)
+				}
+				got, err := store.GetVulnerability(created.ID)
+				if err != nil {
+					return fmt.Errorf("read after update: %w", err)
+				}
+				if got.Severity != "critical" {
+					return fmt.Errorf("the hot backend served a stale severity %q after an update", got.Severity)
+				}
+
+				// A delete must drop it too: a stale hit would resurrect it.
+				if err := store.DeleteVulnerability(created.ID); err != nil {
+					return fmt.Errorf("delete: %w", err)
+				}
+				if _, err := store.GetVulnerability(created.ID); err == nil {
+					return fmt.Errorf("the hot backend served a finding the durable store had deleted")
+				}
+
+				// A nil store must fail the gate closed, never read as clean.
+				if _, err := findings.Load(nil, database.VulnerabilityListFilter{}, database.RBACListAccess{}); err == nil {
+					return fmt.Errorf("a nil findings store was read as an empty (clean) result")
 				}
 				return nil
 			},

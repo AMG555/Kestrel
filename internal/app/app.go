@@ -23,6 +23,7 @@ import (
 	"kestrel/internal/database"
 	"kestrel/internal/decay"
 	"kestrel/internal/einoobserve"
+	"kestrel/internal/findingstore"
 	"kestrel/internal/handler"
 	"kestrel/internal/hitl"
 	"kestrel/internal/knowledge"
@@ -212,8 +213,17 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		}
 	}
 
+	// The findings store is one interface over two backends: the durable
+	// database, and — when findings.cache is enabled — an in-process hot backend
+	// in front of it that answers repeated reads from memory. Every write still
+	// lands in the durable store, which stays the source of truth.
+	findingsStore := findingstore.Open(cfg, db)
+	if cfg.Findings.Cache {
+		log.Logger.Info("findings cache enabled: repeated finding reads are served from an in-process hot backend")
+	}
+
 	// register vulnerability recording tools
-	registerVulnerabilityTools(mcpServer, db, log.Logger)
+	registerVulnerabilityTools(mcpServer, db, findingsStore, log.Logger)
 	registerAssetTools(mcpServer, db, log.Logger)
 	registerProjectFactTools(mcpServer, db, cfg, log.Logger)
 	registerDecisionTools(mcpServer, db, log.Logger)
@@ -532,6 +542,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	webhookDispatcher := BuildWebhookDispatcher(cfg, log.Logger)
 	vulnerabilityHandler.SetWebhookDispatcher(webhookDispatcher)
 	installRunNotifications(webhookDispatcher, log.Logger)
+	vulnerabilityHandler.SetFindingsStore(findingsStore)
 	// Machine-derived reliability: the same policy annotation is applied wherever
 	// a finding is exported (SARIF, Markdown, public share).
 	reliabilityPolicy := modeltier.FromConfig(cfg.FindingReliability)
@@ -594,7 +605,13 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	auditHandler := handler.NewAuditHandler(db, auditSvc, log.Logger)
 	robotHandler := handler.NewRobotHandler(cfg, db, agentHandler, log.Logger)
 	robotHandler.SetAudit(auditSvc)
-	db.SetVulnerabilityCreatedHook(robotHandler.NotifyNewVulnerability)
+	robotHook := robotHandler.NotifyNewVulnerability
+	db.SetVulnerabilityCreatedHook(func(v *database.Vulnerability) {
+		// A create that did not go through the findings store (demo seeding, the
+		// importer) must still drop the hot backend so a later read reflects it.
+		findingstore.Invalidate(findingsStore)
+		robotHook(v)
+	})
 	openAPIHandler := handler.NewOpenAPIHandler(db, log.Logger, conversationHandler, agentHandler)
 
 	// create App instance (some fields populated later)
@@ -630,7 +647,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 
 	// set vulnerability tool registrar (built-in tools, must be set)
 	vulnerabilityRegistrar := func() error {
-		registerVulnerabilityTools(mcpServer, db, log.Logger)
+		registerVulnerabilityTools(mcpServer, db, findingsStore, log.Logger)
 		registerAssetTools(mcpServer, db, log.Logger)
 		registerProjectFactTools(mcpServer, db, cfg, log.Logger)
 		registerDecisionTools(mcpServer, db, log.Logger)

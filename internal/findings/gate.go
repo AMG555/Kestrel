@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"kestrel/internal/database"
+	"kestrel/internal/findingstore"
 )
 
 // Validation issue codes. The set is a closed vocabulary so a caller can branch
@@ -161,20 +162,24 @@ func Classify(items []*database.Vulnerability) Set {
 
 // Load reads findings for a filter and access scope and classifies them. A read
 // error is returned, never converted to an empty set: a store that could not be
-// read must not be presented as a clean result. A nil database is an error for
-// the same reason.
-func Load(db *database.DB, filter database.VulnerabilityListFilter, access database.RBACListAccess) (Set, error) {
-	if db == nil {
+// read must not be presented as a clean result. A nil store is an error for the
+// same reason.
+//
+// The store is the finding store interface (internal/findingstore), so a caller
+// may pass either the durable database — which satisfies it structurally — or a
+// store fronted by the in-process hot backend; the gate is agnostic to which.
+func Load(store findingstore.Store, filter database.VulnerabilityListFilter, access database.RBACListAccess) (Set, error) {
+	if store == nil {
 		return Set{}, errors.New("findings: nil database")
 	}
-	total, err := db.CountVulnerabilitiesForAccess(filter, access)
+	total, err := store.CountVulnerabilitiesForAccess(filter, access)
 	if err != nil {
 		return Set{}, fmt.Errorf("findings: count: %w", err)
 	}
 	if total <= 0 {
 		return Set{Items: []*database.Vulnerability{}}, nil
 	}
-	items, err := db.ListVulnerabilitiesForAccess(total, 0, filter, access)
+	items, err := store.ListVulnerabilitiesForAccess(total, 0, filter, access)
 	if err != nil {
 		return Set{}, fmt.Errorf("findings: list: %w", err)
 	}

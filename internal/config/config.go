@@ -84,6 +84,23 @@ type Config struct {
 	// rather than three numbers. See internal/scanmode; `kestrel scan-mode show`
 	// previews exactly what a tier changes.
 	Scan ScanConfig `yaml:"scan,omitempty" json:"scan,omitempty"`
+	// Findings configures the findings store. The durable SQLite store is always
+	// the source of truth; findings.cache puts an in-process hot backend in
+	// front of it so repeated reads during a run are answered from memory. Off
+	// by default, and it never changes an answer. See internal/findingstore.
+	Findings FindingsConfig `yaml:"findings,omitempty" json:"findings,omitempty"`
+}
+
+// FindingsConfig configures the findings store (see internal/findingstore).
+type FindingsConfig struct {
+	// Cache enables the in-process hot backend in front of the durable findings
+	// store. It accelerates repeated reads and never changes an answer: every
+	// write goes to the durable store first and then drops the hot backend.
+	Cache bool `yaml:"cache,omitempty" json:"cache,omitempty"`
+	// CacheMaxEntries bounds the hot backend so a process that reads a very
+	// large number of distinct filter combinations cannot grow it without
+	// limit. Zero uses the package default.
+	CacheMaxEntries int `yaml:"cache_max_entries,omitempty" json:"cache_max_entries,omitempty"`
 }
 
 // ScanConfig selects the default scan-depth tier. A request may name its own

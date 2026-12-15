@@ -92,6 +92,9 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 	// 12. Model provider references
 	rep.addCheck(checkModelReferences(cfg))
 
+	// 13. Findings store
+	rep.addCheck(checkFindingsStore(cfg))
+
 	return rep
 }
 
@@ -237,6 +240,32 @@ func checkRunBudget(cfg *config.Config) CheckResult {
 		Name:        name,
 		Status:      StatusOK,
 		Description: "Per-run spend ceiling",
+		Details:     details,
+	}
+}
+
+// checkFindingsStore reports which findings store backends are active. The
+// durable SQLite store is always the source of truth; the hot backend is an
+// optional, in-process accelerator that never changes an answer, so enabling it
+// is reported as informational rather than a change to the durability contract.
+func checkFindingsStore(cfg *config.Config) CheckResult {
+	const name = "Findings Store"
+	if cfg == nil || !cfg.Findings.Cache {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Findings store backends",
+			Details:     "durable SQLite only (set findings.cache: true to serve repeated reads from an in-process hot backend)",
+		}
+	}
+	details := "durable SQLite + in-process hot backend (repeated reads served from memory; every write goes to SQLite)"
+	if cfg.Findings.CacheMaxEntries > 0 {
+		details += fmt.Sprintf("; hot backend bounded at %d entries", cfg.Findings.CacheMaxEntries)
+	}
+	return CheckResult{
+		Name:        name,
+		Status:      StatusOK,
+		Description: "Findings store backends",
 		Details:     details,
 	}
 }

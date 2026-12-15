@@ -46,6 +46,7 @@ This explains why a failure may live in auth, config, model, MCP, HITL, DB, SSE,
 - Audit records platform management actions.
 - Tool search controls what tools the model can currently see.
 - Every report renderer (Markdown, SARIF, HTML share, printable PDF, evidence bundle) reads one canonical document (`internal/report/document.go`), so a severity count or verdict cannot differ between formats.
+- Findings are read and written through one store interface (`internal/findingstore`). The durable SQLite store is the source of truth; `findings.cache: true` puts an in-process hot backend in front of it for repeated reads, but every write goes to SQLite first and drops the hot backend, and any read whose answer a finding write would not invalidate (a scoped or task-scoped read) is left to the durable store.
 
 These are not just pages; they affect many runtime paths.
 
