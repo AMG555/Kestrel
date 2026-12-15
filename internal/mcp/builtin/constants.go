@@ -128,6 +128,7 @@ const (
 	ToolBrowserSnapshot = "browser_snapshot"
 	ToolBrowserAct      = "browser_act"
 	ToolBrowserClose    = "browser_close"
+	ToolBrowserList     = "browser_list"
 )
 
 // IsBuiltinTool checks whether a tool name is a built-in tool.
@@ -208,7 +209,8 @@ func IsBuiltinTool(toolName string) bool {
 		ToolBrowserOpen,
 		ToolBrowserSnapshot,
 		ToolBrowserAct,
-		ToolBrowserClose:
+		ToolBrowserClose,
+		ToolBrowserList:
 		return true
 	default:
 		return false
@@ -296,5 +298,6 @@ func GetAllBuiltinTools() []string {
 		ToolBrowserSnapshot,
 		ToolBrowserAct,
 		ToolBrowserClose,
+		ToolBrowserList,
 	}
 }

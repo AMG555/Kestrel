@@ -181,7 +181,7 @@ func TestBrowserHandler_Unavailable(t *testing.T) {
 }
 
 func TestBrowserHandler_Lifecycle(t *testing.T) {
-	router, _ := newBrowserRouter(t)
+	router, fake := newBrowserRouter(t)
 
 	w := doJSON(t, router, http.MethodGet, "/browser", "")
 	if w.Code != http.StatusOK {
@@ -220,6 +220,22 @@ func TestBrowserHandler_Lifecycle(t *testing.T) {
 	if afterNav.URL != "https://example.com/app" {
 		t.Fatalf("status after navigate = %+v", afterNav)
 	}
+
+	// A click can move the page behind the session's back; reading the status
+	// must refresh it instead of returning the stale address.
+	fake.mu.Lock()
+	fake.pageURL = "https://example.com/moved"
+	fake.mu.Unlock()
+	w = doJSON(t, router, http.MethodGet, "/browser/"+created.ID, "")
+	var moved livebrowser.Status
+	_ = json.Unmarshal(w.Body.Bytes(), &moved)
+	if w.Code != http.StatusOK || moved.URL != "https://example.com/moved" {
+		t.Fatalf("status refresh = %d %+v", w.Code, moved)
+	}
+	// Put the fake page back for the snapshot checks below.
+	fake.mu.Lock()
+	fake.pageURL = "https://example.com/app"
+	fake.mu.Unlock()
 
 	w = doJSON(t, router, http.MethodGet, "/browser/"+created.ID+"/snapshot", "")
 	if w.Code != http.StatusOK {

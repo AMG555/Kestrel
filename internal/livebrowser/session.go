@@ -196,7 +196,7 @@ func (s *Session) Navigate(ctx context.Context, rawURL string) (Status, error) {
 		return s.Status(), fmt.Errorf("navigation failed: %s", res.ErrorText)
 	}
 	s.waitReady(ctx)
-	s.refresh(ctx)
+	_ = s.refresh(ctx)
 	return s.Status(), nil
 }
 
@@ -240,14 +240,22 @@ func (r evalResult) String() string {
 	return s
 }
 
+// Refresh re-reads the page's address and title. Status alone is the last
+// observation, which can lag behind a click that navigated the page, so a
+// status read refreshes first and falls back to the cached values on error.
+func (s *Session) Refresh(ctx context.Context) Status {
+	_ = s.refresh(ctx)
+	return s.Status()
+}
+
 // refresh reads the page's current URL and title.
-func (s *Session) refresh(ctx context.Context) {
+func (s *Session) refresh(ctx context.Context) error {
 	expr := `JSON.stringify({url: location.href, title: document.title})`
 	var out evalResult
 	if err := s.cdp.Call(ctx, "Runtime.evaluate", map[string]interface{}{
 		"expression": expr, "returnByValue": true,
 	}, &out); err != nil {
-		return
+		return err
 	}
 	var page struct {
 		URL   string `json:"url"`
@@ -256,13 +264,14 @@ func (s *Session) refresh(ctx context.Context) {
 	// The expression evaluates to a JSON string, so the value is decoded
 	// twice: once out of the protocol envelope, once out of the string.
 	if err := json.Unmarshal([]byte(out.String()), &page); err != nil {
-		return
+		return err
 	}
 	s.mu.Lock()
 	s.url = page.URL
 	s.title = page.Title
 	s.lastActivity = s.now()
 	s.mu.Unlock()
+	return nil
 }
 
 // Element is one interactive thing on the page with its box in CSS pixels. It is
@@ -296,20 +305,25 @@ func (s *Session) Snapshot(ctx context.Context) (Page, error) {
 	expr := `JSON.stringify((() => {
   const els = [];
   const sel = 'a,button,input,textarea,select,summary,[role="button"],[role="link"],[contenteditable="true"],[onclick]';
+  const onScreen = [], offScreen = [];
   for (const el of document.querySelectorAll(sel)) {
     const r = el.getBoundingClientRect();
     const st = getComputedStyle(el);
     if (r.width < 4 || r.height < 4 || st.visibility === 'hidden' || st.display === 'none') continue;
     const label = (el.innerText || el.value || el.getAttribute('aria-label') ||
       el.getAttribute('placeholder') || el.getAttribute('name') || '').trim().replace(/\s+/g, ' ').slice(0, 80);
-    els.push({tag: el.tagName.toLowerCase(), type: el.type || '', text: label,
+    const item = {tag: el.tagName.toLowerCase(), type: el.type || '', text: label,
       x: Math.round(r.left), y: Math.round(r.top),
       width: Math.round(r.width), height: Math.round(r.height),
-      disabled: !!el.disabled, href: el.href || el.getAttribute('href') || ''});
-    if (els.length >= 40) break;
+      disabled: !!el.disabled, href: el.href || el.getAttribute('href') || ''};
+    // Rank what the operator can actually see first: hidden skip links and
+    // off-screen footer controls would otherwise crowd out the page.
+    (r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth ? onScreen : offScreen).push(item);
+    if (onScreen.length >= 40) break;
   }
   return {url: location.href, title: document.title,
-    text: (document.body ? document.body.innerText : '').slice(0, 4000), elements: els};
+    text: (document.body ? document.body.innerText : '').slice(0, 4000),
+    elements: onScreen.concat(offScreen).slice(0, 40)};
 })())`
 	var out evalResult
 	if err := s.cdp.Call(ctx, "Runtime.evaluate", map[string]interface{}{

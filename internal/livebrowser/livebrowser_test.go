@@ -389,6 +389,28 @@ func TestSession_InputValidation(t *testing.T) {
 	}
 }
 
+func TestSession_RefreshReadsTheCurrentPage(t *testing.T) {
+	m, fake := newFakeManager(t, Options{})
+	ctx := context.Background()
+	s, err := m.Create(ctx, "")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := s.Navigate(ctx, "https://example.com/start"); err != nil {
+		t.Fatalf("navigate: %v", err)
+	}
+	// A click can navigate without the session knowing; a status read must
+	// pick up the page's real address.
+	fake.mu.Lock()
+	fake.pageURL = "https://example.com/after-a-click"
+	fake.title = "After"
+	fake.mu.Unlock()
+	st := s.Refresh(ctx)
+	if st.URL != "https://example.com/after-a-click" || st.Title != "After" {
+		t.Fatalf("refreshed status = %+v", st)
+	}
+}
+
 func TestManager_SessionLimit(t *testing.T) {
 	m, _ := newFakeManager(t, Options{MaxSessions: 1})
 	ctx := context.Background()

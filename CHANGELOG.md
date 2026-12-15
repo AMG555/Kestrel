@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **`browser_list` for the live browser.** An agent that lost a session id, or found the session cap full, had no way to see what was open; it could only report the error. The tool returns every live session with its id, conversation, URL, title, controller and idle seconds. Listing needs `browser:read`; the four driving tools still need `browser:control`.
+- **Click by selector or label in the live browser.** A snapshot's box is a measurement, and a page that reflows between snapshot and click (example.com injects its paragraphs after load) made a coordinate click miss. `browser_act` now resolves a CSS selector or visible label at dispatch time, scrolling the element into view first; coordinates remain the fallback and what the console sends. Snapshots also carry `href` for links.
+
+### Fixed
+- **`GET /api/browser/:id` no longer returns a stale address.** A click can navigate without the session knowing, so the status endpoint now refreshes the page's URL and title before answering.
+- **Live-browser element lists put the visible page first.** Off-screen skip links and footer controls no longer crowd out the controls in view.
+- **The skills test skips dot-directories** written by a running agent (`skills/.eino`), which are tool state, not installed skills.
+
+---
+
 ## [2.2.0] — 2026-12-15
 
 ### Added

@@ -2382,11 +2382,14 @@ Four MCP tools:
 | `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. |
 | `browser_snapshot` | Return the current URL, title, a bounded text extraction and the interactive elements with their boxes. |
 | `browser_act` | Click (by CSS selector, visible label, or x/y), move, scroll, type or press a key — only while the agent holds the lease. |
+| `browser_list` | List the live sessions with their ids, conversations, URLs, controllers and idle seconds, so an agent can recover a lost id. |
 | `browser_close` | Close the session and its throwaway profile. |
 
 The snapshot also lists the interactive elements — links, buttons, inputs,
 selects, `[role=button]`, `[onclick]`, `contenteditable` — each with `x`, `y`,
-`width` and `height` in CSS pixels, plus `href` for links. The agent clicks one
+`width` and `height` in CSS pixels, plus `href` for links. Elements in the
+viewport are listed first, so header chrome and hidden skip links do not crowd
+out the page, and the list is capped at 40. The agent clicks one
 by sending its center to `browser_act`, or more reliably by `label` (its visible
 text) or `selector`: the position is resolved at the moment of the click, so a
 page that reflows between snapshot and click cannot make the click miss. Without
@@ -2406,7 +2409,7 @@ All routes require a session and are permission-checked: reading needs
 | --- | --- |
 | `GET /api/browser` | Availability, reason, and open sessions. |
 | `POST /api/browser` | Create a session (`conversation_id` optional). |
-| `GET /api/browser/:id` | Session status. |
+| `GET /api/browser/:id` | Session status; the URL and title are refreshed from the page before answering. |
 | `DELETE /api/browser/:id` | Close a session. |
 | `POST /api/browser/:id/navigate` | Open a URL. |
 | `GET /api/browser/:id/snapshot` | URL, title, bounded text, and interactive elements with x/y/width/height. |

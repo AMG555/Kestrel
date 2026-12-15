@@ -115,7 +115,9 @@ func (h *BrowserHandler) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, s.Status())
 }
 
-// Get returns one session's status and counts as a viewer touch.
+// Get returns one session's status and counts as a viewer touch. The status is
+// refreshed from the page first: a click can navigate without the session
+// knowing, and a stale address would mislead whoever reads only the status.
 func (h *BrowserHandler) Get(c *gin.Context) {
 	if !h.availability(c) {
 		return
@@ -124,8 +126,11 @@ func (h *BrowserHandler) Get(c *gin.Context) {
 	if !ok {
 		return
 	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+	status := s.Refresh(ctx)
 	s.Touch()
-	c.JSON(http.StatusOK, s.Status())
+	c.JSON(http.StatusOK, status)
 }
 
 // Close ends one session.

@@ -156,6 +156,27 @@ func registerBrowserTools(mcpServer *mcp.Server, manager *livebrowser.Manager, l
 	})
 
 	mcpServer.RegisterTool(mcp.Tool{
+		Name:             builtin.ToolBrowserList,
+		ShortDescription: "List the live browser sessions",
+		Description: "Return the live browser sessions with their ids, conversations, current URL, title, controller and idle " +
+			"seconds. Use it to recover a session id or to see what is already open before browser_open is refused by the " +
+			"session limit.",
+		InputSchema: map[string]interface{}{
+			"type":       "object",
+			"properties": map[string]interface{}{},
+		},
+	}, func(_ context.Context, _ map[string]interface{}) (*mcp.ToolResult, error) {
+		sessions := manager.List()
+		return jsonResult(map[string]interface{}{
+			"available": manager.Available(),
+			"enabled":   manager.Enabled(),
+			"reason":    manager.UnavailableReason(),
+			"count":     len(sessions),
+			"sessions":  sessions,
+		}, false), nil
+	})
+
+	mcpServer.RegisterTool(mcp.Tool{
 		Name:             builtin.ToolBrowserClose,
 		ShortDescription: "Close a live browser session",
 		Description:      "Close a live browser session opened with browser_open. The browser process and its throwaway profile are removed.",
