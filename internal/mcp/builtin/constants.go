@@ -117,6 +117,11 @@ const (
 	ToolC2Event      = "c2_event"       // Event query
 	ToolC2Profile    = "c2_profile"     // Malleable Profile management (list/get/create/update/delete)
 	ToolC2File       = "c2_file"        // File management (list/get_result)
+
+	// Recorded outbound HTTP traffic (see internal/traffic)
+	ToolListTraffic   = "list_traffic"
+	ToolGetTraffic    = "get_traffic"
+	ToolReplayTraffic = "replay_traffic"
 )
 
 // IsBuiltinTool checks whether a tool name is a built-in tool.
@@ -190,7 +195,10 @@ func IsBuiltinTool(toolName string) bool {
 		ToolC2Payload,
 		ToolC2Event,
 		ToolC2Profile,
-		ToolC2File:
+		ToolC2File,
+		ToolListTraffic,
+		ToolGetTraffic,
+		ToolReplayTraffic:
 		return true
 	default:
 		return false
@@ -269,5 +277,9 @@ func GetAllBuiltinTools() []string {
 		ToolC2Event,
 		ToolC2Profile,
 		ToolC2File,
+		// Recorded outbound HTTP traffic
+		ToolListTraffic,
+		ToolGetTraffic,
+		ToolReplayTraffic,
 	}
 }

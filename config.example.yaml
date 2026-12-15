@@ -827,3 +827,24 @@ findings:
   cache: false
   # cache_max_entries: 2048
 
+# ============================================
+# Outbound HTTP traffic log (off by default)
+# ============================================
+# Records the requests and responses the platform's own HTTP clients make — a
+# probe, a feed fetch, a webhook delivery, a knowledge lookup — so an operator
+# can see what Kestrel actually sent and got back, search a run's traffic,
+# replay one request, and export the log as HAR. It is the platform's own
+# receipt: it records the requests the process makes through its shared HTTP
+# transport; it is not a MITM proxy and does not intercept a target tool's
+# sockets. Sensitive headers and query values are stored redacted, bodies are
+# bounded and content-addressed, and model-provider hosts are never captured by
+# default. Leave enabled: false and nothing is installed. Enabling or changing
+# the filters requires a restart: the recorder is installed once at start-up.
+traffic:
+  enabled: false
+  # max_body_bytes: 65536      # per-body capture bound; the true size is kept
+  # max_exchanges: 5000        # oldest exchanges are dropped beyond this
+  # include_hosts: []          # empty captures every non-excluded host
+  # exclude_hosts: []          # empty uses the model-provider list below
+  #   - api.openai.com         # (override replaces the whole default list)
+  #   - api.anthropic.com

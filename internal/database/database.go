@@ -966,6 +966,32 @@ func (db *DB) initTables() error {
 		delivered_at DATETIME
 	);`
 
+	// Recorded outbound HTTP exchanges (see internal/traffic). Headers are stored
+	// as redacted JSON, bodies are bounded and stored inline with their SHA-256,
+	// so a read can re-verify each body against its content address.
+	createTrafficExchangesTable := `
+	CREATE TABLE IF NOT EXISTS traffic_exchanges (
+		id TEXT PRIMARY KEY,
+		created_at DATETIME NOT NULL,
+		method TEXT NOT NULL DEFAULT '',
+		url TEXT NOT NULL DEFAULT '',
+		host TEXT NOT NULL DEFAULT '',
+		scheme TEXT NOT NULL DEFAULT '',
+		status INTEGER NOT NULL DEFAULT 0,
+		duration_ms INTEGER NOT NULL DEFAULT 0,
+		request_headers TEXT NOT NULL DEFAULT '',
+		response_headers TEXT NOT NULL DEFAULT '',
+		request_body TEXT NOT NULL DEFAULT '',
+		request_body_sha256 TEXT NOT NULL DEFAULT '',
+		request_body_size INTEGER NOT NULL DEFAULT 0,
+		response_body TEXT NOT NULL DEFAULT '',
+		response_body_sha256 TEXT NOT NULL DEFAULT '',
+		response_body_size INTEGER NOT NULL DEFAULT 0,
+		error TEXT NOT NULL DEFAULT '',
+		source TEXT NOT NULL DEFAULT '',
+		replayed_from TEXT NOT NULL DEFAULT ''
+	);`
+
 	// createindex
 	createIndexes := `
 	CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON messages(conversation_id);
@@ -1072,6 +1098,10 @@ func (db *DB) initTables() error {
 	CREATE INDEX IF NOT EXISTS idx_agent_graph_snapshots_project ON agent_graph_snapshots(project_id);
 	CREATE INDEX IF NOT EXISTS idx_steering_directives_conversation ON steering_directives(conversation_id, status, created_at);
 	CREATE INDEX IF NOT EXISTS idx_finding_evidence_vulnerability ON finding_evidence(vulnerability_id, created_at);
+	CREATE INDEX IF NOT EXISTS idx_traffic_exchanges_created_at ON traffic_exchanges(created_at);
+	CREATE INDEX IF NOT EXISTS idx_traffic_exchanges_host ON traffic_exchanges(host);
+	CREATE INDEX IF NOT EXISTS idx_traffic_exchanges_status ON traffic_exchanges(status);
+	CREATE INDEX IF NOT EXISTS idx_traffic_exchanges_method ON traffic_exchanges(method);
 	`
 
 	tx, err := db.Begin()
@@ -1137,6 +1167,7 @@ func (db *DB) initTables() error {
 		{"agent_messages", createAgentMessagesTable},
 		{"agent_graph_snapshots", createAgentGraphSnapshotsTable},
 		{"steering_directives", createSteeringDirectivesTable},
+		{"traffic_exchanges", createTrafficExchangesTable},
 	}
 
 	for _, item := range tableDDLs {

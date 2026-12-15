@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Outbound HTTP traffic log: search, replay and HAR export for the requests the platform itself makes** (`internal/traffic`, `traffic_exchanges` table, `/api/traffic`, `list_traffic` / `get_traffic` / `replay_traffic`, `kestrel traffic list|show|replay|export|clear`, `traffic.*`). When a probe, a feed fetch, a webhook delivery or a knowledge lookup fails, the request and response behind it were gone the moment they returned, so "what did we actually send, and what came back?" could only be answered by re-running it. A recording `http.RoundTripper` installed on the process-default transport now captures each exchange — method, redacted URL, redacted headers, bounded request and response bodies with their SHA-256 content addresses, status, duration and any transport error — into a durable, bounded store the API, the MCP tools and the CLI all read. Credential headers and sensitive query values are stored `[REDACTED]`, bodies are clipped at a configurable bound while the true size is kept, model-provider hosts (whose bodies carry prompts) are excluded by default, and a store failure is counted as a drop rather than failing the request it describes. A replay re-issues one recorded request through the guarded base transport, skipping redacted credentials and hop-by-hop headers and keeping the egress guard in force, and records the new exchange with `replayed_from` set; an export renders the filtered log as HAR 1.2. This is the platform's own receipt — it reads what the recorder captured, it is not a MITM proxy and it does not intercept a tool's sockets. **Off by default**: with `traffic.enabled: false` nothing is installed and behaviour is unchanged.
+
 ---
 
 ## [2.1.0] — 2026-12-15

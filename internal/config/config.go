@@ -89,6 +89,75 @@ type Config struct {
 	// front of it so repeated reads during a run are answered from memory. Off
 	// by default, and it never changes an answer. See internal/findingstore.
 	Findings FindingsConfig `yaml:"findings,omitempty" json:"findings,omitempty"`
+	// Traffic configures the outbound HTTP traffic recorder: the requests and
+	// responses the platform's own shared HTTP clients make, recorded for
+	// inspection, search, replay and HAR export. Off by default; see
+	// internal/traffic.
+	Traffic TrafficConfig `yaml:"traffic,omitempty" json:"traffic,omitempty"`
+}
+
+// TrafficConfig configures the outbound HTTP traffic recorder (see
+// internal/traffic). It is off by default. When enabled, the recorder wraps the
+// process-default HTTP transport, so every platform client that uses it is
+// recorded: sensitive headers are redacted, bodies are bounded and stored with
+// their SHA-256 content address, and excluded hosts (model providers by
+// default) are never captured.
+type TrafficConfig struct {
+	// Enabled turns the recorder on. It is opt-in so an unconfigured build
+	// records nothing and behaves exactly as before.
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// MaxBodyBytes bounds each captured request/response body. Zero uses the
+	// package default (64 KiB); the true size is still recorded.
+	MaxBodyBytes int `yaml:"max_body_bytes,omitempty" json:"max_body_bytes,omitempty"`
+	// MaxExchanges bounds the store; the oldest exchanges are dropped beyond it.
+	// Zero uses the durable store default (5000).
+	MaxExchanges int `yaml:"max_exchanges,omitempty" json:"max_exchanges,omitempty"`
+	// IncludeHosts, when non-empty, restricts capture to these hosts (exact or
+	// dot-suffix match). Empty captures every non-excluded host.
+	IncludeHosts []string `yaml:"include_hosts,omitempty" json:"include_hosts,omitempty"`
+	// ExcludeHosts are never captured. When left empty, the model provider hosts
+	// below are excluded, so enabling the log does not capture model prompts;
+	// set this to override that list.
+	ExcludeHosts []string `yaml:"exclude_hosts,omitempty" json:"exclude_hosts,omitempty"`
+}
+
+// defaultTrafficExcludeHosts are the model-provider endpoints excluded from
+// traffic capture unless an operator overrides the list. Bodies sent to these
+// hosts carry prompts, so they are not captured by default.
+var defaultTrafficExcludeHosts = []string{
+	"api.openai.com",
+	"api.anthropic.com",
+	"generativelanguage.googleapis.com",
+	"api.deepseek.com",
+	"api.groq.com",
+	"api.mistral.ai",
+	"openrouter.ai",
+	"api.together.xyz",
+}
+
+// EffectiveMaxBodyBytes returns the per-body capture bound.
+func (c TrafficConfig) EffectiveMaxBodyBytes() int {
+	if c.MaxBodyBytes <= 0 {
+		return 64 * 1024
+	}
+	return c.MaxBodyBytes
+}
+
+// EffectiveMaxExchanges returns the store cap.
+func (c TrafficConfig) EffectiveMaxExchanges() int {
+	if c.MaxExchanges <= 0 {
+		return 5000
+	}
+	return c.MaxExchanges
+}
+
+// EffectiveExcludeHosts returns the configured exclude list, or the default
+// model-provider list when none is set.
+func (c TrafficConfig) EffectiveExcludeHosts() []string {
+	if len(c.ExcludeHosts) > 0 {
+		return c.ExcludeHosts
+	}
+	return defaultTrafficExcludeHosts
 }
 
 // FindingsConfig configures the findings store (see internal/findingstore).

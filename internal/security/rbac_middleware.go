@@ -157,6 +157,14 @@ func permissionForRequest(method, fullPath string) string {
 		return "terminal:execute"
 	case strings.HasPrefix(path, "/audit"):
 		return crudPermission(method, "audit")
+	case strings.HasPrefix(path, "/traffic"):
+		// The traffic log is an audit artifact of the platform's own requests;
+		// a replay issues a real outbound request, so it is governed by the
+		// tool-execution permission rather than the log's read/delete pair.
+		if method == http.MethodPost {
+			return "mcp:execute"
+		}
+		return crudPermission(method, "audit")
 	case path == "/mcp":
 		return "mcp:execute"
 	case strings.HasPrefix(path, "/external-mcp"):

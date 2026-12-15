@@ -108,6 +108,7 @@ func main() {
 	isSkillsSubcommand := false
 	isLabsSubcommand := false
 	isTUICommand := false
+	isTrafficSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
 	var skillsArgNames []string
@@ -162,6 +163,7 @@ func main() {
 	var forgeActionArg string
 	var labsActionArg string
 	var labsNameArg string
+	var trafficActionArg string
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doctor":
@@ -495,6 +497,14 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "traffic":
+			isTrafficSubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				trafficActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "oob", "oast":
 			isOOBSubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
@@ -700,6 +710,15 @@ func main() {
 	var oobStateFlag = flag.String("oob-state", "", "Path to the OOB session file (default oob-session.json, with `oob`)")
 	var oobWaitFlag = flag.Int("oob-wait", 0, "Seconds to wait before polling for interactions (with `oob poll`)")
 	var oobJSONFlag = flag.Bool("oob-json", false, "Emit `oob` output as JSON")
+	var trafficHostFlag = flag.String("traffic-host", "", "Host to match (with `traffic list`)")
+	var trafficMethodFlag = flag.String("traffic-method", "", "HTTP method to match (with `traffic list`)")
+	var trafficStatusFlag = flag.Int("traffic-status", 0, "Response status code to match (with `traffic list`)")
+	var trafficURLFlag = flag.String("traffic-url", "", "URL substring to match (with `traffic list`)")
+	var trafficBodyFlag = flag.String("traffic-body", "", "Request or response body substring to match (with `traffic list`)")
+	var trafficLimitFlag = flag.Int("traffic-limit", 0, "Maximum exchanges to show or export (with `traffic`)")
+	var trafficIDFlag = flag.String("traffic-id", "", "Exchange id (with `traffic show` / `traffic replay`)")
+	var trafficOutFlag = flag.String("traffic-out", "", "Write the HAR export here (with `traffic export`; default stdout)")
+	var trafficJSONFlag = flag.Bool("traffic-json", false, "Emit `traffic list` output as JSON")
 	var forgeAdvisoryFlag = flag.String("advisory-file", "", "Advisory to forge a chain template from: a CVE JSON or text file, or - for stdin (with `forge draft`)")
 	var forgeOutFlag = flag.String("forge-out", "", "Path to the forge draft JSON (default forge-draft.json)")
 	var forgeModelFlag = flag.String("forge-model", "", "Model id to draft with (default openai.model)")
@@ -1010,6 +1029,33 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Scan mode")
+		}
+		return
+	}
+
+	// `traffic`: inspect the recorded outbound HTTP exchange log, replay one
+	// request, or export the log as HAR. The log is populated only when the
+	// server ran with traffic.enabled; this reads the same durable store.
+	if isTrafficSubcommand {
+		opts := trafficCommandOptions{
+			Action: trafficActionArg,
+			ID:     *trafficIDFlag,
+			Host:   *trafficHostFlag,
+			Method: *trafficMethodFlag,
+			Status: *trafficStatusFlag,
+			URL:    *trafficURLFlag,
+			Body:   *trafficBodyFlag,
+			Limit:  *trafficLimitFlag,
+			Out:    *trafficOutFlag,
+			JSON:   *trafficJSONFlag,
+		}
+		if err := runTrafficCommand(os.Stdout, opts, cfg); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Traffic")
 		}
 		return
 	}

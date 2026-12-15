@@ -358,6 +358,17 @@ func setupRoutes(
 		protected.GET("/audit/logs/export", auditHandler.ExportLogs)
 		protected.GET("/audit/logs/:id", auditHandler.GetLog)
 
+		// recorded outbound HTTP traffic (see internal/traffic); the log is
+		// populated only when cfg.Traffic.Enabled is set
+		if app != nil && app.trafficHandler != nil {
+			protected.GET("/traffic", security.RequirePermission("audit:read"), app.trafficHandler.List)
+			protected.GET("/traffic/export", security.RequirePermission("audit:read"), app.trafficHandler.Export)
+			protected.GET("/traffic/:id", security.RequirePermission("audit:read"), app.trafficHandler.Get)
+			protected.DELETE("/traffic", security.RequirePermission("audit:delete"), app.trafficHandler.Clear)
+			protected.DELETE("/traffic/:id", security.RequirePermission("audit:delete"), app.trafficHandler.Delete)
+			protected.POST("/traffic/:id/replay", security.RequirePermission("mcp:execute"), app.trafficHandler.Replay)
+		}
+
 		// runtime storage occupancy and garbage cleanup
 		protected.GET("/storage/meta", app.storageHandler.Meta)
 		protected.GET("/storage/status", app.storageHandler.Status)

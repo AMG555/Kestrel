@@ -38,6 +38,7 @@ import (
 	"kestrel/internal/skillpackage"
 	"kestrel/internal/storage"
 	"kestrel/internal/toolguard"
+	"kestrel/internal/traffic"
 	"kestrel/internal/triage"
 
 	"github.com/gin-gonic/gin"
@@ -78,6 +79,8 @@ type App struct {
 	c2Handler          *handler.C2Handler        // C2 REST (lifecycle synced with Manager)
 	storageHandler     *handler.StorageHandler   // runtime storage usage stats and garbage cleanup
 	auditSvc           *audit.Service
+	trafficStore       *database.TrafficStore  // recorded outbound HTTP exchanges
+	trafficHandler     *handler.TrafficHandler // traffic log API
 }
 
 // New creates a new application instance
@@ -123,6 +126,26 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		return nil, fmt.Errorf("failed to initialize database: %w", err)
 	}
 	db.StartJanitor(context.Background(), 30*time.Minute)
+
+	// Outbound traffic recorder: a durable store of the exchanges the platform's
+	// own HTTP clients make, plus — when enabled — a recorder installed on the
+	// process-default transport so those clients are captured. Off by default,
+	// so an unconfigured build records nothing and behaves exactly as before.
+	trafficStore := database.NewTrafficStore(db, cfg.Traffic.EffectiveMaxExchanges())
+	if cfg.Traffic.Enabled {
+		recorder := traffic.NewRecorder(trafficStore, traffic.Options{
+			MaxBodyBytes: cfg.Traffic.EffectiveMaxBodyBytes(),
+			IncludeHosts: cfg.Traffic.IncludeHosts,
+			ExcludeHosts: cfg.Traffic.EffectiveExcludeHosts(),
+			Source:       "platform",
+		})
+		if traffic.InstallGlobal(recorder) {
+			log.Logger.Info("outbound traffic recorder enabled",
+				zap.Int("max_exchanges", cfg.Traffic.EffectiveMaxExchanges()),
+				zap.Int("max_body_bytes", cfg.Traffic.EffectiveMaxBodyBytes()),
+			)
+		}
+	}
 
 	// auth manager (RBAC mounted after database initialization)
 	jwtSecret := strings.TrimSpace(cfg.Auth.JWTSecret)
@@ -238,6 +261,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	registerPlaybookTools(mcpServer, db, log.Logger)
 	registerStageTools(mcpServer, db, cfg, log.Logger)
 	registerVisionTools(mcpServer, cfg, log.Logger)
+	registerTrafficTools(mcpServer, trafficStore, log.Logger)
 
 	// create external MCP manager (using same storage as internal MCP server)
 	externalMCPMgr := mcp.NewExternalMCPManagerWithStorage(log.Logger, db)
@@ -613,6 +637,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		robotHook(v)
 	})
 	openAPIHandler := handler.NewOpenAPIHandler(db, log.Logger, conversationHandler, agentHandler)
+	trafficHandler := handler.NewTrafficHandler(trafficStore, cfg.Traffic.Enabled, log.Logger)
 
 	// create App instance (some fields populated later)
 	app := &App{
@@ -638,6 +663,8 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		c2Handler:          c2Handler,
 		storageHandler:     storageHandler,
 		auditSvc:           auditSvc,
+		trafficStore:       trafficStore,
+		trafficHandler:     trafficHandler,
 	}
 	// Feishu/DingTalk long-connection (no public internet required); started in background when enabled; restarted via RestartRobotConnections when config is applied from frontend
 	app.startRobotConnections()
@@ -662,6 +689,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		registerPlaybookTools(mcpServer, db, log.Logger)
 		registerStageTools(mcpServer, db, cfg, log.Logger)
 		registerVisionTools(mcpServer, cfg, log.Logger)
+		registerTrafficTools(mcpServer, trafficStore, log.Logger)
 		return nil
 	}
 	configHandler.SetVulnerabilityToolRegistrar(vulnerabilityRegistrar)

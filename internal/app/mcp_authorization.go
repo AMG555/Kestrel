@@ -73,6 +73,15 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 				return fmt.Errorf("no access to conversation %s", conversationID)
 			}
 			return nil
+		case builtin.ToolListTraffic, builtin.ToolGetTraffic:
+			// The traffic log is an audit artifact of the platform's own
+			// requests, so reading it needs the audit-read permission.
+			return require("audit:read")
+		case builtin.ToolReplayTraffic:
+			// A replay issues a real outbound request, so it needs the
+			// permission that governs executing a tool, not just reading the
+			// log.
+			return require("mcp:execute")
 		case builtin.ToolListVulnerabilities:
 			if err := require("vulnerability:read"); err != nil {
 				return err

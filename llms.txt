@@ -37,6 +37,7 @@ page below is concatenated in `llms-full.txt`.
 - [Testing Guide](docs/testing.md): Testing Kestrel means more than running Go tests. Agent, MCP, HITL, C2, WebShell, and frontend streaming all have different failure modes.
 - [Tool call blocking](docs/tool-call-guard.md): The Security sidebar groups the existing Human in the loop page with Call blocking. Call blocking checks internal MCP tools, external MCP tools, and HTTP MCP calls immediately before execution, independently of HITL app…
 - [Tool Execution Governance](docs/tool-execution-governance.md): Back to English documentation
+- [Outbound Traffic Log](docs/traffic-log.md): Kestrel makes a lot of HTTP requests of its own: a probe, a feed fetch, a
 - [Troubleshooting](docs/troubleshooting.md): Debug by layer. Do not change random config before locating the failing layer.
 - [WebShell Management](docs/webshell.md): WebShell management stores authorized WebShell connections and allows command/file operations through the UI and Agent tools.
 - [Kestrel Workflows Guide](docs/workflow-graph.md): This document explains how to use Workflows: building workflows on the canvas, configuring node types, passing data between nodes, and binding a workflow to a role for automatic execution.
