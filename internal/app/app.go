@@ -616,8 +616,8 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	workflowHandler.SetRuntime(agent, cfg)
 	vulnerabilityHandler.SetAudit(auditSvc)
 	webhookDispatcher := BuildWebhookDispatcher(cfg, log.Logger)
-	vulnerabilityHandler.SetWebhookDispatcher(webhookDispatcher)
 	installRunNotifications(webhookDispatcher, log.Logger)
+	emailNotifier := BuildEmailNotifier(cfg, log.Logger)
 	vulnerabilityHandler.SetFindingsStore(findingsStore)
 	// Machine-derived reliability: the same policy annotation is applied wherever
 	// a finding is exported (SARIF, Markdown, public share).
@@ -687,6 +687,11 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		// importer) must still drop the hot backend so a later read reflects it.
 		findingstore.Invalidate(findingsStore)
 		robotHook(v)
+		// One hook is the single place a finding fans out to the outbound
+		// channels, so a finding recorded by the agent and one recorded in the
+		// console are announced the same way.
+		webhookDispatcher.NotifyVulnerability(v)
+		emailNotifier.NotifyVulnerability(v)
 	})
 	openAPIHandler := handler.NewOpenAPIHandler(db, log.Logger, conversationHandler, agentHandler)
 	trafficHandler := handler.NewTrafficHandler(trafficStore, cfg.Traffic.Enabled, log.Logger)

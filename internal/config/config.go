@@ -104,6 +104,43 @@ type Config struct {
 	// on start-up so content-discovery tools have a path to read even when the
 	// host has no wordlists installed. Off by default; see internal/wordlist.
 	Wordlists WordlistConfig `yaml:"wordlists,omitempty" json:"wordlists,omitempty"`
+	// Email sends an alert over SMTP when a finding at or above a chosen
+	// severity is recorded, so a team without a webhook receiver still hears
+	// about a critical finding. Off by default; see internal/mailer.
+	Email EmailConfig `yaml:"email,omitempty" json:"email,omitempty"`
+}
+
+// EmailConfig configures SMTP alerts for new findings (see internal/mailer).
+//
+// It is a notification channel, not a source of truth: a failed delivery is
+// logged and never blocks or alters the finding. The password is read from the
+// config or from password_file, and is never logged.
+type EmailConfig struct {
+	// Enabled turns SMTP alerts on. With it off nothing is dialed.
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// Host is the SMTP server hostname.
+	Host string `yaml:"host,omitempty" json:"host,omitempty"`
+	// Port defaults to 587 (submission with STARTTLS). 465 with
+	// security: implicit is the other common choice.
+	Port int `yaml:"port,omitempty" json:"port,omitempty"`
+	// Username and Password authenticate the session. An empty username sends
+	// unauthenticated mail, which only makes sense for a local relay.
+	Username string `yaml:"username,omitempty" json:"username,omitempty"`
+	Password string `yaml:"password,omitempty" json:"password,omitempty"`
+	// PasswordFile reads the password from a file instead of the config, so a
+	// secret does not have to be stored beside the rest of the settings.
+	PasswordFile string `yaml:"password_file,omitempty" json:"password_file,omitempty"`
+	// From is the envelope and header sender; To are the recipients.
+	From string   `yaml:"from,omitempty" json:"from,omitempty"`
+	To   []string `yaml:"to,omitempty" json:"to,omitempty"`
+	// MinSeverity is the lowest severity that triggers an alert (default high).
+	MinSeverity string `yaml:"min_severity,omitempty" json:"min_severity,omitempty"`
+	// Security is starttls (default), implicit or none. `none` sends
+	// credentials over a plaintext connection and is refused when a password is
+	// set, unless the server is loopback.
+	Security string `yaml:"security,omitempty" json:"security,omitempty"`
+	// TimeoutSeconds bounds one delivery (default 10).
+	TimeoutSeconds int `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
 }
 
 // WordlistConfig configures the bundled wordlists (see internal/wordlist). It
@@ -2115,6 +2152,12 @@ func Load(path string) (*Config, error) {
 	}
 	cfg.NormalizeAIProviderProfiles()
 	cfg.ApplyDefaultAIChannel()
+	cfg.Email = cfg.Email.WithDefaults()
+	// A relative password_file resolves against the config file's directory,
+	// like the other file references above.
+	if p := strings.TrimSpace(cfg.Email.PasswordFile); p != "" && !filepath.IsAbs(p) {
+		cfg.Email.PasswordFile = filepath.Join(filepath.Dir(path), p)
+	}
 	if err := validateOpenAIOutputLimits(cfg.OpenAI); err != nil {
 		return nil, err
 	}

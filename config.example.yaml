@@ -887,3 +887,26 @@ browser:
 wordlists:
   enabled: false
   # dir: data/wordlists          # where the lists are written
+
+# ============================================
+# Email alerts for new findings (off by default)
+# ============================================
+# When a finding at or above min_severity is recorded — by the agent or from the
+# console — Kestrel sends one plain-text email. It is a notification, not a
+# system of record: a delivery failure is logged and never blocks or changes the
+# finding, and the message says the finding should be confirmed before acting on
+# it. Use password_file to keep the secret out of this file. security: starttls
+# is the default; implicit means TLS on connect (port 465); none is refused when
+# a password is set, except for a loopback relay. Disabled dials nothing.
+email:
+  enabled: false
+  # host: smtp.example.com
+  # port: 587                    # 587 starttls (default), 465 implicit
+  # username: kestrel
+  # password: ""                 # prefer password_file
+  # password_file: /etc/kestrel/smtp.pass
+  # from: kestrel@example.com
+  # to: [soc@example.com]
+  # min_severity: high           # critical | high | medium | low | info
+  # security: starttls           # starttls | implicit | none
+  # timeout_seconds: 10
