@@ -2381,14 +2381,17 @@ Four MCP tools:
 | --- | --- |
 | `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. |
 | `browser_snapshot` | Return the current URL, title, a bounded text extraction and the interactive elements with their boxes. |
-| `browser_act` | Click, move, scroll, type or press a key — only while the agent holds the lease. |
+| `browser_act` | Click (by CSS selector, visible label, or x/y), move, scroll, type or press a key — only while the agent holds the lease. |
 | `browser_close` | Close the session and its throwaway profile. |
 
 The snapshot also lists the interactive elements — links, buttons, inputs,
 selects, `[role=button]`, `[onclick]`, `contenteditable` — each with `x`, `y`,
-`width` and `height` in CSS pixels. The agent clicks one by sending its center to
-`browser_act`; without the boxes it would have to guess where a control sits,
-since it never receives pixels. The list is capped at 40 visible elements.
+`width` and `height` in CSS pixels, plus `href` for links. The agent clicks one
+by sending its center to `browser_act`, or more reliably by `label` (its visible
+text) or `selector`: the position is resolved at the moment of the click, so a
+page that reflows between snapshot and click cannot make the click miss. Without
+the boxes or targeting it would have to guess where a control sits, since it
+never receives pixels. The list is capped at 40 visible elements.
 
 The agent reasons about **text, not pixels**. It reads the extracted page text
 and drives the page; it does not receive screenshots, and no image model is

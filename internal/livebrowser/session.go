@@ -53,6 +53,13 @@ type InputEvent struct {
 	Key    string `json:"key,omitempty"`
 	DeltaX int    `json:"delta_x,omitempty"`
 	DeltaY int    `json:"delta_y,omitempty"`
+
+	// Selector and Label target a click at an element instead of a pixel. A
+	// page can reflow between a snapshot and a click, so resolving the element
+	// at dispatch time is the reliable way to hit a control; X and Y are the
+	// fallback (and what the console sends, since a human clicks a picture).
+	Selector string `json:"selector,omitempty"`
+	Label    string `json:"label,omitempty"`
 }
 
 // Session is one browser: a page target over DevTools, a controller lease, and
@@ -270,6 +277,7 @@ type Element struct {
 	Width    int    `json:"width"`
 	Height   int    `json:"height"`
 	Disabled bool   `json:"disabled,omitempty"`
+	Href     string `json:"href,omitempty"`
 }
 
 // Page is what the live page currently says: its address, title, bounded text
@@ -291,13 +299,13 @@ func (s *Session) Snapshot(ctx context.Context) (Page, error) {
   for (const el of document.querySelectorAll(sel)) {
     const r = el.getBoundingClientRect();
     const st = getComputedStyle(el);
-    if (r.width < 1 || r.height < 1 || st.visibility === 'hidden' || st.display === 'none') continue;
+    if (r.width < 4 || r.height < 4 || st.visibility === 'hidden' || st.display === 'none') continue;
     const label = (el.innerText || el.value || el.getAttribute('aria-label') ||
       el.getAttribute('placeholder') || el.getAttribute('name') || '').trim().replace(/\s+/g, ' ').slice(0, 80);
     els.push({tag: el.tagName.toLowerCase(), type: el.type || '', text: label,
       x: Math.round(r.left), y: Math.round(r.top),
       width: Math.round(r.width), height: Math.round(r.height),
-      disabled: !!el.disabled});
+      disabled: !!el.disabled, href: el.href || el.getAttribute('href') || ''});
     if (els.length >= 40) break;
   }
   return {url: location.href, title: document.title,
@@ -385,6 +393,13 @@ func (s *Session) Act(ctx context.Context, actor Controller, ev InputEvent) erro
 func (s *Session) dispatch(ctx context.Context, ev InputEvent) error {
 	switch strings.ToLower(strings.TrimSpace(ev.Type)) {
 	case "click":
+		if ev.Selector != "" || ev.Label != "" {
+			x, y, err := s.resolveTarget(ctx, ev.Selector, ev.Label)
+			if err != nil {
+				return err
+			}
+			ev.X, ev.Y = x, y
+		}
 		button := ev.Button
 		if button == "" {
 			button = "left"
@@ -441,6 +456,62 @@ func (s *Session) dispatch(ctx context.Context, ev InputEvent) error {
 	default:
 		return fmt.Errorf("unknown input type %q (want click, move, type, key or scroll)", ev.Type)
 	}
+}
+
+// resolveTarget finds an element's current center: by CSS selector, or by its
+// visible label (inner text, value, placeholder or aria-label), so a click hits
+// where the control is now rather than where a snapshot once saw it.
+func (s *Session) resolveTarget(ctx context.Context, selector, label string) (x, y int, err error) {
+	var expr string
+	if selector != "" {
+		quoted, err := json.Marshal(selector)
+		if err != nil {
+			return 0, 0, err
+		}
+		expr = `JSON.stringify((() => {
+  const el = document.querySelector(` + string(quoted) + `);
+  if (!el) return null;
+  el.scrollIntoView({block: 'center', inline: 'center'});
+  const r = el.getBoundingClientRect();
+  return {x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)};
+})())`
+	} else {
+		quoted, err := json.Marshal(strings.ToLower(strings.TrimSpace(label)))
+		if err != nil {
+			return 0, 0, err
+		}
+		expr = `JSON.stringify((() => {
+  const want = ` + string(quoted) + `;
+  const sel = 'a,button,input,textarea,select,summary,[role="button"],[role="link"],[contenteditable="true"],[onclick]';
+  const text = el => (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const els = [...document.querySelectorAll(sel)];
+  const el = els.find(e => text(e) === want) || els.find(e => text(e).includes(want));
+  if (!el) return null;
+  el.scrollIntoView({block: 'center', inline: 'center'});
+  const r = el.getBoundingClientRect();
+  return {x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)};
+})())`
+	}
+	var out evalResult
+	if err := s.cdp.Call(ctx, "Runtime.evaluate", map[string]interface{}{
+		"expression": expr, "returnByValue": true,
+	}, &out); err != nil {
+		return 0, 0, err
+	}
+	var box *struct {
+		X int `json:"x"`
+		Y int `json:"y"`
+	}
+	if err := json.Unmarshal([]byte(out.String()), &box); err != nil {
+		return 0, 0, fmt.Errorf("decode element position: %w", err)
+	}
+	if box == nil {
+		if selector != "" {
+			return 0, 0, fmt.Errorf("no element matches selector %q", selector)
+		}
+		return 0, 0, fmt.Errorf("no element matches label %q", label)
+	}
+	return box.X, box.Y, nil
 }
 
 type keySpec struct {

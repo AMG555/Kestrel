@@ -105,10 +105,12 @@ func registerBrowserTools(mcpServer *mcp.Server, manager *livebrowser.Manager, l
 	mcpServer.RegisterTool(mcp.Tool{
 		Name:             builtin.ToolBrowserAct,
 		ShortDescription: "Drive the live browser as the agent",
-		Description: "Apply one input event to the live browser: click (x, y), move (x, y), scroll (x, y, delta_x, delta_y), " +
-			"type (text) or key (key: Enter, Tab, Escape, Backspace, Delete or an arrow). Coordinates are CSS pixels of the " +
-			"captured viewport. The agent only drives the page while it holds the input lease; if an operator has taken over, " +
-			"the call is refused instead of overriding them.",
+		Description: "Apply one input event to the live browser: click (selector or label, else x, y), move (x, y), scroll " +
+			"(x, y, delta_x, delta_y), type (text) or key (key: Enter, Tab, Escape, Backspace, Delete or an arrow). Coordinates " +
+			"are CSS pixels of the captured viewport. Clicking by selector or label resolves the element's position at the " +
+			"moment of the click, so a reflow between snapshot and click cannot make it miss; a label matches an element's " +
+			"visible text, value, placeholder or aria-label. The agent only drives the page while it holds the input lease; " +
+			"if an operator has taken over, the call is refused instead of overriding them.",
 		InputSchema: map[string]interface{}{
 			"type":     "object",
 			"required": []string{"session_id", "type"},
@@ -117,6 +119,8 @@ func registerBrowserTools(mcpServer *mcp.Server, manager *livebrowser.Manager, l
 				"type":       map[string]interface{}{"type": "string", "description": "click, move, scroll, type or key."},
 				"x":          map[string]interface{}{"type": "integer", "description": "Viewport x in CSS pixels."},
 				"y":          map[string]interface{}{"type": "integer", "description": "Viewport y in CSS pixels."},
+				"selector":   map[string]interface{}{"type": "string", "description": "CSS selector of the element to click."},
+				"label":      map[string]interface{}{"type": "string", "description": "Visible text of the element to click (inner text, value, placeholder or aria-label)."},
 				"button":     map[string]interface{}{"type": "string", "description": "Mouse button for click (default left)."},
 				"text":       map[string]interface{}{"type": "string", "description": "Text to insert for type."},
 				"key":        map[string]interface{}{"type": "string", "description": "Named key for key."},
@@ -130,14 +134,16 @@ func registerBrowserTools(mcpServer *mcp.Server, manager *livebrowser.Manager, l
 			return errResult, nil
 		}
 		ev := livebrowser.InputEvent{
-			Type:   browserStringArg(args, "type"),
-			X:      browserIntArg(args, "x"),
-			Y:      browserIntArg(args, "y"),
-			Button: browserStringArg(args, "button"),
-			Text:   browserStringArg(args, "text"),
-			Key:    browserStringArg(args, "key"),
-			DeltaX: browserIntArg(args, "delta_x"),
-			DeltaY: browserIntArg(args, "delta_y"),
+			Type:     browserStringArg(args, "type"),
+			X:        browserIntArg(args, "x"),
+			Y:        browserIntArg(args, "y"),
+			Button:   browserStringArg(args, "button"),
+			Text:     browserStringArg(args, "text"),
+			Key:      browserStringArg(args, "key"),
+			Selector: browserStringArg(args, "selector"),
+			Label:    browserStringArg(args, "label"),
+			DeltaX:   browserIntArg(args, "delta_x"),
+			DeltaY:   browserIntArg(args, "delta_y"),
 		}
 		actCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()

@@ -98,12 +98,15 @@ type fakeCDP struct {
 	server   *httptest.Server
 	upgrader websocket.Upgrader
 
-	mu       sync.Mutex
-	calls    []string
-	pageURL  string
-	title    string
-	shotJPEG []byte
-	closed   chan struct{}
+	mu         sync.Mutex
+	calls      []string
+	pageURL    string
+	title      string
+	shotJPEG   []byte
+	missingEl  bool
+	lastMouseX int
+	lastMouseY int
+	closed     chan struct{}
 }
 
 func newFakeCDP(t *testing.T) *fakeCDP {
@@ -168,13 +171,33 @@ func (f *fakeCDP) servePage(w http.ResponseWriter, r *http.Request) {
 			_ = json.Unmarshal(msg.Params, &p)
 			f.mu.Lock()
 			page := fmt.Sprintf(`{"url":%q,"title":%q,"text":"body text","elements":[{"tag":"input","type":"text","text":"name","x":40,"y":80,"width":120,"height":24}]}`, f.pageURL, f.title)
+			missing := f.missingEl
 			f.mu.Unlock()
-			if strings.Contains(p.Expression, "readyState") {
+			switch {
+			case strings.Contains(p.Expression, "readyState"):
 				out = "complete"
-			} else {
+			case strings.Contains(p.Expression, "scrollIntoView"):
+				if missing {
+					out = "null"
+				} else {
+					out = `{"x":321,"y":123}`
+				}
+			default:
 				out = page
 			}
 			result = map[string]interface{}{"result": map[string]interface{}{"value": out}}
+		case "Input.dispatchMouseEvent":
+			var p struct {
+				Type string `json:"type"`
+				X    int    `json:"x"`
+				Y    int    `json:"y"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			if p.Type == "mousePressed" {
+				f.mu.Lock()
+				f.lastMouseX, f.lastMouseY = p.X, p.Y
+				f.mu.Unlock()
+			}
 		case "Page.captureScreenshot":
 			result = map[string]interface{}{"data": base64.StdEncoding.EncodeToString(f.shotJPEG)}
 		}
@@ -315,7 +338,7 @@ func TestSession_ControlLeaseIsExclusive(t *testing.T) {
 }
 
 func TestSession_InputValidation(t *testing.T) {
-	m, _ := newFakeManager(t, Options{})
+	m, fake := newFakeManager(t, Options{})
 	ctx := context.Background()
 	s, err := m.Create(ctx, "")
 	if err != nil {
@@ -337,6 +360,26 @@ func TestSession_InputValidation(t *testing.T) {
 	}
 	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "click", X: 10, Y: 20}); err != nil {
 		t.Fatalf("click: %v", err)
+	}
+	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "click", Label: "Learn more"}); err != nil {
+		t.Fatalf("click by label: %v", err)
+	}
+	if fake.lastMouseX != 321 || fake.lastMouseY != 123 {
+		t.Fatalf("label click dispatched at %d,%d, want the freshly resolved 321,123", fake.lastMouseX, fake.lastMouseY)
+	}
+	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "click", Selector: "#go"}); err != nil {
+		t.Fatalf("click by selector: %v", err)
+	}
+	fake.mu.Lock()
+	fake.missingEl = true
+	fake.mu.Unlock()
+	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "click", Label: "nothing here"}); err == nil ||
+		!strings.Contains(err.Error(), "no element matches label") {
+		t.Fatalf("missing label err = %v", err)
+	}
+	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "click", Selector: "#absent"}); err == nil ||
+		!strings.Contains(err.Error(), "no element matches selector") {
+		t.Fatalf("missing selector err = %v", err)
 	}
 	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "move", X: 10, Y: 20}); err != nil {
 		t.Fatalf("move: %v", err)

@@ -3,6 +3,7 @@ package skillpackage_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"kestrel/internal/skillpackage"
@@ -18,6 +19,11 @@ func TestAllInstalledSkills(t *testing.T) {
 	skillCount := 0
 	for _, entry := range dirEntries {
 		if !entry.IsDir() {
+			continue
+		}
+		// A dot-directory is tool state (for example skills/.eino, written by a
+		// running agent), not an installed skill package.
+		if strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
 		skillDirName := entry.Name()
