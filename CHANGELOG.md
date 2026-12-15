@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+---
+
+## [2.1.0] — 2026-12-15
+
 ### Fixed
 - **A parent id that does not exist is now a correctable `400`/`404`, not a raw `500`.** Several write paths let a client-supplied foreign key reach the database unchecked, so an unknown id surfaced as `{"error":"… FOREIGN KEY constraint failed"}` (or, for a conversation, a bare `project not found` as a `500`): creating a finding with a `conversation_id` that does not exist, creating a conversation bound to a `projectId` that does not exist, importing an asset under a `project_id` that does not exist, and minting a share permalink for a `project` that does not exist. Each now checks the referenced row up front and returns a `400`/`404` that names the offending id — the vulnerability create path via `ConversationExists`, the conversation create and share paths via `GetProject`, and bulk asset imports via a single existence check per distinct project in `UpsertAssets` (which reports the existing `AssetValidationError` the import handler already maps to `400`, so every caller — HTTP `assets/import`, `osint/import-assets` and the MCP tool — benefits without a second implementation). A regression test per path pins the fix.
 - **Executing a tool that is not registered is a `404`, not a `500`.** `POST /api/tools/:name/execute` dispatched straight into the execution path, so an unknown name surfaced the internal `tool X not found` error from inside the run as a `500`. It now answers `404` via a new `mcp.Server.ToolExists`, which reads the same handler map `CallTool` dispatches through, before any execution record is created.
@@ -18,6 +22,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **The Skills registry listed only 20 of 29 packs.** `GET /api/skills` paginates and defaults to `limit=20`, and the console never asked for more, so the last nine packs silently vanished from the page (which then reported "20 of 20"). The client now requests the full list and reports the server's `total`, so the count cannot disagree with what is shown.
 
 ### Changed
+- `config.example.yaml` version field bumped to `v2.1.0`.
 - **Console visual refresh.** `web/src/index.css` is now the single design system the whole app composes: a deliberate "night-ops" token set (refined surfaces, one brand accent, tabular-figure stats, `color-mix` severity badges), typography and focus-visible treatment, and shared primitives (`.card`, `.stat`, `.sidebarnav`, `.page-head`, an `.auth` split layout). The sidebar gained grouped sections and inline stroke icons in place of the emoji list, the sign-in screen became a two-panel layout that states what the platform does, and the dashboard was rebuilt around the honest data its endpoints actually return. Every existing page lifts with the token change because the class and variable names were kept. README screenshots were regenerated from the real UI (the previous images showed a different product's interface).
 
 ### Added
