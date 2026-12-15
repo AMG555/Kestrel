@@ -109,9 +109,12 @@ func main() {
 	isLabsSubcommand := false
 	isTUICommand := false
 	isTrafficSubcommand := false
+	isWordlistsSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
 	var skillsArgNames []string
+	var wordlistsActionArg string
+	var wordlistsNameArg string
 	var authorizeActionArg string
 	var authActionArg string
 	var verifyArgVulnID string
@@ -497,6 +500,21 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "wordlists", "wordlist":
+			// `wordlists <list|show|export> [name] [flags]`: collect the action
+			// and optional list name before flag.Parse sees the flags.
+			isWordlistsSubcommand = true
+			args := os.Args[2:]
+			i := 0
+			if i < len(args) && !strings.HasPrefix(args[i], "-") {
+				wordlistsActionArg = strings.ToLower(strings.TrimSpace(args[i]))
+				i++
+			}
+			if i < len(args) && !strings.HasPrefix(args[i], "-") {
+				wordlistsNameArg = args[i]
+				i++
+			}
+			os.Args = append(os.Args[:1], args[i:]...)
 		case "traffic":
 			isTrafficSubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
@@ -652,6 +670,10 @@ func main() {
 	var skillsPathFlag = flag.String("skills-path", ".claude/skills", "Skills root directory to install consumer skill packs into (with `skills install`)")
 	var skillsForceFlag = flag.Bool("skills-force", false, "Overwrite an installed consumer skill pack that differs (with `skills install`)")
 	var skillsJSONFlag = flag.Bool("skills-json", false, "Emit the skills command result as JSON")
+	var wordlistsOutFlag = flag.String("wordlists-out", "data/wordlists", "Directory to write the bundled wordlists into (with `wordlists export`)")
+	var wordlistsQueryFlag = flag.String("wordlists-query", "", "Only show entries containing this text (with `wordlists show`)")
+	var wordlistsLimitFlag = flag.Int("wordlists-limit", 0, "Maximum entries to show (with `wordlists show`; default 100, maximum 1000)")
+	var wordlistsJSONFlag = flag.Bool("wordlists-json", false, "Emit the wordlists command result as JSON")
 	var stageAsFlag = flag.String("as", "", "Destination name inside the workspace for a single staged file (with the `stage` subcommand)")
 	var stageWorkspaceRootFlag = flag.String("workspace-root", "", "Override agent.workspace_root_dir for staging (with `stage`)")
 	var stageMaxBytesFlag = flag.Int64("max-bytes", 0, "Per-file staging size cap in bytes (with `stage`; default 256 MiB)")
@@ -857,6 +879,24 @@ func main() {
 		}
 		if err := runSkillsCommand(os.Stdout, opts); err != nil {
 			fail(err, clierr.CodeUsage, 2, "Skills")
+		}
+		return
+	}
+
+	// `wordlists`: list, show or export the wordlists embedded in the binary.
+	// Runs before config load: they are distribution content and do not depend
+	// on a deployment.
+	if isWordlistsSubcommand {
+		opts := wordlistsCommandOptions{
+			Action: wordlistsActionArg,
+			Name:   wordlistsNameArg,
+			Query:  *wordlistsQueryFlag,
+			Limit:  *wordlistsLimitFlag,
+			Out:    *wordlistsOutFlag,
+			JSON:   *wordlistsJSONFlag,
+		}
+		if err := runWordlistsCommand(os.Stdout, opts); err != nil {
+			fail(err, clierr.CodeUsage, 2, "Wordlists")
 		}
 		return
 	}

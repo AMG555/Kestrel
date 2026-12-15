@@ -872,3 +872,18 @@ browser:
   # height: 800
   # idle_timeout_seconds: 600     # a session no viewer or actor touches
   # max_sessions: 4
+
+# ============================================
+# Bundled wordlists (off by default)
+# ============================================
+# Six small, curated lists — common web paths, API paths, subdomains, parameter
+# names, usernames and passwords — embedded in the binary and written to disk so
+# gobuster, feroxbuster, dirsearch and similar tools can be handed a real path
+# on a host that has no wordlists. They are a quick first pass, not a
+# replacement for SecLists. When enabled, the files are rewritten on every
+# start-up from the binary's content, so an edited copy is replaced; put custom
+# lists somewhere else. Disabled writes nothing to disk and wordlist_list /
+# wordlist_get report the feature as unavailable.
+wordlists:
+  enabled: false
+  # dir: data/wordlists          # where the lists are written

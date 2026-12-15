@@ -80,6 +80,10 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 		case builtin.ToolBrowserOpen, builtin.ToolBrowserSnapshot, builtin.ToolBrowserAct, builtin.ToolBrowserClose:
 			// Driving a browser is a tool-execution action on a live session.
 			return require("browser:control")
+		case builtin.ToolWordlistList, builtin.ToolWordlistGet:
+			// The lists are bundled content, but handing them to a run is part
+			// of executing a tool, so it needs the same permission as a run.
+			return require("agent:execute")
 		case builtin.ToolListTraffic, builtin.ToolGetTraffic:
 			// The traffic log is an audit artifact of the platform's own
 			// requests, so reading it needs the audit-read permission.

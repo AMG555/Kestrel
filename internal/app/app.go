@@ -41,6 +41,7 @@ import (
 	"kestrel/internal/toolguard"
 	"kestrel/internal/traffic"
 	"kestrel/internal/triage"
+	"kestrel/internal/wordlist"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -176,6 +177,26 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		}
 	}
 
+	// Bundled wordlists: embedded lists written to disk so a scanner can be
+	// handed a real path on a host that has none. Off by default; when enabled
+	// the files are refreshed at start-up and the settings are read once.
+	wordlistLibrary := wordlist.NewLibrary(cfg.Wordlists.Enabled, cfg.Wordlists.Dir)
+	if cfg.Wordlists.Enabled {
+		if installed, err := wordlistLibrary.Install(); err != nil {
+			log.Logger.Warn("bundled wordlists enabled but could not be installed", zap.Error(err))
+		} else {
+			entries := 0
+			for _, item := range installed {
+				entries += item.Entries
+			}
+			log.Logger.Info("bundled wordlists installed",
+				zap.String("dir", wordlistLibrary.Dir()),
+				zap.Int("lists", len(installed)),
+				zap.Int("entries", entries),
+			)
+		}
+	}
+
 	// auth manager (RBAC mounted after database initialization)
 	jwtSecret := strings.TrimSpace(cfg.Auth.JWTSecret)
 	if jwtSecret == "" {
@@ -292,6 +313,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	registerVisionTools(mcpServer, cfg, log.Logger)
 	registerTrafficTools(mcpServer, trafficStore, log.Logger)
 	registerBrowserTools(mcpServer, browserManager, log.Logger)
+	registerWordlistTools(mcpServer, wordlistLibrary, log.Logger)
 
 	// create external MCP manager (using same storage as internal MCP server)
 	externalMCPMgr := mcp.NewExternalMCPManagerWithStorage(log.Logger, db)
@@ -724,6 +746,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		registerVisionTools(mcpServer, cfg, log.Logger)
 		registerTrafficTools(mcpServer, trafficStore, log.Logger)
 		registerBrowserTools(mcpServer, browserManager, log.Logger)
+		registerWordlistTools(mcpServer, wordlistLibrary, log.Logger)
 		return nil
 	}
 	configHandler.SetVulnerabilityToolRegistrar(vulnerabilityRegistrar)

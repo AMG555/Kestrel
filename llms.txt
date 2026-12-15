@@ -41,6 +41,7 @@ page below is concatenated in `llms-full.txt`.
 - [Outbound Traffic Log](docs/traffic-log.md): Kestrel makes a lot of HTTP requests of its own: a probe, a feed fetch, a
 - [Troubleshooting](docs/troubleshooting.md): Debug by layer. Do not change random config before locating the failing layer.
 - [WebShell Management](docs/webshell.md): WebShell management stores authorized WebShell connections and allows command/file operations through the UI and Agent tools.
+- [Bundled wordlists](docs/wordlists.md): Kestrel embeds six small wordlists and can write them to disk so content
 - [Kestrel Workflows Guide](docs/workflow-graph.md): This document explains how to use Workflows: building workflows on the canvas, configuring node types, passing data between nodes, and binding a workflow to a role for automatic execution.
 
 ## Full text

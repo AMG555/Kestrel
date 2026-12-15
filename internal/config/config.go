@@ -100,6 +100,21 @@ type Config struct {
 	// agent driving the same page through its own tools. Off by default; see
 	// internal/livebrowser.
 	Browser BrowserConfig `yaml:"browser,omitempty" json:"browser,omitempty"`
+	// Wordlists ships a small set of curated wordlists and writes them to disk
+	// on start-up so content-discovery tools have a path to read even when the
+	// host has no wordlists installed. Off by default; see internal/wordlist.
+	Wordlists WordlistConfig `yaml:"wordlists,omitempty" json:"wordlists,omitempty"`
+}
+
+// WordlistConfig configures the bundled wordlists (see internal/wordlist). It
+// is off by default: with it disabled nothing is written to disk and the tools
+// report the feature as unavailable.
+type WordlistConfig struct {
+	// Enabled installs the bundled lists at start-up.
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// Dir is where the lists are written, so a scanner can be handed a real
+	// path. Empty means data/wordlists under the process's working directory.
+	Dir string `yaml:"dir,omitempty" json:"dir,omitempty"`
 }
 
 // BrowserConfig configures the live browser (see internal/livebrowser). It is

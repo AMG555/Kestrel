@@ -129,6 +129,10 @@ const (
 	ToolBrowserAct      = "browser_act"
 	ToolBrowserClose    = "browser_close"
 	ToolBrowserList     = "browser_list"
+
+	// Bundled wordlists (see internal/wordlist)
+	ToolWordlistList = "wordlist_list"
+	ToolWordlistGet  = "wordlist_get"
 )
 
 // IsBuiltinTool checks whether a tool name is a built-in tool.
@@ -210,7 +214,9 @@ func IsBuiltinTool(toolName string) bool {
 		ToolBrowserSnapshot,
 		ToolBrowserAct,
 		ToolBrowserClose,
-		ToolBrowserList:
+		ToolBrowserList,
+		ToolWordlistList,
+		ToolWordlistGet:
 		return true
 	default:
 		return false
@@ -299,5 +305,8 @@ func GetAllBuiltinTools() []string {
 		ToolBrowserAct,
 		ToolBrowserClose,
 		ToolBrowserList,
+		// Bundled wordlists
+		ToolWordlistList,
+		ToolWordlistGet,
 	}
 }
