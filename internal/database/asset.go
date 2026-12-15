@@ -304,8 +304,36 @@ func appendAssetAccess(query string, args []interface{}, access RBACListAccess, 
 	return query, append(args, access.UserID, access.UserID, access.UserID, access.UserID)
 }
 
+// validateAssetProjects rejects assets bound to a project that does not exist
+// before any write, so the caller gets a correctable validation error instead of
+// a raw foreign-key constraint failure from the insert. Each distinct project is
+// checked once so a large bulk import stays a single query per project.
+func (db *DB) validateAssetProjects(assets []*Asset) error {
+	checked := make(map[string]struct{})
+	for _, asset := range assets {
+		if asset == nil {
+			continue
+		}
+		projectID := strings.TrimSpace(asset.ProjectID)
+		if projectID == "" {
+			continue
+		}
+		if _, ok := checked[projectID]; ok {
+			continue
+		}
+		checked[projectID] = struct{}{}
+		if _, err := db.GetProject(projectID); err != nil {
+			return assetValidationErrorf("project not found: %s", projectID)
+		}
+	}
+	return nil
+}
+
 func (db *DB) UpsertAssets(assets []*Asset, ownerUserID string, allowGlobal ...bool) (AssetImportResult, error) {
 	result := AssetImportResult{}
+	if err := db.validateAssetProjects(assets); err != nil {
+		return result, err
+	}
 	tx, err := db.Begin()
 	if err != nil {
 		return result, err

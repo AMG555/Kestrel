@@ -95,8 +95,16 @@ func (h *ConversationHandler) CreateConversation(c *gin.Context) {
 	meta := audit.ConversationCreateMetaFromGin(c, "api")
 	meta.ProjectID = strings.TrimSpace(req.ProjectID)
 	if !h.conversationProjectAllowed(c, meta.ProjectID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "access deniedtarget project"})
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for target project"})
 		return
+	}
+	// A conversation's project_id is a foreign key; check the project exists so
+	// an unknown id is a correctable 400 rather than a 500 from the insert.
+	if meta.ProjectID != "" {
+		if _, err := h.db.GetProject(meta.ProjectID); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "project not found: " + meta.ProjectID})
+			return
+		}
 	}
 	conv, err := h.db.CreateConversation(title, meta)
 	if err != nil {
@@ -129,7 +137,7 @@ func (h *ConversationHandler) SetConversationProject(c *gin.Context) {
 	}
 	projectID := strings.TrimSpace(req.ProjectID)
 	if !h.conversationProjectAllowed(c, projectID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "access deniedtarget project"})
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for target project"})
 		return
 	}
 	if err := h.db.SetConversationProjectID(id, projectID); err != nil {

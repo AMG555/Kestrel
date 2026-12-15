@@ -52,7 +52,7 @@ func (h *AgentHandler) prepareMultiAgentSession(req *ChatRequest, c *gin.Context
 		return h.db.UserCanAccessResource(session.UserID, session.Scope, resourceType, resourceID)
 	}
 	if projectID != "" && (!session.Permissions["project:read"] || !canAccess("project", projectID)) {
-		return nil, fmt.Errorf("access deniedtarget project")
+		return nil, fmt.Errorf("access denied for target project")
 	}
 	if webshellID != "" && (!session.Permissions["webshell:write"] || !canAccess("webshell", webshellID)) {
 		return nil, fmt.Errorf("access denied for this WebShell connection")

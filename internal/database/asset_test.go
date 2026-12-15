@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -468,5 +469,41 @@ func TestAssetIPURLWithPrefilledIPDoesNotBecomeDomain(t *testing.T) {
 		if a.Domain != "" || a.IP == "" || a.Port != 18081 {
 			t.Fatalf("wrong structured fields: %#v", a)
 		}
+	}
+}
+
+// TestUpsertAssetsRejectsUnknownProject pins that an asset bound to a project id
+// that does not exist fails as a correctable validation error (which the HTTP
+// layer maps to 400) rather than a raw foreign-key constraint failure.
+func TestUpsertAssetsRejectsUnknownProject(t *testing.T) {
+	db, err := NewDB(filepath.Join(t.TempDir(), "asset-unknown-project.db"), zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	_, err = db.UpsertAssets([]*Asset{{IP: "192.0.2.9", Protocol: "https", ProjectID: "no-such-project"}}, "")
+	if err == nil {
+		t.Fatal("asset bound to an unknown project was accepted")
+	}
+	var validationErr *AssetValidationError
+	if !errors.As(err, &validationErr) {
+		t.Fatalf("error is not an AssetValidationError: %T %v", err, err)
+	}
+	if !strings.Contains(validationErr.Message, "no-such-project") {
+		t.Fatalf("validation error does not name the project: %q", validationErr.Message)
+	}
+	assets, total, listErr := db.ListAssets(10, 0, AssetListFilter{}, RBACListAccess{Scope: RBACScopeAll})
+	if listErr != nil || total != 0 || len(assets) != 0 {
+		t.Fatalf("rejected import leaked rows: total=%d err=%v", total, listErr)
+	}
+
+	project, err := db.CreateProject(&Project{Name: "Known", Status: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := db.UpsertAssets([]*Asset{{IP: "192.0.2.10", Protocol: "https", ProjectID: project.ID}}, "")
+	if err != nil || result.Created != 1 {
+		t.Fatalf("asset bound to a known project was rejected: result=%#v err=%v", result, err)
 	}
 }

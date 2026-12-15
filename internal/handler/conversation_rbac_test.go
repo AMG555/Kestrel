@@ -87,6 +87,31 @@ func TestSetConversationProjectRequiresProjectAccess(t *testing.T) {
 	}
 }
 
+// TestCreateConversationUnknownProjectRejected pins that binding a new
+// conversation to a project id that does not exist is a 400, not the raw 500 the
+// foreign key would otherwise raise.
+func TestCreateConversationUnknownProjectRejected(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := database.NewDB(filepath.Join(t.TempDir(), "conversation-unknown-project.db"), zap.NewNop())
+	if err != nil {
+		t.Fatalf("NewDB: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	handler := NewConversationHandler(db, zap.NewNop())
+
+	payload, _ := json.Marshal(map[string]string{"title": "orphan", "projectId": "no-such-project"})
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/conversations", bytes.NewReader(payload))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set(security.ContextSessionKey, security.Session{UserID: "u1", Scope: database.RBACScopeAll})
+	handler.CreateConversation(c)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d: %s", w.Code, http.StatusBadRequest, w.Body.String())
+	}
+}
+
 func setupConversationRBACTest(t *testing.T) (*database.DB, *database.RBACUser) {
 	t.Helper()
 	db, err := database.NewDB(filepath.Join(t.TempDir(), "conversation-rbac.db"), zap.NewNop())
