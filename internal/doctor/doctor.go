@@ -16,6 +16,7 @@ import (
 	"kestrel/internal/config"
 	"kestrel/internal/configschema"
 	"kestrel/internal/database"
+	"kestrel/internal/livebrowser"
 	"kestrel/internal/mcpinstall"
 	"kestrel/internal/netpace"
 	"kestrel/internal/pathguard"
@@ -98,6 +99,9 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 
 	// 14. Per-run tool sandbox
 	rep.addCheck(checkToolSandbox(cfg))
+
+	// 15. Live browser backend
+	rep.addCheck(checkLiveBrowser(cfg))
 
 	return rep
 }
@@ -360,6 +364,48 @@ func checkNetPace(cfg *config.Config) CheckResult {
 		Description: "Target politeness pacing",
 		Details: fmt.Sprintf("profile %q (rps=%.1f burst=%d max_per_host=%d max_global=%d jitter=%.2f); model providers and alert bots are exempt",
 			profile.Name, profile.RPS, profile.Burst, profile.MaxPerHost, profile.MaxGlobal, profile.Jitter),
+	}
+}
+
+// checkLiveBrowser reports whether the operator-visible live browser has a
+// backend to run. It is informational when the feature is off and a warning —
+// not a failure — when it is on with nothing to launch, because the rest of the
+// platform works without it.
+func checkLiveBrowser(cfg *config.Config) CheckResult {
+	const name = "Live Browser"
+	if cfg == nil || !cfg.Browser.Enabled {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Operator-visible browser sessions",
+			Details:     "off (set browser.enabled: true to let the agent open a page the console streams and an operator can take over)",
+		}
+	}
+	if cfg.Browser.RemoteURL != "" {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Operator-visible browser sessions",
+			Details:     "attaches to remote DevTools endpoint " + cfg.Browser.RemoteURL,
+		}
+	}
+	binary := livebrowser.LocateBinary(cfg.Browser.Binary)
+	if binary == "" {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusWarn,
+			Description: "Operator-visible browser sessions",
+			Details:     "enabled but no browser binary found",
+			Remediation: "Install chromium (or set browser.binary / KESTREL_BROWSER_BINARY), or set browser.remote_url to an existing DevTools endpoint",
+		}
+	}
+	return CheckResult{
+		Name:        name,
+		Status:      StatusOK,
+		Description: "Operator-visible browser sessions",
+		Details: fmt.Sprintf("%s (headless=%t viewport=%dx%d max_sessions=%d allow_private=%t)",
+			binary, cfg.Browser.EffectiveHeadless(), cfg.Browser.EffectiveWidth(), cfg.Browser.EffectiveHeight(),
+			cfg.Browser.EffectiveMaxSessions(), cfg.Browser.AllowPrivate),
 	}
 }
 

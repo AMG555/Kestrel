@@ -155,6 +155,13 @@ func permissionForRequest(method, fullPath string) string {
 		return crudPermission(method, "storage")
 	case strings.HasPrefix(path, "/terminal"):
 		return "terminal:execute"
+	case strings.HasPrefix(path, "/browser"):
+		// Watching a session is a read; starting it, driving it or closing it
+		// is a control action, so a viewer cannot steer an operator's browser.
+		if method == http.MethodGet || method == http.MethodHead {
+			return "browser:read"
+		}
+		return "browser:control"
 	case strings.HasPrefix(path, "/audit"):
 		return crudPermission(method, "audit")
 	case strings.HasPrefix(path, "/traffic"):

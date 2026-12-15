@@ -21,7 +21,7 @@ For LLM/agent ingestion, use [`llms.txt`](../llms.txt) (concise index) or
 ## Feature guides
 
 - [Asset Management](asset-management.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
-- [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md)
+- [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md)
 
 ## Operations and reference
 

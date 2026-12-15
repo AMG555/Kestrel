@@ -1,0 +1,445 @@
+package livebrowser
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Controller names who may drive the session's input right now.
+type Controller string
+
+const (
+	// ControllerAgent means the agent's own browser tools drive the session.
+	ControllerAgent Controller = "agent"
+	// ControllerOperator means a human has taken over; agent input is refused
+	// until the operator releases control.
+	ControllerOperator Controller = "operator"
+)
+
+// Status is a session's observable state, safe to hand to the console or an
+// agent tool.
+type Status struct {
+	ID                 string     `json:"id"`
+	ConversationID     string     `json:"conversation_id,omitempty"`
+	URL                string     `json:"url"`
+	Title              string     `json:"title"`
+	Controller         Controller `json:"controller"`
+	ControllerSince    time.Time  `json:"controller_since"`
+	CreatedAt          time.Time  `json:"created_at"`
+	LastActivity       time.Time  `json:"last_activity"`
+	IdleTimeoutSeconds int64      `json:"idle_timeout_seconds"`
+	// ViewportWidth and ViewportHeight are the captured viewport in CSS pixels,
+	// so a client can map a click on the frame to page coordinates.
+	ViewportWidth  int    `json:"viewport_width"`
+	ViewportHeight int    `json:"viewport_height"`
+	Version        string `json:"version,omitempty"`
+	Closed         bool   `json:"closed"`
+}
+
+// InputEvent is one operator or agent input action, expressed in CSS pixels of
+// the captured viewport.
+type InputEvent struct {
+	// Type is click, move, type, key or scroll.
+	Type   string `json:"type"`
+	X      int    `json:"x,omitempty"`
+	Y      int    `json:"y,omitempty"`
+	Button string `json:"button,omitempty"`
+	Text   string `json:"text,omitempty"`
+	Key    string `json:"key,omitempty"`
+	DeltaX int    `json:"delta_x,omitempty"`
+	DeltaY int    `json:"delta_y,omitempty"`
+}
+
+// Session is one browser: a page target over DevTools, a controller lease, and
+// the last captured frame. Every method is safe for concurrent use.
+type Session struct {
+	ID             string
+	ConversationID string
+	CreatedAt      time.Time
+	Version        string
+	width          int
+	height         int
+
+	cdp          *cdpConn
+	cleanup      func()
+	allowPrivate bool
+	idle         time.Duration
+	now          func() time.Time
+	navMu        sync.Mutex
+	closeOnce    sync.Once
+
+	mu              sync.RWMutex
+	controller      Controller
+	controllerSince time.Time
+	url             string
+	title           string
+	lastActivity    time.Time
+	frame           []byte
+	frameAt         time.Time
+	closed          bool
+}
+
+func newSession(id, conversationID string, cdp *cdpConn, cleanup func(), version string, width, height int, opts Options) *Session {
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	idle := opts.IdleTimeout
+	if idle <= 0 {
+		idle = DefaultIdleTimeout
+	}
+	return &Session{
+		ID:             id,
+		ConversationID: conversationID,
+		CreatedAt:      now(),
+		Version:        version,
+		width:          width,
+		height:         height,
+		cdp:            cdp,
+		cleanup:        cleanup,
+		allowPrivate:   opts.AllowPrivate,
+		idle:           idle,
+		now:            now,
+		controller:     ControllerAgent,
+		url:            "about:blank",
+		title:          "about:blank",
+		lastActivity:   now(),
+	}
+}
+
+// Status returns the session's current state.
+func (s *Session) Status() Status {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return Status{
+		ID:                 s.ID,
+		ConversationID:     s.ConversationID,
+		URL:                s.url,
+		Title:              s.title,
+		Controller:         s.controller,
+		ControllerSince:    s.controllerSince,
+		CreatedAt:          s.CreatedAt,
+		LastActivity:       s.lastActivity,
+		IdleTimeoutSeconds: int64(s.idle.Seconds()),
+		ViewportWidth:      s.width,
+		ViewportHeight:     s.height,
+		Version:            s.Version,
+		Closed:             s.closed,
+	}
+}
+
+// Touch records activity, keeping the idle reaper from closing a session that is
+// still being watched.
+func (s *Session) Touch() {
+	s.mu.Lock()
+	s.lastActivity = s.now()
+	s.mu.Unlock()
+}
+
+// IdleFor reports how long the session has been idle.
+func (s *Session) IdleFor() time.Duration {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.now().Sub(s.lastActivity)
+}
+
+// TakeOver hands control to who. It is idempotent, and an operator take-over
+// does not expire on its own: the operator releases it explicitly.
+func (s *Session) TakeOver(who Controller) (Status, error) {
+	if who != ControllerAgent && who != ControllerOperator {
+		return s.Status(), fmt.Errorf("unknown controller %q", who)
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return s.Status(), fmt.Errorf("session is closed")
+	}
+	if s.controller != who {
+		s.controller = who
+		s.controllerSince = s.now()
+	}
+	s.lastActivity = s.now()
+	s.mu.Unlock()
+	return s.Status(), nil
+}
+
+// Navigate opens url in the session, waits for the page to finish loading and
+// refreshes the observed URL and title. The URL passes CheckNavigation first.
+func (s *Session) Navigate(ctx context.Context, rawURL string) (Status, error) {
+	u, err := CheckNavigation(ctx, rawURL, s.allowPrivate)
+	if err != nil {
+		return s.Status(), err
+	}
+	s.navMu.Lock()
+	defer s.navMu.Unlock()
+
+	var res struct {
+		FrameID   string `json:"frameId"`
+		ErrorText string `json:"errorText"`
+	}
+	if err := s.cdp.Call(ctx, "Page.navigate", map[string]interface{}{"url": u.String()}, &res); err != nil {
+		return s.Status(), err
+	}
+	if res.ErrorText != "" {
+		return s.Status(), fmt.Errorf("navigation failed: %s", res.ErrorText)
+	}
+	s.waitReady(ctx)
+	s.refresh(ctx)
+	return s.Status(), nil
+}
+
+// waitReady polls the document until it has finished loading, so a screenshot
+// taken right after a navigation shows the page and not its blank predecessor.
+func (s *Session) waitReady(ctx context.Context) {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var out evalResult
+		expr := "document.readyState"
+		if err := s.cdp.Call(ctx, "Runtime.evaluate", map[string]interface{}{
+			"expression": expr, "returnByValue": true,
+		}, &out); err == nil && out.String() == "complete" {
+			return
+		}
+		if time.Now().After(deadline) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// evalResult is the shape of Runtime.evaluate's result object. A by-value
+// evaluation carries the value as raw JSON.
+type evalResult struct {
+	Result struct {
+		Value json.RawMessage `json:"value"`
+	} `json:"result"`
+}
+
+// String returns the evaluated value when it is a JSON string.
+func (r evalResult) String() string {
+	var s string
+	if err := json.Unmarshal(r.Result.Value, &s); err != nil {
+		return ""
+	}
+	return s
+}
+
+// refresh reads the page's current URL and title.
+func (s *Session) refresh(ctx context.Context) {
+	expr := `JSON.stringify({url: location.href, title: document.title})`
+	var out evalResult
+	if err := s.cdp.Call(ctx, "Runtime.evaluate", map[string]interface{}{
+		"expression": expr, "returnByValue": true,
+	}, &out); err != nil {
+		return
+	}
+	var page struct {
+		URL   string `json:"url"`
+		Title string `json:"title"`
+	}
+	// The expression evaluates to a JSON string, so the value is decoded
+	// twice: once out of the protocol envelope, once out of the string.
+	if err := json.Unmarshal([]byte(out.String()), &page); err != nil {
+		return
+	}
+	s.mu.Lock()
+	s.url = page.URL
+	s.title = page.Title
+	s.lastActivity = s.now()
+	s.mu.Unlock()
+}
+
+// Snapshot returns the page's URL, title and a bounded text extraction, which is
+// what lets an agent reason about a page without receiving pixels.
+func (s *Session) Snapshot(ctx context.Context) (url, title, text string, err error) {
+	expr := `JSON.stringify({url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').slice(0, 4000)})`
+	var out evalResult
+	if err := s.cdp.Call(ctx, "Runtime.evaluate", map[string]interface{}{
+		"expression": expr, "returnByValue": true,
+	}, &out); err != nil {
+		return "", "", "", err
+	}
+	var page struct {
+		URL   string `json:"url"`
+		Title string `json:"title"`
+		Text  string `json:"text"`
+	}
+	// The expression evaluates to a JSON string, so the value is decoded
+	// twice: once out of the protocol envelope, once out of the string.
+	if err := json.Unmarshal([]byte(out.String()), &page); err != nil {
+		return "", "", "", fmt.Errorf("decode page snapshot: %w", err)
+	}
+	s.mu.Lock()
+	s.url = page.URL
+	s.title = page.Title
+	s.lastActivity = s.now()
+	s.mu.Unlock()
+	return page.URL, page.Title, page.Text, nil
+}
+
+// Screenshot captures the current viewport as JPEG, caching a frame for a short
+// window so several viewers polling at once cost one capture.
+func (s *Session) Screenshot(ctx context.Context) ([]byte, time.Time, error) {
+	s.mu.RLock()
+	if len(s.frame) > 0 && s.now().Sub(s.frameAt) < frameCacheTTL {
+		frame, at := s.frame, s.frameAt
+		s.mu.RUnlock()
+		return frame, at, nil
+	}
+	s.mu.RUnlock()
+
+	var shot struct {
+		Data string `json:"data"`
+	}
+	if err := s.cdp.Call(ctx, "Page.captureScreenshot", map[string]interface{}{
+		"format": "jpeg", "quality": 70, "captureBeyondViewport": false,
+	}, &shot); err != nil {
+		return nil, time.Time{}, err
+	}
+	raw, err := base64.StdEncoding.DecodeString(shot.Data)
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("decode screenshot: %w", err)
+	}
+	at := s.now()
+	s.mu.Lock()
+	s.frame = raw
+	s.frameAt = at
+	s.lastActivity = at
+	s.mu.Unlock()
+	return raw, at, nil
+}
+
+// frameCacheTTL is how long a captured frame is reused.
+const frameCacheTTL = 250 * time.Millisecond
+
+// Act applies one input event on behalf of actor. Control is a lease: the actor
+// must currently hold it, so an agent cannot fight an operator for the page (or
+// the reverse).
+func (s *Session) Act(ctx context.Context, actor Controller, ev InputEvent) error {
+	s.mu.RLock()
+	holder := s.controller
+	closed := s.closed
+	s.mu.RUnlock()
+	if closed {
+		return fmt.Errorf("session is closed")
+	}
+	if holder != actor {
+		return fmt.Errorf("session is controlled by the %s", holder)
+	}
+	if err := s.dispatch(ctx, ev); err != nil {
+		return err
+	}
+	s.Touch()
+	return nil
+}
+
+func (s *Session) dispatch(ctx context.Context, ev InputEvent) error {
+	switch strings.ToLower(strings.TrimSpace(ev.Type)) {
+	case "click":
+		button := ev.Button
+		if button == "" {
+			button = "left"
+		}
+		base := map[string]interface{}{
+			"x": ev.X, "y": ev.Y, "button": button, "clickCount": 1,
+		}
+		down := map[string]interface{}{"type": "mousePressed"}
+		up := map[string]interface{}{"type": "mouseReleased"}
+		for k, v := range base {
+			down[k] = v
+			up[k] = v
+		}
+		// Move first so hover-only handlers see the pointer before the press.
+		if err := s.cdp.Call(ctx, "Input.dispatchMouseEvent", map[string]interface{}{
+			"type": "mouseMoved", "x": ev.X, "y": ev.Y, "button": button,
+		}, nil); err != nil {
+			return err
+		}
+		if err := s.cdp.Call(ctx, "Input.dispatchMouseEvent", down, nil); err != nil {
+			return err
+		}
+		return s.cdp.Call(ctx, "Input.dispatchMouseEvent", up, nil)
+	case "move":
+		return s.cdp.Call(ctx, "Input.dispatchMouseEvent", map[string]interface{}{
+			"type": "mouseMoved", "x": ev.X, "y": ev.Y,
+		}, nil)
+	case "scroll":
+		return s.cdp.Call(ctx, "Input.dispatchMouseEvent", map[string]interface{}{
+			"type": "mouseWheel", "x": ev.X, "y": ev.Y, "deltaX": ev.DeltaX, "deltaY": ev.DeltaY,
+		}, nil)
+	case "type":
+		if ev.Text == "" {
+			return fmt.Errorf("type requires text")
+		}
+		return s.cdp.Call(ctx, "Input.insertText", map[string]interface{}{"text": ev.Text}, nil)
+	case "key":
+		key, ok := namedKey(ev.Key)
+		if !ok {
+			return fmt.Errorf("unsupported key %q", ev.Key)
+		}
+		down := map[string]interface{}{
+			"type": "keyDown", "key": key.key, "code": key.code, "windowsVirtualKeyCode": key.vk,
+		}
+		if key.text != "" {
+			down["text"] = key.text
+		}
+		if err := s.cdp.Call(ctx, "Input.dispatchKeyEvent", down, nil); err != nil {
+			return err
+		}
+		return s.cdp.Call(ctx, "Input.dispatchKeyEvent", map[string]interface{}{
+			"type": "keyUp", "key": key.key, "code": key.code, "windowsVirtualKeyCode": key.vk,
+		}, nil)
+	default:
+		return fmt.Errorf("unknown input type %q (want click, move, type, key or scroll)", ev.Type)
+	}
+}
+
+type keySpec struct {
+	key  string
+	code string
+	vk   int
+	text string
+}
+
+// namedKeys are the non-text keys an operator most needs; everything else is
+// typed as text through Input.insertText.
+var namedKeys = map[string]keySpec{
+	"Enter":      {key: "Enter", code: "Enter", vk: 13, text: "\r"},
+	"Tab":        {key: "Tab", code: "Tab", vk: 9},
+	"Escape":     {key: "Escape", code: "Escape", vk: 27},
+	"Backspace":  {key: "Backspace", code: "Backspace", vk: 8},
+	"Delete":     {key: "Delete", code: "Delete", vk: 46},
+	"ArrowUp":    {key: "ArrowUp", code: "ArrowUp", vk: 38},
+	"ArrowDown":  {key: "ArrowDown", code: "ArrowDown", vk: 40},
+	"ArrowLeft":  {key: "ArrowLeft", code: "ArrowLeft", vk: 37},
+	"ArrowRight": {key: "ArrowRight", code: "ArrowRight", vk: 39},
+}
+
+func namedKey(name string) (keySpec, bool) {
+	spec, ok := namedKeys[strings.TrimSpace(name)]
+	return spec, ok
+}
+
+// Close tears down the browser and its profile. It is safe to call twice.
+func (s *Session) Close() {
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		s.closed = true
+		s.mu.Unlock()
+		if s.cdp != nil {
+			_ = s.cdp.Close()
+		}
+		if s.cleanup != nil {
+			s.cleanup()
+		}
+	})
+}

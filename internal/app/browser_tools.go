@@ -1,0 +1,249 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"kestrel/internal/livebrowser"
+	"kestrel/internal/mcp"
+	"kestrel/internal/mcp/builtin"
+
+	"go.uber.org/zap"
+)
+
+// registerBrowserTools exposes the live browser to the agent: it can open a page,
+// read what the page says, drive it and close it. The same session is the one the
+// console streams and an operator can take over, so the agent's tools share one
+// page with the human instead of spawning an invisible second browser.
+//
+// The agent never receives pixels — it reads the extracted page text — and it
+// cannot take the input lease from an operator. When an operator holds control,
+// browser_act reports that clearly rather than stealing it.
+func registerBrowserTools(mcpServer *mcp.Server, manager *livebrowser.Manager, logger *zap.Logger) {
+	if mcpServer == nil || manager == nil {
+		return
+	}
+
+	unavailable := func(err error) *mcp.ToolResult {
+		return textResult("live browser is unavailable: "+err.Error()+
+			" (the operator must enable browser.enabled and provide a chromium binary or browser.remote_url)", true)
+	}
+
+	mcpServer.RegisterTool(mcp.Tool{
+		Name:             builtin.ToolBrowserOpen,
+		ShortDescription: "Open a page in the operator-visible live browser",
+		Description: "Start a live browser session the operator can watch and take over, optionally navigating to url, and return " +
+			"the session id plus the page's URL, title and extracted text. Use the id with browser_snapshot and browser_act. " +
+			"Only http/https are allowed; cloud metadata endpoints and, unless browser.allow_private is set, loopback and " +
+			"private addresses are refused.",
+		InputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"url":             map[string]interface{}{"type": "string", "description": "Page to open (http or https). Optional."},
+				"conversation_id": map[string]interface{}{"type": "string", "description": "Conversation this session belongs to, so the console can attach it to the run."},
+			},
+		},
+	}, func(ctx context.Context, args map[string]interface{}) (*mcp.ToolResult, error) {
+		openCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		conv := browserStringArg(args, "conversation_id")
+		if conv == "" {
+			conv = mcpAuthorizationConversationID(ctx)
+		}
+		session, err := manager.Create(openCtx, conv)
+		if err != nil {
+			if errors.Is(err, livebrowser.ErrUnavailable) {
+				return unavailable(err), nil
+			}
+			logger.Error("open live browser failed", zap.Error(err))
+			return textResult("error: "+err.Error(), true), nil
+		}
+		payload := map[string]interface{}{"session_id": session.ID, "status": session.Status()}
+		if url := browserStringArg(args, "url"); url != "" {
+			if _, navErr := session.Navigate(openCtx, url); navErr != nil {
+				// The session exists and is worth keeping; report both facts.
+				payload["navigate_error"] = navErr.Error()
+			}
+		}
+		if page, snapErr := browserPage(openCtx, session); snapErr == nil {
+			payload["page"] = page
+		}
+		return jsonResult(payload, false), nil
+	})
+
+	mcpServer.RegisterTool(mcp.Tool{
+		Name:             builtin.ToolBrowserSnapshot,
+		ShortDescription: "Read the live browser's current page",
+		Description: "Return the live browser session's current URL, title and a bounded text extraction of the page. " +
+			"This is what the agent reasons about; it does not receive a screenshot.",
+		InputSchema: map[string]interface{}{
+			"type":     "object",
+			"required": []string{"session_id"},
+			"properties": map[string]interface{}{
+				"session_id": map[string]interface{}{"type": "string", "description": "Session id from browser_open."},
+			},
+		},
+	}, func(ctx context.Context, args map[string]interface{}) (*mcp.ToolResult, error) {
+		session, errResult := browserSession(manager, args)
+		if errResult != nil {
+			return errResult, nil
+		}
+		snapCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		page, err := browserPage(snapCtx, session)
+		if err != nil {
+			return textResult("error: "+err.Error(), true), nil
+		}
+		return jsonResult(map[string]interface{}{"session_id": session.ID, "page": page}, false), nil
+	})
+
+	mcpServer.RegisterTool(mcp.Tool{
+		Name:             builtin.ToolBrowserAct,
+		ShortDescription: "Drive the live browser as the agent",
+		Description: "Apply one input event to the live browser: click (x, y), move (x, y), scroll (x, y, delta_x, delta_y), " +
+			"type (text) or key (key: Enter, Tab, Escape, Backspace, Delete or an arrow). Coordinates are CSS pixels of the " +
+			"captured viewport. The agent only drives the page while it holds the input lease; if an operator has taken over, " +
+			"the call is refused instead of overriding them.",
+		InputSchema: map[string]interface{}{
+			"type":     "object",
+			"required": []string{"session_id", "type"},
+			"properties": map[string]interface{}{
+				"session_id": map[string]interface{}{"type": "string", "description": "Session id from browser_open."},
+				"type":       map[string]interface{}{"type": "string", "description": "click, move, scroll, type or key."},
+				"x":          map[string]interface{}{"type": "integer", "description": "Viewport x in CSS pixels."},
+				"y":          map[string]interface{}{"type": "integer", "description": "Viewport y in CSS pixels."},
+				"button":     map[string]interface{}{"type": "string", "description": "Mouse button for click (default left)."},
+				"text":       map[string]interface{}{"type": "string", "description": "Text to insert for type."},
+				"key":        map[string]interface{}{"type": "string", "description": "Named key for key."},
+				"delta_x":    map[string]interface{}{"type": "integer", "description": "Horizontal scroll delta."},
+				"delta_y":    map[string]interface{}{"type": "integer", "description": "Vertical scroll delta."},
+			},
+		},
+	}, func(ctx context.Context, args map[string]interface{}) (*mcp.ToolResult, error) {
+		session, errResult := browserSession(manager, args)
+		if errResult != nil {
+			return errResult, nil
+		}
+		ev := livebrowser.InputEvent{
+			Type:   browserStringArg(args, "type"),
+			X:      browserIntArg(args, "x"),
+			Y:      browserIntArg(args, "y"),
+			Button: browserStringArg(args, "button"),
+			Text:   browserStringArg(args, "text"),
+			Key:    browserStringArg(args, "key"),
+			DeltaX: browserIntArg(args, "delta_x"),
+			DeltaY: browserIntArg(args, "delta_y"),
+		}
+		actCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		if err := session.Act(actCtx, livebrowser.ControllerAgent, ev); err != nil {
+			return textResult("error: "+err.Error(), true), nil
+		}
+		status := session.Status()
+		out := map[string]interface{}{"ok": true, "session_id": session.ID, "controller": status.Controller, "url": status.URL}
+		return jsonResult(out, false), nil
+	})
+
+	mcpServer.RegisterTool(mcp.Tool{
+		Name:             builtin.ToolBrowserClose,
+		ShortDescription: "Close a live browser session",
+		Description:      "Close a live browser session opened with browser_open. The browser process and its throwaway profile are removed.",
+		InputSchema: map[string]interface{}{
+			"type":     "object",
+			"required": []string{"session_id"},
+			"properties": map[string]interface{}{
+				"session_id": map[string]interface{}{"type": "string", "description": "Session id from browser_open."},
+			},
+		},
+	}, func(_ context.Context, args map[string]interface{}) (*mcp.ToolResult, error) {
+		id := browserStringArg(args, "session_id")
+		if id == "" {
+			return textResult("session_id is required", true), nil
+		}
+		if !manager.CloseSession(id) {
+			return textResult("no live browser session with id "+id, true), nil
+		}
+		return jsonResult(map[string]interface{}{"closed": true, "session_id": id}, false), nil
+	})
+}
+
+// browserSession resolves the session_id argument to a live session, returning a
+// ready error result when it does not resolve.
+func browserSession(manager *livebrowser.Manager, args map[string]interface{}) (*livebrowser.Session, *mcp.ToolResult) {
+	id := browserStringArg(args, "session_id")
+	if id == "" {
+		return nil, textResult("session_id is required", true)
+	}
+	session, ok := manager.Get(id)
+	if !ok {
+		return nil, textResult("no live browser session with id "+id+"; call browser_open first", true)
+	}
+	return session, nil
+}
+
+// browserPage reads the page and clips the text to a size that is useful to a
+// model without flooding the context.
+func browserPage(ctx context.Context, session *livebrowser.Session) (map[string]interface{}, error) {
+	url, title, text, err := session.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	const maxText = 3000
+	truncated := false
+	if len(text) > maxText {
+		text = text[:maxText]
+		truncated = true
+	}
+	return map[string]interface{}{
+		"url":       url,
+		"title":     title,
+		"text":      text,
+		"truncated": truncated,
+	}, nil
+}
+
+func jsonResult(payload map[string]interface{}, isErr bool) *mcp.ToolResult {
+	raw, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return textResult("encode result: "+err.Error(), true)
+	}
+	return textResult(string(raw), isErr)
+}
+
+func browserStringArg(args map[string]interface{}, key string) string {
+	if args == nil {
+		return ""
+	}
+	if v, ok := args[key]; ok {
+		if s, ok := v.(string); ok {
+			return strings.TrimSpace(s)
+		}
+		if v != nil {
+			return strings.TrimSpace(fmt.Sprintf("%v", v))
+		}
+	}
+	return ""
+}
+
+func browserIntArg(args map[string]interface{}, key string) int {
+	if args == nil {
+		return 0
+	}
+	switch v := args[key].(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case json.Number:
+		if n, err := v.Int64(); err == nil {
+			return int(n)
+		}
+	}
+	return 0
+}

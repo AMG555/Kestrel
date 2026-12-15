@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"kestrel/internal/budget"
 	"kestrel/internal/pathguard"
@@ -94,6 +95,81 @@ type Config struct {
 	// inspection, search, replay and HAR export. Off by default; see
 	// internal/traffic.
 	Traffic TrafficConfig `yaml:"traffic,omitempty" json:"traffic,omitempty"`
+	// Browser configures the operator-visible live browser: a Chromium session
+	// the console streams as frames and an operator can take over, with the
+	// agent driving the same page through its own tools. Off by default; see
+	// internal/livebrowser.
+	Browser BrowserConfig `yaml:"browser,omitempty" json:"browser,omitempty"`
+}
+
+// BrowserConfig configures the live browser (see internal/livebrowser). It is
+// off by default: with it disabled no process is launched and the API reports
+// the feature as unavailable rather than failing.
+type BrowserConfig struct {
+	// Enabled turns live browser sessions on.
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// Binary is an explicit browser executable. Empty probes PATH for chromium,
+	// google-chrome or chrome, then KESTREL_BROWSER_BINARY.
+	Binary string `yaml:"binary,omitempty" json:"binary,omitempty"`
+	// RemoteURL attaches to an existing DevTools endpoint (http://host:port)
+	// instead of launching a browser, for a deployment that ships its own.
+	RemoteURL string `yaml:"remote_url,omitempty" json:"remote_url,omitempty"`
+	// Headless runs the browser without a display. Streaming and operator
+	// control work either way; the default is true so it works on a server.
+	Headless *bool `yaml:"headless,omitempty" json:"headless,omitempty"`
+	// NoSandbox disables the Chromium sandbox, which some containers require.
+	NoSandbox bool `yaml:"no_sandbox,omitempty" json:"no_sandbox,omitempty"`
+	// AllowPrivate permits navigation to loopback and private addresses, for a
+	// lab target. Cloud metadata endpoints stay blocked either way.
+	AllowPrivate bool `yaml:"allow_private,omitempty" json:"allow_private,omitempty"`
+	// Width and Height are the captured viewport in CSS pixels.
+	Width  int `yaml:"width,omitempty" json:"width,omitempty"`
+	Height int `yaml:"height,omitempty" json:"height,omitempty"`
+	// IdleTimeoutSeconds closes a session no viewer or actor has touched.
+	IdleTimeoutSeconds int `yaml:"idle_timeout_seconds,omitempty" json:"idle_timeout_seconds,omitempty"`
+	// MaxSessions bounds concurrent browser processes.
+	MaxSessions int `yaml:"max_sessions,omitempty" json:"max_sessions,omitempty"`
+}
+
+// EffectiveHeadless returns the configured headless mode, defaulting to true.
+func (c BrowserConfig) EffectiveHeadless() bool {
+	if c.Headless == nil {
+		return true
+	}
+	return *c.Headless
+}
+
+// EffectiveWidth returns the configured viewport width, or the default.
+func (c BrowserConfig) EffectiveWidth() int {
+	if c.Width <= 0 {
+		return 1280
+	}
+	return c.Width
+}
+
+// EffectiveHeight returns the configured viewport height.
+func (c BrowserConfig) EffectiveHeight() int {
+	if c.Height <= 0 {
+		return 800
+	}
+	return c.Height
+}
+
+// EffectiveIdleTimeout returns the session idle timeout, defaulting to ten
+// minutes.
+func (c BrowserConfig) EffectiveIdleTimeout() time.Duration {
+	if c.IdleTimeoutSeconds <= 0 {
+		return 10 * time.Minute
+	}
+	return time.Duration(c.IdleTimeoutSeconds) * time.Second
+}
+
+// EffectiveMaxSessions returns the concurrent session limit, defaulting to four.
+func (c BrowserConfig) EffectiveMaxSessions() int {
+	if c.MaxSessions <= 0 {
+		return 4
+	}
+	return c.MaxSessions
 }
 
 // TrafficConfig configures the outbound HTTP traffic recorder (see

@@ -848,3 +848,27 @@ traffic:
   # exclude_hosts: []          # empty uses the model-provider list below
   #   - api.openai.com         # (override replaces the whole default list)
   #   - api.anthropic.com
+
+# ============================================
+# Live browser (off by default)
+# ============================================
+# An operator-visible Chromium session: the agent opens and reads a page through
+# its browser_* tools, the console streams that same page as live frames, and an
+# operator can take over input and hand it back. One shared page, not two
+# browsers. Navigation is limited to http/https, cloud metadata endpoints are
+# refused, and unless allow_private is set loopback and private addresses are
+# refused too. Sessions use a throwaway profile and are closed on idle or when
+# the server stops. Leave enabled: false and no process is ever launched; the
+# API then reports the feature as unavailable rather than failing. The settings
+# are read at start-up: enable or change them and restart the server.
+browser:
+  enabled: false
+  # binary: /usr/bin/chromium     # empty probes PATH, then KESTREL_BROWSER_BINARY
+  # remote_url: ""                # attach to an existing DevTools endpoint
+  # headless: true                # frames stream either way
+  # no_sandbox: false             # some containers require true
+  # allow_private: false          # a local lab target; metadata stays blocked
+  # width: 1280
+  # height: 800
+  # idle_timeout_seconds: 600     # a session no viewer or actor touches
+  # max_sessions: 4

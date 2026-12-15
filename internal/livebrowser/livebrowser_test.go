@@ -1,0 +1,487 @@
+package livebrowser
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+func TestCheckNavigation_RejectsUnsafeTargets(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name string
+		url  string
+		priv bool
+		want string
+	}{
+		{name: "empty", url: "", want: "url is empty"},
+		{name: "no scheme", url: "example.com/x", want: "not http or https"},
+		{name: "file", url: "file:///etc/passwd", want: "not http or https"},
+		{name: "javascript", url: "javascript:alert(1)", want: "not http or https"},
+		{name: "metadata literal", url: "http://169.254.169.254/latest/meta-data/", want: "cloud metadata"},
+		{name: "loopback", url: "http://127.0.0.1:8080/", want: "private address"},
+		{name: "private", url: "http://10.1.2.3/", want: "private address"},
+		{name: "link local", url: "http://[fe80::1]/", want: "private address"},
+		{name: "unspecified", url: "http://0.0.0.0/", want: "private address"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := CheckNavigation(ctx, tc.url, tc.priv)
+			if err == nil {
+				t.Fatalf("expected %q to be refused", tc.url)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %q does not mention %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestCheckNavigation_AllowsPublicAndExplicitPrivate(t *testing.T) {
+	ctx := context.Background()
+	u, err := CheckNavigation(ctx, "https://example.com/path?q=1", false)
+	if err != nil {
+		t.Fatalf("public https target refused: %v", err)
+	}
+	if u.Host != "example.com" {
+		t.Fatalf("host = %q", u.Host)
+	}
+	if _, err := CheckNavigation(ctx, "http://127.0.0.1:8080/lab", true); err != nil {
+		t.Fatalf("private target refused with allow_private: %v", err)
+	}
+	// allow_private never unlocks the cloud control plane.
+	if _, err := CheckNavigation(ctx, "http://169.254.169.254/", true); err == nil {
+		t.Fatal("metadata endpoint allowed with allow_private")
+	}
+}
+
+func TestNewManager_DisabledAndUnavailable(t *testing.T) {
+	m := NewManager(Options{})
+	if m.Available() {
+		t.Fatal("disabled manager reports available")
+	}
+	if _, err := m.Create(context.Background(), ""); err != ErrUnavailable {
+		t.Fatalf("Create err = %v, want ErrUnavailable", err)
+	}
+	if got := m.UnavailableReason(); !strings.Contains(got, "disabled") {
+		t.Fatalf("reason = %q", got)
+	}
+	m.Close()
+
+	// Enabled with no binary and no remote endpoint is unavailable, not broken.
+	noBinary := NewManager(Options{Enabled: true, Binary: "/nonexistent/browser"})
+	defer noBinary.Close()
+	if noBinary.Available() {
+		t.Fatal("manager without a browser reports available")
+	}
+	if _, err := noBinary.Create(context.Background(), ""); err != ErrUnavailable {
+		t.Fatalf("Create err = %v, want ErrUnavailable", err)
+	}
+	if got := noBinary.UnavailableReason(); !strings.Contains(got, "no browser binary") {
+		t.Fatalf("reason = %q", got)
+	}
+}
+
+// fakeCDP is a minimal DevTools endpoint: /json/version, /json/list and a page
+// WebSocket that answers the handful of commands a session issues.
+type fakeCDP struct {
+	server   *httptest.Server
+	upgrader websocket.Upgrader
+
+	mu       sync.Mutex
+	calls    []string
+	pageURL  string
+	title    string
+	shotJPEG []byte
+	closed   chan struct{}
+}
+
+func newFakeCDP(t *testing.T) *fakeCDP {
+	t.Helper()
+	f := &fakeCDP{
+		upgrader: websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }},
+		pageURL:  "https://example.com/",
+		title:    "Example",
+		shotJPEG: []byte("not-really-a-jpeg"),
+		closed:   make(chan struct{}),
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/json/version", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"Browser": "FakeChrome/1.0"})
+	})
+	mux.HandleFunc("/json/list", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]map[string]string{{
+			"type": "page", "url": "about:blank", "title": "about:blank",
+			"webSocketDebuggerUrl": "ws://" + r.Host + "/devtools/page/1",
+		}})
+	})
+	mux.HandleFunc("/devtools/page/1", f.servePage)
+	f.server = httptest.NewServer(mux)
+	return f
+}
+
+func (f *fakeCDP) servePage(w http.ResponseWriter, r *http.Request) {
+	conn, err := f.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer func() { _ = conn.Close() }()
+	for {
+		var msg struct {
+			ID     int64           `json:"id"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
+		}
+		if err := conn.ReadJSON(&msg); err != nil {
+			return
+		}
+		f.mu.Lock()
+		f.calls = append(f.calls, msg.Method)
+		f.mu.Unlock()
+
+		result := map[string]interface{}{}
+		switch msg.Method {
+		case "Page.navigate":
+			var p struct {
+				URL string `json:"url"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			f.mu.Lock()
+			f.pageURL = p.URL
+			f.mu.Unlock()
+			result = map[string]interface{}{"frameId": "F1"}
+		case "Runtime.evaluate":
+			var out string
+			var p struct {
+				Expression string `json:"expression"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			f.mu.Lock()
+			page := fmt.Sprintf(`{"url":%q,"title":%q,"text":"body text"}`, f.pageURL, f.title)
+			f.mu.Unlock()
+			if strings.Contains(p.Expression, "readyState") {
+				out = "complete"
+			} else {
+				out = page
+			}
+			result = map[string]interface{}{"result": map[string]interface{}{"value": out}}
+		case "Page.captureScreenshot":
+			result = map[string]interface{}{"data": base64.StdEncoding.EncodeToString(f.shotJPEG)}
+		}
+		resp := map[string]interface{}{"id": msg.ID, "result": result}
+		if err := conn.WriteJSON(resp); err != nil {
+			return
+		}
+	}
+}
+
+func (f *fakeCDP) sawCall(method string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, m := range f.calls {
+		if m == method {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeCDP) Close() {
+	select {
+	case <-f.closed:
+	default:
+		close(f.closed)
+	}
+	f.server.Close()
+}
+
+func newFakeManager(t *testing.T, opts Options) (*Manager, *fakeCDP) {
+	t.Helper()
+	fake := newFakeCDP(t)
+	opts.Enabled = true
+	opts.RemoteURL = fake.server.URL
+	m := NewManager(opts)
+	t.Cleanup(func() {
+		m.Close()
+		fake.Close()
+	})
+	return m, fake
+}
+
+func TestManager_CreateNavigateSnapshotScreenshot(t *testing.T) {
+	m, fake := newFakeManager(t, Options{IdleTimeout: time.Minute})
+	if !m.Available() {
+		t.Fatalf("manager unavailable: %s", m.UnavailableReason())
+	}
+	ctx := context.Background()
+	s, err := m.Create(ctx, "conv-1")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if got := s.Status(); got.ConversationID != "conv-1" || got.Controller != ControllerAgent || got.Version != "FakeChrome/1.0" ||
+		got.ViewportWidth != DefaultWidth || got.ViewportHeight != DefaultHeight {
+		t.Fatalf("initial status = %+v", got)
+	}
+	if !fake.sawCall("Page.enable") {
+		t.Fatal("session never enabled the page domain")
+	}
+
+	st, err := s.Navigate(ctx, "https://example.com/next")
+	if err != nil {
+		t.Fatalf("navigate: %v", err)
+	}
+	if st.URL != "https://example.com/next" || st.Title != "Example" {
+		t.Fatalf("status after navigate = %+v", st)
+	}
+
+	url, title, text, err := s.Snapshot(ctx)
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if url != "https://example.com/next" || title != "Example" || text != "body text" {
+		t.Fatalf("snapshot = %q %q %q", url, title, text)
+	}
+
+	frame, _, err := s.Screenshot(ctx)
+	if err != nil {
+		t.Fatalf("screenshot: %v", err)
+	}
+	if string(frame) != "not-really-a-jpeg" {
+		t.Fatalf("frame = %q", frame)
+	}
+	// A second capture inside the cache window reuses the first.
+	before := len(fake.calls)
+	if _, _, err := s.Screenshot(ctx); err != nil {
+		t.Fatalf("second screenshot: %v", err)
+	}
+	if len(fake.calls) != before {
+		t.Fatal("screenshot cache did not reuse the captured frame")
+	}
+
+	if listed := m.List(); len(listed) != 1 || listed[0].ID != s.ID {
+		t.Fatalf("list = %+v", listed)
+	}
+	if !m.CloseSession(s.ID) {
+		t.Fatal("close session returned false")
+	}
+	if _, ok := m.Get(s.ID); ok {
+		t.Fatal("closed session still registered")
+	}
+}
+
+func TestSession_ControlLeaseIsExclusive(t *testing.T) {
+	m, _ := newFakeManager(t, Options{})
+	ctx := context.Background()
+	s, err := m.Create(ctx, "")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "click", X: 1, Y: 2}); err != nil {
+		t.Fatalf("agent click while agent holds control: %v", err)
+	}
+	if _, err := s.TakeOver(ControllerOperator); err != nil {
+		t.Fatalf("operator take-over: %v", err)
+	}
+	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "type", Text: "hi"}); err == nil || !strings.Contains(err.Error(), "operator") {
+		t.Fatalf("agent input during operator control err = %v", err)
+	}
+	if err := s.Act(ctx, ControllerOperator, InputEvent{Type: "type", Text: "hi"}); err != nil {
+		t.Fatalf("operator input: %v", err)
+	}
+	if _, err := s.TakeOver(ControllerAgent); err != nil {
+		t.Fatalf("hand back: %v", err)
+	}
+	if err := s.Act(ctx, ControllerOperator, InputEvent{Type: "click", X: 1, Y: 2}); err == nil {
+		t.Fatal("operator input accepted after hand-back")
+	}
+	if _, err := s.TakeOver(Controller("robot")); err == nil {
+		t.Fatal("unknown controller accepted")
+	}
+}
+
+func TestSession_InputValidation(t *testing.T) {
+	m, _ := newFakeManager(t, Options{})
+	ctx := context.Background()
+	s, err := m.Create(ctx, "")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "teleport"}); err == nil {
+		t.Fatal("unknown input type accepted")
+	}
+	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "type"}); err == nil {
+		t.Fatal("empty type accepted")
+	}
+	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "key", Key: "F13"}); err == nil {
+		t.Fatal("unknown key accepted")
+	}
+	for _, key := range []string{"Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp"} {
+		if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "key", Key: key}); err != nil {
+			t.Fatalf("key %s: %v", key, err)
+		}
+	}
+	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "click", X: 10, Y: 20}); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "move", X: 10, Y: 20}); err != nil {
+		t.Fatalf("move: %v", err)
+	}
+	if err := s.Act(ctx, ControllerAgent, InputEvent{Type: "scroll", X: 10, Y: 20, DeltaY: 100}); err != nil {
+		t.Fatalf("scroll: %v", err)
+	}
+}
+
+func TestManager_SessionLimit(t *testing.T) {
+	m, _ := newFakeManager(t, Options{MaxSessions: 1})
+	ctx := context.Background()
+	if _, err := m.Create(ctx, ""); err != nil {
+		t.Fatalf("first create: %v", err)
+	}
+	if _, err := m.Create(ctx, ""); err == nil || !strings.Contains(err.Error(), "too many") {
+		t.Fatalf("second create err = %v", err)
+	}
+}
+
+func TestManager_ReapsIdleSessions(t *testing.T) {
+	clock := time.Now()
+	var mu sync.Mutex
+	m, _ := newFakeManager(t, Options{
+		IdleTimeout: time.Minute,
+		Now: func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return clock
+		},
+	})
+	ctx := context.Background()
+	s, err := m.Create(ctx, "")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	m.closeIdle()
+	if _, ok := m.Get(s.ID); !ok {
+		t.Fatal("fresh session was reaped")
+	}
+	mu.Lock()
+	clock = clock.Add(2 * time.Minute)
+	mu.Unlock()
+	m.closeIdle()
+	if _, ok := m.Get(s.ID); ok {
+		t.Fatal("idle session survived the reaper")
+	}
+	if !s.Status().Closed {
+		t.Fatal("reaped session was not closed")
+	}
+}
+
+func TestManager_SortedListAndCloseAll(t *testing.T) {
+	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	m, _ := newFakeManager(t, Options{
+		Now: func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return clock
+		},
+	})
+	ctx := context.Background()
+	first, err := m.Create(ctx, "")
+	if err != nil {
+		t.Fatalf("create first: %v", err)
+	}
+	mu.Lock()
+	clock = clock.Add(time.Second)
+	mu.Unlock()
+	second, err := m.Create(ctx, "")
+	if err != nil {
+		t.Fatalf("create second: %v", err)
+	}
+	listed := m.List()
+	if len(listed) != 2 || listed[0].ID != second.ID || listed[1].ID != first.ID {
+		t.Fatalf("list order = %+v", listed)
+	}
+	m.Close()
+	if _, ok := m.Get(first.ID); ok {
+		t.Fatal("Close left a session registered")
+	}
+	if !first.Status().Closed || !second.Status().Closed {
+		t.Fatal("Close did not close sessions")
+	}
+	// Closing again is harmless.
+	m.Close()
+}
+
+func TestManager_CreateAfterCloseFails(t *testing.T) {
+	m, _ := newFakeManager(t, Options{})
+	m.Close()
+	if _, err := m.Create(context.Background(), ""); err == nil {
+		t.Fatal("Create succeeded on a closed manager")
+	}
+}
+
+func TestCDPConn_CallErrorAndClose(t *testing.T) {
+	fake := newFakeCDP(t)
+	defer fake.Close()
+	ctx := context.Background()
+	conn, err := dialCDP(ctx, "ws://"+strings.TrimPrefix(fake.server.URL, "http://")+"/devtools/page/1")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	if err := conn.Call(ctx, "Page.enable", nil, nil); err != nil {
+		t.Fatalf("call: %v", err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if err := conn.Call(ctx, "Page.enable", nil, nil); err == nil {
+		t.Fatal("call on a closed connection succeeded")
+	}
+}
+
+func TestAttachBrowser_RejectsEndpointWithoutPage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/json/version":
+			_ = json.NewEncoder(w).Encode(map[string]string{"Browser": "x"})
+		case "/json/list":
+			_ = json.NewEncoder(w).Encode([]map[string]string{})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	if _, err := attachBrowser(context.Background(), srv.URL); err == nil {
+		t.Fatal("attached to an endpoint with no page target")
+	}
+	// An unreachable endpoint is an error, never a silent success.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	_ = l.Close()
+	if _, err := attachBrowser(context.Background(), "http://"+addr); err == nil {
+		t.Fatal("attached to a closed port")
+	}
+}
+
+func TestFindBrowserBinary_ConfiguredMustExist(t *testing.T) {
+	if got := findBrowserBinary("/definitely/not/a/browser"); got != "" {
+		t.Fatalf("configured nonexistent binary resolved to %q", got)
+	}
+	t.Setenv(BrowserBinaryEnv, "/also/not/a/browser")
+	if got := findBrowserBinary(""); got != "" {
+		t.Fatalf("env binary resolved to %q", got)
+	}
+}

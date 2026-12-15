@@ -27,6 +27,7 @@ import (
 	"kestrel/internal/handler"
 	"kestrel/internal/hitl"
 	"kestrel/internal/knowledge"
+	"kestrel/internal/livebrowser"
 	"kestrel/internal/logger"
 	"kestrel/internal/mcp"
 	"kestrel/internal/modeltier"
@@ -81,6 +82,8 @@ type App struct {
 	auditSvc           *audit.Service
 	trafficStore       *database.TrafficStore  // recorded outbound HTTP exchanges
 	trafficHandler     *handler.TrafficHandler // traffic log API
+	browserManager     *livebrowser.Manager    // operator-visible live browser sessions
+	browserHandler     *handler.BrowserHandler // live browser API and frame stream
 }
 
 // New creates a new application instance
@@ -144,6 +147,32 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 				zap.Int("max_exchanges", cfg.Traffic.EffectiveMaxExchanges()),
 				zap.Int("max_body_bytes", cfg.Traffic.EffectiveMaxBodyBytes()),
 			)
+		}
+	}
+
+	// Live browser: an operator-visible Chromium session the console streams
+	// and a human can take over, with the agent driving the same page. Off by
+	// default, and inert when no browser binary or remote endpoint exists.
+	browserManager := livebrowser.NewManager(livebrowser.Options{
+		Enabled:      cfg.Browser.Enabled,
+		Binary:       cfg.Browser.Binary,
+		RemoteURL:    cfg.Browser.RemoteURL,
+		Headless:     cfg.Browser.EffectiveHeadless(),
+		NoSandbox:    cfg.Browser.NoSandbox,
+		AllowPrivate: cfg.Browser.AllowPrivate,
+		Width:        cfg.Browser.EffectiveWidth(),
+		Height:       cfg.Browser.EffectiveHeight(),
+		IdleTimeout:  cfg.Browser.EffectiveIdleTimeout(),
+		MaxSessions:  cfg.Browser.EffectiveMaxSessions(),
+	})
+	if cfg.Browser.Enabled {
+		if browserManager.Available() {
+			log.Logger.Info("live browser enabled",
+				zap.Int("max_sessions", cfg.Browser.EffectiveMaxSessions()),
+				zap.Bool("allow_private", cfg.Browser.AllowPrivate),
+			)
+		} else {
+			log.Logger.Warn("live browser enabled but unavailable", zap.String("reason", browserManager.UnavailableReason()))
 		}
 	}
 
@@ -262,6 +291,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	registerStageTools(mcpServer, db, cfg, log.Logger)
 	registerVisionTools(mcpServer, cfg, log.Logger)
 	registerTrafficTools(mcpServer, trafficStore, log.Logger)
+	registerBrowserTools(mcpServer, browserManager, log.Logger)
 
 	// create external MCP manager (using same storage as internal MCP server)
 	externalMCPMgr := mcp.NewExternalMCPManagerWithStorage(log.Logger, db)
@@ -638,6 +668,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	})
 	openAPIHandler := handler.NewOpenAPIHandler(db, log.Logger, conversationHandler, agentHandler)
 	trafficHandler := handler.NewTrafficHandler(trafficStore, cfg.Traffic.Enabled, log.Logger)
+	browserHandler := handler.NewBrowserHandler(browserManager, log.Logger)
 
 	// create App instance (some fields populated later)
 	app := &App{
@@ -665,6 +696,8 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		auditSvc:           auditSvc,
 		trafficStore:       trafficStore,
 		trafficHandler:     trafficHandler,
+		browserManager:     browserManager,
+		browserHandler:     browserHandler,
 	}
 	// Feishu/DingTalk long-connection (no public internet required); started in background when enabled; restarted via RestartRobotConnections when config is applied from frontend
 	app.startRobotConnections()
@@ -690,6 +723,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		registerStageTools(mcpServer, db, cfg, log.Logger)
 		registerVisionTools(mcpServer, cfg, log.Logger)
 		registerTrafficTools(mcpServer, trafficStore, log.Logger)
+		registerBrowserTools(mcpServer, browserManager, log.Logger)
 		return nil
 	}
 	configHandler.SetVulnerabilityToolRegistrar(vulnerabilityRegistrar)
@@ -966,6 +1000,11 @@ func (a *App) Shutdown() {
 	a.robotMu.Unlock()
 
 	a.shutdownC2()
+
+	// close every live browser session and its browser process
+	if a.browserManager != nil {
+		a.browserManager.Close()
+	}
 
 	// stop all external MCP clients
 	if a.externalMCPMgr != nil {

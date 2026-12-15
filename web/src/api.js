@@ -140,6 +140,32 @@ export const api = {
   // Terminal
   execTerminal:   (d)     => request('POST', '/terminal/run', d),
 
+  // Live browser: the console streams frames from /browser/:id/stream, which
+  // an <img> can load only with a query token, so the stream URL is built here.
+  browserList:    ()      => request('GET',  '/browser'),
+  browserCreate:  (d)     => request('POST', '/browser', d),
+  browserGet:     (id)    => request('GET',  `/browser/${id}`),
+  browserClose:   (id)    => request('DELETE', `/browser/${id}`),
+  browserNavigate:(id, u) => request('POST', `/browser/${id}/navigate`, { url: u }),
+  browserSnapshot:(id)    => request('GET',  `/browser/${id}/snapshot`),
+  browserControl: (id, c) => request('POST', `/browser/${id}/control`, { controller: c }),
+  browserInput:   (id, e) => request('POST', `/browser/${id}/input`, e),
+  // Frames are fetched with the auth header and turned into a blob URL: an
+  // <img> cannot send the bearer token, and putting it in the query string
+  // would leak it into access logs and history.
+  browserFrame: async (id) => {
+    const res = await fetch(`${BASE}/browser/${id}/frame`, {
+      headers: { Authorization: `Bearer ${getToken()}` },
+    })
+    if (res.status === 401) {
+      localStorage.removeItem('kestrel_token')
+      window.location.href = '/login'
+      return ''
+    }
+    if (!res.ok) throw new Error(`frame HTTP ${res.status}`)
+    return URL.createObjectURL(await res.blob())
+  },
+
   // Audit
   listAudit:      (q)     => request('GET',  `/audit/logs?${new URLSearchParams(q || {})}`),
   auditSummary:   ()      => request('GET',  '/audit/summary'),

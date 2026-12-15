@@ -122,6 +122,12 @@ const (
 	ToolListTraffic   = "list_traffic"
 	ToolGetTraffic    = "get_traffic"
 	ToolReplayTraffic = "replay_traffic"
+
+	// Live operator-visible browser (see internal/livebrowser)
+	ToolBrowserOpen     = "browser_open"
+	ToolBrowserSnapshot = "browser_snapshot"
+	ToolBrowserAct      = "browser_act"
+	ToolBrowserClose    = "browser_close"
 )
 
 // IsBuiltinTool checks whether a tool name is a built-in tool.
@@ -198,7 +204,11 @@ func IsBuiltinTool(toolName string) bool {
 		ToolC2File,
 		ToolListTraffic,
 		ToolGetTraffic,
-		ToolReplayTraffic:
+		ToolReplayTraffic,
+		ToolBrowserOpen,
+		ToolBrowserSnapshot,
+		ToolBrowserAct,
+		ToolBrowserClose:
 		return true
 	default:
 		return false
@@ -281,5 +291,10 @@ func GetAllBuiltinTools() []string {
 		ToolListTraffic,
 		ToolGetTraffic,
 		ToolReplayTraffic,
+		// Live operator-visible browser
+		ToolBrowserOpen,
+		ToolBrowserSnapshot,
+		ToolBrowserAct,
+		ToolBrowserClose,
 	}
 }

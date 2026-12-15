@@ -30,6 +30,7 @@ import ApiDocsPage from './pages/ApiDocs.jsx'
 import C2Page from './pages/C2.jsx'
 import OsintPage from './pages/Osint.jsx'
 import WebshellPage from './pages/Webshell.jsx'
+import LiveBrowserPage from './pages/LiveBrowser.jsx'
 
 // ── Auth context ────────────────────────────────────────────────────────────
 export const AuthCtx = createContext(null)
@@ -98,6 +99,7 @@ const ICONS = {
   terminal: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m7 9 3 3-3 3M13 15h4" /></>,
   osint: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.6 2.7 2.6 15.3 0 18M12 3c-2.6 2.7-2.6 15.3 0 18" /></>,
   webshell: <path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12" />,
+  browser: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 8h18M7 6h.01M10 6h.01" /></>,
   bot: <><path d="M12 3v3M6 9h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z" /><path d="M9 14h.01M15 14h.01" /></>,
   telemetry: <path d="M3 12h4l2-6 4 14 2-8h6" />,
   c2: <><path d="M5 12a9 9 0 0 1 14-7M19 12a9 9 0 0 1-14 7" /><circle cx="12" cy="12" r="2" /><path d="M12 12 4 4M20 20l-8-8" /></>,
@@ -139,6 +141,7 @@ const NAV = [
   { to: '/terminal',        label: 'Terminal',       icon: 'terminal' },
   { to: '/osint',           label: 'OSINT Search',   icon: 'osint' },
   { to: '/webshell',        label: 'WebShell',       icon: 'webshell' },
+  { to: '/browser',         label: 'Live Browser',   icon: 'browser' },
   { group: 'Signals' },
   { to: '/robots',          label: 'Alert Bots',     icon: 'bot' },
   { to: '/monitor',         label: 'Telemetry',      icon: 'telemetry' },
@@ -237,6 +240,7 @@ export default function App() {
           <Route path="/terminal" element={<Protected><Layout><TerminalPage /></Layout></Protected>} />
           <Route path="/osint" element={<Protected><Layout><OsintPage /></Layout></Protected>} />
           <Route path="/webshell" element={<Protected><Layout><WebshellPage /></Layout></Protected>} />
+          <Route path="/browser" element={<Protected><Layout><LiveBrowserPage /></Layout></Protected>} />
           <Route path="/monitor" element={<Protected><Layout><MonitorPage /></Layout></Protected>} />
           <Route path="/c2" element={<Protected><Layout><C2Page /></Layout></Protected>} />
           <Route path="/api-docs" element={<Protected><Layout><ApiDocsPage /></Layout></Protected>} />

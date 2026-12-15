@@ -65,6 +65,8 @@ var PermissionCatalog = map[string]string{
 	"storage:read":         "View runtime storage usage and reclaimable space",
 	"storage:write":        "Run runtime storage cleanup and change its retention policy",
 	"terminal:execute":     "Run terminal commands",
+	"browser:read":         "View live browser sessions and their frame stream",
+	"browser:control":      "Start, drive and close live browser sessions",
 	"audit:read":           "View and export audit logs",
 	"audit:delete":         "Delete audit logs",
 	"rbac:read":            "View users, platform roles, permissions, and assignments",

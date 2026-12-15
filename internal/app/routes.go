@@ -369,6 +369,21 @@ func setupRoutes(
 			protected.POST("/traffic/:id/replay", security.RequirePermission("mcp:execute"), app.trafficHandler.Replay)
 		}
 
+		// live operator-visible browser (see internal/livebrowser); sessions
+		// refuse to start unless cfg.Browser.Enabled and a browser is available
+		if app != nil && app.browserHandler != nil {
+			protected.GET("/browser", security.RequirePermission("browser:read"), app.browserHandler.List)
+			protected.POST("/browser", security.RequirePermission("browser:control"), app.browserHandler.Create)
+			protected.GET("/browser/:id", security.RequirePermission("browser:read"), app.browserHandler.Get)
+			protected.DELETE("/browser/:id", security.RequirePermission("browser:control"), app.browserHandler.Close)
+			protected.GET("/browser/:id/snapshot", security.RequirePermission("browser:read"), app.browserHandler.Snapshot)
+			protected.GET("/browser/:id/frame", security.RequirePermission("browser:read"), app.browserHandler.Frame)
+			protected.GET("/browser/:id/stream", security.RequirePermission("browser:read"), app.browserHandler.Stream)
+			protected.POST("/browser/:id/navigate", security.RequirePermission("browser:control"), app.browserHandler.Navigate)
+			protected.POST("/browser/:id/control", security.RequirePermission("browser:control"), app.browserHandler.Control)
+			protected.POST("/browser/:id/input", security.RequirePermission("browser:control"), app.browserHandler.Input)
+		}
+
 		// runtime storage occupancy and garbage cleanup
 		protected.GET("/storage/meta", app.storageHandler.Meta)
 		protected.GET("/storage/status", app.storageHandler.Status)

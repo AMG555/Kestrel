@@ -73,6 +73,9 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 				return fmt.Errorf("no access to conversation %s", conversationID)
 			}
 			return nil
+		case builtin.ToolBrowserOpen, builtin.ToolBrowserSnapshot, builtin.ToolBrowserAct, builtin.ToolBrowserClose:
+			// Driving a browser is a tool-execution action on a live session.
+			return require("browser:control")
 		case builtin.ToolListTraffic, builtin.ToolGetTraffic:
 			// The traffic log is an audit artifact of the platform's own
 			// requests, so reading it needs the audit-read permission.
