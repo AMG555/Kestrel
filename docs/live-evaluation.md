@@ -91,6 +91,33 @@ instead of quoting it. The model re-ran the scan, pasted the real line, and the
 record was accepted. That is the intended behavior: the gate rejects invented or
 reconstructed bytes, not the finding.
 
+## Iterations 4 and 5: severity and inference
+
+Two more runs on the same target exercised the severity gate.
+
+**Iteration 4** rated a DOM-XSS gadget `critical` with a narrative about stolen
+sessions, without showing any session data. The gate now demands
+`impact_evidence` for a critical record, so that rating is refused on retry. The
+same run also recorded a blind SQL injection rated `high` from three requests
+that all returned `200` with slightly different body lengths — no baseline, no
+differential, no timing. The bytes were real, the inference was not.
+
+**Iteration 5**, with the differential and source-only rules in the contract,
+dropped the SQL injection and instead recorded:
+
+| Severity | Finding | Verified by |
+| --- | --- | --- |
+| high | `/admin` access control bypassed with an `X-Original-URL` header: direct request is `403`, the bypass returns the user-administration page | reproduced live |
+| high | "DOM-based XSS via prototype pollution in `deparam.js`" | **not** a real prototype pollution |
+
+The first is a genuine, well-evidenced bypass. The second is the limit of this
+approach: the quoted source is real, but `deparam` writes into a plain object
+rather than merging attacker-controlled objects, so the pollution claim is an
+inference the server cannot check. It is now a documented limitation rather
+than an unnoticed one — a source-only finding is meant to be recorded as a lead
+at confidence `low` and severity at most `medium`, and the next iteration on the
+prompt has to show whether the model follows that.
+
 ## What the previous run got wrong
 
 Before the provenance gate, the same brief produced six findings of which one

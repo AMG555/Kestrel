@@ -66,12 +66,26 @@ agent system prompt both say so: `critical` requires impact that was actually
 demonstrated, and an error or anomalous status alone is at most `high` until
 that impact is shown.
 
+That rule is enforced, not just advised. A `critical` record must also carry
+`impact_evidence` — what the issue actually yielded and the tool output that
+shows it — and that field goes through the same provenance check. A critical
+claim without it, or with a quote that appears nowhere in the session, is
+refused. The demonstrated impact is kept with the record so a reader can see the
+bytes the severity was based on.
+
 ## Limits
 
 - The check stops invented bytes. It cannot stop a real observation from being
   misinterpreted — a reflected `<script>` is real evidence of reflection, not
   automatically of executable XSS in every browser. Record the observation and
   the interpretation separately.
+- In a later live run the agent recorded a blind SQL injection rated `high` from
+  three requests that all returned `200` with slightly different body lengths,
+  and described "all payloads accepted without errors" as the proof. The bytes
+  were real; the inference was not — no baseline, no differential, no timing.
+  The tool contract and the system prompt now state that a claim resting on a
+  difference must quote both results and name the difference, because that is
+  the only part of the reasoning the server can check at all.
 - It verifies against this conversation's stored tool output. If retention
   removed those executions, the gate cannot check a later record.
 - It is a quality gate, not an authorisation control. Scope enforcement remains
