@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"kestrel/internal/agent"
 	"kestrel/internal/config"
@@ -39,13 +40,18 @@ func RunEinoSingleChatModelAgent(
 	progress func(eventType, message string, data interface{}),
 	reasoningClient *reasoning.ClientIntent,
 	systemPromptExtra string,
-) (*RunResult, error) {
+) (result *RunResult, runErr error) {
 	if appCfg == nil || ag == nil {
 		return nil, fmt.Errorf("eino single: config or Agent is nil")
 	}
 	if ma == nil {
 		return nil, fmt.Errorf("eino single: multi_agent config is nil")
 	}
+
+	// Report the run's completion to any installed observer once, at every
+	// return (see RunDeepAgent).
+	runStarted := time.Now()
+	defer func() { notifyRunFinish(ctx, conversationID, projectID, runErr, runStarted) }()
 	budgetGuard, pricingTable := newRunBudgetGuard(appCfg)
 	// Reachable by a resume request for the life of the run (pause mode).
 	unregisterBudget := runbudget.Register(conversationID, budgetGuard)

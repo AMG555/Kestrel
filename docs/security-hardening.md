@@ -82,6 +82,32 @@ After connecting:
 - review tool list changes;
 - audit config changes.
 
+## Outbound Webhooks
+
+Kestrel can POST notifications to one operator-configured endpoint
+(`security.webhook_url`) for finding alerts and finished agent runs. Harden the
+channel before relying on it:
+
+- **Sign deliveries.** Set `security.webhook_secret` (or
+  `security.webhook_secret_file`) and have the receiver verify the
+  `X-Kestrel-Signature-256: sha256=<hex>` header — an HMAC-SHA256 over the exact
+  request body. An unsigned URL that carries a token in a query string leaks
+  that token into every log it passes through.
+- **Restrict the events.** `security.webhook_events` is a closed list
+  (`vulnerability.detected`, `run.completed`, `run.failed`); empty delivers all.
+- **Keep it external.** Deliveries are refused when the endpoint resolves to
+  loopback, private or link-local space (including cloud metadata), and
+  redirects are not followed. Set `security.webhook_allow_private` only for a
+  local lab. `kestrel notify show` prints the endpoint masked — userinfo and
+  query values are redacted — so a misconfiguration can be seen without leaking
+  it.
+- **Verify it works.** `kestrel notify test` delivers one sample `run.completed`
+  event and reports the result.
+
+A run event carries only how the run ended (status, error, duration) and which
+conversation/project it belonged to; a vulnerability event carries the finding's
+shape, never its raw evidence or PoC.
+
 ## C2 and WebShell
 
 C2:

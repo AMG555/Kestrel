@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"kestrel/internal/agent"
@@ -84,6 +85,12 @@ func RunDeepAgent(
 	if appCfg == nil || ma == nil || ag == nil {
 		return nil, fmt.Errorf("multiagent: config or Agent is nil")
 	}
+
+	// Report the run's completion to any installed observer once, at every
+	// return, so an embedder can deliver an outbound notification without every
+	// call site remembering to.
+	runStarted := time.Now()
+	defer func() { notifyRunFinish(ctx, conversationID, projectID, runErr, runStarted) }()
 
 	// One spend ceiling for the whole run: the deep/supervisor orchestrators, every
 	// sub-agent and the plan-execute executor all observe this same guard.

@@ -1219,6 +1219,15 @@ type SecurityConfig struct {
 	ToolDescriptionMode string       `yaml:"tool_description_mode,omitempty"`                                      // tool description mode: "short" | "full", default short
 	WebhookURL          string       `yaml:"webhook_url,omitempty" json:"webhook_url,omitempty"`                   // optional outgoing webhook for finding alerts
 	WebhookMinSeverity  string       `yaml:"webhook_min_severity,omitempty" json:"webhook_min_severity,omitempty"` // minimum severity: critical, high, medium, low
+	// Outbound webhook hardening. Deliveries are signed when a secret is set,
+	// filtered by an explicit event list, bounded by a timeout, and refused when
+	// the endpoint resolves to loopback/private/link-local space unless
+	// allow_private is set for a local lab.
+	WebhookSecret         string   `yaml:"webhook_secret,omitempty" json:"webhook_secret,omitempty"`                   // HMAC-SHA256 secret used to sign webhook deliveries
+	WebhookSecretFile     string   `yaml:"webhook_secret_file,omitempty" json:"webhook_secret_file,omitempty"`         // read the signing secret from a file instead of the config
+	WebhookEvents         []string `yaml:"webhook_events,omitempty" json:"webhook_events,omitempty"`                   // event types to deliver (vulnerability.detected, run.completed, run.failed); empty = all
+	WebhookTimeoutSeconds int      `yaml:"webhook_timeout_seconds,omitempty" json:"webhook_timeout_seconds,omitempty"` // per-delivery timeout in seconds, default 8
+	WebhookAllowPrivate   bool     `yaml:"webhook_allow_private,omitempty" json:"webhook_allow_private,omitempty"`     // permit loopback/private/link-local endpoints (local labs only)
 
 	// EnforceCommandGuard validates every agent-supplied command for the `exec`
 	// tool with internal/commandguard before execution: shell control operators

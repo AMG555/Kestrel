@@ -88,6 +88,7 @@ func main() {
 	isPlaybookSubcommand := false
 	isThreatModelSubcommand := false
 	isEvidenceSubcommand := false
+	isNotifySubcommand := false
 	isAgentGraphSubcommand := false
 	isSteerSubcommand := false
 	isConfigSubcommand := false
@@ -141,6 +142,7 @@ func main() {
 	var threatModelTargetArg string
 	var evidenceActionArg string
 	var evidenceVulnArg string
+	var notifyActionArg string
 	var agentGraphActionArg string
 	var agentGraphConversationArg string
 	var steerActionArg string
@@ -411,6 +413,14 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "notify":
+			isNotifySubcommand = true
+			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+				notifyActionArg = strings.ToLower(strings.TrimSpace(os.Args[2]))
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "threat-model", "threatmodel":
 			isThreatModelSubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
@@ -658,6 +668,7 @@ func main() {
 	var threatModelFileFlag = flag.String("threat-model-file", "", "Path to a JSON threat model to store, or - for stdin (with `threat-model set`)")
 	var threatModelJSONFlag = flag.Bool("threat-model-json", false, "Emit threat-model output as JSON (with `threat-model`)")
 	var evidenceJSONFlag = flag.Bool("evidence-json", false, "Emit evidence output as JSON (with `evidence`)")
+	var notifyJSONFlag = flag.Bool("notify-json", false, "Emit notify output as JSON (with `notify`)")
 	var agentGraphJSONFlag = flag.Bool("agent-graph-json", false, "Emit agent-graph output as JSON (with `agent-graph`)")
 	var steerKindFlag = flag.String("steer-kind", "", "Steering directive kind: focus | exclude | note (with `steer add`)")
 	var steerTargetFlag = flag.String("steer-target", "", "Target a focus/exclude directive refers to (with `steer add`)")
@@ -1224,6 +1235,26 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Evidence")
+		}
+		return
+	}
+
+	// `notify`: inspect or exercise the configured outbound webhook. `show`
+	// prints the (masked) endpoint and its subscribed event types; `test`
+	// delivers a sample run.completed event so an operator can confirm the
+	// channel end to end without waiting for a real finding or run.
+	if isNotifySubcommand {
+		opts := notifyCommandOptions{
+			Action: notifyActionArg,
+			JSON:   *notifyJSONFlag,
+		}
+		if err := runNotifyCommand(os.Stdout, opts, cfg); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Notify")
 		}
 		return
 	}

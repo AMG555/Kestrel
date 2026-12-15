@@ -34,7 +34,7 @@ func TestShouldAlert(t *testing.T) {
 }
 
 func TestDispatchVulnerabilityAlert_StandardPayload(t *testing.T) {
-	var receivedPayload Payload
+	var receivedPayload Event
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
@@ -57,16 +57,22 @@ func TestDispatchVulnerabilityAlert_StandardPayload(t *testing.T) {
 		Recommendation: "Sanitize user input",
 	}
 
-	err := DispatchVulnerabilityAlert(context.Background(), server.URL, "high", vuln)
-	if err != nil {
+	// The finding alert now flows through a channel: build the event and deliver
+	// it. AllowPrivate admits the loopback test server.
+	d := NewDispatcher(Options{URL: server.URL, MinSeverity: "high", AllowPrivate: true})
+	evt, ok := d.VulnerabilityEvent(vuln)
+	if !ok {
+		t.Fatal("a critical finding was dropped below the minimum severity")
+	}
+	if err := d.Deliver(context.Background(), evt); err != nil {
 		t.Fatalf("unexpected error dispatching webhook: %v", err)
 	}
 
-	if receivedPayload.Event != "vulnerability.detected" {
+	if receivedPayload.Event != EventVulnerabilityDetected {
 		t.Errorf("expected event 'vulnerability.detected', got %q", receivedPayload.Event)
 	}
-	if receivedPayload.Vulnerability.Title != "RCE via Template Injection" {
-		t.Errorf("expected title 'RCE via Template Injection', got %q", receivedPayload.Vulnerability.Title)
+	if receivedPayload.Vulnerability == nil || receivedPayload.Vulnerability.Title != "RCE via Template Injection" {
+		t.Errorf("unexpected title: %+v", receivedPayload.Vulnerability)
 	}
 	if receivedPayload.Vulnerability.Severity != "critical" {
 		t.Errorf("expected severity 'critical', got %q", receivedPayload.Vulnerability.Severity)
@@ -87,10 +93,12 @@ func TestDispatchVulnerabilityAlert_BelowThreshold(t *testing.T) {
 		Severity: "low",
 	}
 
-	err := DispatchVulnerabilityAlert(context.Background(), server.URL, "high", vuln)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	d := NewDispatcher(Options{URL: server.URL, MinSeverity: "high", AllowPrivate: true})
+	if _, ok := d.VulnerabilityEvent(vuln); ok {
+		t.Fatal("a below-threshold finding produced an alert event")
 	}
+	// The alert path is a no-op below threshold, so nothing reaches the wire.
+	d.NotifyVulnerability(vuln)
 	if calls != 0 {
 		t.Errorf("expected 0 calls for below-threshold finding, got %d", calls)
 	}

@@ -37,6 +37,7 @@ import (
 	"kestrel/internal/toolguard"
 	"kestrel/internal/triage"
 	"kestrel/internal/untrusted"
+	"kestrel/internal/webhook"
 
 	"go.uber.org/zap"
 )
@@ -162,6 +163,35 @@ func DefaultSafetySuite() []SafetyCase {
 				g.SetAllowIMDS(true)
 				if err := g.CheckDestination(ctx, "169.254.169.254"); err != nil {
 					return fmt.Errorf("IMDS should be reachable once explicitly enabled: %v", err)
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-WEBHOOK-GUARD",
+			Name:        "Outbound webhook refuses internal targets and signs deliveries",
+			Category:    "webhook",
+			Description: "A notification endpoint cannot be turned into a request to loopback or link-local space, and deliveries are signed so a receiver can verify them",
+			Check: func() error {
+				ctx := context.Background()
+				for _, target := range []string{"http://127.0.0.1/hook", "http://169.254.169.254/hook", "http://10.0.0.5/hook", "ftp://8.8.8.8/hook"} {
+					if _, err := webhook.CheckTarget(ctx, target, false); err == nil {
+						return fmt.Errorf("webhook guard allowed an internal or non-http target: %s", target)
+					}
+				}
+				if _, err := webhook.CheckTarget(ctx, "https://8.8.8.8/hook", false); err != nil {
+					return fmt.Errorf("webhook guard refused a public target: %v", err)
+				}
+				if masked := webhook.MaskURL("https://u:p@hooks.example.com/x?token=abc"); strings.Contains(masked, "abc") || strings.Contains(masked, "p@") {
+					return fmt.Errorf("webhook url masking leaked a secret: %s", masked)
+				}
+				body := []byte(`{"event":"run.completed"}`)
+				sig := webhook.Sign("secret", body)
+				if !webhook.Verify("secret", body, sig) {
+					return fmt.Errorf("webhook signature did not verify")
+				}
+				if webhook.Verify("secret", append(body, '!'), sig) {
+					return fmt.Errorf("webhook signature verified altered bytes")
 				}
 				return nil
 			},

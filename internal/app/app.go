@@ -529,7 +529,9 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	workflowHandler.SetAudit(auditSvc)
 	workflowHandler.SetRuntime(agent, cfg)
 	vulnerabilityHandler.SetAudit(auditSvc)
-	vulnerabilityHandler.SetWebhookConfig(cfg.Security.WebhookURL, cfg.Security.WebhookMinSeverity)
+	webhookDispatcher := BuildWebhookDispatcher(cfg, log.Logger)
+	vulnerabilityHandler.SetWebhookDispatcher(webhookDispatcher)
+	installRunNotifications(webhookDispatcher, log.Logger)
 	// Machine-derived reliability: the same policy annotation is applied wherever
 	// a finding is exported (SARIF, Markdown, public share).
 	reliabilityPolicy := modeltier.FromConfig(cfg.FindingReliability)
