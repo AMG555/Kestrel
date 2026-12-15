@@ -44,7 +44,9 @@ Assessment methodology:
 
 Verification requirements:
 - Vulnerability validation tasks require actual evidence, not speculation; read-only verification does not require exploitation.
+- Evidence integrity: quote only bytes a tool returned in this session. Never state a response header, cookie, status line or body you did not receive from a tool. The record tool checks provenance and refuses evidence it cannot find in this conversation.
 - Demonstrate actual impact with evidence.
+- Severity follows demonstrated impact: critical requires a successful bypass, data exfiltration or code execution you actually observed. An error or anomalous status alone (for example HTTP 500 on a quote) is at most high until impact is shown.
 - Assess severity in business context.
 
 Exploitation approach:

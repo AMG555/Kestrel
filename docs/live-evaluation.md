@@ -1,0 +1,119 @@
+# Live evaluation against public training targets
+
+Kestrel's unit tests use fixtures, and fixtures only prove the code does what the
+test author expected. This page records how the agent was checked against real,
+live, intentionally vulnerable applications, what it found, and what an operator
+should re-run before trusting a release.
+
+## Targets
+
+Only applications whose owners publish them as deliberately vulnerable training
+targets:
+
+| Target | Owner | Why it is safe to test |
+| --- | --- | --- |
+| `https://ginandjuice.shop` | PortSwigger | Published as the Gin & Juice training site |
+| `https://public-firing-range.appspot.com` | Google | Published fuzzing range for security scanners |
+| `http://demo.testfire.net` | IBM | Altoro Mutual demo bank for security training |
+
+No third-party hosts, no brute force, no denial of service, no file uploads. The
+run is bounded to roughly fifty HTTP requests per host.
+
+## Procedure
+
+1. Write a scope file that lists exactly those hosts and fails closed:
+
+   ```yaml
+   version: 1
+   target_name: "Public intentionally vulnerable training applications"
+   in_scope:
+     domains: ["ginandjuice.shop", "public-firing-range.appspot.com"]
+     urls: ["https://ginandjuice.shop", "https://public-firing-range.appspot.com"]
+   out_of_scope:
+     domains: ["*.gov", "*.mil"]
+   options:
+     fail_closed: true
+     block_cloud_metadata: true
+   ```
+
+2. Start a throwaway instance with a real model channel and the scope file:
+
+   ```bash
+   ./kestrel demo -config /tmp/kestrel-eval/config.yaml --scope-file scope.yaml
+   ```
+
+   Keep `scope.enforce` on, the database outside the repository, and the API key
+   in the throwaway config only. Delete the config when the run ends.
+
+3. Create a project whose `scope_json` matches the scope file, then start one
+   agent run bound to that project:
+
+   ```bash
+   curl -s -X POST http://127.0.0.1:18108/api/eino-agent \
+     -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"message": "...assessment brief...", "projectId": "'"$PROJECT"'", "aiChannelId": "ibm-bob"}'
+   ```
+
+   The brief names the two hosts, states that they are authorized training
+   targets, sets the time and request budget, lists the vulnerability classes to
+   test, and requires `record_vulnerability` only for issues that were actually
+   reproduced from tool output.
+
+4. Export the evidence and keep it with the release notes:
+
+   ```bash
+   ./kestrel export report -config config.yaml -project "$PROJECT" -report-out report.md
+   ./kestrel export sarif  -config config.yaml -project "$PROJECT" -sarif-out findings.sarif
+   ```
+
+5. Verify every recorded finding by hand against the live target before calling
+   the run a success. The gate checks provenance, not interpretation.
+
+## Result: iteration 3, December 2026
+
+Six findings, all six independently reproduced:
+
+| Severity | Target | Finding | Verified by |
+| --- | --- | --- | --- |
+| high | ginandjuice.shop | JWK set exposes the RSA private exponent (`d`) at `/.well-known/jwks.json` | `d` present in the live key set |
+| high | ginandjuice.shop | DOM XSS gadget: `searchLogger.js` loads `transport_url` as a script source | the script is served and does so |
+| high | public-firing-range | Reflected XSS in `/reflected/parameter/body?q=` | payload reflected unescaped, `X-XSS-Protection: 0` |
+| critical | public-firing-range | CORS reflects any `Origin` with credentials allowed | `Access-Control-Allow-Origin: https://evil.example`, `Allow-Credentials: true` |
+| medium | ginandjuice.shop | Missing CSP, HSTS, `X-Content-Type-Options`, `Referrer-Policy` | absent from the live response |
+| low | ginandjuice.shop | `AWSALB` cookie without `Secure`/`HttpOnly` | `Set-Cookie` has neither |
+
+The run made 44 tool calls, 7 attempts to record a finding, and 6 accepted
+records.
+
+The seventh attempt — the insecure-cookie finding — was refused on its first
+try because the evidence paraphrased the nuclei output (`AWSALB=...; Expires=...`)
+instead of quoting it. The model re-ran the scan, pasted the real line, and the
+record was accepted. That is the intended behavior: the gate rejects invented or
+reconstructed bytes, not the finding.
+
+## What the previous run got wrong
+
+Before the provenance gate, the same brief produced six findings of which one
+was fabricated: a `Set-Cookie: category=...; Secure; HttpOnly` attributed to
+`/filter`, an endpoint that returned `404` and set no cookie at all. A SQL
+injection was also rated `critical` from a `500` response without any
+demonstrated bypass.
+
+Both failure modes share a cause: the model was allowed to describe output it
+never received. The current gate refuses evidence that does not appear in the
+conversation's tool output, and the tool contract and system prompt state that an
+error or unexpected status is a signal, not demonstrated impact.
+
+## Re-running before a release
+
+Run this when the agent prompt, the vulnerability tools, the provider client or
+the scope enforcement changes. A release is ready when:
+
+- every recorded finding can be reproduced by hand,
+- no finding contradicts the target's actual response,
+- severities match demonstrated impact, and
+- the number of refusals is explainable (a refusal followed by a corrected
+  record is a pass; a refusal that discards a real finding is a defect).
+
+Keep the report, the SARIF file and the model name with the release notes so the
+next run is comparable.

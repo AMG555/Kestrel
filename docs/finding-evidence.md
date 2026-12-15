@@ -1,0 +1,78 @@
+# Finding evidence and provenance
+
+A finding is only worth the bytes behind it. An autonomous agent can write a
+response header that looks exactly like the real one — in a live assessment the
+model recorded a `Set-Cookie` header from an endpoint that had returned `404`
+and set no such cookie. The record had every required field, a plausible impact
+and a high confidence. Nothing in the schema could tell it apart from a real
+finding.
+
+Kestrel now checks evidence provenance at record time.
+
+## What is checked
+
+`record_vulnerability` reads the tool executions of the conversation the finding
+belongs to and looks for the claimed evidence in what the tools actually
+returned:
+
+- the tool arguments (a request URL, a payload that was sent),
+- the tool result (response headers, status lines, body fragments, command
+  output),
+- the error text and any partial output.
+
+A finding is accepted when at least one distinctive evidence line — 24
+characters or more, after case, whitespace and ANSI color are normalized —
+appears in the **output** the tool returned. A request line or payload in the
+tool arguments proves the call happened, not that the response contained what
+the finding claims, so arguments alone are not enough. The target host must also
+appear in a tool call, so a finding cannot be recorded against a host the
+session never touched.
+
+Prose, numbering, bullet markers and summary lines are allowed around the
+evidence; the check is strict about content, not formatting. A request line and
+a response excerpt together are the strongest form, because they let a reader
+reproduce the issue without guessing.
+
+## What happens when it fails
+
+A request-only claim is refused even when the request line itself is real:
+seeing that a URL was fetched says nothing about what came back. The record is
+refused, nothing is written, and the tool returns an actionable error:
+
+```
+error: evidence provenance check failed: none of the quoted evidence was
+returned by a tool in this conversation. Do not write headers, cookies, status
+lines or response bodies you did not observe. Re-run the exact request now and
+paste a line from the actual tool output ...
+```
+
+The agent can then re-run the request and record what it sees. A refused call is
+logged with the conversation, title and target, so an operator can see that the
+guard fired.
+
+## When there is no tool output
+
+A finding recorded by hand through the API has no tool history to check. The
+gate cannot verify it and does not block it, but a `high` confidence is lowered
+to `low`: without observed output, "high confidence" is a guess. Manual records
+should say in the evidence how the conclusion was reached.
+
+## Severity follows demonstrated impact
+
+Provenance proves what was observed, not what it means. An unhandled SQL error
+on a quote is a real signal that the query is not parameterised; it is not proof
+of authentication bypass, data theft or code execution. The record tool and the
+agent system prompt both say so: `critical` requires impact that was actually
+demonstrated, and an error or anomalous status alone is at most `high` until
+that impact is shown.
+
+## Limits
+
+- The check stops invented bytes. It cannot stop a real observation from being
+  misinterpreted — a reflected `<script>` is real evidence of reflection, not
+  automatically of executable XSS in every browser. Record the observation and
+  the interpretation separately.
+- It verifies against this conversation's stored tool output. If retention
+  removed those executions, the gate cannot check a later record.
+- It is a quality gate, not an authorisation control. Scope enforcement remains
+  at the network layer; see [Security Model](security-model.md).

@@ -22,10 +22,12 @@ page below is concatenated in `llms-full.txt`.
 - [Contributing Guide](docs/contributing-guide.md): This guide defines baseline expectations when adding features, APIs, tools, frontend pages, or docs.
 - [Deployment Guide](docs/deployment.md): Kestrel can run as a local testing tool, an internal team service, or a production red-team platform. Treat it as a high-privilege security system: it can execute commands, call MCP tools, manage WebShell connections, a…
 - [Developer Guide](docs/developer-guide.md): This guide is for contributors extending Kestrel. The project is a Go single-service application with a static frontend, SQLite persistence, Agent/MCP orchestration, and optional high-risk security subsystems.
+- [Finding evidence and provenance](docs/finding-evidence.md): A finding is only worth the bytes behind it. An autonomous agent can write a
 - [Frontend i18n](docs/frontend-i18n.md): Kestrel frontend i18n is static and lightweight. Text is organized in JSON files and applied through data-i18n attributes plus JavaScript helper functions.
 - [Human-in-the-loop (HITL) Best Practices](docs/hitl-best-practices.md): HITL reviews tool calls before an Agent executes them. Use it to control high-risk operations, keep an audit trail, and let an Audit Agent take over routine approvals when human reviewers cannot keep up.
 - [Knowledge Base](docs/knowledge-base.md): The knowledge base turns local security notes, playbooks, vulnerability guides, and organizational standards into retrievable context for Agents.
 - [Live Browser](docs/live-browser.md): An agent that finds an XSS or an exposed admin panel can say so, but nobody can
+- [Live evaluation against public training targets](docs/live-evaluation.md): Kestrel's unit tests use fixtures, and fixtures only prove the code does what the
 - [MCP Federation](docs/mcp-federation.md): Kestrel uses MCP as the primary tool protocol. Tools can be built-in, YAML-backed, Skill-local, or provided by external MCP servers.
 - [Plugin Development](docs/plugin-development.md): Plugins live under plugins/. The repo ships two reference implementations: Burp Suite extension and Chromium DevTools extension. Integrations typically use HTTP APIs, MCP servers, or resource packs (tools, roles, Skills…
 - [Kestrel RBAC Administration Guide](docs/rbac.md): Kestrel can execute Agents, MCP tools, WebShell operations, C2 actions, and batch jobs. RBAC therefore applies beyond navigation visibility: it is enforced across HTTP APIs, resource queries, Agent contexts, built-in an…

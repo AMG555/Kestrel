@@ -20,7 +20,7 @@ For LLM/agent ingestion, use [`llms.txt`](../llms.txt) (concise index) or
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Finding Evidence](finding-evidence.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -32,4 +32,4 @@ For LLM/agent ingestion, use [`llms.txt`](../llms.txt) (concise index) or
 ## Development and release
 
 - [Developer Guide](developer-guide.md) · [Plugin Development](plugin-development.md) · [Frontend i18n](frontend-i18n.md)
-- [Testing](testing.md) · [Contributing](contributing-guide.md) · [Release Process](release-process.md)
+- [Testing](testing.md) · [Live Evaluation](live-evaluation.md) · [Contributing](contributing-guide.md) · [Release Process](release-process.md)
