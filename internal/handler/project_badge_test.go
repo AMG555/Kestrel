@@ -159,3 +159,39 @@ func TestRenderPublicShareFailsClosedOnStoreError(t *testing.T) {
 		t.Fatalf("an unreadable store rendered as a clean report: %s", rec.Body.String())
 	}
 }
+
+// TestCreateSharePermalinkUnknownProjectIs404 pins that minting a share link for
+// a project id that does not exist is a 404, not the raw 500 the foreign key
+// would otherwise raise from the share insert.
+func TestCreateSharePermalinkUnknownProjectIs404(t *testing.T) {
+	h, db := newBadgeTestHandler(t)
+	defer db.Close()
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Params = gin.Params{{Key: "id", Value: "no-such-project"}}
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/projects/no-such-project/share",
+		strings.NewReader(`{"ttl_days":1}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set(security.ContextSessionKey, security.Session{UserID: "u1", Scope: database.RBACScopeAll})
+	h.CreateSharePermalink(c)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown project status = %d, want 404: %s", rec.Code, rec.Body.String())
+	}
+
+	proj, err := db.CreateProject(&database.Project{Name: "Sharable"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(rec)
+	c.Params = gin.Params{{Key: "id", Value: proj.ID}}
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/projects/"+proj.ID+"/share",
+		strings.NewReader(`{"ttl_days":1}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set(security.ContextSessionKey, security.Session{UserID: "u1", Scope: database.RBACScopeAll})
+	h.CreateSharePermalink(c)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("known project status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+}

@@ -229,3 +229,20 @@ func TestGetToolExecutionIncludesBoundedPartialOutput(t *testing.T) {
 		t.Fatalf("partial output should be omitted: %s", body)
 	}
 }
+
+// TestToolExistsMatchesDispatch pins that ToolExists agrees with the handler map
+// CallTool dispatches through, so the direct-call route can answer "no such tool"
+// with a 404 before entering the execution path.
+func TestToolExistsMatchesDispatch(t *testing.T) {
+	server := NewServer(zap.NewNop())
+	server.RegisterTool(Tool{Name: "echo", InputSchema: map[string]interface{}{"type": "object"}},
+		func(ctx context.Context, args map[string]interface{}) (*ToolResult, error) {
+			return &ToolResult{Content: []Content{{Type: "text", Text: "ok"}}}, nil
+		})
+	if !server.ToolExists("echo") {
+		t.Fatal("registered tool reported as missing")
+	}
+	if server.ToolExists("no_such_tool") {
+		t.Fatal("unregistered tool reported as present")
+	}
+}

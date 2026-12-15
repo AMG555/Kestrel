@@ -953,6 +953,17 @@ func (s *Server) GetAllTools() []Tool {
 	return tools
 }
 
+// ToolExists reports whether a tool with this exact name is registered. It reads
+// the same handler map CallTool dispatches through, so a direct-call caller can
+// answer "no such tool" with a 404 before entering the execution path (rather
+// than surfacing the not-found error from inside a run as a 500).
+func (s *Server) ToolExists(name string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	_, ok := s.tools[name]
+	return ok
+}
+
 // CallTool directly calls a tool (used for internal calls)
 func (s *Server) CallTool(ctx context.Context, toolName string, args map[string]interface{}) (*ToolResult, string, error) {
 	if s.executionService == nil {

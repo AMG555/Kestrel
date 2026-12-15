@@ -327,6 +327,10 @@ func setupRoutes(
 			if req.Arguments == nil {
 				req.Arguments = make(map[string]interface{})
 			}
+			if !mcpServer.ToolExists(toolName) {
+				c.JSON(http.StatusNotFound, gin.H{"error": "tool " + toolName + " not found"})
+				return
+			}
 			callCtx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Minute)
 			defer cancel()
 			result, execID, err := mcpServer.CallTool(callCtx, toolName, req.Arguments)

@@ -768,6 +768,12 @@ func (h *ProjectHandler) CreateSharePermalink(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this project"})
 		return
 	}
+	// A share permalink's project_id is a foreign key; check the project exists so
+	// an unknown id is a 404 rather than a 500 from the insert.
+	if _, err := h.db.GetProject(projectID); err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "project not found"})
+		return
+	}
 
 	var req createShareRequest
 	_ = c.ShouldBindJSON(&req)
