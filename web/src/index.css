@@ -650,7 +650,7 @@ textarea#intent { width: 100%; resize: vertical; min-height: 84px; line-height: 
 .col-status { width: 150px; }
 .col-target { width: 18%; }
 .col-date { width: 96px; color: var(--muted); }
-.col-actions { width: 128px; }
+.col-actions { width: 172px; }
 .vuln-title { font-weight: 550; line-height: 1.35; }
 .vuln-title-button {
   display: flex; align-items: flex-start; gap: 6px; width: 100%;
@@ -685,7 +685,7 @@ textarea#intent { width: 100%; resize: vertical; min-height: 84px; line-height: 
 .vuln-target { color: var(--muted); font-family: var(--mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vuln-empty { text-align: center; color: var(--muted); padding: 40px 16px !important; font-size: 13px; }
 .status-select { width: 100%; padding: 3px 6px; font-size: 11.5px; }
-.row-actions { display: flex; gap: 4px; align-items: center; }
+.row-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .row-actions .icon-button { width: auto; min-width: 30px; padding: 0 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; }
 .icon-button {
   width: 26px; height: 26px;

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -265,22 +266,21 @@ func plausibleHost(raw string) string {
 	if net.ParseIP(raw) != nil {
 		return raw
 	}
-	if !strings.Contains(raw, ".") || !hasLetter(raw) || strings.HasPrefix(raw, ".") || strings.HasSuffix(raw, ".") {
+	// A tool argument is full of strings that are not hosts: a port ("3"), an
+	// HTTP method ("GET"), a username ("admin"), and — in a real run — an XSS
+	// payload such as "{document.write(searchterms|img". A hostname is a dotted
+	// run of DNS labels and nothing else, so an anchored check is the cheapest
+	// way to keep the ledger from inventing hosts the run never touched.
+	if !hostnameRE.MatchString(raw) {
 		return ""
 	}
 	return raw
 }
 
-// hasLetter reports whether s contains an ASCII letter, which every real
-// hostname does and a bare number does not.
-func hasLetter(s string) bool {
-	for _, r := range s {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
-			return true
-		}
-	}
-	return false
-}
+// hostnameRE is the DNS label grammar: letters, digits and inner hyphens, at
+// least two labels. It is deliberately stricter than the resolver (no trailing
+// dot except the one normalizeSurfaceHost removes, no underscore, no wildcard).
+var hostnameRE = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$`)
 
 func normalizeSurfaceHost(host string) string {
 	host = strings.ToLower(strings.TrimSpace(host))

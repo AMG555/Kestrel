@@ -41,6 +41,18 @@ function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    // A link can carry an operator's session token (?token=…) so a shared
+    // console URL opens signed in. It is consumed once and removed from the
+    // address bar and history immediately, because a token left in a URL leaks
+    // through a screenshot, a copied link or a Referer header.
+    const params = new URLSearchParams(window.location.search)
+    const queryToken = params.get('token')
+    if (queryToken) {
+      localStorage.setItem('kestrel_token', queryToken)
+      params.delete('token')
+      const query = params.toString()
+      window.history.replaceState({}, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash)
+    }
     const token = localStorage.getItem('kestrel_token')
     if (!token) { setLoading(false); return }
     api.me().then(d => {
