@@ -44,8 +44,11 @@ precision/recall claim — the scored answer-key benchmark in
 **Totals:** 33 findings in 22 minutes 42 seconds of wall time across ten targets;
 2 critical, 11 high, 12 medium, 7 low, 1 informational. Median run time 122 s.
 
-The per-target detail, including every title and severity, is in
-[`run.json`](run.json). The raw transcripts stayed outside the repository
+These are single runs. Repeating the same prompt against the same target
+produces a different set of findings — a later 20-call run against Gin & Juice
+recorded six, not two — so read the table as what one bounded run did, not as a
+repeatable score. The per-target detail, including every title and severity, is
+in [`run.json`](run.json). The raw transcripts stayed outside the repository
 because they contain full request/response bodies; the record above is what a
 reader needs to reproduce a run.
 

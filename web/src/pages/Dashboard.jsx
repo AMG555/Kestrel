@@ -15,19 +15,29 @@ function Metric({ label, value, to, tone }) {
 
 // A compact 7-day bar strip. The previous version rotated the date labels 45°
 // inside a fixed-height card, so an empty week rendered as a flat line with
-// unreadable axis text; here an empty week is simply not drawn.
+// unreadable axis text; here every day is drawn, with empty days as a stub.
 function Trend({ trend }) {
-  const points = Array.isArray(trend) ? trend.filter(t => (t.count || 0) > 0) : []
+  const points = Array.isArray(trend) ? trend : []
   if (points.length === 0) return null
   const max = Math.max(...points.map(t => t.count || 0), 1)
+  const total = points.reduce((sum, t) => sum + (t.count || 0), 0)
   return (
-    <div className="trend">
-      {points.map(t => (
-        <div key={t.day} className="trend-col" title={`${t.day}: ${t.count} tool execution(s)`}>
-          <div className="trend-bar" style={{ height: `${Math.max(6, Math.round(((t.count || 0) / max) * 52))}px` }} />
-          <div className="trend-day">{t.day?.slice(5)}</div>
-        </div>
-      ))}
+    <div className="trend-wrap">
+      <div className="trend">
+        {points.map(t => {
+          const count = t.count || 0
+          return (
+            <div key={t.day} className="trend-col" title={`${t.day}: ${count} tool execution(s)`}>
+              <div
+                className={count > 0 ? 'trend-bar' : 'trend-bar is-empty'}
+                style={{ height: `${count > 0 ? Math.max(8, Math.round((count / max) * 52)) : 3}px` }}
+              />
+              <div className="trend-day">{t.day?.slice(5)}</div>
+            </div>
+          )
+        })}
+      </div>
+      <div className="trend-total">{total} execution{total === 1 ? '' : 's'} in the last 7 days</div>
     </div>
   )
 }
@@ -41,6 +51,7 @@ export default function Dashboard() {
   const demo = !!health.demo
   const [stats, setStats] = useState(null)
   const [info, setInfo]   = useState(null)
+  const [runs, setRuns]   = useState([])
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -50,6 +61,9 @@ export default function Dashboard() {
     // Runtime and database counters are operator information; the public demo
     // does not serve them, so the request is not made there at all.
     if (!demo) api.systemInfo().then(setInfo).catch(() => {})
+    // The demo hides operator panels, so the page fills with the thing a visitor
+    // came for: the runs that already happened here.
+    if (demo) api.listConversations({ limit: 3 }).then(d => setRuns(d.conversations || [])).catch(() => {})
   }, [demo])
 
   const sys = info?.system || {}
@@ -100,7 +114,7 @@ export default function Dashboard() {
         <Metric label="High open" value={openHigh} to="/vulns" tone={openHigh ? 'var(--high)' : undefined} />
       </div>
 
-      <div className={demo ? 'two-col' : 'two-col'}>
+      <div className="two-col dash-pair">
         <div className="card">
           <div className="section-title">Tool executions, last 7 days</div>
           {stats?.tool_exec_trend?.some(t => (t.count || 0) > 0)
@@ -124,6 +138,20 @@ export default function Dashboard() {
           </table>
         </div>
       </div>
+
+      {demo && runs.length > 0 && (
+        <div className="card mt-16">
+          <div className="section-title">Recent runs</div>
+          <div className="recent-runs">
+            {runs.map(r => (
+              <Link key={r.id} to={`/conversations?session=${r.id}`} className="recent-run">
+                <span className="recent-run-title">{r.title}</span>
+                <span className="recent-run-when">{new Date(r.createdAt).toLocaleString()}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {!demo && (
         <div className="two-col mt-16">

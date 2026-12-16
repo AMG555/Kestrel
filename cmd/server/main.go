@@ -1566,9 +1566,15 @@ func main() {
 		} else {
 			demoCfg.Channel = ""
 		}
+		// One run must stay small enough that a single visitor cannot spend the
+		// hour's budget: the shipped config deliberately allows thousands of
+		// rounds for a real engagement, so the demo lowers the ceiling here.
+		if cfg.Agent.MaxIterations == 0 || cfg.Agent.MaxIterations > demoCfg.MaxIterations {
+			cfg.Agent.MaxIterations = demoCfg.MaxIterations
+		}
 		demoguard.SetGlobal(demoguard.New(demoCfg))
-		fmt.Fprintf(os.Stderr, "[DEMO MODE] channel %q forced; %d runs/hour per visitor, %d globally, %d concurrent; model identity redacted from every API response\n",
-			demoCfg.Channel, demoCfg.PerIPPerHour, demoCfg.GlobalPerHour, demoCfg.MaxConcurrent)
+		fmt.Fprintf(os.Stderr, "[DEMO MODE] channel %q forced; %d runs/hour per visitor, %d globally, %d concurrent, %d rounds per run; model identity redacted from every API response\n",
+			demoCfg.Channel, demoCfg.PerIPPerHour, demoCfg.GlobalPerHour, demoCfg.MaxConcurrent, demoCfg.MaxIterations)
 	}
 
 	egressGuard := toolguard.NewEgressGuard(scopePolicy)

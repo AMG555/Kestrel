@@ -1078,7 +1078,7 @@ func (h *MonitorHandler) GetSystemStatus(c *gin.Context) {
 		_ = h.db.QueryRow("SELECT COUNT(*) FROM assets").Scan(&assetsCount)
 		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities").Scan(&vulnsCount)
 		_ = h.db.QueryRow("SELECT COUNT(*) FROM conversations").Scan(&sessionsCount)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM mcp_tool_executions").Scan(&toolExecsCount)
+		_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_executions").Scan(&toolExecsCount)
 		_ = h.db.QueryRow("SELECT COUNT(*) FROM audit_logs").Scan(&auditLogsCount)
 	}
 
@@ -1187,7 +1187,7 @@ func (h *MonitorHandler) GetDashboardStats(c *gin.Context) {
 		_ = h.db.QueryRow("SELECT COUNT(*) FROM assets").Scan(&assetsCount)
 		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities").Scan(&vulnsCount)
 		_ = h.db.QueryRow("SELECT COUNT(*) FROM conversations").Scan(&sessionsCount)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM mcp_tool_executions").Scan(&toolExecsCount)
+		_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_executions").Scan(&toolExecsCount)
 
 		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities WHERE severity = 'critical'").Scan(&criticalVulns)
 		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities WHERE severity = 'high'").Scan(&highVulns)
@@ -1206,7 +1206,7 @@ func (h *MonitorHandler) GetDashboardStats(c *gin.Context) {
 			dayTime := now.AddDate(0, 0, -i)
 			dayStr := dayTime.Format("2006-01-02")
 			var dayCount int
-			_ = h.db.QueryRow("SELECT COUNT(*) FROM mcp_tool_executions WHERE date(created_at) = date(?)", dayStr).Scan(&dayCount)
+			_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_executions WHERE date(created_at) = date(?)", dayStr).Scan(&dayCount)
 			trend[6-i] = gin.H{"day": dayStr, "count": dayCount}
 		}
 	}

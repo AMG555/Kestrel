@@ -1,6 +1,7 @@
 import { useState, useEffect, useContext } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
+import { Markdown } from '../markdown.jsx'
 import { HealthCtx } from '../App.jsx'
 
 const ROLE_COLOR = {
@@ -65,7 +66,7 @@ export default function ConversationsPage() {
           <div className="page-title">Run history</div>
           <div className="page-sub">Every agent run with its messages and tool trail.</div>
         </div>
-        {demo && <span className="badge badge-info">{conversations.length} runs</span>}
+        {demo && <span className="badge badge-info">{conversations.length} run{conversations.length === 1 ? '' : 's'}</span>}
       </header>
 
       {error && <div className="error-banner mb-16">{error}</div>}
@@ -120,7 +121,9 @@ export default function ConversationsPage() {
                     <div className="msg-role" style={{ color: ROLE_COLOR[m.role] || 'var(--muted)' }}>
                       {m.role}
                     </div>
-                    <div className="msg-body">{m.content}</div>
+                    <div className="msg-body">
+                      {m.role === 'assistant' ? <Markdown text={m.content} /> : m.content}
+                    </div>
                   </div>
                 ))}
               </div>

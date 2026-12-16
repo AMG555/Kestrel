@@ -45,6 +45,10 @@ type Config struct {
 	GlobalPerHour   int
 	MaxConcurrent   int
 	MaxMessageChars int
+	// MaxIterations caps the agent loop for one run. The shipped config allows
+	// thousands of rounds, which is right for an engagement and wrong for a
+	// shared demo where every round is paid for out of one budget.
+	MaxIterations int
 	// ExtraTokens are deployment-specific strings to withhold, such as the
 	// vendor prefix when the model id is a product name ("vendor-model" -> "vendor").
 	ExtraTokens []string
@@ -62,6 +66,7 @@ func FromEnv() Config {
 		GlobalPerHour:   envInt("KESTREL_DEMO_GLOBAL_PER_HOUR", 40),
 		MaxConcurrent:   envInt("KESTREL_DEMO_CONCURRENT", 2),
 		MaxMessageChars: envInt("KESTREL_DEMO_MAX_MESSAGE_CHARS", 2000),
+		MaxIterations:   envInt("KESTREL_DEMO_MAX_ITERATIONS", 30),
 		ExtraTokens:     splitList(os.Getenv("KESTREL_DEMO_HIDE_TOKENS")),
 	}
 	c.Enabled = envBool("KESTREL_DEMO_ENABLED")
@@ -79,6 +84,9 @@ func FromEnv() Config {
 	}
 	if c.MaxMessageChars < 200 {
 		c.MaxMessageChars = 200
+	}
+	if c.MaxIterations < 1 {
+		c.MaxIterations = 1
 	}
 	return c
 }
@@ -184,7 +192,7 @@ func (g *Guard) Redact(s string) string {
 // Allow decides whether a run may start for ip. It counts the attempt (not the
 // success) so a failing loop cannot be used to retry past the limit, and it
 // checks the global budget first so one visitor cannot starve the rest.
-func (g *Guard) Allow(ip string) (bool, string) {
+func (g *Guard) Allow(ip string) (allowed bool, reason string) {
 	if !g.Enabled() {
 		return true, ""
 	}
@@ -454,7 +462,7 @@ func (w *scrubWriter) Write(p []byte) (int, error) {
 		return w.ResponseWriter.Write(p)
 	}
 	if !w.isEventStream() {
-		// A JSON response is produced in a single marshalled write, so the
+		// A JSON response is produced in a single marshaled write, so the
 		// whole body can be rewritten without buffering.
 		if _, err := w.ResponseWriter.Write([]byte(w.redactor.Redact(string(p)))); err != nil {
 			return 0, err

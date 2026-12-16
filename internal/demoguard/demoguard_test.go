@@ -279,3 +279,27 @@ func TestRedactorRemovesModelIdentityTails(t *testing.T) {
 		}
 	}
 }
+
+func TestFromEnvDefaultsBoundOneRun(t *testing.T) {
+	for _, key := range []string{
+		"KESTREL_DEMO_ENABLED", "KESTREL_DEMO_CHANNEL", "KESTREL_DEMO_AI_MODEL",
+		"KESTREL_DEMO_AI_BASE_URL", "KESTREL_DEMO_PER_IP_PER_HOUR",
+		"KESTREL_DEMO_GLOBAL_PER_HOUR", "KESTREL_DEMO_CONCURRENT",
+		"KESTREL_DEMO_MAX_MESSAGE_CHARS", "KESTREL_DEMO_MAX_ITERATIONS",
+		"KESTREL_DEMO_HIDE_TOKENS",
+	} {
+		t.Setenv(key, "")
+	}
+	c := FromEnv()
+	if c.MaxIterations != 30 {
+		t.Fatalf("default MaxIterations = %d, want 30: an unset demo must still bound a run", c.MaxIterations)
+	}
+	if c.MaxConcurrent != 2 || c.PerIPPerHour != 6 {
+		t.Fatalf("unexpected defaults: %+v", c)
+	}
+
+	t.Setenv("KESTREL_DEMO_MAX_ITERATIONS", "0")
+	if got := FromEnv().MaxIterations; got != 1 {
+		t.Fatalf("MaxIterations = %d for input 0, want 1", got)
+	}
+}

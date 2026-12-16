@@ -54,10 +54,12 @@ workflow, not as a hardened multi-tenant service.
 | Runs globally per hour | 40 | `KESTREL_DEMO_GLOBAL_PER_HOUR` |
 | Concurrent runs | 2 | `KESTREL_DEMO_CONCURRENT` |
 | Message characters | 2000 | `KESTREL_DEMO_MAX_MESSAGE_CHARS` |
+| Agent rounds per run | 30 | `KESTREL_DEMO_MAX_ITERATIONS` |
 
 Exceeding a budget returns `429` with an explanation; it does not silently drop
-the request. Runs are bounded server-side as well: the agent loop has a tool-call
-ceiling, and a single run cannot be turned into an unbounded scan.
+the request. Runs are bounded server-side as well: `kestrel demo` lowers the
+agent loop to 30 rounds even though the shipped configuration allows thousands,
+so a single run cannot be turned into an unbounded scan or an hour's budget.
 
 Everything outside starting a run is read-only. The write allow-list is
 `/auth/login`, `/auth/logout`, `/eino-agent*`, `/conversations`, agent

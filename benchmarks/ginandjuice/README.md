@@ -91,6 +91,11 @@ unmapped. `findings-2026-12-15.json` and `score-2026-12-15.json` are the raw
 export and the score for that run, so the numbers above can be recomputed rather
 than trusted.
 
+The export's `source_model` field reads `hosted-model`: the identifier was
+removed so a public benchmark cannot be used to learn which model the hosted
+demo runs. Nothing else in the file was touched — titles, evidence, hashes and
+timestamps are exactly as captured.
+
 ## What this does and does not prove
 
 It proves the findings Kestrel records on a live target are real and

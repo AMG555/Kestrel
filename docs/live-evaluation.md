@@ -55,7 +55,7 @@ run is bounded to roughly fifty HTTP requests per host.
    ```bash
    curl -s -X POST http://127.0.0.1:18108/api/eino-agent \
      -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-     -d '{"message": "...assessment brief...", "projectId": "'"$PROJECT"'", "aiChannelId": "ibm-bob"}'
+     -d '{"message": "...assessment brief...", "projectId": "'"$PROJECT"'", "aiChannelId": "default"}'
    ```
 
    The brief names the two hosts, states that they are authorized training
