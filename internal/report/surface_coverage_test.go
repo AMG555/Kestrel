@@ -126,6 +126,24 @@ func TestSurfaceCoverageReadsHostsFromShellCommands(t *testing.T) {
 	if cov := BuildSurfaceCoverage(project, nil, payloadExecs, nil); cov.DeclaredTested != 0 {
 		t.Errorf("declared tested = %d, want 0: a payload URL is not a visit", cov.DeclaredTested)
 	}
+
+	// A URL inside the arguments of a fetch command is data, not a destination.
+	quoted := []*mcp.ToolExecution{
+		{Arguments: map[string]interface{}{"command": `curl -sk 'https://app.example.test/search?q=<img src="https://evil.example.test/x">'`}},
+		{Arguments: map[string]interface{}{"command": `curl -X POST -d '{"callback":"https://evil.example.test/hook"}' https://app.example.test/api`}},
+	}
+	cov = BuildSurfaceCoverage(project, nil, quoted, nil)
+	for _, e := range cov.Entries {
+		if e.Host == "evil.example.test" {
+			t.Errorf("payload URL counted as a visited host: %+v", e)
+		}
+	}
+	if cov.Entries[0].Host != "app.example.test" || cov.Entries[0].Executions != 2 {
+		t.Errorf("entries = %+v, want app.example.test with 2 executions", cov.Entries)
+	}
+	if len(cov.Entries) != 1 {
+		t.Errorf("entries = %d, want only the target: %+v", len(cov.Entries), cov.Entries)
+	}
 }
 
 func TestSurfaceCoverageRendersInMarkdown(t *testing.T) {

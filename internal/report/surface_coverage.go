@@ -243,8 +243,15 @@ func executionHosts(exec *mcp.ToolExecution) []string {
 			if !fetchVerbRE.MatchString(value) {
 				break
 			}
-			for _, found := range embeddedURLRE.FindAllString(value, -1) {
-				host := hostFromTarget(found)
+			for _, loc := range embeddedURLRE.FindAllStringIndex(value, -1) {
+				// Only a URL that starts a shell word is the request's
+				// destination. A URL embedded inside a payload
+				// (curl 'https://target/?q=<img src="https://evil">') or a JSON
+				// body is data the run sent, not a host it visited.
+				if !urlStartsWord(value, loc[0]) {
+					continue
+				}
+				host := hostFromTarget(value[loc[0]:loc[1]])
 				if host == "" {
 					continue
 				}
@@ -275,6 +282,29 @@ var fetchVerbRE = regexp.MustCompile(`(?i)(?:^|[\s;&|(])(curl|wget|http|httpie|x
 // embeddedURLRE finds an http(s) URL inside free-form text such as a command
 // line. Quotes, shells separators and angle brackets end the URL.
 var embeddedURLRE = regexp.MustCompile("(?i)https?://[^\\s\"'<>|;`]+")
+
+// urlStartsWord reports whether the URL at index i in s is the start of a
+// shell word: at the beginning, after whitespace or a shell separator, or in
+// a quoted word that itself starts there. A URL after "=" inside a query
+// string, a JSON value or an HTML attribute does not qualify, except for an
+// explicit --url= tail.
+func urlStartsWord(s string, i int) bool {
+	j := i - 1
+	if j >= 0 && (s[j] == '"' || s[j] == '\'') {
+		j--
+	}
+	if j < 0 {
+		return true
+	}
+	switch s[j] {
+	case ' ', '\t', '\n', '\r', '(', '`', ';', '&', '|':
+		return true
+	case '=':
+		prefix := strings.ToLower(strings.TrimSpace(s[:j]))
+		return strings.HasSuffix(prefix, "--url") || strings.HasSuffix(prefix, "curl url") || strings.HasSuffix(prefix, " -url")
+	}
+	return false
+}
 
 // hostFromTarget extracts a lowercase hostname from a URL, a bare domain or a
 // host:port pair. Anything that is not a concrete host (empty, wildcard, CIDR)
