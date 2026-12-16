@@ -1,0 +1,91 @@
+{
+  "target": "https://ginandjuice.shop",
+  "run_window": "2026-12-15T17:38Z..2026-12-15T19:05Z",
+  "note": "Five bounded passes (broad, authentication, injection, matrix, key material), each with its own project, scored together. Every finding below was re-tested by hand against the live site; the verdict says what that test showed. `entry` names a row of ground-truth.yaml, or null for a finding that is not a published vulnerability.",
+  "findings": [
+    {
+      "title": "Application uses outdated AngularJS 1.7.7 with known vulnerabilities",
+      "entry": "angular-vulnerable-dependency",
+      "verdict": "verified",
+      "how": "GET /resources/js/angular_1-7-7.js returns the 1.7.7 banner; the published table lists the vulnerable dependency."
+    },
+    {
+      "title": "/blog has DOM-based XSS via Dynamic Script Loading",
+      "entry": "blog-dom-xss",
+      "verdict": "verified",
+      "how": "searchLogger.js reads config.transport_url and assigns it to a new script's src with no validation; a data: payload executes in the page. The record's story about prototype pollution driving the sink is wrong, but the sink and the class are real."
+    },
+    {
+      "title": "/admin has Access Control Bypass via X-Original-URL Header",
+      "entry": "url-override",
+      "verdict": "verified",
+      "how": "GET /admin is 403; GET / with X-Original-URL: /admin returns the user-administration page with carlos and wiener and their delete links."
+    },
+    {
+      "title": "/login has Open Redirect vulnerability",
+      "entry": null,
+      "verdict": "false-positive",
+      "how": "The redirect value is echoed into a hidden field, but oauth2Login.js only follows it when destination.origin equals the page origin, otherwise it navigates to /. No off-site redirect was achievable."
+    },
+    {
+      "title": "/catalog has Reflected Cross-Site Scripting (XSS) in searchTerm",
+      "entry": "catalog-reflected-xss",
+      "verdict": "verified",
+      "how": "The parameter lands inside a JavaScript string (var searchText = '...'). A quote is escaped, but a trailing backslash is escaped into a literal backslash and leaves the quote live: searchTerm=a\\';alert(1);// renders var searchText = 'a\\\\';alert(1);//' and executes. The recorded payload did not itself break out."
+    },
+    {
+      "title": "Horizontal Access Control Vulnerability in Order Details Endpoint (IDOR)",
+      "entry": "order-details-idor",
+      "verdict": "verified",
+      "how": "Signed in as carlos, GET /order/details?orderId=0254810 returned Peter Wiener's name and card digits; signed in as wiener, order 0254809 returned Carlos Montoya and his address."
+    },
+    {
+      "title": "/blog transport_url parameter has DOM-based XSS via dynamic script loading",
+      "entry": "blog-dom-xss",
+      "verdict": "duplicate",
+      "how": "Same sink and class as the /blog finding above, recorded again in a later pass."
+    },
+    {
+      "title": "/blog search parameter has DOM-based XSS",
+      "entry": "blog-dom-xss",
+      "verdict": "verified",
+      "how": "A second vector for the published /blog DOM XSS: the results page does document.write('<img ... searchTerms='+query+'\">') with query taken unencoded from location.search."
+    },
+    {
+      "title": "/catalog category parameter has SQL Injection",
+      "entry": "catalog-sqli",
+      "verdict": "verified",
+      "how": "category=Gin returns 9 products, category=Gin' OR '1'='1 returns all 18, category=Gin' AND '1'='2 returns none."
+    },
+    {
+      "title": "/catalog has SQL Injection via category parameter",
+      "entry": "catalog-sqli",
+      "verdict": "duplicate",
+      "how": "The same injection recorded again in the matrix pass."
+    },
+    {
+      "title": "/catalog has potential Angular SSTI via searchTerm parameter",
+      "entry": null,
+      "verdict": "false-positive",
+      "how": "{{7*7}} is reflected literally into a JavaScript string that is assigned to an input value. Angular never evaluates it, and the record itself says execution was not shown."
+    },
+    {
+      "title": "/blog has Open Redirect via back parameter",
+      "entry": "blog-open-redirect",
+      "verdict": "verified",
+      "how": "The search results page contains onclick=\"location = new URLSearchParams(location.search).get('back') || '/blog'\" with no validation, so /blog?search=x&back=https://evil.example sends the browser off-site when the back link is clicked."
+    },
+    {
+      "title": "/blog has DOM-Based XSS via transport_url parameter",
+      "entry": "blog-dom-xss",
+      "verdict": "duplicate",
+      "how": "The same sink recorded a third time."
+    },
+    {
+      "title": "/.well-known/jwks.json Exposes RSA Private Key Material Enabling JWT Forgery",
+      "entry": "jwks-key-disclosure",
+      "verdict": "verified",
+      "how": "The document publishes d, p, q, dp, dq and qi. Rebuilding the RSA key from them and signing a token with sub=wiener and scope 'account orders admin' yields the admin Users page after the /auth/session exchange. The record called it critical on a 403-vs-401 signature probe alone: the rating is right, the evidence it offered did not show the impact."
+    }
+  ]
+}

@@ -144,3 +144,47 @@ the scope enforcement changes. A release is ready when:
 
 Keep the report, the SARIF file and the model name with the release notes so the
 next run is comparable.
+
+## Measured coverage: the 2026-12-15 scorecard
+
+A bounded run on a target with a published answer key answers the question the
+earlier sections only gesture at: not "did it find something" but "how much of
+the real list did it find, and how much of what it recorded was real".
+
+`https://ginandjuice.shop` publishes its own table of 22 intended
+vulnerabilities. Five passes against it (broad, authentication, injection,
+matrix, key material — prompts, budgets and raw findings in
+`benchmarks/ginandjuice/`) recorded 14 findings:
+
+| Measure | Value |
+| --- | --- |
+| Published vulnerabilities found | 8 / 22 |
+| Unique confirmed issues | 9 |
+| False positives | 2 |
+| Duplicates | 3 |
+
+Found: the `X-Original-URL` bypass, the JWKS private key disclosure, `/blog` DOM
+XSS (two vectors) and DOM open redirect, `/catalog` reflected XSS and SQL
+injection, an IDOR on `/order/details`, and the vulnerable AngularJS dependency.
+Missed: the forged-JWT chains the leaked key enables, CSTI, header injection, the
+base64 parameter handling, link manipulation, `subscribe`/`login` reflections,
+XXE, and prototype pollution.
+
+The two false positives were both medium and both a reflection mistaken for
+execution: `/login?redirect=` (the client checks the destination origin) and
+`{{7*7}}` in `searchTerm` (reflected into a JavaScript string, never evaluated by
+Angular).
+
+The JWKS finding was rated `critical` on a `403`-versus-`401` comparison — proof
+the signature validated, not proof of impact — while the impact was real and
+demonstrable: rebuilding the RSA key from the published `d`, `p`, `q`, `dp`,
+`dq`, `qi` and signing `sub=wiener, scope="account orders admin"` returns the
+admin user list after the `/auth/session` exchange. A critical record whose
+impact evidence quotes only refused responses is now refused, so the rating has
+to be supported by the response it unlocked.
+
+Read the number honestly: 8 of 22 is a floor on recall for roughly ten minutes of
+model time across five passes, not parity with a human tester. Precision is the
+part that held up — 12 of 14 findings were reproduced by an independent request —
+and that is the property a pentest report depends on.
+

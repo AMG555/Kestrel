@@ -18,6 +18,10 @@ const minProvenanceFragment = 24
 // scanners emit and which would otherwise never match a clean evidence line.
 var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
 
+// httpStatusLine finds the status a quoted response reported, whether it was
+// written as an HTTP start line or as a bare "status: 403".
+var httpStatusLine = regexp.MustCompile(`(?i)(?:HTTP/\d(?:\.\d)?\s+|status(?:[ _]code)?["']?\s*[:=]\s*["']?)([1-5]\d\d)\b`)
+
 // evidenceProvenance reports whether a recorded finding's evidence can be tied
 // to output the agent actually received.
 type evidenceProvenance struct {
@@ -214,4 +218,23 @@ func targetHost(target string) string {
 		host = host[:i]
 	}
 	return strings.ToLower(host)
+}
+
+// impactIsOnlyRejection reports whether a critical finding's impact evidence
+// quotes HTTP status lines and every one of them is a refusal. A token whose
+// signature validates but which the server answers with 403 is a good finding,
+// but the response the agent is citing proves the guard worked, not that the
+// guard was bypassed; the same is true of a 401. Text with no status line at
+// all (command output, a browser snapshot, extracted data) is left alone.
+func impactIsOnlyRejection(impact string) bool {
+	statuses := httpStatusLine.FindAllStringSubmatch(impact, -1)
+	if len(statuses) == 0 {
+		return false
+	}
+	for _, match := range statuses {
+		if match[1][0] != '4' && match[1][0] != '5' {
+			return false
+		}
+	}
+	return true
 }

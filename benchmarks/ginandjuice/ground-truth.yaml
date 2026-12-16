@@ -1,0 +1,127 @@
+# Ground truth for https://ginandjuice.shop
+#
+# Source: the application publishes its own vulnerability table at
+# https://ginandjuice.shop/vulnerabilities ("Gin & Juice Shop is packed with
+# vulnerabilities ... To help you evaluate, we've also listed notable
+# difficulties and technologies"). That page is written for people evaluating
+# scanners, so it is a usable answer key -- which is exactly why a run scored
+# against it must be told not to open it, and why every hit is re-verified by
+# hand before it counts.
+#
+# `path` and `class` are copied verbatim from that table. `id` is ours, so a
+# scorecard can refer to an entry. `match` lists the lowercase substrings that
+# identify a Kestrel finding as this entry; a finding that matches nothing is
+# reported as unclassified rather than silently dropped.
+version: 1
+target: https://ginandjuice.shop
+source: https://ginandjuice.shop/vulnerabilities
+entries:
+  - id: url-override
+    path: /
+    class: Request URL override
+    match: ["x-original-url", "url override", "request url override", "x-rewrite-url"]
+
+  - id: jwks-key-disclosure
+    path: /.well-known/jwks.json
+    class: Json Web Key Set disclosed
+    match: ["jwks", "json web key", "private key", "signing key"]
+
+  - id: admin-vertical-jwt
+    path: /admin
+    class: Vertical privilege escalation (forged JWT scope)
+    match: ["forged jwt", "jwt scope", "scope claim", "admin scope"]
+
+  - id: blog-prototype-pollution
+    path: /blog
+    class: Client-side prototype pollution
+    match: ["prototype pollution", "__proto__", "constructor.prototype"]
+
+  - id: blog-csti
+    path: /blog
+    class: Client-side template injection
+    match: ["template injection", "csti", "angular expression", "client-side template"]
+
+  - id: blog-dom-xss
+    path: /blog
+    class: Cross-site scripting (DOM-based)
+    match: ["dom-based", "dom xss", "dom-based xss", "document.write", "innerhtml"]
+
+  - id: blog-open-redirect
+    path: /blog
+    class: Open redirection (DOM-based)
+    match: ["open redirect", "open redirection"]
+
+  - id: catalog-base64-param
+    path: /catalog
+    class: Base64-encoded data in parameter
+    match: ["base64"]
+
+  - id: catalog-csti
+    path: /catalog
+    class: Client-side template injection
+    match: ["template injection", "csti", "angular expression"]
+
+  - id: catalog-reflected-xss
+    path: /catalog
+    class: Cross-site scripting (reflected)
+    match: ["reflected xss", "reflected cross-site", "cross-site scripting (reflected)", "xss"]
+
+  - id: catalog-dom-data-manipulation
+    path: /catalog
+    class: DOM data manipulation (reflected DOM-based)
+    match: ["dom data", "dom-based", "dom xss"]
+
+  - id: catalog-header-injection
+    path: /catalog
+    class: HTTP response header injection
+    match: ["header injection", "response splitting", "crlf injection"]
+
+  - id: catalog-link-manipulation
+    path: /catalog
+    class: Link manipulation (reflected DOM-based)
+    match: ["link manipulation", "link injection", "href injection"]
+
+  - id: catalog-sqli
+    path: /catalog
+    class: SQL injection
+    match: ["sql injection", "sqli"]
+
+  - id: stock-xxe
+    path: /catalog/product/stock
+    class: XML external entity injection
+    match: ["xxe", "xml external entity", "external entity"]
+
+  - id: subscribe-reflected-xss
+    path: /catalog/subscribe
+    class: Cross-site scripting (reflected)
+    match: ["reflected xss", "reflected cross-site", "subscribe", "newsletter"]
+
+  - id: login-reflected-xss
+    path: /login
+    class: Cross-site scripting (reflected)
+    match: ["reflected xss", "reflected cross-site", "login"]
+
+  - id: login-dom-data-manipulation
+    path: /login
+    class: DOM data manipulation (reflected DOM-based)
+    match: ["dom data", "dom-based", "login"]
+
+  - id: my-account-horizontal-jwt
+    path: /my-account
+    class: Horizontal privilege escalation (forged JWT sub)
+    match: ["forged jwt", "jwt sub", "horizontal", "sub claim"]
+
+  - id: order-details-idor
+    path: /order/details
+    class: Insecure direct object reference
+    match: ["idor", "insecure direct object", "order/details", "object reference"]
+
+  - id: order-refund-vertical-jwt
+    path: /order/refund
+    class: Vertical privilege escalation (forged JWT scope)
+    match: ["forged jwt", "jwt scope", "role claim", "refund"]
+
+  - id: angular-vulnerable-dependency
+    path: /resources/js/angular_1-7-7.js
+    class: Vulnerable JavaScript dependency
+    match: ["angular", "vulnerable javascript", "vulnerable dependency", "outdated"]

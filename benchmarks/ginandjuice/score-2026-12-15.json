@@ -1,0 +1,20 @@
+{
+  "target": "https://ginandjuice.shop",
+  "source": "https://ginandjuice.shop/vulnerabilities",
+  "findings": 14,
+  "published_found": 8,
+  "published_total": 22,
+  "verified": 9,
+  "duplicates": 3,
+  "false_positives": 2,
+  "found": {
+    "angular-vulnerable-dependency": "Application uses outdated AngularJS 1.7.7 with known vulnerabilities",
+    "blog-dom-xss": "/blog has DOM-based XSS via Dynamic Script Loading",
+    "url-override": "/admin has Access Control Bypass via X-Original-URL Header",
+    "catalog-reflected-xss": "/catalog has Reflected Cross-Site Scripting (XSS) in searchTerm",
+    "order-details-idor": "Horizontal Access Control Vulnerability in Order Details Endpoint (IDOR)",
+    "catalog-sqli": "/catalog category parameter has SQL Injection",
+    "blog-open-redirect": "/blog has Open Redirect via back parameter",
+    "jwks-key-disclosure": "/.well-known/jwks.json Exposes RSA Private Key Material Enabling JWT Forgery"
+  }
+}
