@@ -55,6 +55,31 @@ func TestSurfaceCoverageLeavesUntestedDeclaredHostVisible(t *testing.T) {
 	}
 }
 
+func TestSurfaceCoverageDoesNotCountAFindingWithoutAnExecutionAsTested(t *testing.T) {
+	// A finding can be recorded by hand or seeded from an earlier engagement.
+	// The claim is kept, but only a recorded execution proves the host was
+	// exercised, so the denominator must not absorb it.
+	project := &database.Project{ScopeJSON: `{"targets":["https://app.example.test","https://seeded.example.test"]}`}
+	vulns := []*database.Vulnerability{{Title: "x", Target: "https://seeded.example.test/login", Severity: "high"}}
+
+	cov := BuildSurfaceCoverage(project, nil, nil, vulns)
+	if cov.Declared != 2 || cov.DeclaredTested != 0 {
+		t.Fatalf("declared/tested = %d/%d, want 2/0", cov.Declared, cov.DeclaredTested)
+	}
+	if len(cov.Entries) != 2 {
+		t.Fatalf("entries = %d, want 2", len(cov.Entries))
+	}
+	if cov.Entries[0].Host != "app.example.test" || cov.Entries[0].State() != "untested" {
+		t.Errorf("first entry = %+v, want the untested host first", cov.Entries[0])
+	}
+	if cov.Entries[1].State() != "finding only" {
+		t.Errorf("second entry = %+v, want finding only", cov.Entries[1])
+	}
+	if !strings.Contains(cov.Summary(), "0 of 2") {
+		t.Errorf("summary = %q, want 0 of 2", cov.Summary())
+	}
+}
+
 func TestSurfaceCoverageIgnoresWildcardsAndCountsAssets(t *testing.T) {
 	project := &database.Project{ScopeJSON: `{"targets":["*.example.test","https://api.example.test"]}`}
 	assets := []*database.Asset{{Host: "cdn.example.test"}, {Domain: "static.example.test"}}

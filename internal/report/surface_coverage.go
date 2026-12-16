@@ -50,6 +50,21 @@ func (e SurfaceEntry) State() string {
 	}
 }
 
+// stateRank orders entries from the biggest gap to the strongest evidence, so a
+// reader meets the hosts nobody touched before the hosts that were tested.
+func (e SurfaceEntry) stateRank() int {
+	switch e.State() {
+	case "untested":
+		return 0
+	case "finding only":
+		return 1
+	case "discovered":
+		return 2
+	default:
+		return 3
+	}
+}
+
 // SurfaceCoverage is the host-level coverage ledger: the declared scope, the
 // hosts actually exercised, and the hosts for which work was recorded. It is
 // derived from recorded state and never from agent narration, so a run cannot
@@ -143,7 +158,10 @@ func BuildSurfaceCoverage(project *database.Project, assets []*database.Asset, e
 
 	out := &SurfaceCoverage{Declared: len(declaredHosts)}
 	for _, e := range byHost {
-		if e.Declared && e.Tested() {
+		// Only a recorded execution counts as exercised. A finding with no
+		// execution behind it is "finding only": the claim is real enough to
+		// keep, but the ledger cannot say the host was tested.
+		if e.Declared && e.Executions > 0 {
 			out.DeclaredTested++
 		}
 		if e.Executions > 0 || e.Findings > 0 {
@@ -162,8 +180,8 @@ func BuildSurfaceCoverage(project *database.Project, assets []*database.Asset, e
 		if a.Declared != b.Declared {
 			return a.Declared
 		}
-		if a.Tested() != b.Tested() {
-			return !a.Tested()
+		if a.stateRank() != b.stateRank() {
+			return a.stateRank() < b.stateRank()
 		}
 		return a.Host < b.Host
 	})

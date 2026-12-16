@@ -5250,12 +5250,17 @@ The vocabulary is closed, so a reader cannot invent a shade of grey:
 | State | Meaning |
 | --- | --- |
 | `tested` | at least one recorded execution addressed the host |
-| `finding only` | no execution recorded, but a finding targets the host |
+| `finding only` | no execution recorded, but a finding names the host |
 | `untested` | declared in scope, never exercised |
-| `discovered` | observed through an asset or execution, not declared |
+| `discovered` | observed through an asset, not declared |
 
-Untested declared hosts sort first: those are the gaps an operator has to close
-or explain before the report is delivered.
+`declared_tested` counts only hosts with a recorded execution. A finding with no
+execution behind it — hand-recorded, imported, or seeded from an earlier
+engagement — keeps its row and its `finding only` label, but it does not move
+the numerator: a claim is not a test. Entries sort from the biggest gap to the
+strongest evidence (`untested`, `finding only`, `discovered`, `tested`), with
+declared hosts before discovered ones, so an operator meets the untouched
+targets first.
 
 ## Why it matters
 
