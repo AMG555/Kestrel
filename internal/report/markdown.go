@@ -181,6 +181,9 @@ func RenderMarkdownDocument(doc *Document) string {
 			if verdict := strings.TrimSpace(f.Verdict); verdict != "" {
 				sb.WriteString(fmt.Sprintf("- **Verification:** `%s` (non-LLM oracle)\n", strings.ToUpper(verdict)))
 			}
+			if f.Proof != nil {
+				sb.WriteString(renderProof(f.Proof))
+			}
 			sb.WriteString(fmt.Sprintf("- **Finding ID:** `%s`\n", v.ID))
 			sb.WriteString(fmt.Sprintf("- **Severity:** `%s`\n", f.SeverityLabel))
 			if v.Status != "" {
@@ -553,4 +556,26 @@ func mdTableSafe(s string) string {
 	s = strings.ReplaceAll(s, "\r", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
 	return s
+}
+
+// renderProof turns the computed proof strength into one line. It names what is
+// missing at each level so a reader is never left to guess whether "captured"
+// means the bytes were re-checked.
+func renderProof(p *ProofStrength) string {
+	switch p.Level {
+	case ProofVerified:
+		return fmt.Sprintf("- **Proof:** `VERIFIED` — a non-LLM oracle re-ran the finding; %d captured artifact(s) with matching hashes\n", p.Captures)
+	case ProofCaptured:
+		line := fmt.Sprintf("- **Proof:** `CAPTURED` — %d bound artifact(s), hashes re-checked at export", p.Captures)
+		if p.Discounted > 0 {
+			line += fmt.Sprintf("; %d discounted (bytes no longer match the recorded hash)", p.Discounted)
+		}
+		return line + "\n"
+	default:
+		line := "- **Proof:** `REPORTED` — no bound artifact was re-checked; treat as a lead until reproduced"
+		if p.Discounted > 0 {
+			line += fmt.Sprintf(" (%d artifact(s) discounted)", p.Discounted)
+		}
+		return line + "\n"
+	}
 }

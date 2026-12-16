@@ -15,6 +15,7 @@ page below is concatenated in `llms-full.txt`.
 - [API Reference](docs/api-reference.md): Kestrel exposes built-in OpenAPI docs:
 - [Architecture](docs/architecture.md): Kestrel is a single Go Web application with a static frontend, SQLite persistence, Agent orchestration, MCP tooling, workflow graphs, knowledge retrieval, and optional C2/WebShell subsystems.
 - [Asset Management](docs/asset-management.md): Asset management consolidates domains, IP addresses, ports, and services discovered through manual entry, network-space search engines, HTTP APIs, and Agent tasks into a maintainable baseline. It answers three questions…
+- [Lineage, attribution and licensing](docs/attribution.md): This page records where Kestrel's ideas come from, what is and is not copied, and
 - [Audit and Monitoring](docs/audit-and-monitoring.md): Kestrel has separate observability streams:
 - [C2 Guide](docs/c2.md): The built-in C2 subsystem is for authorized environments only. Disable it when not needed:
 - [Configuration Profiles](docs/configuration-profiles.md): These profiles are not full config.yaml files. They show the key sections that most affect safety and operability.

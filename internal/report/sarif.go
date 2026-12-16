@@ -493,6 +493,17 @@ func GenerateSARIFDocument(doc *Document, verifiedOnly bool) *SARIFReport {
 		if f.Verdict != "" {
 			resultProps["verification"] = f.Verdict
 		}
+		// Proof strength next to the verdict: a consumer can separate a capture
+		// the report re-checked from a claim the agent typed.
+		if f.Proof != nil {
+			resultProps["proof"] = f.Proof.Level
+			if f.Proof.Captures > 0 {
+				resultProps["proofArtifacts"] = f.Proof.Captures
+			}
+			if f.Proof.Discounted > 0 {
+				resultProps["proofDiscounted"] = f.Proof.Discounted
+			}
+		}
 		// Under the verified-only policy a result that the oracle did not prove
 		// is labeled as analysis-only so consumers can keep it separate from a
 		// demonstrated finding instead of treating every result alike.

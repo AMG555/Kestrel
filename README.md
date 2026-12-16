@@ -1,4 +1,6 @@
-# ⚔ Kestrel — Pentest Workbench for Small Teams
+<p align="center"><img src="docs/assets/logo.svg" alt="Kestrel logo" width="96" height="96"></p>
+
+# Kestrel — Pentest Workbench for Small Teams
 
 <div align="center">
 
@@ -1450,7 +1452,27 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). All PRs are welcome — bug fixes, new M
 
 ## License
 
-Apache 2.0 — see [LICENSE](LICENSE).
+Apache 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Kestrel is an independent project. It is not affiliated with, endorsed by, or
+sponsored by any other security product; the only relationship to third-party
+projects is documented in [docs/attribution.md](docs/attribution.md), which also
+records that no third-party source code, prompts or assets are included.
+
+## Disclaimers
+
+- **Authorized use only.** Kestrel is built for engagements you are legally
+  permitted to perform. Scope enforcement and the audit chain are there to prove
+  where the tool went, not to grant permission to go there.
+- **No warranty.** Findings, severities and proof levels are decision support,
+  not a substitute for a human review. Apache 2.0 provides the software "as is",
+  without warranties or conditions of any kind.
+- **Reports are evidence, not conclusions.** A finding marked `VERIFIED` means a
+  non-LLM oracle re-ran it; it does not mean the issue is exploitable in your
+  environment, nor that fixing it is sufficient.
+- **Demo data is synthetic.** The hosted demo is seeded with OWASP Juice Shop
+  findings against a deliberately vulnerable target; its credentials are
+  published and must never be reused anywhere else.
 
 ---
 

@@ -103,6 +103,8 @@ web/
 - [ ] No new dependencies added without justification in the PR description
 - [ ] `CHANGELOG.md` updated under `[Unreleased]`
 - [ ] No exploitation, C2, credential-dumping, or WebShell tooling introduced
+- [ ] Any borrowed idea, text, code or asset is cleared against [docs/attribution.md](docs/attribution.md): AGPL-3.0 and other copyleft source is not copied into this Apache-2.0 tree
+- [ ] The logo and brand assets in `web/public/` are used unmodified; derivatives are new files
 
 ---
 

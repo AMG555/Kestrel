@@ -135,6 +135,10 @@ type Finding struct {
 	// Evidence is the finding's bound, content-addressed artifacts, each with
 	// its verification recomputed from the stored bytes.
 	Evidence []EvidenceArtifact `json:"evidence,omitempty"`
+	// Proof is the one-word strength of what backs the finding, derived from the
+	// verdict and the artifacts above so a reader can tell a capture from a
+	// claim without reading the whole section.
+	Proof *ProofStrength `json:"proof,omitempty"`
 }
 
 // EvidenceArtifact is one content-addressed capture bound to a finding. Its
@@ -378,6 +382,7 @@ func BuildDocument(in BuildInput) *Document {
 				f.Evidence = redactEvidence(f.Evidence)
 			}
 		}
+		f.Proof = ProofStrengthOf(f.Verdict, f.Evidence)
 
 		switch strings.ToLower(strings.TrimSpace(v.Severity)) {
 		case "critical":

@@ -32,4 +32,4 @@ For LLM/agent ingestion, use [`llms.txt`](../llms.txt) (concise index) or
 ## Development and release
 
 - [Developer Guide](developer-guide.md) · [Plugin Development](plugin-development.md) · [Frontend i18n](frontend-i18n.md)
-- [Testing](testing.md) · [Live Evaluation](live-evaluation.md) · [Contributing](contributing-guide.md) · [Release Process](release-process.md)
+- [Testing](testing.md) · [Live Evaluation](live-evaluation.md) · [Contributing](contributing-guide.md) · [Release Process](release-process.md) · [Attribution & Licensing](attribution.md)

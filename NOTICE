@@ -1,0 +1,17 @@
+Kestrel
+Copyright 2025 AMG555
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This distribution includes third-party Go modules, each under its own license;
+the authoritative list is the module graph in go.mod / go.sum and the license
+text shipped with each module.
+
+No third-party application source code, prompts, product assets, logos or
+screenshots are included in this repository. See docs/attribution.md for the
+project's lineage statement: what was studied in public documentation, what was
+implemented independently, and the licensing reason for that boundary.
+
+"Kestrel" here names this software project. Other product names mentioned in
+documentation are the property of their respective owners and are used only for
+factual attribution or comparison; no affiliation or endorsement is implied.

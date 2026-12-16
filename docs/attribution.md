@@ -1,0 +1,77 @@
+# Lineage, attribution and licensing
+
+This page records where Kestrel's ideas come from, what is and is not copied, and
+why the boundary sits where it does. It is written so a reader — including the
+maintainer of another project — can check the claim rather than take it.
+
+## Position
+
+Kestrel is **Apache-2.0**. It was designed against the public documentation of
+several security tools, including [ARTEX](https://github.com/BaaRai/ARTEX), which
+is **AGPL-3.0**.
+
+No code, prompt text, configuration, documentation prose, logo or screenshot from
+ARTEX (or from any other AGPL project) is included here. What is shared is the
+set of *ideas*, which are not copyrightable: a planner that splits work, findings
+bound to captured evidence, approval gates, budgets, exports. Each of those is
+implemented in Kestrel's own code against Kestrel's own data model, and each has
+tests and docs of its own.
+
+## Why not copy the code
+
+Copying AGPL-3.0 source into an Apache-2.0 project is not a partial reuse: the
+combined work becomes a derivative of the AGPL code, so the whole of Kestrel
+would have to be distributed under AGPL-3.0, including the network-use source
+obligation for a hosted instance. That is a relicensing decision for every
+contributor and every operator, not a shortcut for a feature, and doing it
+quietly would be both a licence violation and a misrepresentation of this
+project's terms. So the rule here is simple:
+
+- **Ideas and behaviour** — studied in public docs, reimplemented here.
+- **Code, prompts, assets, prose** — not taken. If that ever changes for a
+  specific file, that file will carry the upstream licence header, the upstream
+  copyright, and a note in this page, and the project's licence will be revisited
+  before the change lands.
+
+If you believe something in this repository crosses that line, open an issue or
+contact the maintainer; the claim will be checked and, if it holds, the material
+removed or relicensed.
+
+## What was studied, and what exists here
+
+The concepts below are documented publicly by ARTEX and appear in Kestrel as
+independent implementations. "Present" means the feature existed in Kestrel
+before this page was written; "added" means it was built during the review that
+produced this page; "different" means Kestrel solves the same problem another way
+on purpose.
+
+| Concept | Kestrel implementation | Status |
+| --- | --- | --- |
+| Findings bound to captured request/response, not chat logs | `internal/app/evidence_provenance.go` refuses evidence the agent never observed; `database.FindingEvidence` stores content-addressed artifacts with SHA-256; `report/evidence_test.go` | present |
+| Proof strength next to status | `database.FindingVerification` (non-LLM oracle verdicts), `report/proof.go` (reported / captured / verified, computed from hashes and verdict), SARIF `proof` property, Markdown proof line | added |
+| Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
+| Explicit proof gate for severity | `record_vulnerability` refuses unsupported evidence, requires demonstrated impact for `critical`, and refuses an impact that quotes only rejected responses | added (increments 2026-12) |
+| Scope + egress enforcement, fail closed | `internal/preflight`, scope files, DNS pinning, IMDS block | present |
+| Approval gates for dangerous actions | HITL approval, `commandguard` argv rules, per-tool policy | present |
+| Budgets and iteration caps | `internal/budget`, `max_iterations`, scan-mode tiers | present |
+| Asset graph / exploration state | `internal/agentgraph`, `internal/database/asset.go` | present |
+| Live browser with operator hand-off | `browser_*` tools, shared browser, console control | present |
+| Traffic replay | `replay` command over recorded tool executions | present |
+| Prompt-injection handling | Tool output treated as data; provenance gate checks claims against output; `internal/eval/safety.go` cases | different (no injected banner in every tool result) |
+| Reports and exports | Markdown, PDF, SARIF 2.1.0, JSON, CEF, STIX, bundle | present |
+| Multi-model rotation for workers | single-channel runs with per-role channels; multi-agent orchestration is model-agnostic but not rotated per intent | different |
+
+The live benchmark in `benchmarks/ginandjuice/` exists because a claim of quality
+needs a number: it scores Kestrel against a target's published vulnerability
+table and records what was found, what was missed and what was wrong. See
+`docs/live-evaluation.md`.
+
+## Disclaimers
+
+- Kestrel is not affiliated with, endorsed by, or sponsored by ARTEX or any other
+  product named in this repository.
+- Product names are used for factual attribution or comparison only.
+- Kestrel is for authorized security testing. Permission comes from the target's
+  owner, not from the tool.
+- Nothing here is legal advice. If you intend to reuse AGPL-3.0 code, talk to a
+  lawyer about the consequences for your distribution and hosting model.
