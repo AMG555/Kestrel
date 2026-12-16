@@ -156,6 +156,11 @@ type EvidenceArtifact struct {
 	Size     int64  `json:"size"`
 	Verified bool   `json:"verified"`
 	Redacted bool   `json:"redacted,omitempty"`
+	// SourceExecution is the recorded tool execution the artifact was read
+	// from, when Kestrel captured it itself. It makes the receipt traceable to
+	// the exchange in the traffic log rather than only to a quote in the
+	// finding.
+	SourceExecution string `json:"source_execution_id,omitempty"`
 }
 
 // ReliabilityAnnotation is a machine-derived confidence cap bound to the model
@@ -442,15 +447,16 @@ func buildEvidence(refs []*database.FindingEvidence) []EvidenceArtifact {
 			continue
 		}
 		out = append(out, EvidenceArtifact{
-			ID:       e.ID,
-			Kind:     e.Kind,
-			Role:     e.Role,
-			Origin:   e.Origin,
-			Note:     e.Note,
-			Content:  e.Content,
-			SHA256:   e.SHA256,
-			Size:     e.Size,
-			Verified: artifact.Verify(e.Content, e.SHA256),
+			ID:              e.ID,
+			Kind:            e.Kind,
+			Role:            e.Role,
+			Origin:          e.Origin,
+			Note:            e.Note,
+			Content:         e.Content,
+			SHA256:          e.SHA256,
+			Size:            e.Size,
+			Verified:        artifact.Verify(e.Content, e.SHA256),
+			SourceExecution: e.SourceExecution,
 		})
 	}
 	return out

@@ -37,6 +37,22 @@ If you believe something in this repository crosses that line, open an issue or
 contact the maintainer; the claim will be checked and, if it holds, the material
 removed or relicensed.
 
+### What replication means here
+
+Replication is clean-room and deliberate: the feature is specified from what the
+other project says it does and from the behaviour visible in its public
+documentation, then designed against Kestrel's own schema, tools and report
+model, with its own tests. The upstream source tree is not opened while the
+implementation is written, and no upstream identifier, comment, constant or
+string is carried over. That is slower than copying, and it is the point: the
+result is Kestrel's code under Kestrel's licence, and every claim in the table
+below can be checked against a file in this repository.
+
+The table is also the public record of that work. When a feature is added after
+studying another project, it appears here with the file that implements it and
+the date it landed, so a reader does not have to infer the boundary from a
+commit message.
+
 ## What was studied, and what exists here
 
 The concepts below are documented publicly by ARTEX and appear in Kestrel as
@@ -48,6 +64,7 @@ on purpose.
 | Concept | Kestrel implementation | Status |
 | --- | --- | --- |
 | Findings bound to captured request/response, not chat logs | `internal/app/evidence_provenance.go` refuses evidence the agent never observed; `database.FindingEvidence` stores content-addressed artifacts with SHA-256; `report/evidence_test.go` | present |
+| A finding keeps the exact bytes that proved it | `internal/app/evidence_receipt.go` binds the matching tool execution's output to the finding automatically (`machine_observed`, `source_execution_id`), so proof strength is `captured` and export re-hashes the receipt; output over the artifact cap falls back to the matching line with a note | added (2026-12) |
 | Proof strength next to status | `database.FindingVerification` (non-LLM oracle verdicts), `report/proof.go` (reported / captured / verified, computed from hashes and verdict), SARIF `proof` property, Markdown proof line | added |
 | Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
 | Explicit proof gate for severity | `record_vulnerability` refuses unsupported evidence, requires demonstrated impact for `critical`, and refuses an impact that quotes only rejected responses | added (increments 2026-12) |

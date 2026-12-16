@@ -33,6 +33,24 @@ evidence; the check is strict about content, not formatting. A request line and
 a response excerpt together are the strongest form, because they let a reader
 reproduce the issue without guessing.
 
+## The finding keeps the receipt
+
+Passing the gate is not the end of the check. The gate already knows which
+recorded tool execution produced the matching bytes; `record_vulnerability` now
+binds that execution's output to the new finding as a content-addressed
+artifact (`role=proof`, `origin=machine_observed`, `source_execution_id=…`).
+The finding's proof strength becomes `captured` rather than `reported`, the
+report prints the receipt (hash, size and the execution it came from) and
+re-hashes it at export, and a re-observation from the same execution merges
+instead of appending a second copy. Output larger than the 64 KiB artifact cap
+is represented by the matching line with a note, so the stored bytes are always
+the bytes the hash covers.
+
+That distinction matters to a reader: `reported` means "the record exists";
+`captured` means "Kestrel holds the bytes it read and can prove they have not
+changed". The quote in the finding is still the agent's, but the receipt beside
+it is the platform's.
+
 ## What happens when it fails
 
 A request-only claim is refused even when the request line itself is real:

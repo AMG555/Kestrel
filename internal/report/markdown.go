@@ -434,6 +434,9 @@ func renderEvidenceSection(sb *strings.Builder, artifacts []EvidenceArtifact) {
 		if a.Origin != "" {
 			sb.WriteString(fmt.Sprintf("_origin: %s_\n\n", a.Origin))
 		}
+		if a.SourceExecution != "" {
+			sb.WriteString(fmt.Sprintf("_source execution: `%s`_\n\n", a.SourceExecution))
+		}
 		if a.Note != "" {
 			sb.WriteString(a.Note + "\n\n")
 		}

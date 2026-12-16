@@ -36,6 +36,14 @@ type evidenceProvenance struct {
 	ExecutionID string
 	// MatchedLine is the evidence line that matched, for diagnostics.
 	MatchedLine string
+	// SourceTool, SourceOutput and SourceLine describe the recorded execution
+	// that satisfied the check: the tool that ran, the output it produced and
+	// the raw output line that matched. They are what the receipt artifact is
+	// built from, so the finding keeps the bytes rather than only a claim that
+	// some bytes once matched.
+	SourceTool   string
+	SourceOutput string
+	SourceLine   string
 	// Reason explains a rejected record in terms the agent can act on.
 	Reason string
 }
@@ -63,8 +71,10 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 
 	type source struct {
 		id     string
+		tool   string
 		target string
 		output string
+		raw    string
 	}
 	sources := make([]source, 0, len(executions))
 	for _, exec := range executions {
@@ -103,8 +113,10 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 		all.WriteString(output.String())
 		sources = append(sources, source{
 			id:     exec.ID,
+			tool:   exec.ToolName,
 			target: normalizeEvidence(all.String()),
 			output: normalizeEvidence(output.String()),
+			raw:    strings.TrimSuffix(output.String(), "\n"),
 		})
 	}
 
@@ -149,10 +161,13 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 			for _, h := range sources {
 				if strings.Contains(h.output, candidate) {
 					return evidenceProvenance{
-						Checked:     true,
-						Matched:     true,
-						ExecutionID: h.id,
-						MatchedLine: strings.TrimSpace(line),
+						Checked:      true,
+						Matched:      true,
+						ExecutionID:  h.id,
+						MatchedLine:  strings.TrimSpace(line),
+						SourceTool:   h.tool,
+						SourceOutput: h.raw,
+						SourceLine:   rawLineContaining(h.raw, candidate),
 					}
 				}
 			}
@@ -165,6 +180,19 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 			"Do not write headers, cookies, status lines or response bodies you did not observe. " +
 			"Re-run the exact request now and paste a line from the actual tool output (a response header, status line, body fragment or command output), then record again.",
 	}
+}
+
+// rawLineContaining recovers the output line that matched, as the tool printed
+// it. The gate matches normalized text, but a receipt must quote the bytes the
+// tool actually returned, not the agent's paraphrase, so the raw line is looked
+// up in the original output.
+func rawLineContaining(raw, normalized string) string {
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+		if strings.Contains(normalizeEvidence(line), normalized) {
+			return strings.TrimSpace(line)
+		}
+	}
+	return ""
 }
 
 // evidenceLines splits evidence into candidate fragments, removing list
