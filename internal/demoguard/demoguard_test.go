@@ -319,6 +319,7 @@ func TestScrubberReplacesRoundCapError(t *testing.T) {
 	router.POST("/api/stream", func(c *gin.Context) {
 		c.Header("Content-Type", "text/event-stream")
 		c.Writer.WriteHeader(http.StatusOK)
+		_, _ = c.Writer.Write([]byte("data: {\"type\":\"iteration_limit_reached\",\"message\":\"exceeds max iterations\\nnode path: [node_1, ChatModel]\",\"data\":{\"source\":\"eino\"}}\n\n"))
 		_, _ = c.Writer.Write([]byte("data: {\"type\":\"error\",\"message\":\"exceeds max iterations\",\"data\":{\"error\":\"exceeds max iterations\"}}\n\n"))
 		_, _ = c.Writer.Write([]byte("data: {\"type\":\"done\"}\n\n"))
 	})
@@ -334,11 +335,14 @@ func TestScrubberReplacesRoundCapError(t *testing.T) {
 			return nil
 		},
 		"/api/stream": func(body string) error {
-			if strings.Contains(body, "exceeds max iterations") {
+			if strings.Contains(body, "exceeds max iterations") || strings.Contains(body, "node path") || strings.Contains(body, "ChatModel") {
 				return errContains("engine detail leaked: " + body)
 			}
 			if !strings.Contains(body, "round limit") {
 				return errContains("missing replacement: " + body)
+			}
+			if !strings.Contains(body, `"iteration_limit_reached"`) {
+				return errContains("progress frame type was dropped: " + body)
 			}
 			if !strings.Contains(body, `"done"`) {
 				return errContains("done frame was dropped: " + body)

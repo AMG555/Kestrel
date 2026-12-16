@@ -443,6 +443,22 @@ func isRoundCap(s string) bool {
 	return strings.Contains(s, "exceeds max iterations")
 }
 
+// roundCapFrame replaces a streamed frame that carries the engine's overflow.
+// The engine emits two shapes: a progress frame (iteration_limit_reached) whose
+// message includes the node path, and the terminal error frame. Both are
+// rewritten to the same sentence; any other frame is left alone so a tool
+// result that merely quotes the phrase is not altered.
+func roundCapFrame(frame string) string {
+	switch {
+	case strings.Contains(frame, `"type":"error"`):
+		return "data: " + fmt.Sprintf(`{"type":"error","message":%q,"data":{"error":"round limit reached"}}`, capMessage) + "\n"
+	case strings.Contains(frame, `"type":"iteration_limit_reached"`):
+		return "data: " + fmt.Sprintf(`{"type":"iteration_limit_reached","message":%q,"data":{"error":"round limit reached"}}`, capMessage) + "\n"
+	default:
+		return frame
+	}
+}
+
 // ScrubResponses rewrites model identifiers out of every API response, so an
 // endpoint that was not audited for disclosure cannot leak one either. It works
 // line by line for text/event-stream, where a token can straddle two writes,
@@ -492,8 +508,8 @@ func (w *scrubWriter) Write(p []byte) (int, error) {
 		line := w.partial[:idx+1]
 		w.partial = w.partial[idx+1:]
 		out := w.redactor.Redact(string(line))
-		if isRoundCap(out) && strings.Contains(out, `"type":"error"`) {
-			out = "data: " + fmt.Sprintf(`{"type":"error","message":%q,"data":{"error":"round limit reached"}}`, capMessage) + "\n"
+		if isRoundCap(out) {
+			out = roundCapFrame(out)
 		}
 		if _, err := w.ResponseWriter.Write([]byte(out)); err != nil {
 			return 0, err
