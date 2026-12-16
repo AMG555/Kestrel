@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"kestrel/internal/database"
+	"kestrel/internal/report"
 	"kestrel/internal/security"
 )
 
@@ -247,6 +248,39 @@ func parseAssetQueryTime(field, value string) (*time.Time, error) {
 		}
 	}
 	return nil, &assetQueryError{field: field, value: value}
+}
+
+// Coverage returns the host-level surface coverage for a project: which
+// declared targets were exercised, which hosts were observed, and where the
+// findings landed. It is derived from recorded state, never from agent prose.
+func (h *AssetHandler) Coverage(c *gin.Context) {
+	projectID := strings.TrimSpace(c.Query("project_id"))
+	if projectID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "project_id is required"})
+		return
+	}
+	project, err := h.db.GetProject(projectID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "project not found"})
+		return
+	}
+	access := assetAccess(c)
+	assets, _, err := h.db.ListAssetsForOperation(maxAssetOperationBatch, database.AssetListFilter{ProjectID: projectID}, access)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	execs, err := h.db.GetToolExecutionsForProject(projectID, 1000)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	vulns, err := h.db.ListVulnerabilitiesForAccess(5000, 0, database.VulnerabilityListFilter{ProjectID: projectID}, access)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, report.BuildSurfaceCoverage(project, assets, execs, vulns))
 }
 
 func (h *AssetHandler) Stats(c *gin.Context) {

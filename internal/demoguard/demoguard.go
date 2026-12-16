@@ -49,6 +49,11 @@ type Config struct {
 	// thousands of rounds, which is right for an engagement and wrong for a
 	// shared demo where every round is paid for out of one budget.
 	MaxIterations int
+	// LoopGuard is how many identical read-only answers a run may collect
+	// before the next identical call is answered locally. A shared demo pays for
+	// every round out of one budget, so a loop is the most expensive way to
+	// learn nothing. Two or more enables the guard; anything lower disables it.
+	LoopGuard int
 	// ExtraTokens are deployment-specific strings to withhold, such as the
 	// vendor prefix when the model id is a product name ("vendor-model" -> "vendor").
 	ExtraTokens []string
@@ -67,6 +72,7 @@ func FromEnv() Config {
 		MaxConcurrent:   envInt("KESTREL_DEMO_CONCURRENT", 2),
 		MaxMessageChars: envInt("KESTREL_DEMO_MAX_MESSAGE_CHARS", 2000),
 		MaxIterations:   envInt("KESTREL_DEMO_MAX_ITERATIONS", 60),
+		LoopGuard:       envInt("KESTREL_DEMO_LOOP_GUARD", 3),
 		ExtraTokens:     splitList(os.Getenv("KESTREL_DEMO_HIDE_TOKENS")),
 	}
 	c.Enabled = envBool("KESTREL_DEMO_ENABLED")

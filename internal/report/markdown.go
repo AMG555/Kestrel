@@ -21,7 +21,10 @@ type MarkdownReportOptions struct {
 	Project        *database.Project
 	Vulns          []*database.Vulnerability
 	ToolExecutions []*mcp.ToolExecution
-	GeneratedAt    time.Time
+	// Assets are the hosts the engagement recorded as assets (optional). They
+	// contribute discovered hosts to the surface coverage ledger.
+	Assets      []*database.Asset
+	GeneratedAt time.Time
 	// Authorization, when set, renders the receipt that governs the engagement
 	// and the verdict computed against the scope this report was rendered for.
 	Authorization *AuthorizationEvidence
@@ -81,6 +84,7 @@ func RenderMarkdownReport(opts MarkdownReportOptions) string {
 		Project:        opts.Project,
 		Vulns:          opts.Vulns,
 		ToolExecutions: opts.ToolExecutions,
+		Assets:         opts.Assets,
 		Decisions:      opts.Decisions,
 		TestObjects:    opts.TestObjects,
 		Authorization:  opts.Authorization,
@@ -274,7 +278,7 @@ func RenderMarkdownDocument(doc *Document) string {
 		}
 	}
 
-	if doc.Assessment != nil || (doc.Coverage != nil && !doc.Coverage.Empty()) {
+	if doc.Assessment != nil || (doc.Coverage != nil && !doc.Coverage.Empty()) || (doc.Surface != nil && len(doc.Surface.Entries) > 0) {
 		sb.WriteString("## Coverage & Assessment Completeness\n\n")
 		if doc.Assessment != nil {
 			state := "COMPLETE"
@@ -309,6 +313,21 @@ func RenderMarkdownDocument(doc *Document) string {
 				}
 				sb.WriteString(fmt.Sprintf("| `%s` | %s | `%s` | %d | %s |\n",
 					e.Surface, tested, e.Provenance, e.Observations, e.Detail))
+			}
+			sb.WriteString("\n")
+		}
+		if doc.Surface != nil && len(doc.Surface.Entries) > 0 {
+			sb.WriteString("### Surface Coverage\n\n")
+			sb.WriteString(doc.Surface.Summary() + "\n\n")
+			sb.WriteString("| Host | Declared | Executions | Findings | State |\n")
+			sb.WriteString("| :--- | :---: | :---: | :---: | :--- |\n")
+			for _, e := range doc.Surface.Entries {
+				declared := "No"
+				if e.Declared {
+					declared = "Yes"
+				}
+				sb.WriteString(fmt.Sprintf("| `%s` | %s | %d | %d | `%s` |\n",
+					mdTableSafe(e.Host), declared, e.Executions, e.Findings, e.State()))
 			}
 			sb.WriteString("\n")
 		}

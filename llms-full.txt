@@ -100,7 +100,7 @@ For LLM/agent ingestion, use [`llms.txt`](../llms.txt) (concise index) or
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Repeat-Call Guard](loop-guard.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -1140,6 +1140,8 @@ solves the same problem another way on purpose.
 | Findings bound to captured request/response, not chat logs | `internal/app/evidence_provenance.go` refuses evidence the agent never observed; `database.FindingEvidence` stores content-addressed artifacts with SHA-256; `report/evidence_test.go` | present |
 | A finding keeps the exact bytes that proved it | `internal/app/evidence_receipt.go` binds the matching tool execution's output to the finding automatically (`machine_observed`, `source_execution_id`), so proof strength is `captured` and export re-hashes the receipt; output over the artifact cap falls back to the matching line with a note | added (2026-12) |
 | Proof strength next to status | `database.FindingVerification` (non-LLM oracle verdicts), `report/proof.go` (reported / captured / verified, computed from hashes and verdict), SARIF `proof` property, Markdown proof line | added |
+| Host-level coverage ledger with a declared denominator, tested/untested states and a coverage view | `report/surface_coverage.go` derives it from the scope document, recorded executions, assets and findings; `GET /assets/coverage`; the Markdown/JSON/PDF report and the console overview render the same ledger | added (2026-12) |
+| A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
 | Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
 | Explicit proof gate for severity | `record_vulnerability` refuses unsupported evidence, requires demonstrated impact for `critical`, and refuses an impact that quotes only rejected responses | added (increments 2026-12) |
 | Scope + egress enforcement, fail closed | `internal/preflight`, scope files, DNS pinning, IMDS block | present |
@@ -1938,6 +1940,7 @@ workflow, not as a hardened multi-tenant service.
 | Concurrent runs | 2 | `KESTREL_DEMO_CONCURRENT` |
 | Message characters | 2000 | `KESTREL_DEMO_MAX_MESSAGE_CHARS` |
 | Agent rounds per run | 60 | `KESTREL_DEMO_MAX_ITERATIONS` |
+| Identical read-only answers before a repeat is refused | 3 | `KESTREL_DEMO_LOOP_GUARD` |
 
 Exceeding a budget returns `429` with an explanation; it does not silently drop
 the request. Runs are bounded server-side as well: `kestrel demo` lowers the
@@ -2401,6 +2404,12 @@ That distinction matters to a reader: `reported` means "the record exists";
 `captured` means "Kestrel holds the bytes it read and can prove they have not
 changed". The quote in the finding is still the agent's, but the receipt beside
 it is the platform's.
+
+The console reads the same artifacts: expanding a finding in **Findings** calls
+`GET /api/vulnerabilities/:id/evidence`, re-computes each hash from the stored
+bytes, and shows the role, origin, size, source execution and the captured
+request/response. A finding with no capture says so, so an empty panel is never
+mistaken for a clean one.
 
 ## What happens when it fails
 
@@ -3228,6 +3237,86 @@ Read the number honestly: 8 of 22 is a floor on recall for roughly ten minutes o
 model time across five passes, not parity with a human tester. Precision is the
 part that held up — 12 of 14 findings were reproduced by an independent request —
 and that is the property a pentest report depends on.
+
+---
+
+<!-- source: docs/loop-guard.md -->
+
+# Repeat-call guard
+
+An agent that has run out of ideas does not stop. It asks the same question
+again: the same URL, the same arguments, the same answer. Nothing new arrives,
+but every repeat costs a round, a tool execution and a slice of the run's
+budget. In a bounded run — a shared demo, a CI gate, a spend-capped engagement —
+the loop is what ends the assessment before the work does.
+
+`internal/loopguard` detects exactly that loop and answers it locally.
+
+## What it detects
+
+A call is a repeat when all three parts are identical to an earlier call in the
+same run:
+
+1. the tool name,
+2. the arguments, compared as canonical JSON (key order and whitespace cannot
+   hide a repeat; a nested map is sorted the same way at every level),
+3. the response, compared by SHA-256 of the tool's returned text.
+
+After **three** consecutive identical answers, the fourth identical call is not
+executed. The agent receives:
+
+> This call was not executed: you have already called `http_request` with these
+> exact arguments 3 times and received the same response each time. Repeating it
+> will not produce new information. Change approach: try a different parameter,
+> a different endpoint, or a different tool, or record what you have and move on.
+
+A changed response resets the streak. A changed argument is a different call.
+
+## What it deliberately ignores
+
+Only **read-shaped** calls are tracked:
+
+- tools whose names carry a read prefix (`get_`, `list_`, `search_`, `query_`,
+  `read_`, `check_`, `browser_`, `scan_`, …) or appear in a small exact-name
+  list (`replay_traffic`, `web_search`, …);
+- HTTP-shaped tools whose `method` is `GET`, `HEAD`, `OPTIONS` or `TRACE`.
+
+A write is never blocked, even when it returns an identical body. Two resources
+that print the same confirmation are still two resources, and a state change is
+never "already answered". `record_vulnerability`, `delete_asset`, `POST` and
+friends pass straight through.
+
+The guard does not judge whether the agent's plan is good; it only refuses to
+pay twice for the same bytes.
+
+## Where it runs
+
+The check sits in the tool execution service (`internal/mcp`), the single seam
+every tool call passes through, so it covers built-in tools, browser tools and
+MCP tools alike and it sees the persisted result, not a model's summary of it.
+
+The refusal is recorded as a normal completed execution with its own result, so
+the console timeline shows what happened and why — it is an answer, not an
+error.
+
+## How it is configured
+
+| Context | Setting | Default |
+| --- | --- | --- |
+| demo mode (`kestrel demo`) | `KESTREL_DEMO_LOOP_GUARD` | `3` |
+| self-hosted server | not installed | off |
+
+The guard is **off for a self-hosted run**: it changes how an agent is answered,
+so it is demo posture rather than a silent default. The tracker is installed
+with `loopguard.SetGlobal(loopguard.New(n))`; `n < 2` disables it.
+
+## Tests
+
+- `internal/loopguard/loopguard_test.go` — threshold, streak reset, write
+  exclusion, scope isolation, canonical signatures, read classification.
+- `internal/mcp/loopguard_execution_test.go` — through the real execution
+  service: the fourth identical read does not invoke the tool, the refusal is a
+  completed result, and a repeated write still executes.
 
 ---
 
@@ -5062,6 +5151,88 @@ For SSRF, a Skill describes the test procedure; the KB stores metadata addresses
 - Service: `internal/skillpackage/service.go`
 - Eino Skills: `internal/multiagent/eino_skills.go`
 - Handler: `internal/handler/skills.go`
+
+---
+
+<!-- source: docs/surface-coverage.md -->
+
+# Surface coverage ledger
+
+A findings list answers "what is wrong". It does not answer the question a
+client asks next: **did you actually test what I told you to test?** An empty
+report can mean a clean target or an untouched one, and the difference matters
+more than any single finding.
+
+Kestrel derives a host-level coverage ledger from recorded state:
+
+```
+GET /api/assets/coverage?project_id=proj-123
+```
+
+```json
+{
+  "declared": 2,
+  "declared_tested": 1,
+  "observed": 3,
+  "with_findings": 1,
+  "entries": [
+    {"host": "silent.example.test", "declared": true, "state": "untested", "executions": 0, "findings": 0},
+    {"host": "app.example.test",    "declared": true, "state": "tested",   "executions": 12, "findings": 1}
+  ]
+}
+```
+
+The same ledger is rendered in the Markdown/JSON/PDF report as **Surface
+Coverage**, and as a card on the console overview.
+
+## Where the numbers come from
+
+Nothing here is agent narration. Every count is computed from rows the platform
+wrote:
+
+| Signal | Source | What it proves |
+| --- | --- | --- |
+| Declared host | the project's scope document (`targets` + `domains`) | what the engagement promised to test |
+| Execution | recorded tool executions whose arguments address the host | the run actually sent something there |
+| Asset | recorded assets (`host` / `domain`) | the run found the host while working |
+| Finding | recorded findings whose `target` names the host | something came out of the work |
+
+A wildcard (`*.example.test`) or a CIDR has no single host to mark tested, so it
+is not counted in the denominator; the scope engine stays the authority on what
+those entries permit. A host that appears only as a *link inside a tool result*
+is not counted either — the ledger reads tool **arguments**, because a result
+can mention hosts the run never visited.
+
+## States
+
+The vocabulary is closed, so a reader cannot invent a shade of grey:
+
+| State | Meaning |
+| --- | --- |
+| `tested` | at least one recorded execution addressed the host |
+| `finding only` | no execution recorded, but a finding targets the host |
+| `untested` | declared in scope, never exercised |
+| `discovered` | observed through an asset or execution, not declared |
+
+Untested declared hosts sort first: those are the gaps an operator has to close
+or explain before the report is delivered.
+
+## Why it matters
+
+- **A report cannot claim coverage it did not perform.** The denominator is the
+  scope file, the numerator is the execution log.
+- **An empty report is legible.** "0 findings, 0 of 4 hosts tested" is a very
+  different statement from "0 findings, 4 of 4 hosts tested".
+- **It is cheap.** One query per section, no extra agent calls, no model
+  judgement.
+
+## Limits
+
+The ledger is host-level. It does not claim endpoint-level coverage, and a host
+with one execution is labelled `tested` even if the run only fetched `/`. Read
+it as a floor on what was touched, not as a measure of depth: pair it with the
+run's assessment reasons and per-surface coverage ledger, which answer the depth
+question separately.
 
 ---
 

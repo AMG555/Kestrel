@@ -32,6 +32,7 @@ page below is concatenated in `llms-full.txt`.
 - [Live Browser](docs/live-browser.md): An agent that finds an XSS or an exposed admin panel can say so, but nobody can
 - [Live evaluation — ten public test targets](docs/live-evaluation-10-sites.md): Date: 2026-12-16
 - [Live evaluation against public training targets](docs/live-evaluation.md): Kestrel's unit tests use fixtures, and fixtures only prove the code does what the
+- [Repeat-call guard](docs/loop-guard.md): An agent that has run out of ideas does not stop. It asks the same question
 - [MCP Federation](docs/mcp-federation.md): Kestrel uses MCP as the primary tool protocol. Tools can be built-in, YAML-backed, Skill-local, or provided by external MCP servers.
 - [Plugin Development](docs/plugin-development.md): Plugins live under plugins/. The repo ships two reference implementations: Burp Suite extension and Chromium DevTools extension. Integrations typically use HTTP APIs, MCP servers, or resource packs (tools, roles, Skills…
 - [Kestrel RBAC Administration Guide](docs/rbac.md): Kestrel can execute Agents, MCP tools, WebShell operations, C2 actions, and batch jobs. RBAC therefore applies beyond navigation visibility: it is enforced across HTTP APIs, resource queries, Agent contexts, built-in an…
@@ -41,6 +42,7 @@ page below is concatenated in `llms-full.txt`.
 - [Security Hardening](docs/security-hardening.md): This checklist covers pre-production and continuous hardening for Kestrel.
 - [Security Model](docs/security-model.md): Kestrel is not a generic chatbot. It is a high-privilege security automation system with command execution, MCP tools, WebShell management, optional C2, batch tasks, and multi-agent orchestration.
 - [Skills Guide](docs/skills-guide.md): Skills provide reusable procedures, checklists, templates, and references that Agents can load when needed. A Skill should be an executable procedure, not an encyclopedia page.
+- [Surface coverage ledger](docs/surface-coverage.md): A findings list answers "what is wrong". It does not answer the question a
 - [Testing Guide](docs/testing.md): Testing Kestrel means more than running Go tests. Agent, MCP, HITL, C2, WebShell, and frontend streaming all have different failure modes.
 - [Tool call blocking](docs/tool-call-guard.md): The Security sidebar groups the existing Human in the loop page with Call blocking. Call blocking checks internal MCP tools, external MCP tools, and HTTP MCP calls immediately before execution, independently of HITL app…
 - [Tool Execution Governance](docs/tool-execution-governance.md): Back to English documentation

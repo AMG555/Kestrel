@@ -104,11 +104,13 @@ export const api = {
 
   // Assets
   listAssets:     (q)     => request('GET',  `/assets?${new URLSearchParams(q || {})}`),
+  coverage:       (projectId) => request('GET', `/assets/coverage?project_id=${encodeURIComponent(projectId)}`),
   createAsset:    (d)     => request('POST', '/assets', d),
   deleteAsset:    (id)    => request('DELETE', `/assets/${id}`),
 
   // Vulnerabilities
   listVulns:      (q)     => request('GET',  `/vulnerabilities?${new URLSearchParams(q || {})}`),
+  evidence:       (id)    => request('GET',  `/vulnerabilities/${id}/evidence?include_content=true`),
   createVuln:     (d)     => request('POST', '/vulnerabilities', d),
   updateVuln:     (id, d) => request('PATCH', `/vulnerabilities/${id}`, d),
   deleteVuln:     (id)    => request('DELETE', `/vulnerabilities/${id}`),

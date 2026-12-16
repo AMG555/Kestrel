@@ -1,6 +1,71 @@
-import { useState, useEffect, useContext } from 'react'
+import { Fragment, useState, useEffect, useContext } from 'react'
 import { api } from '../api.js'
 import { HealthCtx } from '../App.jsx'
+
+const MAX_SHOWN_CAPTURE = 4000
+
+// EvidencePanel shows what proves a finding: the content-addressed artifacts
+// the provenance gate bound to it, with each hash re-checked server-side. When
+// there are none it says so rather than letting an empty panel look clean.
+function EvidencePanel({ state, error, onRetry }) {
+  if (error) {
+    return (
+      <div className="evidence-panel">
+        <div className="evidence-empty">Could not read the evidence: {error}</div>
+        <button className="btn" onClick={onRetry}>Retry</button>
+      </div>
+    )
+  }
+  if (!state) return <div className="evidence-panel"><div className="evidence-empty">Reading the capture…</div></div>
+  const items = state.evidence || []
+  if (items.length === 0) {
+    return (
+      <div className="evidence-panel">
+        <div className="evidence-empty">
+          No capture is bound to this finding. It was recorded before receipts existed, or the
+          provenance gate did not match a recorded execution, so its proof strength stays
+          <strong> reported</strong>.
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className="evidence-panel">
+      <div className="evidence-head">
+        <span className="evidence-label">Bound evidence</span>
+        <span className="evidence-note">
+          Each hash below was re-computed from the stored bytes just now.
+        </span>
+      </div>
+      {items.map(e => {
+        const content = e.content || ''
+        const shown = content.length > MAX_SHOWN_CAPTURE ? content.slice(0, MAX_SHOWN_CAPTURE) : content
+        return (
+          <div className="evidence-item" key={e.id}>
+            <div className="evidence-meta">
+              <span className="badge badge-info">{e.role}</span>
+              <span className="evidence-kind">{e.kind}</span>
+              <span className="evidence-origin">{e.origin}</span>
+              <span className="evidence-size">{e.size.toLocaleString()} B</span>
+              <span className={e.verified ? 'evidence-ok' : 'evidence-bad'}>
+                {e.verified ? 'hash verified' : 'hash mismatch'}
+              </span>
+            </div>
+            <div className="evidence-line">
+              <code>sha256 {e.sha256.slice(0, 24)}…</code>
+              {e.source_execution_id && <code>from execution {e.source_execution_id.slice(0, 8)}…</code>}
+            </div>
+            {e.note && <div className="evidence-caption">{e.note}</div>}
+            {shown && <pre className="evidence-capture">{shown}</pre>}
+            {content.length > MAX_SHOWN_CAPTURE && (
+              <div className="evidence-caption">capture truncated for display; the hash covers all {e.size.toLocaleString()} bytes</div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info']
 const STATUSES = ['open', 'confirmed', 'in_progress', 'fixed', 'resolved', 'accepted_risk', 'false_positive', 'ignored', 'out_of_scope', 'blocked_by_constraints']
@@ -19,6 +84,25 @@ export default function VulnsPage() {
   const [editing, setEditing] = useState(null)
   const [retestingId, setRetestingId] = useState(null)
   const [retestResult, setRetestResult] = useState(null)
+  const [openId, setOpenId] = useState('')
+  const [evidence, setEvidence] = useState({})
+  const [evidenceError, setEvidenceError] = useState({})
+
+  const loadEvidence = (id) => {
+    setEvidenceError(e => ({ ...e, [id]: '' }))
+    api.evidence(id)
+      .then(d => setEvidence(e => ({ ...e, [id]: d })))
+      .catch(err => setEvidenceError(e => ({ ...e, [id]: err.message })))
+  }
+
+  const toggleEvidence = (id) => {
+    if (openId === id) {
+      setOpenId('')
+      return
+    }
+    setOpenId(id)
+    if (!evidence[id]) loadEvidence(id)
+  }
 
   const load = () => {
     api.listVulns(filters).then(d => { setVulns(d.vulnerabilities || []); setTotal(d.total || 0) })
@@ -278,9 +362,18 @@ export default function VulnsPage() {
               </tr>
             )}
             {(vulns || []).map(v => (
-              <tr key={v.id}>
+              <Fragment key={v.id}>
+              <tr>
                 <td className="col-title">
-                  <div className="vuln-title" title={v.title}>{v.title}</div>
+                  <button
+                    className="vuln-title-button"
+                    onClick={() => toggleEvidence(v.id)}
+                    title="Show the capture behind this finding"
+                    aria-expanded={openId === v.id}
+                  >
+                    <span className="vuln-title" title={v.title}>{v.title}</span>
+                    <span className="vuln-expand" aria-hidden="true">{openId === v.id ? '▾' : '▸'}</span>
+                  </button>
                   {v.type && <div className="vuln-meta">{v.type}</div>}
                 </td>
                 <td><span className={`badge badge-${v.severity}`}>{v.severity}</span></td>
@@ -338,6 +431,18 @@ export default function VulnsPage() {
                   </div>
                 </td>
               </tr>
+              {openId === v.id && (
+                <tr className="evidence-row">
+                  <td colSpan={7}>
+                    <EvidencePanel
+                      state={evidence[v.id]}
+                      error={evidenceError[v.id]}
+                      onRetry={() => loadEvidence(v.id)}
+                    />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>

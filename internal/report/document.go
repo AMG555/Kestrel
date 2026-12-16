@@ -45,8 +45,11 @@ type Document struct {
 	// Assessment and Coverage are the completeness contract and the coverage
 	// ledger. They are held as their typed values (the renderers read Reasons,
 	// Entries and Summary) and serialized through their Map view.
-	Assessment     *runstate.Assessment
-	Coverage       *runstate.Coverage
+	Assessment *runstate.Assessment
+	Coverage   *runstate.Coverage
+	// Surface is the host-level coverage ledger derived from the declared scope,
+	// recorded executions, assets and findings.
+	Surface        *SurfaceCoverage
 	Decisions      []*database.DecisionLogEntry
 	TestObjects    []*database.TestObject
 	ToolExecutions []*mcp.ToolExecution
@@ -197,9 +200,12 @@ type BuildInput struct {
 	Project        *database.Project
 	Vulns          []*database.Vulnerability
 	ToolExecutions []*mcp.ToolExecution
-	Decisions      []*database.DecisionLogEntry
-	TestObjects    []*database.TestObject
-	Authorization  *AuthorizationEvidence
+	// Assets are the hosts recorded as assets for the project (optional). They
+	// contribute discovered hosts to the surface coverage ledger.
+	Assets        []*database.Asset
+	Decisions     []*database.DecisionLogEntry
+	TestObjects   []*database.TestObject
+	Authorization *AuthorizationEvidence
 
 	Assessment *runstate.Assessment
 	Coverage   *runstate.Coverage
@@ -289,6 +295,10 @@ func BuildDocument(in BuildInput) *Document {
 	}
 	if in.Project != nil {
 		doc.Project = ReportProject{ID: in.Project.ID, Name: in.Project.Name}
+	}
+
+	if surface := BuildSurfaceCoverage(in.Project, in.Assets, in.ToolExecutions, in.Vulns); surface != nil && (surface.Declared > 0 || len(surface.Entries) > 0) {
+		doc.Surface = surface
 	}
 
 	scoring := in.Scoring.EnabledEffective()
@@ -510,6 +520,7 @@ type documentJSON struct {
 	Findings       []Finding                    `json:"findings"`
 	Assessment     map[string]interface{}       `json:"assessment,omitempty"`
 	Coverage       map[string]interface{}       `json:"coverage,omitempty"`
+	Surface        *SurfaceCoverage             `json:"surface_coverage,omitempty"`
 	Decisions      []*database.DecisionLogEntry `json:"decisions,omitempty"`
 	TestObjects    []*database.TestObject       `json:"test_objects,omitempty"`
 	ToolExecutions []*mcp.ToolExecution         `json:"tool_executions,omitempty"`
@@ -525,6 +536,7 @@ func (d *Document) view() documentJSON {
 		Tool:           d.Tool,
 		Summary:        d.Summary,
 		Findings:       d.Findings,
+		Surface:        d.Surface,
 		Decisions:      d.Decisions,
 		TestObjects:    d.TestObjects,
 		ToolExecutions: d.ToolExecutions,
@@ -572,6 +584,7 @@ func ParseDocument(data []byte) (*Document, error) {
 		Decisions:      view.Decisions,
 		TestObjects:    view.TestObjects,
 		ToolExecutions: view.ToolExecutions,
+		Surface:        view.Surface,
 		Authorization:  view.Authorization,
 	}
 	if view.Assessment != nil {

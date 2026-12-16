@@ -26,6 +26,7 @@ import (
 	"kestrel/internal/importer"
 	"kestrel/internal/initcmd"
 	"kestrel/internal/logger"
+	"kestrel/internal/loopguard"
 	"kestrel/internal/modeltier"
 	"kestrel/internal/netpace"
 	"kestrel/internal/oob"
@@ -1573,6 +1574,10 @@ func main() {
 			cfg.Agent.MaxIterations = demoCfg.MaxIterations
 		}
 		demoguard.SetGlobal(demoguard.New(demoCfg))
+		// A demo run that repeats one call until the round cap teaches a visitor
+		// nothing. The guard is demo posture, not a shipped default, so a
+		// self-hosted run keeps its behaviour unless the operator opts in.
+		loopguard.SetGlobal(loopguard.New(demoCfg.LoopGuard))
 		fmt.Fprintf(os.Stderr, "[DEMO MODE] channel %q forced; %d runs/hour per visitor, %d globally, %d concurrent, %d rounds per run; model identity redacted from every API response\n",
 			demoCfg.Channel, demoCfg.PerIPPerHour, demoCfg.GlobalPerHour, demoCfg.MaxConcurrent, demoCfg.MaxIterations)
 	}

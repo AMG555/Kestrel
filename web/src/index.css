@@ -506,6 +506,15 @@ th { background: transparent; border-bottom: 1px solid var(--line); }
 
 .empty-line { color: var(--muted); font-size: 12.5px; padding: 18px 0 8px; }
 
+/* Surface coverage: a denominator, a fill and the hosts behind it. */
+.coverage-bar { height: 6px; border-radius: 3px; background: var(--surface3); overflow: hidden; margin-bottom: 10px; }
+.coverage-bar-fill { height: 100%; background: var(--accent); border-radius: 3px; transition: width .3s ease; }
+.coverage-summary { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+.coverage-table { width: 100%; }
+.coverage-table .mono { font-family: var(--mono); font-size: 12px; }
+.coverage-table .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); width: 64px; }
+.coverage-more { font-size: 11px; color: var(--faint); margin-top: 10px; }
+
 .foot-note {
   margin-top: 26px;
   padding-top: 14px;
@@ -643,6 +652,35 @@ textarea#intent { width: 100%; resize: vertical; min-height: 84px; line-height: 
 .col-date { width: 96px; color: var(--muted); }
 .col-actions { width: 128px; }
 .vuln-title { font-weight: 550; line-height: 1.35; }
+.vuln-title-button {
+  display: flex; align-items: flex-start; gap: 6px; width: 100%;
+  background: none; border: none; padding: 0; margin: 0; text-align: left;
+  color: inherit; font: inherit; cursor: pointer;
+}
+.vuln-title-button:hover .vuln-title { color: var(--accent); }
+.vuln-expand { flex: none; color: var(--faint); font-size: 10px; line-height: 1.6; }
+/* Evidence drawn under a finding: the capture, not a claim about it. */
+.evidence-row td { background: color-mix(in srgb, var(--surface2) 60%, transparent); padding: 0 !important; }
+.evidence-panel { padding: 12px 16px 14px; border-left: 2px solid var(--accent); }
+.evidence-empty { color: var(--muted); font-size: 12px; max-width: 90ch; }
+.evidence-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.evidence-label { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+.evidence-note { font-size: 11px; color: var(--faint); }
+.evidence-item { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.evidence-item:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+.evidence-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11.5px; }
+.evidence-kind, .evidence-origin { color: var(--muted); }
+.evidence-size { color: var(--faint); font-variant-numeric: tabular-nums; }
+.evidence-ok { color: var(--success); font-size: 11px; }
+.evidence-bad { color: var(--danger); font-size: 11px; }
+.evidence-line { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; }
+.evidence-line code { color: var(--faint); font-size: 11px; }
+.evidence-caption { color: var(--muted); font-size: 11px; margin-top: 6px; }
+.evidence-capture {
+  margin: 8px 0 0; padding: 10px 12px; max-height: 220px; overflow: auto;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+  font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+}
 .vuln-meta { color: var(--faint); font-size: 11px; margin-top: 2px; text-transform: none; letter-spacing: 0; }
 .vuln-target { color: var(--muted); font-family: var(--mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vuln-empty { text-align: center; color: var(--muted); padding: 40px 16px !important; font-size: 13px; }

@@ -51,6 +51,12 @@ That distinction matters to a reader: `reported` means "the record exists";
 changed". The quote in the finding is still the agent's, but the receipt beside
 it is the platform's.
 
+The console reads the same artifacts: expanding a finding in **Findings** calls
+`GET /api/vulnerabilities/:id/evidence`, re-computes each hash from the stored
+bytes, and shows the role, origin, size, source execution and the captured
+request/response. A finding with no capture says so, so an empty panel is never
+mistaken for a clean one.
+
 ## What happens when it fails
 
 A request-only claim is refused even when the request line itself is real:

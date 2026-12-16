@@ -270,12 +270,21 @@ func (s *ExecutionService) runWorker(ctx context.Context, entry *executionEntry,
 		s.finishEntry(ctx, entry, nil, ctx.Err(), onDone)
 		return
 	}
+	if result, blocked := loopGuardCheck(entry); blocked {
+		// The call is answered without touching the target: it is the same
+		// question, already answered, and the agent needs to hear that.
+		s.markEntryRunning(entry)
+		entry.runStarted = true
+		s.finishEntry(ctx, entry, result, nil, onDone)
+		return
+	}
 	s.markEntryRunning(entry)
 	entry.runStarted = true
 
 	result, err := entryResultRecover(ctx, entry.exec.ToolName, s.logger, func() (*ToolResult, error) {
 		return nilSafeRun(ctx, entry)
 	})
+	loopGuardRecord(entry, result, err)
 	s.finishEntry(ctx, entry, result, err, onDone)
 }
 

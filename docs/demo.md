@@ -55,6 +55,7 @@ workflow, not as a hardened multi-tenant service.
 | Concurrent runs | 2 | `KESTREL_DEMO_CONCURRENT` |
 | Message characters | 2000 | `KESTREL_DEMO_MAX_MESSAGE_CHARS` |
 | Agent rounds per run | 60 | `KESTREL_DEMO_MAX_ITERATIONS` |
+| Identical read-only answers before a repeat is refused | 3 | `KESTREL_DEMO_LOOP_GUARD` |
 
 Exceeding a budget returns `429` with an explanation; it does not silently drop
 the request. Runs are bounded server-side as well: `kestrel demo` lowers the

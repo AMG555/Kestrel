@@ -1,0 +1,291 @@
+package report
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+
+	"kestrel/internal/database"
+	"kestrel/internal/mcp"
+)
+
+// SurfaceEntry is one host the engagement either declared in scope, discovered
+// while testing, or recorded as an asset. It answers the question a reader of a
+// pentest report actually asks about coverage: did the work touch this host, and
+// did anything come out of it?
+type SurfaceEntry struct {
+	Host       string    `json:"host"`
+	Declared   bool      `json:"declared,omitempty"`
+	Executions int       `json:"executions"`
+	Findings   int       `json:"findings"`
+	Assets     int       `json:"assets,omitempty"`
+	LastSeen   time.Time `json:"last_seen,omitempty"`
+	// Label is the closed state label materialized for JSON consumers; the
+	// method of the same meaning is State(), which Go callers use.
+	Label string `json:"state"`
+}
+
+// Tested reports whether recorded work reached the host. A declared host with no
+// execution and no finding is exactly the gap a coverage ledger exists to show.
+func (e SurfaceEntry) Tested() bool {
+	return e.Executions > 0 || e.Findings > 0
+}
+
+// State is the closed label the report and the console render.
+func (e SurfaceEntry) State() string {
+	switch {
+	case e.Executions > 0:
+		return "tested"
+	case e.Findings > 0:
+		return "finding only"
+	case e.Declared:
+		return "untested"
+	default:
+		return "discovered"
+	}
+}
+
+// SurfaceCoverage is the host-level coverage ledger: the declared scope, the
+// hosts actually exercised, and the hosts for which work was recorded. It is
+// derived from recorded state and never from agent narration, so a run cannot
+// claim coverage it did not perform.
+type SurfaceCoverage struct {
+	Declared       int            `json:"declared"`
+	DeclaredTested int            `json:"declared_tested"`
+	Observed       int            `json:"observed"`
+	WithFindings   int            `json:"with_findings"`
+	Entries        []SurfaceEntry `json:"entries"`
+}
+
+// Summary is one sentence a report header can print without recomputing counts.
+func (s *SurfaceCoverage) Summary() string {
+	if s == nil || len(s.Entries) == 0 {
+		return ""
+	}
+	if s.Declared == 0 {
+		return fmt.Sprintf("%d host(s) observed across recorded work; %d produced at least one finding. No scope targets were declared, so completeness cannot be measured against a denominator.",
+			s.Observed, s.WithFindings)
+	}
+	pct := 0
+	if s.Declared > 0 {
+		pct = s.DeclaredTested * 100 / s.Declared
+	}
+	return fmt.Sprintf("%d of %d declared target host(s) were exercised (%d%%); %d host(s) were observed in total and %d produced at least one finding.",
+		s.DeclaredTested, s.Declared, pct, s.Observed, s.WithFindings)
+}
+
+// BuildSurfaceCoverage derives host-level coverage from the project's declared
+// scope, the recorded tool executions, the assets the run discovered and the
+// findings it recorded. Every signal is machine-observed: the scope is stored,
+// the executions are stored, the findings are stored.
+func BuildSurfaceCoverage(project *database.Project, assets []*database.Asset, execs []*mcp.ToolExecution, vulns []*database.Vulnerability) *SurfaceCoverage {
+	byHost := make(map[string]*SurfaceEntry)
+	get := func(host string) *SurfaceEntry {
+		host = normalizeSurfaceHost(host)
+		if host == "" {
+			return nil
+		}
+		e, ok := byHost[host]
+		if !ok {
+			e = &SurfaceEntry{Host: host}
+			byHost[host] = e
+		}
+		return e
+	}
+
+	declaredHosts := declaredScopeHosts(project)
+	for _, host := range declaredHosts {
+		if e := get(host); e != nil {
+			e.Declared = true
+		}
+	}
+
+	for _, asset := range assets {
+		if asset == nil {
+			continue
+		}
+		e := get(firstNonEmpty(asset.Host, asset.Domain))
+		if e == nil {
+			continue
+		}
+		e.Assets++
+	}
+
+	for _, exec := range execs {
+		if exec == nil {
+			continue
+		}
+		for _, host := range executionHosts(exec) {
+			e := get(host)
+			if e == nil {
+				continue
+			}
+			e.Executions++
+			if exec.StartTime.After(e.LastSeen) {
+				e.LastSeen = exec.StartTime
+			}
+		}
+	}
+
+	for _, v := range vulns {
+		if v == nil {
+			continue
+		}
+		if e := get(hostFromTarget(v.Target)); e != nil {
+			e.Findings++
+		}
+	}
+
+	out := &SurfaceCoverage{Declared: len(declaredHosts)}
+	for _, e := range byHost {
+		if e.Declared && e.Tested() {
+			out.DeclaredTested++
+		}
+		if e.Executions > 0 || e.Findings > 0 {
+			out.Observed++
+		}
+		if e.Findings > 0 {
+			out.WithFindings++
+		}
+		entry := *e
+		entry.Label = e.State()
+		out.Entries = append(out.Entries, entry)
+	}
+	// Untested declared hosts first: those are the gaps an operator must act on.
+	sort.SliceStable(out.Entries, func(i, j int) bool {
+		a, b := out.Entries[i], out.Entries[j]
+		if a.Declared != b.Declared {
+			return a.Declared
+		}
+		if a.Tested() != b.Tested() {
+			return !a.Tested()
+		}
+		return a.Host < b.Host
+	})
+	return out
+}
+
+// declaredScopeHosts reads the project's scope document and returns the hosts it
+// declares. Wildcards, CIDRs and bare exclusions have no single host to test, so
+// they are not counted as a denominator; the scope engine remains the authority
+// on what they permit.
+func declaredScopeHosts(project *database.Project) []string {
+	if project == nil || strings.TrimSpace(project.ScopeJSON) == "" {
+		return nil
+	}
+	var scope struct {
+		Targets []string `json:"targets"`
+		Domains []string `json:"domains"`
+	}
+	if err := json.Unmarshal([]byte(project.ScopeJSON), &scope); err != nil {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var out []string
+	for _, raw := range append(scope.Targets, scope.Domains...) {
+		host := hostFromTarget(raw)
+		if host == "" || strings.Contains(host, "*") || net.ParseIP(host) != nil {
+			continue
+		}
+		if !seen[host] {
+			seen[host] = true
+			out = append(out, host)
+		}
+	}
+	return out
+}
+
+// executionHosts pulls every HTTP host a tool call addressed out of its
+// arguments. Arguments are where a request URL is recorded; the result may
+// contain links the run never visited, so it is not used here.
+func executionHosts(exec *mcp.ToolExecution) []string {
+	seen := make(map[string]bool)
+	var out []string
+	var walk func(v interface{})
+	walk = func(v interface{}) {
+		switch value := v.(type) {
+		case string:
+			if host := hostFromTarget(value); host != "" && !seen[host] {
+				seen[host] = true
+				out = append(out, host)
+			}
+		case []interface{}:
+			for _, item := range value {
+				walk(item)
+			}
+		case map[string]interface{}:
+			for _, item := range value {
+				walk(item)
+			}
+		}
+	}
+	walk(exec.Arguments)
+	return out
+}
+
+// hostFromTarget extracts a lowercase hostname from a URL, a bare domain or a
+// host:port pair. Anything that is not a concrete host (empty, wildcard, CIDR)
+// returns "".
+func hostFromTarget(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.Contains(raw, "*") {
+		return ""
+	}
+	if _, _, err := net.ParseCIDR(raw); err == nil {
+		return ""
+	}
+	if strings.Contains(raw, "://") {
+		if u, err := url.Parse(raw); err == nil {
+			return plausibleHost(u.Hostname())
+		}
+		return ""
+	}
+	// A bare host (optionally with a port and path).
+	if i := strings.IndexAny(raw, "/?# "); i >= 0 {
+		raw = raw[:i]
+	}
+	if host, _, err := net.SplitHostPort(raw); err == nil {
+		raw = host
+	}
+	return plausibleHost(raw)
+}
+
+// plausibleHost keeps a real hostname and drops the bare tokens that appear in
+// tool arguments (a port number, an HTTP method, a username). Without this a
+// coverage table fills with hosts the run never touched.
+func plausibleHost(raw string) string {
+	raw = normalizeSurfaceHost(raw)
+	if raw == "" || raw == "localhost" {
+		return raw
+	}
+	if net.ParseIP(raw) != nil {
+		return raw
+	}
+	if !strings.Contains(raw, ".") || !hasLetter(raw) || strings.HasPrefix(raw, ".") || strings.HasSuffix(raw, ".") {
+		return ""
+	}
+	return raw
+}
+
+// hasLetter reports whether s contains an ASCII letter, which every real
+// hostname does and a bare number does not.
+func hasLetter(s string) bool {
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeSurfaceHost(host string) string {
+	host = strings.ToLower(strings.TrimSpace(host))
+	host = strings.TrimSuffix(host, ".")
+	host = strings.TrimPrefix(host, "[")
+	host = strings.TrimSuffix(host, "]")
+	return host
+}

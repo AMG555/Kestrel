@@ -1,0 +1,77 @@
+# Surface coverage ledger
+
+A findings list answers "what is wrong". It does not answer the question a
+client asks next: **did you actually test what I told you to test?** An empty
+report can mean a clean target or an untouched one, and the difference matters
+more than any single finding.
+
+Kestrel derives a host-level coverage ledger from recorded state:
+
+```
+GET /api/assets/coverage?project_id=proj-123
+```
+
+```json
+{
+  "declared": 2,
+  "declared_tested": 1,
+  "observed": 3,
+  "with_findings": 1,
+  "entries": [
+    {"host": "silent.example.test", "declared": true, "state": "untested", "executions": 0, "findings": 0},
+    {"host": "app.example.test",    "declared": true, "state": "tested",   "executions": 12, "findings": 1}
+  ]
+}
+```
+
+The same ledger is rendered in the Markdown/JSON/PDF report as **Surface
+Coverage**, and as a card on the console overview.
+
+## Where the numbers come from
+
+Nothing here is agent narration. Every count is computed from rows the platform
+wrote:
+
+| Signal | Source | What it proves |
+| --- | --- | --- |
+| Declared host | the project's scope document (`targets` + `domains`) | what the engagement promised to test |
+| Execution | recorded tool executions whose arguments address the host | the run actually sent something there |
+| Asset | recorded assets (`host` / `domain`) | the run found the host while working |
+| Finding | recorded findings whose `target` names the host | something came out of the work |
+
+A wildcard (`*.example.test`) or a CIDR has no single host to mark tested, so it
+is not counted in the denominator; the scope engine stays the authority on what
+those entries permit. A host that appears only as a *link inside a tool result*
+is not counted either — the ledger reads tool **arguments**, because a result
+can mention hosts the run never visited.
+
+## States
+
+The vocabulary is closed, so a reader cannot invent a shade of grey:
+
+| State | Meaning |
+| --- | --- |
+| `tested` | at least one recorded execution addressed the host |
+| `finding only` | no execution recorded, but a finding targets the host |
+| `untested` | declared in scope, never exercised |
+| `discovered` | observed through an asset or execution, not declared |
+
+Untested declared hosts sort first: those are the gaps an operator has to close
+or explain before the report is delivered.
+
+## Why it matters
+
+- **A report cannot claim coverage it did not perform.** The denominator is the
+  scope file, the numerator is the execution log.
+- **An empty report is legible.** "0 findings, 0 of 4 hosts tested" is a very
+  different statement from "0 findings, 4 of 4 hosts tested".
+- **It is cheap.** One query per section, no extra agent calls, no model
+  judgement.
+
+## Limits
+
+The ledger is host-level. It does not claim endpoint-level coverage, and a host
+with one execution is labelled `tested` even if the run only fetched `/`. Read
+it as a floor on what was touched, not as a measure of depth: pair it with the
+run's assessment reasons and per-surface coverage ledger, which answer the depth
+question separately.

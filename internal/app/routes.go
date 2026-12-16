@@ -228,6 +228,7 @@ func setupRoutes(
 
 		// asset management
 		protected.GET("/assets", assetHandler.List)
+		protected.GET("/assets/coverage", assetHandler.Coverage)
 		protected.GET("/assets/selection", assetHandler.Selection)
 		protected.GET("/assets/stats", assetHandler.Stats)
 		protected.POST("/assets/import", assetHandler.Import)
@@ -556,6 +557,7 @@ func setupRoutes(
 		protected.DELETE("/vulnerabilities/:id/suppress", vulnerabilityHandler.UnsuppressFinding)
 		protected.POST("/vulnerabilities/:id/verify", vulnerabilityHandler.VerifyFinding)
 		protected.GET("/vulnerabilities/:id/export/poc", vulnerabilityHandler.ExportPoC)
+		protected.GET("/vulnerabilities/:id/evidence", vulnerabilityHandler.ListFindingEvidence)
 		protected.GET("/vulnerabilities/:id/export/nuclei", vulnerabilityHandler.ExportNuclei)
 		protected.POST("/vulnerabilities/:id/retest", vulnerabilityHandler.RetestVulnerability)
 		protected.DELETE("/vulnerabilities/batch", vulnerabilityHandler.BatchDeleteVulnerabilities)

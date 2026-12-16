@@ -46,6 +46,57 @@ function Row({ k, v }) {
   return <tr><td className="row-key">{k}</td><td>{v ?? '—'}</td></tr>
 }
 
+// Surface coverage answers the question a report reader asks first: which
+// declared hosts were actually exercised, and which produced something? It is
+// computed from recorded executions, assets and findings, never from the
+// agent's own summary, so an empty report stays visibly empty.
+function Coverage({ project, coverage, error }) {
+  if (error) return <div className="card"><div className="section-title">Surface coverage</div><div className="empty-line">{error}</div></div>
+  if (!coverage) return null
+  const entries = coverage.entries || []
+  const declared = coverage.declared || 0
+  const tested = coverage.declared_tested || 0
+  const pct = declared ? Math.round((tested / declared) * 100) : 0
+  const shown = entries.slice(0, 8)
+  return (
+    <div className="card">
+      <div className="section-title">Surface coverage{project?.name ? ` · ${project.name}` : ''}</div>
+      {declared > 0 ? (
+        <div className="coverage-bar" role="img" aria-label={`${tested} of ${declared} declared hosts exercised`}>
+          <div className="coverage-bar-fill" style={{ width: `${pct}%` }} />
+        </div>
+      ) : null}
+      <div className="coverage-summary">
+        {declared > 0
+          ? `${tested} of ${declared} declared host${declared === 1 ? '' : 's'} exercised (${pct}%) · ${coverage.with_findings || 0} with findings`
+          : 'No scope targets declared, so coverage has no denominator.'}
+      </div>
+      {shown.length === 0
+        ? <div className="empty-line">No hosts recorded yet. Run an assessment to build the ledger.</div>
+        : (
+          <table className="coverage-table">
+            <thead><tr><th>Host</th><th>State</th><th className="num">Calls</th><th className="num">Findings</th></tr></thead>
+            <tbody>
+              {shown.map(e => (
+                <tr key={e.host}>
+                  <td className="mono">{e.host}</td>
+                  <td>
+                    <span className={`badge ${e.state === 'tested' ? 'badge-active' : e.state === 'untested' ? 'badge-high' : 'badge-info'}`}>{e.state}</span>
+                  </td>
+                  <td className="num">{e.executions || 0}</td>
+                  <td className="num">{e.findings || 0}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      {entries.length > shown.length && (
+        <div className="coverage-more">and {entries.length - shown.length} more host{entries.length - shown.length === 1 ? '' : 's'} in the report ledger</div>
+      )}
+    </div>
+  )
+}
+
 export default function Dashboard() {
   const health = useContext(HealthCtx) || {}
   const demo = !!health.demo
@@ -53,6 +104,9 @@ export default function Dashboard() {
   const [info, setInfo]   = useState(null)
   const [runs, setRuns]   = useState([])
   const [error, setError] = useState('')
+  const [coverage, setCoverage] = useState(null)
+  const [coverageProject, setCoverageProject] = useState(null)
+  const [coverageError, setCoverageError] = useState('')
 
   useEffect(() => {
     api.stats()
@@ -64,6 +118,15 @@ export default function Dashboard() {
     // The demo hides operator panels, so the page fills with the thing a visitor
     // came for: the runs that already happened here.
     if (demo) api.listConversations({ limit: 3 }).then(d => setRuns(d.conversations || [])).catch(() => {})
+    // The coverage ledger is per project; show the most recently updated one.
+    api.listProjects()
+      .then(d => {
+        const project = (d.projects || [])[0]
+        if (!project) return
+        setCoverageProject(project)
+        return api.coverage(project.id).then(setCoverage)
+      })
+      .catch(err => setCoverageError(err.message))
   }, [demo])
 
   const sys = info?.system || {}
@@ -113,6 +176,8 @@ export default function Dashboard() {
         <Metric label="Critical open" value={openCritical} to="/vulns" tone={openCritical ? 'var(--critical)' : undefined} />
         <Metric label="High open" value={openHigh} to="/vulns" tone={openHigh ? 'var(--high)' : undefined} />
       </div>
+
+      <Coverage project={coverageProject} coverage={coverage} error={coverageError} />
 
       <div className="two-col dash-pair">
         <div className="card">
