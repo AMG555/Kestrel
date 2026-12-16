@@ -291,8 +291,8 @@ func TestFromEnvDefaultsBoundOneRun(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	c := FromEnv()
-	if c.MaxIterations != 30 {
-		t.Fatalf("default MaxIterations = %d, want 30: an unset demo must still bound a run", c.MaxIterations)
+	if c.MaxIterations != 60 {
+		t.Fatalf("default MaxIterations = %d, want 60: an unset demo must still bound a run", c.MaxIterations)
 	}
 	if c.MaxConcurrent != 2 || c.PerIPPerHour != 6 {
 		t.Fatalf("unexpected defaults: %+v", c)
@@ -303,3 +303,58 @@ func TestFromEnvDefaultsBoundOneRun(t *testing.T) {
 		t.Fatalf("MaxIterations = %d for input 0, want 1", got)
 	}
 }
+
+// Hitting the round cap is a budget outcome, not a fault the visitor can debug:
+// the engine's own message names internal nodes. Both response shapes must be
+// replaced with the same sentence.
+func TestScrubberReplacesRoundCapError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	g := testGuard()
+
+	router := gin.New()
+	router.Use(g.ScrubResponses())
+	router.POST("/api/plain", func(c *gin.Context) {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "execution failed: [NodeRunError] run node[ChatModel] pre processor fail: exceeds max iterations\n---\nnode path: [node_1, ChatModel]"})
+	})
+	router.POST("/api/stream", func(c *gin.Context) {
+		c.Header("Content-Type", "text/event-stream")
+		c.Writer.WriteHeader(http.StatusOK)
+		_, _ = c.Writer.Write([]byte("data: {\"type\":\"error\",\"message\":\"exceeds max iterations\",\"data\":{\"error\":\"exceeds max iterations\"}}\n\n"))
+		_, _ = c.Writer.Write([]byte("data: {\"type\":\"done\"}\n\n"))
+	})
+
+	for path, check := range map[string]func(string) error{
+		"/api/plain": func(body string) error {
+			if strings.Contains(body, "NodeRunError") || strings.Contains(body, "node path") {
+				return errContains("engine detail leaked: " + body)
+			}
+			if !strings.Contains(body, "round limit") {
+				return errContains("missing replacement: " + body)
+			}
+			return nil
+		},
+		"/api/stream": func(body string) error {
+			if strings.Contains(body, "exceeds max iterations") {
+				return errContains("engine detail leaked: " + body)
+			}
+			if !strings.Contains(body, "round limit") {
+				return errContains("missing replacement: " + body)
+			}
+			if !strings.Contains(body, `"done"`) {
+				return errContains("done frame was dropped: " + body)
+			}
+			return nil
+		},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		router.ServeHTTP(rec, req)
+		if err := check(rec.Body.String()); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+	}
+}
+
+type errContains string
+
+func (e errContains) Error() string { return string(e) }

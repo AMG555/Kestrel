@@ -66,7 +66,7 @@ func FromEnv() Config {
 		GlobalPerHour:   envInt("KESTREL_DEMO_GLOBAL_PER_HOUR", 40),
 		MaxConcurrent:   envInt("KESTREL_DEMO_CONCURRENT", 2),
 		MaxMessageChars: envInt("KESTREL_DEMO_MAX_MESSAGE_CHARS", 2000),
-		MaxIterations:   envInt("KESTREL_DEMO_MAX_ITERATIONS", 30),
+		MaxIterations:   envInt("KESTREL_DEMO_MAX_ITERATIONS", 60),
 		ExtraTokens:     splitList(os.Getenv("KESTREL_DEMO_HIDE_TOKENS")),
 	}
 	c.Enabled = envBool("KESTREL_DEMO_ENABLED")
@@ -433,6 +433,16 @@ func (g *Guard) rewriteBody(c *gin.Context) error {
 	return nil
 }
 
+// capMessage replaces the engine's raw loop-overflow error. In the demo the
+// round cap is a budget decision, not a fault, and the engine's text names
+// internal nodes a visitor can neither read nor act on.
+const capMessage = "The demo's round limit was reached before the agent finished. Start another run, or run Kestrel locally for an unlimited assessment."
+
+// isRoundCap reports whether a body carries the engine's iteration overflow.
+func isRoundCap(s string) bool {
+	return strings.Contains(s, "exceeds max iterations")
+}
+
 // ScrubResponses rewrites model identifiers out of every API response, so an
 // endpoint that was not audited for disclosure cannot leak one either. It works
 // line by line for text/event-stream, where a token can straddle two writes,
@@ -464,7 +474,11 @@ func (w *scrubWriter) Write(p []byte) (int, error) {
 	if !w.isEventStream() {
 		// A JSON response is produced in a single marshaled write, so the
 		// whole body can be rewritten without buffering.
-		if _, err := w.ResponseWriter.Write([]byte(w.redactor.Redact(string(p)))); err != nil {
+		body := w.redactor.Redact(string(p))
+		if isRoundCap(body) {
+			body = fmt.Sprintf(`{"error":%q,"limit":"demo_rounds"}`, capMessage)
+		}
+		if _, err := w.ResponseWriter.Write([]byte(body)); err != nil {
 			return 0, err
 		}
 		return len(p), nil
@@ -477,7 +491,11 @@ func (w *scrubWriter) Write(p []byte) (int, error) {
 		}
 		line := w.partial[:idx+1]
 		w.partial = w.partial[idx+1:]
-		if _, err := w.ResponseWriter.Write([]byte(w.redactor.Redact(string(line)))); err != nil {
+		out := w.redactor.Redact(string(line))
+		if isRoundCap(out) && strings.Contains(out, `"type":"error"`) {
+			out = "data: " + fmt.Sprintf(`{"type":"error","message":%q,"data":{"error":"round limit reached"}}`, capMessage) + "\n"
+		}
+		if _, err := w.ResponseWriter.Write([]byte(out)); err != nil {
 			return 0, err
 		}
 	}

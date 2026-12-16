@@ -105,7 +105,13 @@ export default function AgentPage() {
           onEvent: (ev) => {
             setEvents(prev => [...prev, ev])
             if (ev.conversation_id && !sessionID) setSessionID(ev.conversation_id)
-            if (ev.type === 'done' || ev.type === 'error') setRunning(false)
+            if (ev.type === 'done' || ev.type === 'error') {
+              setRunning(false)
+              if (ev.type === 'error') {
+                const detail = ev.data?.error || ev.message
+                if (detail) setError(String(detail).split('\n')[0])
+              }
+            }
           },
           onDone: () => setRunning(false),
         },
