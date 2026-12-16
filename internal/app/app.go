@@ -130,6 +130,9 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		return nil, fmt.Errorf("failed to initialize database: %w", err)
 	}
 	db.StartJanitor(context.Background(), 30*time.Minute)
+	if cfg.Dedupe.MergeOnRecord {
+		db.SetFindingMergePolicy(true, cfg.Dedupe.EvidenceContainment, cfg.Dedupe.EvidenceJaccard)
+	}
 
 	// Outbound traffic recorder: a durable store of the exchanges the platform's
 	// own HTTP clients make, plus — when enabled — a recorder installed on the

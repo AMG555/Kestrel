@@ -74,6 +74,11 @@ type Config struct {
 	// signal — it never changes a finding's severity and never removes a finding
 	// — and it is opt-in, so an unconfigured build reports exactly as before.
 	FindingScoring FindingScoringConfig `yaml:"finding_scoring,omitempty" json:"finding_scoring,omitempty"`
+	// Dedupe configures record-time near-duplicate merging: a finding recorded
+	// under a different title whose target and evidence show the same
+	// observation is folded into the existing record instead of becoming a
+	// second report line. Off by default.
+	Dedupe DedupeConfig `yaml:"dedupe,omitempty" json:"dedupe,omitempty"`
 	// Pricing lets Kestrel estimate the monetary cost of a run from the token
 	// usage it already records. Rates are operator-supplied and matched by model
 	// id; a model with no matching rate is reported as unpriced rather than
@@ -2973,4 +2978,18 @@ type RoleConfig struct {
 	WorkflowVersion string   `yaml:"workflow_version,omitempty" json:"workflow_version,omitempty"` // latest or a specific version; empty is equivalent to latest
 	WorkflowPolicy  string   `yaml:"workflow_policy,omitempty" json:"workflow_policy,omitempty"`   // auto | off; empty with non-empty workflow_id defaults to auto
 	Enabled         bool     `yaml:"enabled" json:"enabled"`                                       // enabled
+}
+
+// DedupeConfig tunes record-time near-duplicate merging. The zero value keeps
+// the shipped behaviour: every recorded finding stays its own row.
+type DedupeConfig struct {
+	// MergeOnRecord folds a newly recorded finding into an existing one when
+	// both name the same target and quote overlapping distinctive evidence.
+	MergeOnRecord bool `yaml:"merge_on_record" json:"merge_on_record"`
+	// EvidenceContainment is the fraction of the smaller finding's distinctive
+	// evidence lines that must appear in the larger one (default 0.60).
+	EvidenceContainment float64 `yaml:"evidence_containment,omitempty" json:"evidence_containment,omitempty"`
+	// EvidenceJaccard is the alternative symmetric overlap threshold (default
+	// 0.40).
+	EvidenceJaccard float64 `yaml:"evidence_jaccard,omitempty" json:"evidence_jaccard,omitempty"`
 }

@@ -100,7 +100,7 @@ For LLM/agent ingestion, use [`llms.txt`](../llms.txt) (concise index) or
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Repeat-Call Guard](loop-guard.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -1081,15 +1081,14 @@ maintainer of another project — can check the claim rather than take it.
 ## Position
 
 Kestrel is **Apache-2.0**. It was designed against the public documentation of
-several security tools, including [ARTEX](https://github.com/BaaRai/ARTEX), which
-is **AGPL-3.0**.
+other agentic security tools, including projects distributed under **AGPL-3.0**.
 
 No code, prompt text, configuration, documentation prose, logo or screenshot from
-ARTEX (or from any other AGPL project) is included here. What is shared is the
-set of *ideas*, which are not copyrightable: a planner that splits work, findings
-bound to captured evidence, approval gates, budgets, exports. Each of those is
-implemented in Kestrel's own code against Kestrel's own data model, and each has
-tests and docs of its own.
+any AGPL project is included here. What is shared is the set of *ideas*, which are
+not copyrightable: a planner that splits work, findings bound to captured
+evidence, approval gates, budgets, exports. Each of those is implemented in
+Kestrel's own code against Kestrel's own data model, and each has tests and docs
+of its own.
 
 ## Why not copy the code
 
@@ -1129,8 +1128,8 @@ commit message.
 
 ## What was studied, and what exists here
 
-The concepts below are documented publicly by ARTEX and appear in Kestrel as
-independent implementations. "Present" means the feature existed in Kestrel
+The concepts below are documented publicly by other agentic security projects
+and appear in Kestrel as independent implementations. "Present" means the feature existed in Kestrel
 before this page was written; "added" means it was built during the review that
 produced this page or afterwards (the row says when); "different" means Kestrel
 solves the same problem another way on purpose.
@@ -1140,6 +1139,7 @@ solves the same problem another way on purpose.
 | Findings bound to captured request/response, not chat logs | `internal/app/evidence_provenance.go` refuses evidence the agent never observed; `database.FindingEvidence` stores content-addressed artifacts with SHA-256; `report/evidence_test.go` | present |
 | A finding keeps the exact bytes that proved it | `internal/app/evidence_receipt.go` binds the matching tool execution's output to the finding automatically (`machine_observed`, `source_execution_id`), so proof strength is `captured` and export re-hashes the receipt; output over the artifact cap falls back to the matching line with a note | added (2026-12) |
 | Proof strength next to status | `database.FindingVerification` (non-LLM oracle verdicts), `report/proof.go` (reported / captured / verified, computed from hashes and verdict), SARIF `proof` property, Markdown proof line | added |
+| Near-duplicate findings merged at record time instead of reported twice | `internal/findingmerge` + `database/vulnerability_merge.go` merge when target matches and distinctive evidence overlaps; off by default, demo posture on | added (2026-12) |
 | Host-level coverage ledger with a declared denominator, tested/untested states and a coverage view | `report/surface_coverage.go` derives it from the scope document, recorded executions, assets and findings; `GET /assets/coverage`; the Markdown/JSON/PDF report and the console overview render the same ledger | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
 | Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
@@ -1161,8 +1161,8 @@ table and records what was found, what was missed and what was wrong. See
 
 ## Disclaimers
 
-- Kestrel is not affiliated with, endorsed by, or sponsored by ARTEX or any other
-  product named in this repository.
+- Kestrel is not affiliated with, endorsed by, or sponsored by any other product
+  or project named in this repository.
 - Product names are used for factual attribution or comparison only.
 - Kestrel is for authorized security testing. Permission comes from the target's
   owner, not from the tool.
@@ -1897,6 +1897,27 @@ Those credentials are public by design. They only unlock the demo service and
 must never be reused on another deployment. The demo database is ephemeral:
 data resets when the service is redeployed.
 
+## Hosted demo vs self-hosted
+
+The demo is a shared showcase running on a small free-tier container. It exists
+so a visitor can watch the real agent work; it is deliberately not a full
+deployment. Self-host for the complete tool.
+
+| | Hosted demo | Self-hosted |
+| --- | --- | --- |
+| Compute | shared small container on a free tier; may cold-start | your machine or server; as much CPU/RAM as you give it |
+| Storage | ephemeral, resets on redeploy | persistent SQLite database, projects, evidence, history |
+| Run size | 60 rounds, 2000-character message, one bounded target | `max_iterations` and message length from your config |
+| Budgets | shared hourly per-visitor and global limits, concurrency cap | none beyond your own config |
+| Scope | fixed server-side scope (Gin & Juice Shop) | any authorized targets, scope files, API specs |
+| Console | read-only API outside the run | full console: projects, assets, findings, traffic, browser, MCP, workflows, exports |
+| Model | one channel chosen by the operator, never named | any configured channel, role or provider |
+| Evidence | real runs produce captured, re-hashed receipts | same, plus persisting retests and exports |
+
+In short: use the demo to see whether Kestrel is worth installing. Do not use
+it for a real engagement — a real engagement needs long runs, your targets, your
+tools and a database that stays put.
+
 ## What a visitor can do
 
 - Open the seeded project and read its findings, evidence and exports.
@@ -2468,6 +2489,82 @@ bytes the severity was based on.
   removed those executions, the gate cannot check a later record.
 - It is a quality gate, not an authorisation control. Scope enforcement remains
   at the network layer; see [Security Model](security-model.md).
+
+---
+
+<!-- source: docs/finding-merge.md -->
+
+# Record-time near-duplicate merge
+
+Two titles for one exposed file are two report lines. In a ten-target live run
+the same credentials CSV and the same SSH-key CSV were each recorded twice under
+different titles, producing four findings for two files. The exact-fingerprint
+dedupe in the store could not catch them: a different title produces a different
+fingerprint.
+
+`dedupe.merge_on_record` closes that gap deterministically at record time.
+
+## The rule
+
+A newly recorded finding is folded into an existing finding in the same project
+(or conversation) only when **all** of the following hold:
+
+1. **Same target.** Host and path match after normalization (scheme, query,
+   fragment, trailing slash, case, port dropped; a prose suffix such as
+   `(all pages)` is ignored).
+2. **Overlapping evidence.** Distinctive evidence lines — 24 characters or more
+   after ANSI, whitespace and case normalization — are shared:
+   - containment ≥ **0.60** of the smaller finding's lines, **or**
+   - Jaccard ≥ **0.40**, and
+3. **At least 3 shared lines**, so two findings that only quote the same status
+   line and content type can never merge.
+
+The comparison never reads titles (other than storing the new one), never calls
+a model and is deterministic. The code is `internal/findingmerge`; the decision
+is a fact about bytes both records quote.
+
+## What a merge does
+
+The existing record keeps its ID and status. It gains:
+
+- the new evidence appended under `[Re-observed on … under a different
+  description: <title>]`;
+- the new description appended under `[Also described on … as: <title>]`;
+- the higher severity of the two;
+- impact filled in if it was empty;
+- a `retest_notes` line that records the shared-line count and containment that
+  justified the merge.
+
+The newer capture is still bound to the finding as a proof artifact by the
+provenance gate (`source_execution_id` is per execution), so the evidence trail
+is not thinned by the merge — only the duplicate report line disappears.
+
+## Configuration
+
+```yaml
+dedupe:
+  merge_on_record: false        # default: off; every recorded finding stays its own row
+  evidence_containment: 0.60    # optional, default 0.60
+  evidence_jaccard: 0.40        # optional, default 0.40
+```
+
+| Context | Setting | Default |
+| --- | --- | --- |
+| self-hosted server | `dedupe.merge_on_record` | `false` |
+| hosted demo posture | `KESTREL_DEMO_AUTO_DEDUPE` | `1` (demo turns it on; `0` disables) |
+
+The default is off: merging rewrites a record, so an operator opts in. The demo
+turns it on because two report lines for one file is noise a visitor should not
+meet.
+
+## Tests
+
+- `internal/findingmerge/findingmerge_test.go` — merges two titles for one file;
+  rejects different target paths, generic shared headers, and normalizes case,
+  whitespace and ANSI.
+- `internal/database/vulnerability_merge_test.go` — through `CreateVulnerability`:
+  off by default, merges when enabled, raises severity, keeps evidence and note,
+  and never merges across target paths.
 
 ---
 

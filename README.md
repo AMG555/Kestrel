@@ -11,8 +11,11 @@
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue)
 ![SARIF](https://img.shields.io/badge/SARIF-2.1.0-blueviolet)
 ![CI](https://github.com/AMG555/Kestrel/actions/workflows/ci.yml/badge.svg)
+![GitHub stars](https://img.shields.io/github/stars/AMG555/Kestrel?style=flat&logo=github)
 
 > **Kestrel is a self-hosted pentest workbench for small teams. Run your existing tools, capture evidence, prove you stayed in scope, and hand the client a report that survives scrutiny.**
+
+*If Kestrel saves you time, a ⭐ helps other pentesters and small security teams find it.*
 
 ## 🚀 [Try Live Demo](https://kestrel-production-c9009f55.up.railway.app)
 
@@ -27,8 +30,17 @@ the deployment's settings.
 Start an assessment from the Agent page and watch each tool call stream back. The findings that ship
 with the demo are seeded for illustration; a fresh run is real and may honestly find nothing.
 
-*The demo uses ephemeral storage (data resets on redeploy) and the free tier may sleep. What the
-demo enforces, and how to verify it, is documented in [docs/demo.md](docs/demo.md).*
+> **The hosted demo is a showcase, not the full tool.** It runs on Railway's free tier: a shared
+> small container, ephemeral storage (runs reset on redeploy), cold starts, one bounded run at a
+> time, a 60-round / 2000-character run cap, hourly per-visitor and global budgets, a fixed target
+> in scope and a read-only console outside the run. That is enough to see the real agent plan,
+> call tools and bind evidence — it is not enough to run a real engagement.
+>
+> **For the full experience — any authorized target, long runs, multi-agent orchestration, MCP
+> tools, browser sessions, persistent projects, exports, retests and no shared budgets —
+> [self-host it](#quick-start).** A single Go binary (or Docker) on your own machine or server has
+> no run cap, no fixed scope and keeps its database. What the demo enforces, and how to verify it,
+> is documented in [docs/demo.md](docs/demo.md).
 
 
 </div>
@@ -1192,6 +1204,10 @@ A findings list answers "what is wrong". It cannot answer the question a client 
 ### 69. Repeat-Call Guard (`internal/loopguard`)
 
 An agent that has run out of ideas does not stop; it asks the same question again. The same URL, the same arguments, the same answer — and each repeat costs a round, an execution and a slice of the budget until the iteration cap ends the run half-finished. The **repeat-call guard** fingerprints the tool name, the arguments as canonical JSON (key order and whitespace cannot hide a repeat) and the SHA-256 of the returned text. After three consecutive identical answers the fourth identical **read** is answered locally — *"already called `http_request` with these exact arguments 3 times and received the same response each time … change approach"* — while a changed response resets the streak and a changed argument is a different call. Only read-shaped calls are tracked (read-prefixed tool names, or an explicit `GET`/`HEAD`/`OPTIONS`/`TRACE`); **writes are never blocked**, because two resources that print the same confirmation are still two resources. The check sits in the tool execution service — the single seam every built-in, browser and MCP call passes through — and the refusal is persisted as a completed execution, so the console shows what happened instead of an error. It is **demo posture only** (`KESTREL_DEMO_LOOP_GUARD`, default 3): it changes how an agent is answered, so a self-hosted run is unchanged unless the operator installs the tracker. See `docs/loop-guard.md`.
+
+### 70. Near-Duplicate Merge at Record Time (`dedupe.merge_on_record`)
+
+An agent that re-describes a finding it already recorded ("Public Exposure of 4400+ SSH Private Keys" then "Exposed SSH Private Keys - 4401 ...") produces a second row with a different title and therefore a different fingerprint; exact-fingerprint dedupe cannot see it. With `dedupe.merge_on_record: true`, `record_vulnerability` compares the new record against existing findings in the project and folds it into one when the **normalized target matches** (host+path, scheme/query/trailing slash dropped) and their **distinctive evidence lines overlap** (≥60% containment of the smaller, or ≥0.40 Jaccard, with at least 3 shared lines so boilerplate headers can never merge two issues). The merge appends the new evidence and description under a dated marker, keeps the higher severity, fills impact if empty and notes the overlap in `retest_notes`; the new capture is still bound as a proof artifact, so the evidence trail is not thinned — only the duplicate report line disappears. Off by default; the demo turns it on (`KESTREL_DEMO_AUTO_DEDUPE=0` opts out). No model, no title guessing: the decision reads bytes both records quote. See `docs/finding-merge.md`.
 
 ---
 

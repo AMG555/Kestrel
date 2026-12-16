@@ -9,10 +9,10 @@ text shipped with each module.
 
 No third-party application source code, prompts, product assets, logos or
 screenshots are included in this repository. Kestrel was designed against the
-public documentation of other tools, including ARTEX (AGPL-3.0); the ideas
+public documentation of other tools, including AGPL-3.0 projects; the ideas
 studied and the clean-room boundary are recorded in docs/attribution.md. No
-ARTEX source, prompt text, asset or prose is included, and Kestrel is not
-affiliated with, endorsed by or sponsored by that project.
+source, prompt text, asset or prose from those projects is included, and
+Kestrel is not affiliated with, endorsed by or sponsored by them.
 
 "Kestrel" here names this software project. Other product names mentioned in
 documentation are the property of their respective owners and are used only for

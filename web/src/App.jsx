@@ -251,8 +251,9 @@ function Layout({ children }) {
           <div className="demo-strip">
             <span className="demo-pill">Demo</span>
             <span>
-              A hosted model runs one bounded assessment at a time; everything else is read-only.
-              The model is not identified.
+              Hosted showcase on a shared free tier: one bounded run at a time (60 rounds,
+              2 000 characters), fixed scope, read-only console, data resets on redeploy.
+              <strong> Self-host Kestrel for the full tool.</strong>
             </span>
             <Link to="/agent">Start an assessment</Link>
           </div>

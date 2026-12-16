@@ -1578,6 +1578,12 @@ func main() {
 		// nothing. The guard is demo posture, not a shipped default, so a
 		// self-hosted run keeps its behavior unless the operator opts in.
 		loopguard.SetGlobal(loopguard.New(demoCfg.LoopGuard))
+		// Two titles for one exposed file is noise a visitor should not meet.
+		// Merging is a shipped feature that defaults off; the demo turns it on,
+		// and KESTREL_DEMO_AUTO_DEDUPE=0 turns it back off.
+		if raw := strings.TrimSpace(os.Getenv("KESTREL_DEMO_AUTO_DEDUPE")); raw != "0" && !strings.EqualFold(raw, "false") {
+			cfg.Dedupe.MergeOnRecord = true
+		}
 		fmt.Fprintf(os.Stderr, "[DEMO MODE] channel %q forced; %d runs/hour per visitor, %d globally, %d concurrent, %d rounds per run; model identity redacted from every API response\n",
 			demoCfg.Channel, demoCfg.PerIPPerHour, demoCfg.GlobalPerHour, demoCfg.MaxConcurrent, demoCfg.MaxIterations)
 	}

@@ -7,15 +7,14 @@ maintainer of another project — can check the claim rather than take it.
 ## Position
 
 Kestrel is **Apache-2.0**. It was designed against the public documentation of
-several security tools, including [ARTEX](https://github.com/BaaRai/ARTEX), which
-is **AGPL-3.0**.
+other agentic security tools, including projects distributed under **AGPL-3.0**.
 
 No code, prompt text, configuration, documentation prose, logo or screenshot from
-ARTEX (or from any other AGPL project) is included here. What is shared is the
-set of *ideas*, which are not copyrightable: a planner that splits work, findings
-bound to captured evidence, approval gates, budgets, exports. Each of those is
-implemented in Kestrel's own code against Kestrel's own data model, and each has
-tests and docs of its own.
+any AGPL project is included here. What is shared is the set of *ideas*, which are
+not copyrightable: a planner that splits work, findings bound to captured
+evidence, approval gates, budgets, exports. Each of those is implemented in
+Kestrel's own code against Kestrel's own data model, and each has tests and docs
+of its own.
 
 ## Why not copy the code
 
@@ -55,8 +54,8 @@ commit message.
 
 ## What was studied, and what exists here
 
-The concepts below are documented publicly by ARTEX and appear in Kestrel as
-independent implementations. "Present" means the feature existed in Kestrel
+The concepts below are documented publicly by other agentic security projects
+and appear in Kestrel as independent implementations. "Present" means the feature existed in Kestrel
 before this page was written; "added" means it was built during the review that
 produced this page or afterwards (the row says when); "different" means Kestrel
 solves the same problem another way on purpose.
@@ -66,6 +65,7 @@ solves the same problem another way on purpose.
 | Findings bound to captured request/response, not chat logs | `internal/app/evidence_provenance.go` refuses evidence the agent never observed; `database.FindingEvidence` stores content-addressed artifacts with SHA-256; `report/evidence_test.go` | present |
 | A finding keeps the exact bytes that proved it | `internal/app/evidence_receipt.go` binds the matching tool execution's output to the finding automatically (`machine_observed`, `source_execution_id`), so proof strength is `captured` and export re-hashes the receipt; output over the artifact cap falls back to the matching line with a note | added (2026-12) |
 | Proof strength next to status | `database.FindingVerification` (non-LLM oracle verdicts), `report/proof.go` (reported / captured / verified, computed from hashes and verdict), SARIF `proof` property, Markdown proof line | added |
+| Near-duplicate findings merged at record time instead of reported twice | `internal/findingmerge` + `database/vulnerability_merge.go` merge when target matches and distinctive evidence overlaps; off by default, demo posture on | added (2026-12) |
 | Host-level coverage ledger with a declared denominator, tested/untested states and a coverage view | `report/surface_coverage.go` derives it from the scope document, recorded executions, assets and findings; `GET /assets/coverage`; the Markdown/JSON/PDF report and the console overview render the same ledger | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
 | Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
@@ -87,8 +87,8 @@ table and records what was found, what was missed and what was wrong. See
 
 ## Disclaimers
 
-- Kestrel is not affiliated with, endorsed by, or sponsored by ARTEX or any other
-  product named in this repository.
+- Kestrel is not affiliated with, endorsed by, or sponsored by any other product
+  or project named in this repository.
 - Product names are used for factual attribution or comparison only.
 - Kestrel is for authorized security testing. Permission comes from the target's
   owner, not from the tool.

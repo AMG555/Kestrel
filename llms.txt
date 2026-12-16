@@ -26,6 +26,7 @@ page below is concatenated in `llms-full.txt`.
 - [Developer Guide](docs/developer-guide.md): This guide is for contributors extending Kestrel. The project is a Go single-service application with a static frontend, SQLite persistence, Agent/MCP orchestration, and optional high-risk security subsystems.
 - [Email alerts for new findings](docs/email-alerts.md): A team that has a mail server but no webhook receiver still needs to hear about a
 - [Finding evidence and provenance](docs/finding-evidence.md): A finding is only worth the bytes behind it. An autonomous agent can write a
+- [Record-time near-duplicate merge](docs/finding-merge.md): Two titles for one exposed file are two report lines. In a ten-target live run
 - [Frontend i18n](docs/frontend-i18n.md): Kestrel frontend i18n is static and lightweight. Text is organized in JSON files and applied through data-i18n attributes plus JavaScript helper functions.
 - [Human-in-the-loop (HITL) Best Practices](docs/hitl-best-practices.md): HITL reviews tool calls before an Agent executes them. Use it to control high-risk operations, keep an audit trail, and let an Audit Agent take over routine approvals when human reviewers cannot keep up.
 - [Knowledge Base](docs/knowledge-base.md): The knowledge base turns local security notes, playbooks, vulnerability guides, and organizational standards into retrievable context for Agents.

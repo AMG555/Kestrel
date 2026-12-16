@@ -12,6 +12,27 @@ Those credentials are public by design. They only unlock the demo service and
 must never be reused on another deployment. The demo database is ephemeral:
 data resets when the service is redeployed.
 
+## Hosted demo vs self-hosted
+
+The demo is a shared showcase running on a small free-tier container. It exists
+so a visitor can watch the real agent work; it is deliberately not a full
+deployment. Self-host for the complete tool.
+
+| | Hosted demo | Self-hosted |
+| --- | --- | --- |
+| Compute | shared small container on a free tier; may cold-start | your machine or server; as much CPU/RAM as you give it |
+| Storage | ephemeral, resets on redeploy | persistent SQLite database, projects, evidence, history |
+| Run size | 60 rounds, 2000-character message, one bounded target | `max_iterations` and message length from your config |
+| Budgets | shared hourly per-visitor and global limits, concurrency cap | none beyond your own config |
+| Scope | fixed server-side scope (Gin & Juice Shop) | any authorized targets, scope files, API specs |
+| Console | read-only API outside the run | full console: projects, assets, findings, traffic, browser, MCP, workflows, exports |
+| Model | one channel chosen by the operator, never named | any configured channel, role or provider |
+| Evidence | real runs produce captured, re-hashed receipts | same, plus persisting retests and exports |
+
+In short: use the demo to see whether Kestrel is worth installing. Do not use
+it for a real engagement — a real engagement needs long runs, your targets, your
+tools and a database that stays put.
+
 ## What a visitor can do
 
 - Open the seeded project and read its findings, evidence and exports.

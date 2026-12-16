@@ -96,6 +96,9 @@ type DB struct {
 	closeOnce                sync.Once
 	closeErr                 error
 	vulnerabilityCreatedHook func(*Vulnerability)
+
+	mergeMu     sync.RWMutex
+	mergePolicy findingMergePolicy
 }
 
 // startPassiveCheckpointLoop starts the background PASSIVE checkpoint loop.
