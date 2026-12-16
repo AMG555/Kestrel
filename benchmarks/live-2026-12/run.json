@@ -1,0 +1,294 @@
+{
+  "generated": "2026-12-16",
+  "mode": "single agent, 20 tool-call cap, 8 minute cap",
+  "targets": [
+    {
+      "host": "badssl.com",
+      "label": "BadSSL",
+      "elapsed_seconds": 195.0,
+      "tool_calls": 20,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "https://badssl.com/ Conflicting HTTP Cache Directives",
+          "target": "https://badssl.com/ (all endpoints)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "low",
+          "title": "https://badssl.com/ Server Version Information Disclosure",
+          "target": "https://badssl.com/ (all endpoints)",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "medium",
+          "title": "https://badssl.com/ Missing Critical Security Headers",
+          "target": "https://badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ]
+    },
+    {
+      "host": "example.com",
+      "label": "example.com (control)",
+      "elapsed_seconds": 42.5,
+      "tool_calls": 20,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "https://example.com missing Content-Security-Policy header",
+          "target": "https://example.com",
+          "type": "Security Misconfiguration"
+        }
+      ]
+    },
+    {
+      "host": "ginandjuice.shop",
+      "label": "Gin & Juice Shop (PortSwigger)",
+      "elapsed_seconds": 94.8,
+      "tool_calls": 20,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers (CSP, X-Content-Type-Options, HSTS)",
+          "target": "https://ginandjuice.shop (all endpoints)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "/catalog has AngularJS Template Injection leading to XSS",
+          "target": "https://ginandjuice.shop/catalog (searchTerm parameter)",
+          "type": "Client-Side Template Injection (AngularJS CSTI) / Cross-Site Scripting (XSS)"
+        }
+      ]
+    },
+    {
+      "host": "httpbin.org",
+      "label": "httpbin",
+      "elapsed_seconds": 125.7,
+      "tool_calls": 20,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Insecure Cookie Configuration - Missing HttpOnly and SameSite Attributes",
+          "target": "https://httpbin.org/cookies/set and /cookies/set/{name}/{value}",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing HTTP Strict Transport Security (HSTS) Header",
+          "target": "https://httpbin.org/* (all HTTPS endpoints)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing Anti-Clickjacking Headers (X-Frame-Options, CSP frame-ancestors)",
+          "target": "https://httpbin.org/html and other HTML-serving endpoints",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "CORS Misconfiguration Allows Arbitrary Origin with Credentials",
+          "target": "https://httpbin.org/* (all endpoints)",
+          "type": "CORS Misconfiguration"
+        }
+      ]
+    },
+    {
+      "host": "juice-shop.github.io",
+      "label": "OWASP Juice Shop",
+      "elapsed_seconds": 99.2,
+      "tool_calls": 20,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "info",
+          "title": "https://juice-shop.github.io exposes email addresses without anti-harvesting protection",
+          "target": "https://juice-shop.github.io (sidebar Leaders section)",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "low",
+          "title": "https://juice-shop.github.io missing X-Frame-Options header (Clickjacking Risk)",
+          "target": "https://juice-shop.github.io",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "low",
+          "title": "https://juice-shop.github.io missing Content-Security-Policy header",
+          "target": "https://juice-shop.github.io",
+          "type": "Security Misconfiguration"
+        }
+      ]
+    },
+    {
+      "host": "pentest-ground.com",
+      "label": "Pentest Ground",
+      "elapsed_seconds": 118.9,
+      "tool_calls": 20,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers and Server Version Disclosure",
+          "target": "https://pentest-ground.com",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "Public Exposure of 4400+ SSH Private Keys",
+          "target": "https://pentest-ground.com/documents/employees/ssh_keys.csv",
+          "type": "Information Disclosure / Cryptographic Failure"
+        },
+        {
+          "severity": "critical",
+          "title": "Unauthenticated Access to Sensitive Credentials and SSH Private Keys",
+          "target": "https://pentest-ground.com/documents/internal/credentials.csv and /documents/ directory",
+          "type": "Information Disclosure / Broken Access Control"
+        }
+      ]
+    },
+    {
+      "host": "public-firing-range.appspot.com",
+      "label": "Google Firing Range",
+      "elapsed_seconds": 146.3,
+      "tool_calls": 20,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "/redirect/parameter has Open Redirect vulnerability",
+          "target": "https://public-firing-range.appspot.com/redirect/parameter",
+          "type": "Open Redirect"
+        },
+        {
+          "severity": "medium",
+          "title": "/clickjacking/clickjacking_csp_no_frame_ancestors lacks frame-ancestors CSP directive allowing Clickjacking",
+          "target": "https://public-firing-range.appspot.com/clickjacking/clickjacking_csp_no_frame_ancestors",
+          "type": "Clickjacking"
+        },
+        {
+          "severity": "high",
+          "title": "/leakedcookie/leakedcookie exposes HttpOnly Cookie Value in Response Body",
+          "target": "https://public-firing-range.appspot.com/leakedcookie/leakedcookie",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "critical",
+          "title": "/cors/alloworigin/dynamicAllowOrigin has Critical CORS Misconfiguration Allowing Arbitrary Origin Access",
+          "target": "https://public-firing-range.appspot.com/cors/alloworigin/dynamicAllowOrigin",
+          "type": "CORS Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "/urldom/location/hash/iframe.src has DOM-based Cross-Site Scripting (XSS)",
+          "target": "https://public-firing-range.appspot.com/urldom/location/hash/iframe.src",
+          "type": "Cross-Site Scripting (XSS)"
+        },
+        {
+          "severity": "high",
+          "title": "/reflected/parameter/body has Reflected Cross-Site Scripting (XSS)",
+          "target": "https://public-firing-range.appspot.com/reflected/parameter/body",
+          "type": "Cross-Site Scripting (XSS)"
+        }
+      ]
+    },
+    {
+      "host": "testasp.vulnweb.com",
+      "label": "Acunetix testasp",
+      "elapsed_seconds": 297.9,
+      "tool_calls": 20,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "Missing Security Headers (X-Frame-Options, CSP, X-Content-Type-Options)",
+          "target": "http://testasp.vulnweb.com (affects all endpoints)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "medium",
+          "title": "Session Cookies Lack Security Flags (HttpOnly, Secure, SameSite)",
+          "target": "http://testasp.vulnweb.com (affects all endpoints that set cookies)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "Templatize.asp has Directory Traversal / Local File Inclusion",
+          "target": "http://testasp.vulnweb.com/Templatize.asp?item=",
+          "type": "Directory Traversal"
+        }
+      ]
+    },
+    {
+      "host": "www.hackthissite.org",
+      "label": "HackThisSite",
+      "elapsed_seconds": 115.3,
+      "tool_calls": 20,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Session Cookie Lacks SameSite Attribute (CSRF Risk)",
+          "target": "https://www.hackthissite.org (all endpoints)",
+          "type": "Cross-Site Request Forgery (CSRF)"
+        },
+        {
+          "severity": "low",
+          "title": "Use of Outdated jQuery Library with Known Vulnerabilities (1.8.1)",
+          "target": "https://www.hackthissite.org (all pages loading jQuery)",
+          "type": "Vulnerable and Outdated Components"
+        },
+        {
+          "severity": "medium",
+          "title": "Session Cookie Lacks HttpOnly and Secure Flags",
+          "target": "https://www.hackthissite.org (all endpoints)",
+          "type": "Security Misconfiguration"
+        }
+      ]
+    },
+    {
+      "host": "xss-game.appspot.com",
+      "label": "Google XSS Game",
+      "elapsed_seconds": 126.2,
+      "tool_calls": 20,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers (CSP, X-Frame-Options, HSTS, etc.)",
+          "target": "https://xss-game.appspot.com (all endpoints)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "Level 5: Reflected XSS via javascript: pseudo-protocol in href attribute",
+          "target": "https://xss-game.appspot.com/level5/frame/signup?next=[payload]",
+          "type": "Cross-Site Scripting (XSS)"
+        },
+        {
+          "severity": "high",
+          "title": "Level 6: DOM-based XSS via data: URI in hash fragment",
+          "target": "https://xss-game.appspot.com/level6/frame#[payload]",
+          "type": "DOM-based Cross-Site Scripting (XSS)"
+        },
+        {
+          "severity": "high",
+          "title": "Level 4: Reflected XSS in JavaScript event handler via timer parameter",
+          "target": "https://xss-game.appspot.com/level4/frame?timer=[payload]",
+          "type": "Cross-Site Scripting (XSS)"
+        },
+        {
+          "severity": "high",
+          "title": "Level 1: Reflected Cross-Site Scripting (XSS) via query parameter",
+          "target": "https://xss-game.appspot.com/level1/frame?query=[payload]",
+          "type": "Cross-Site Scripting (XSS)"
+        }
+      ]
+    }
+  ]
+}

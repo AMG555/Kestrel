@@ -16,6 +16,7 @@ import (
 	"kestrel/internal/authctx"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/demoguard"
 	"kestrel/internal/handler"
 	"kestrel/internal/knowledge"
 	"kestrel/internal/mcp"
@@ -63,29 +64,13 @@ func setupRoutes(
 ) {
 	// Health & readiness probes (unauthenticated)
 	healthHandler := func(c *gin.Context) {
-		version := app.config.Version
-		if version == "" {
-			version = "v1.0.0"
-		}
 		toolNames := []string{}
 		if mcpServer != nil {
 			for _, t := range mcpServer.GetAllTools() {
 				toolNames = append(toolNames, t.Name)
 			}
 		}
-		llmProvider := app.config.OpenAI.Model
-		if llmProvider == "" {
-			llmProvider = "stub (rule-based)"
-		}
-		c.JSON(http.StatusOK, gin.H{
-			"status":       "ok",
-			"version":      version,
-			"agent_modes":  []string{"single", "multi_agent"},
-			"hitl_modes":   []string{"auto", "interactive", "strict"},
-			"llm_provider": llmProvider,
-			"tools":        toolNames,
-			"time":         time.Now().UTC().Format(time.RFC3339),
-		})
+		c.JSON(http.StatusOK, healthResponse(app.config, toolNames, demoguard.Global().Enabled()))
 	}
 	readyHandler := func(c *gin.Context) {
 		if app.db == nil || app.db.DB == nil {
@@ -105,8 +90,14 @@ func setupRoutes(
 	router.GET("/readyz", readyHandler)
 	router.GET("/api/healthz", healthHandler)
 
-	// API routes
+	// API routes. In demo mode the response scrubber goes on the group first so
+	// every endpoint, including the errors the read-only policy returns, is
+	// filtered; the policy itself runs next.
 	api := router.Group("/api")
+	if demo := demoguard.Global(); demo.Enabled() {
+		api.Use(demo.ScrubResponses())
+		api.Use(demo.ReadOnly())
+	}
 
 	// authentication routes
 	authRoutes := api.Group("/auth")
@@ -187,8 +178,13 @@ func setupRoutes(
 		protected.GET("/robot/wechat/status", wechatRobotHandler.HandleWechatStatus)
 
 		// Eino ADK single agent (ChatModelAgent + Runner; independent of multi_agent.enabled)
-		protected.POST("/eino-agent", agentHandler.EinoSingleAgentLoop)
-		protected.POST("/eino-agent/stream", agentHandler.EinoSingleAgentLoopStream)
+		if demo := demoguard.Global(); demo.Enabled() {
+			protected.POST("/eino-agent", demo.GuardAgent(), agentHandler.EinoSingleAgentLoop)
+			protected.POST("/eino-agent/stream", demo.GuardAgent(), agentHandler.EinoSingleAgentLoopStream)
+		} else {
+			protected.POST("/eino-agent", agentHandler.EinoSingleAgentLoop)
+			protected.POST("/eino-agent/stream", agentHandler.EinoSingleAgentLoopStream)
+		}
 		protected.GET("/hitl/pending", agentHandler.ListHITLPending)
 		protected.GET("/hitl/logs", agentHandler.ListHITLLogs)
 		protected.DELETE("/hitl/logs", agentHandler.DeleteHITLLogs)

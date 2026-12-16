@@ -1,118 +1,132 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useContext } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
+import { HealthCtx } from '../App.jsx'
 
+const ROLE_COLOR = {
+  user: 'var(--accent)',
+  assistant: 'var(--success)',
+  system: 'var(--muted)',
+  tool: 'var(--warn)',
+}
+
+// Run history is the record of every agent run: what was asked, what the agent
+// said, and which tools it called. It replaces the old Sessions page, which
+// queried an endpoint the server stopped serving.
 export default function ConversationsPage() {
+  const health = useContext(HealthCtx) || {}
+  const demo = !!health.demo
+  const [searchParams] = useSearchParams()
   const [conversations, setConversations] = useState([])
-  const [selected, setSelected]           = useState(null)
-  const [messages, setMessages]           = useState([])
-  const [loading, setLoading]             = useState(true)
-  const [loadingMsgs, setLoadingMsgs]     = useState(false)
-  const [error, setError]                 = useState('')
+  const [selected, setSelected] = useState(null)
+  const [messages, setMessages] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [loadingMsgs, setLoadingMsgs] = useState(false)
+  const [error, setError] = useState('')
 
   const load = () => {
     setLoading(true)
     api.listConversations()
-      .then(d => { setConversations(d.conversations || []); setLoading(false) })
+      .then(d => {
+        const list = d.conversations || []
+        setConversations(list)
+        setLoading(false)
+        const wanted = searchParams.get('session')
+        if (wanted) {
+          const match = list.find(c => c.id === wanted)
+          if (match) selectConv(match)
+        }
+      })
       .catch(e => { setError(e.message); setLoading(false) })
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { load() }, [searchParams])
 
   const selectConv = async (conv) => {
     setSelected(conv)
     setMessages([])
     setLoadingMsgs(true)
-    api.getConvMessages(conv.id)
+    api.getConversation(conv.id)
       .then(d => { setMessages(d.messages || []); setLoadingMsgs(false) })
       .catch(() => setLoadingMsgs(false))
   }
 
   const handleDelete = async (id) => {
-    if (!confirm('Delete this conversation?')) return
+    if (!confirm('Delete this run and its messages?')) return
     await api.deleteConversation(id).catch(e => setError(e.message))
     if (selected?.id === id) setSelected(null)
     load()
   }
 
-  const roleColor = { user: 'var(--accent)', assistant: '#22c55e', system: '#94a3b8', tool: '#f59e0b' }
-
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '280px 1fr', gap: 16, height: 'calc(100vh - 80px)' }}>
-      {/* Sidebar list */}
-      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border)', fontWeight: 600, fontSize: 14 }}>
-          Conversations ({conversations.length})
+    <div>
+      <header className="page-head">
+        <div>
+          <div className="page-title">Run history</div>
+          <div className="page-sub">Every agent run with its messages and tool trail.</div>
         </div>
-        {error && <div style={{ padding: 10, color: 'var(--danger)', fontSize: 12 }}>{error}</div>}
-        {loading ? (
-          <div style={{ padding: 16, color: 'var(--muted)', fontSize: 13 }}>Loading…</div>
-        ) : conversations.length === 0 ? (
-          <div style={{ padding: 16, color: 'var(--muted)', fontSize: 13 }}>No conversations yet.</div>
-        ) : (
-          <div style={{ flex: 1, overflowY: 'auto' }}>
+        {demo && <span className="badge badge-info">{conversations.length} runs</span>}
+      </header>
+
+      {error && <div className="error-banner mb-16">{error}</div>}
+
+      <div className="runs-layout">
+        <div className="card runs-list">
+          <div className="runs-list-head">
+            {loading ? 'Loading…' : `${conversations.length} run${conversations.length === 1 ? '' : 's'}`}
+          </div>
+          {!loading && conversations.length === 0 && (
+            <div className="runs-empty">No runs yet. Start one from the Agent page.</div>
+          )}
+          <div className="runs-scroll">
             {conversations.map(c => (
-              <div
+              <button
                 key={c.id}
+                className={`run-item${selected?.id === c.id ? ' active' : ''}`}
                 onClick={() => selectConv(c)}
-                style={{
-                  padding: '10px 14px', cursor: 'pointer', borderBottom: '1px solid var(--border)',
-                  background: selected?.id === c.id ? 'var(--surface2)' : 'transparent',
-                  borderLeft: selected?.id === c.id ? '3px solid var(--accent)' : '3px solid transparent',
-                }}
               >
-                <div style={{ fontWeight: 500, fontSize: 13, marginBottom: 2 }}>{c.title || 'Untitled'}</div>
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>{c.agent_mode || 'single'}</div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
-                  <span style={{ fontSize: 10, color: 'var(--muted)' }}>
-                    {new Date(c.created_at).toLocaleDateString()}
-                  </span>
-                  <button onClick={(e) => { e.stopPropagation(); handleDelete(c.id) }}
-                    style={{ fontSize: 10, padding: '1px 6px', color: 'var(--danger)' }}>
-                    ✕
-                  </button>
-                </div>
-              </div>
+                <span className="run-title">{c.title || 'Untitled run'}</span>
+                <span className="run-meta">
+                  {c.agentMode || 'single'} · {new Date(c.createdAt).toLocaleDateString()}
+                </span>
+              </button>
             ))}
           </div>
-        )}
-      </div>
+        </div>
 
-      {/* Message view */}
-      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-        {!selected ? (
-          <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--muted)', fontSize: 14 }}>
-            Select a conversation to view its messages.
-          </div>
-        ) : (
-          <>
-            <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ fontWeight: 600, fontSize: 14 }}>{selected.title}</div>
-              <div style={{ fontSize: 11, color: 'var(--muted)' }}>Mode: {selected.agent_mode || 'single'}</div>
-            </div>
-            <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {loadingMsgs ? (
-                <div style={{ color: 'var(--muted)', fontSize: 13 }}>Loading messages…</div>
-              ) : messages.length === 0 ? (
-                <div style={{ color: 'var(--muted)', fontSize: 13 }}>No messages in this conversation.</div>
-              ) : messages.map((m, i) => (
-                <div key={i} style={{
-                  background: 'var(--surface2)', borderRadius: 8, padding: '8px 12px',
-                  borderLeft: `3px solid ${roleColor[m.role] || 'var(--border)'}`,
-                }}>
-                  <div style={{ fontSize: 11, color: roleColor[m.role] || 'var(--muted)', fontWeight: 600, marginBottom: 4 }}>
-                    {m.role.toUpperCase()}
-                  </div>
-                  <div style={{ fontSize: 13, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                    {m.content}
-                  </div>
-                  <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 4 }}>
-                    {new Date(m.created_at).toLocaleString()}
+        <div className="card runs-detail">
+          {!selected ? (
+            <div className="runs-placeholder">Select a run to read its transcript.</div>
+          ) : (
+            <>
+              <div className="runs-detail-head">
+                <div>
+                  <div className="runs-detail-title">{selected.title || 'Untitled run'}</div>
+                  <div className="run-meta">
+                    {selected.agentMode || 'single'} · started {new Date(selected.createdAt).toLocaleString()}
                   </div>
                 </div>
-              ))}
-            </div>
-          </>
-        )}
+                {!demo && (
+                  <button className="link-button" onClick={() => handleDelete(selected.id)}>Delete</button>
+                )}
+              </div>
+              <div className="runs-messages">
+                {loadingMsgs ? (
+                  <div className="runs-placeholder">Loading transcript…</div>
+                ) : messages.length === 0 ? (
+                  <div className="runs-placeholder">This run has no messages.</div>
+                ) : messages.map((m, i) => (
+                  <div key={i} className="msg" style={{ borderLeftColor: ROLE_COLOR[m.role] || 'var(--border)' }}>
+                    <div className="msg-role" style={{ color: ROLE_COLOR[m.role] || 'var(--muted)' }}>
+                      {m.role}
+                    </div>
+                    <div className="msg-body">{m.content}</div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   )

@@ -1,0 +1,131 @@
+# Public demo
+
+The hosted demo exists so someone can run a real assessment before installing
+anything. It is the same server, the same tools and the same agent as a
+self-hosted install; what differs is the posture around them.
+
+- URL: <https://kestrel-production-c9009f55.up.railway.app>
+- Username: `admin`
+- Password: `kestrel-demo-admin`
+
+Those credentials are public by design. They only unlock the demo service and
+must never be reused on another deployment. The demo database is ephemeral:
+data resets when the service is redeployed.
+
+## What a visitor can do
+
+- Open the seeded project and read its findings, evidence and exports.
+- Start a bounded agent run against the project target and watch the tool calls
+  stream back.
+- Read run history, tool history, the tool catalogue and the API reference.
+
+The target is [Gin & Juice Shop](https://ginandjuice.shop), a site PortSwigger
+publishes specifically for security testing. Every request leaves through the
+server's egress guard, which refuses any host outside the demo scope.
+
+## What the demo does not reveal
+
+The demo runs a hosted model on the deployment's own key. A visitor never sees
+which model, which vendor or which endpoint:
+
+- The handler ignores a client-supplied `aiChannelId` and pins one internal
+  channel (the demo guard rewrites the request body).
+- `GET /api/config`, channel listing, provider settings, terminal, C2, WebShell,
+  user management, MCP and OSINT administration are refused with `403`.
+- `GET /healthz` reports `"demo": true` and `"llm_provider": "hosted demo model"`
+  instead of the runtime model id.
+- Every API response, including each SSE frame, passes through a scrubber that
+  removes the model id, vendor names, well-known model family names and version
+  tails (`claude-sonnet-4-2025-01-24` is removed as one token), the channel id
+  and the inference host. The scrubber also collapses the placeholder when two
+  identifiers were adjacent.
+- The prompt can still be attacked. The scrubber is the backstop, not the
+  argument: if the model names itself, the name is removed before it reaches the
+  client.
+
+This is defence in depth, not a proof. Treat the demo as a demonstration of the
+workflow, not as a hardened multi-tenant service.
+
+## Limits
+
+| Limit | Default | Environment variable |
+| --- | --- | --- |
+| Runs per visitor per hour | 6 | `KESTREL_DEMO_PER_IP_PER_HOUR` |
+| Runs globally per hour | 40 | `KESTREL_DEMO_GLOBAL_PER_HOUR` |
+| Concurrent runs | 2 | `KESTREL_DEMO_CONCURRENT` |
+| Message characters | 2000 | `KESTREL_DEMO_MAX_MESSAGE_CHARS` |
+
+Exceeding a budget returns `429` with an explanation; it does not silently drop
+the request. Runs are bounded server-side as well: the agent loop has a tool-call
+ceiling, and a single run cannot be turned into an unbounded scan.
+
+Everything outside starting a run is read-only. The write allow-list is
+`/auth/login`, `/auth/logout`, `/eino-agent*`, `/conversations`, agent
+cancellation and HITL decisions. In particular a visitor cannot create projects
+or findings, change settings, or reach a shell.
+
+## Deployment
+
+The public service runs `kestrel demo -http` with these variables set on the
+host (never in the repository):
+
+```
+KESTREL_DEMO_ENABLED=1
+KESTREL_DEMO_CHANNEL=demo
+KESTREL_DEMO_AI_BASE_URL=https://<inference-endpoint>/v1
+KESTREL_DEMO_AI_MODEL=<model-id>
+KESTREL_DEMO_AI_KEY=<key>
+KESTREL_DEMO_HIDE_TOKENS=<vendor>,<model-id>
+KESTREL_DEMO_SCOPE_HOSTS=ginandjuice.shop
+KESTREL_DEMO_TARGET=https://ginandjuice.shop
+KESTREL_DEMO_TARGET_NAME=Gin & Juice Shop
+```
+
+`kestrel demo` enables the demo posture by itself; `KESTREL_DEMO_ENABLED=0` opts
+a local operator back out. With no key the demo keeps the operator's configured
+channel, which is what a local tour wants. With no `-scope-file` the target
+becomes the scope: the host is extracted from `KESTREL_DEMO_TARGET` and the
+policy is fail-closed, so the demo cannot be pointed at a third party.
+
+`demo.ConfigureChannel` installs the channel from the environment and makes it
+the default. The key exists only in the running process.
+
+## Local demo
+
+```bash
+# Seeded demo against a local Juice Shop on :3000
+docker compose -f docker-compose.demo.yml up
+# or
+./kestrel demo
+```
+
+For a real target, prefer a lab the tool can start for you:
+
+```bash
+kestrel labs up juice-shop
+kestrel scan --lab juice-shop
+```
+
+The demo seed is illustrative: the findings that ship with it were captured
+against the deliberately vulnerable target and are labelled as such in the UI.
+A fresh run in the public demo is real, and may find nothing — an honest empty
+result is a feature, not a bug.
+
+## Verifying the posture
+
+```bash
+BASE=https://kestrel-production-c9009f55.up.railway.app
+
+curl -s "$BASE/healthz" | jq '{demo, llm_provider}'
+# {"demo": true, "llm_provider": "hosted demo model"}
+
+TOKEN=$(curl -s -X POST "$BASE/api/auth/login" \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"kestrel-demo-admin"}' | jq -r .token)
+
+curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" "$BASE/api/config"
+# 403
+```
+
+If either check fails, the demo is misconfigured: stop it rather than serving a
+deployment that names its model or exposes its settings.

@@ -16,12 +16,19 @@
 
 ## 🚀 [Try Live Demo](https://kestrel-production-c9009f55.up.railway.app)
 
-Experience Kestrel in action with pre-seeded OWASP Juice Shop findings:
+The hosted demo is the real agent on a hosted model, pointed at a target that is published for
+security testing. It is read-only outside a bounded run, and it never names the model or exposes
+the deployment's settings.
+
 - **Demo URL:** https://kestrel-production-c9009f55.up.railway.app
 - **Username:** `admin`
 - **Password:** `kestrel-demo-admin`
 
-*Note: the demo uses ephemeral storage — data resets on redeploy — and the free tier may sleep after inactivity.*
+Start an assessment from the Agent page and watch each tool call stream back. The findings that ship
+with the demo are seeded for illustration; a fresh run is real and may honestly find nothing.
+
+*The demo uses ephemeral storage (data resets on redeploy) and the free tier may sleep. What the
+demo enforces, and how to verify it, is documented in [docs/demo.md](docs/demo.md).*
 
 
 </div>
@@ -1470,9 +1477,11 @@ records that no third-party source code, prompts or assets are included.
 - **Reports are evidence, not conclusions.** A finding marked `VERIFIED` means a
   non-LLM oracle re-ran it; it does not mean the issue is exploitable in your
   environment, nor that fixing it is sufficient.
-- **Demo data is synthetic.** The hosted demo is seeded with OWASP Juice Shop
-  findings against a deliberately vulnerable target; its credentials are
-  published and must never be reused anywhere else.
+- **Demo data is synthetic; demo runs are not.** The hosted demo ships seeded
+  findings against a deliberately vulnerable target, and also runs the real
+  agent on a hosted model. Its credentials are published and must never be
+  reused anywhere else. The demo never discloses which model it runs; see
+  [docs/demo.md](docs/demo.md).
 
 ---
 

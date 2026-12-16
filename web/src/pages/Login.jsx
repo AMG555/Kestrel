@@ -1,6 +1,6 @@
 import { useState, useContext } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { AuthCtx } from '../App.jsx'
+import { AuthCtx, HealthCtx } from '../App.jsx'
 
 function Point({ children }) {
   return (
@@ -17,6 +17,8 @@ function Point({ children }) {
 
 export default function LoginPage() {
   const { login } = useContext(AuthCtx)
+  const health = useContext(HealthCtx) || {}
+  const demo = !!health.demo
   const navigate = useNavigate()
   const location = useLocation()
   const from = location.state?.from?.pathname || '/'
@@ -45,21 +47,15 @@ export default function LoginPage() {
     <div className="auth">
       <section className="auth-brand">
         <div className="brand-row">
-          <div className="mark" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 20 12 4l3 7 5-2-6 11-2.2-5.2z" />
-            </svg>
-          </div>
+          <img className="mark-img" src="/kestrel.svg" alt="" width="34" height="34" />
           <div className="name">Kestrel</div>
         </div>
 
         <div>
-          <h1>Security operations,<br />under one roof.</h1>
+          <h1>The pentest workbench<br />that keeps the receipts.</h1>
           <p className="lead">
-            Plan an engagement, run it with an agent that works from a live
-            asset graph, verify what it finds, and hand over a report that
-            stands up to scrutiny.
+            Run the tools you already trust, capture what came back, and hand
+            over a report whose every claim can be re-checked.
           </p>
           <div className="auth-points">
             <Point><b>Autonomous, scoped execution</b><span>Every action is checked against the engagement scope and the authorization you supplied.</span></Point>
@@ -77,10 +73,44 @@ export default function LoginPage() {
 
       <section className="auth-panel">
         <div className="auth-card">
-          <h2>Sign in</h2>
-          <p className="sub">Use the credentials issued for your account.</p>
+          <h2>{demo ? 'Try the live demo' : 'Sign in'}</h2>
+          <p className="sub">
+            {demo
+              ? 'One click opens the shared demo account. No registration, no email.'
+              : 'Use the credentials issued for your account.'}
+          </p>
 
-          <form onSubmit={handleSubmit}>
+          {demo && (
+            <div className="auth-demo">
+              <p>
+                The demo runs the real agent on a hosted model against a published test
+                target. It is read-only outside a bounded run and does not name its model.
+              </p>
+              <button
+                className="primary auth-demo-button"
+                disabled={loading}
+                onClick={async () => {
+                  setError('')
+                  setLoading(true)
+                  try {
+                    const d = await login('admin', 'kestrel-demo-admin')
+                    navigate(d.must_change_password ? '/change-password' : '/', { replace: true })
+                  } catch (err) {
+                    setError(err.message)
+                  } finally {
+                    setLoading(false)
+                  }
+                }}
+              >
+                {loading ? 'Opening…' : 'Enter the demo'}
+              </button>
+              <div className="auth-demo-alt">Shared credentials: admin / kestrel-demo-admin</div>
+            </div>
+          )}
+
+          {error && <div className="error-msg" style={{ marginBottom: 14 }}>{error}</div>}
+
+          {!demo && (<form onSubmit={handleSubmit}>
             <div className="auth-field">
               <label htmlFor="username">Username</label>
               <input
@@ -98,12 +128,10 @@ export default function LoginPage() {
               />
             </div>
 
-            {error && <div className="error-msg" style={{ marginBottom: 14 }}>{error}</div>}
-
             <button type="submit" className="primary" disabled={loading} style={{ width: '100%', padding: '11px 0', fontSize: 14 }}>
               {loading ? 'Signing in…' : 'Sign in'}
             </button>
-          </form>
+          </form>)}
         </div>
       </section>
     </div>

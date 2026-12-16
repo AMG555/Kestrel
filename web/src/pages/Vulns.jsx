@@ -1,11 +1,14 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useContext } from 'react'
 import { api } from '../api.js'
+import { HealthCtx } from '../App.jsx'
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info']
 const STATUSES = ['open', 'confirmed', 'in_progress', 'fixed', 'resolved', 'accepted_risk', 'false_positive', 'ignored', 'out_of_scope', 'blocked_by_constraints']
 const CONFIDENCES = ['low', 'medium', 'high']
 
 export default function VulnsPage() {
+  const health = useContext(HealthCtx) || {}
+  const demo = !!health.demo
   const [vulns, setVulns] = useState([])
   const [total, setTotal] = useState(0)
   const [filters, setFilters] = useState({ severity: '', status: '', confidence: '' })
@@ -170,15 +173,20 @@ export default function VulnsPage() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-16">
-        <h1 style={{ fontSize: 20, fontWeight: 700 }}>Vulnerabilities <span style={{ color: 'var(--muted)', fontSize: 14, fontWeight: 400 }}>({total})</span></h1>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={exportCSV} title="Export current list to CSV">⬇ CSV</button>
-          <button onClick={exportReport} title="Export full Markdown audit report">📜 Report</button>
-          <button onClick={exportSARIF} title="Export OASIS SARIF 2.1.0 report for CI/CD">🛡 SARIF</button>
-          <button className="primary" onClick={() => setShowForm(s => !s)}>+ Add</button>
+      <header className="page-head">
+        <div>
+          <div className="page-title">Findings <span className="page-count">({total})</span></div>
+          <div className="page-sub">
+            Each finding carries the evidence behind it. Export the same facts as a report or SARIF.
+          </div>
         </div>
-      </div>
+        <div className="head-actions">
+          <button onClick={exportCSV} title="Export the current list as CSV">CSV</button>
+          <button onClick={exportReport} title="Export the full Markdown audit report">Report</button>
+          <button onClick={exportSARIF} title="Export an OASIS SARIF 2.1.0 report">SARIF</button>
+          {!demo && <button className="primary" onClick={() => setShowForm(s => !s)}>New finding</button>}
+        </div>
+      </header>
 
       {error && <div className="error-msg mb-16">{error}</div>}
       {retestResult && (
@@ -203,7 +211,7 @@ export default function VulnsPage() {
         </div>
       )}
 
-      {showForm && (
+      {showForm && !demo && (
         <div className="card mb-16">
           <div style={{ fontWeight: 600, marginBottom: 12 }}>New Vulnerability</div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -248,41 +256,85 @@ export default function VulnsPage() {
             {CONFIDENCES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
-        <table>
+        <table className="vuln-table">
           <thead>
-            <tr><th>Title</th><th>Severity</th><th>Confidence</th><th>Status</th><th>Target</th><th>Created</th><th style={{ width: 220 }}>Actions</th></tr>
+            <tr>
+              <th className="col-title">Finding</th>
+              <th className="col-sev">Severity</th>
+              <th className="col-conf">Confidence</th>
+              <th className="col-status">Status</th>
+              <th className="col-target">Target</th>
+              <th className="col-date">Recorded</th>
+              <th className="col-actions">Actions</th>
+            </tr>
           </thead>
           <tbody>
-            {(vulns || []).length === 0 && <tr><td colSpan={7} style={{ color: 'var(--muted)', textAlign: 'center', padding: 24 }}>No vulnerabilities found.</td></tr>}
+            {(vulns || []).length === 0 && (
+              <tr>
+                <td colSpan={7} className="vuln-empty">
+                  No findings yet. Start an assessment and every proven issue lands here with the
+                  request and response behind it.
+                </td>
+              </tr>
+            )}
             {(vulns || []).map(v => (
               <tr key={v.id}>
-                <td>{v.title}</td>
-                <td><span className={`badge badge-${v.severity}`}>{v.severity}</span></td>
-                <td>{v.confidence ? <span title="analysis-only confidence" style={{ fontSize: 12 }}>{v.confidence}</span> : <span style={{ color: 'var(--muted)' }}>—</span>}</td>
-                <td>
-                  <select
-                    value={v.status}
-                    style={{ width: 120, padding: '2px 6px', fontSize: 12 }}
-                    onChange={e => update(v.id, { severity: v.severity, status: e.target.value, description: v.description, recommendation: v.recommendation })}
-                  >
-                    {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-                  </select>
+                <td className="col-title">
+                  <div className="vuln-title" title={v.title}>{v.title}</div>
+                  {v.type && <div className="vuln-meta">{v.type}</div>}
                 </td>
-                <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{v.target || '—'}</td>
-                <td style={{ color: 'var(--muted)', fontSize: 12 }}>{new Date(v.created_at).toLocaleDateString()}</td>
+                <td><span className={`badge badge-${v.severity}`}>{v.severity}</span></td>
                 <td>
-                  <div style={{ display: 'flex', gap: 4 }}>
-                    <button
-                      style={{ padding: '2px 6px', fontSize: 11 }}
-                      onClick={() => retest(v.id, v.title)}
-                      disabled={retestingId === v.id}
-                      title="Run automated PoC retest verification against target"
+                  {v.confidence
+                    ? <span className="vuln-meta" title="analysis-only confidence">{v.confidence}</span>
+                    : <span className="vuln-meta">—</span>}
+                </td>
+                <td>
+                  {demo ? (
+                    <span className="vuln-meta">{v.status}</span>
+                  ) : (
+                    <select
+                      value={v.status}
+                      className="status-select"
+                      onChange={e => update(v.id, { severity: v.severity, status: e.target.value, description: v.description, recommendation: v.recommendation })}
                     >
-                      {retestingId === v.id ? '⏳…' : '🔄 Retest'}
-                    </button>
-                    <button style={{ padding: '2px 6px', fontSize: 11 }} onClick={() => downloadPoC(v.id, v.title, 'python')} title="Download Standalone Python PoC">🐍 PoC</button>
-                    <button style={{ padding: '2px 6px', fontSize: 11 }} onClick={() => downloadNuclei(v.id, v.title)} title="Download Nuclei Regression Template">⚡ Nuclei</button>
-                    <button style={{ padding: '2px 6px', fontSize: 11 }} onClick={() => del(v.id)} title="Delete finding">🗑</button>
+                      {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  )}
+                </td>
+                <td className="col-target"><div className="vuln-target" title={v.target || ''}>{v.target || '—'}</div></td>
+                <td className="col-date">{new Date(v.created_at).toLocaleDateString()}</td>
+                <td className="col-actions">
+                  <div className="row-actions">
+                    {!demo && (
+                      <button
+                        className="icon-button"
+                        onClick={() => retest(v.id, v.title)}
+                        disabled={retestingId === v.id}
+                        title="Re-run the generated proof against the target"
+                        aria-label="Retest"
+                      >{retestingId === v.id ? '…' : '↻'}</button>
+                    )}
+                    <button
+                      className="icon-button"
+                      onClick={() => downloadPoC(v.id, v.title, 'python')}
+                      title="Download a standalone Python proof of concept"
+                      aria-label="Download proof of concept"
+                    >PoC</button>
+                    <button
+                      className="icon-button"
+                      onClick={() => downloadNuclei(v.id, v.title)}
+                      title="Download a Nuclei regression template"
+                      aria-label="Download Nuclei template"
+                    >Nuclei</button>
+                    {!demo && (
+                      <button
+                        className="icon-button danger"
+                        onClick={() => del(v.id)}
+                        title="Delete this finding"
+                        aria-label="Delete"
+                      >✕</button>
+                    )}
                   </div>
                 </td>
               </tr>

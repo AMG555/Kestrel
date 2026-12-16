@@ -16,6 +16,7 @@ import (
 	"kestrel/internal/database"
 	"kestrel/internal/decay"
 	"kestrel/internal/demo"
+	"kestrel/internal/demoguard"
 	"kestrel/internal/diff"
 	"kestrel/internal/doctor"
 	"kestrel/internal/eval"
@@ -1516,6 +1517,60 @@ func main() {
 			fail(err, clierr.CodeConfig, 2, "Scope file error")
 		}
 	}
+	// Demo posture: one server-side model channel the visitor can neither see nor
+	// choose, hard per-visitor and global budgets, and no egress outside an
+	// enforced scope. "kestrel demo" turns this on because running the demo
+	// subcommand is the explicit opt-in; KESTREL_DEMO_ENABLED=0 opts a local
+	// operator back out. A demo with no scope would be an open proxy wearing this
+	// deployment's address, so the target itself becomes the scope.
+	demoCfg := demoguard.FromEnv()
+	if isDemoSubcommand || *demoFlag {
+		if raw := strings.TrimSpace(os.Getenv("KESTREL_DEMO_ENABLED")); raw != "0" && !strings.EqualFold(raw, "false") {
+			demoCfg.Enabled = true
+		}
+	}
+	if demoCfg.Enabled {
+		allowLocal := false
+		if scopePolicy == nil {
+			hosts := splitHostList(os.Getenv("KESTREL_DEMO_SCOPE_HOSTS"))
+			if len(hosts) == 0 {
+				target := strings.TrimSpace(os.Getenv("KESTREL_DEMO_TARGET"))
+				if target == "" {
+					target = "http://localhost:3000"
+				}
+				host := toolguard.ExtractHost(target)
+				if host == "" {
+					fail(fmt.Errorf("demo target %q has no usable host", target), clierr.CodeConfig, 2, "Demo mode")
+				}
+				hosts = []string{host}
+				allowLocal = host == "localhost" || host == "127.0.0.1" || host == "::1"
+			}
+			scopePolicy = &toolguard.ScopeFilePolicy{
+				TargetName:         "demo",
+				FailClosed:         true,
+				BlockCloudMetadata: true,
+				AllowLocalhost:     allowLocal,
+				InScopeDomains:     hosts,
+			}
+		}
+
+		// The key only ever comes from the environment. Without one the demo runs
+		// on whatever the operator configured, which is the right answer for a
+		// local tour; the public deployment supplies all four values.
+		if key := strings.TrimSpace(os.Getenv("KESTREL_DEMO_AI_KEY")); key != "" {
+			if err := demo.ConfigureChannel(cfg, demoCfg.Channel, demoCfg.BaseURL, demoCfg.Model, key); err != nil {
+				fail(err, clierr.CodeConfig, 2, "Demo mode")
+			}
+		} else if defaultChannel := strings.TrimSpace(cfg.AI.DefaultChannel); defaultChannel != "" {
+			demoCfg.Channel = defaultChannel
+		} else {
+			demoCfg.Channel = ""
+		}
+		demoguard.SetGlobal(demoguard.New(demoCfg))
+		fmt.Fprintf(os.Stderr, "[DEMO MODE] channel %q forced; %d runs/hour per visitor, %d globally, %d concurrent; model identity redacted from every API response\n",
+			demoCfg.Channel, demoCfg.PerIPPerHour, demoCfg.GlobalPerHour, demoCfg.MaxConcurrent)
+	}
+
 	egressGuard := toolguard.NewEgressGuard(scopePolicy)
 	if *allowIMDS {
 		egressGuard.SetAllowIMDS(true)
@@ -3804,4 +3859,16 @@ func runReportShare(cfg *config.Config, projectID string, ttl time.Duration, pas
 	fmt.Printf("Expires At:   %s\n", expiresAt.Format(time.RFC3339))
 	fmt.Printf("\nMarkdown Badge:\n[![Kestrel Security Status](%s)](%s)\n\n", badgeURL, shareURL)
 	return nil
+}
+
+// splitHostList parses a comma-separated host allowlist. Empty entries are
+// dropped so a trailing comma cannot quietly widen the list.
+func splitHostList(raw string) []string {
+	out := []string{}
+	for _, part := range strings.Split(raw, ",") {
+		if h := strings.TrimSpace(part); h != "" {
+			out = append(out, h)
+		}
+	}
+	return out
 }

@@ -187,10 +187,6 @@ export const api = {
   runAgent:       (d)     => request('POST', '/agent/run', d),
 
   // Agent sessions
-  listSessions:        (q)       => request('GET',   `/sessions?${new URLSearchParams(q || {})}`),
-  getSession:          (id)      => request('GET',   `/sessions/${id}`),
-  updateSession:       (id, d)   => request('PATCH', `/sessions/${id}`, d),
-  deleteSession:       (id)      => request('DELETE',`/sessions/${id}`),
 
   // Tool executions
   listToolExecutions:  (q)       => request('GET',   `/tool-executions?${new URLSearchParams(q || {})}`),
@@ -240,7 +236,7 @@ export const api = {
   createConversation:  (d)           => request('POST',   '/conversations', d),
   updateConversation:  (id, d)       => request('PATCH',  `/conversations/${id}`, d),
   deleteConversation:  (id)          => request('DELETE', `/conversations/${id}`),
-  getConvMessages:     (id)          => request('GET',    `/conversations/${id}/messages`),
+  getConversation:     (id)          => request('GET',    `/conversations/${id}`),
 
   // External MCP servers
   listMCPServers:      ()            => request('GET',    '/external-mcp'),
@@ -322,15 +318,47 @@ export const api = {
 
 export { request }
 
-// WebSocket helper for streaming agent execution.
-export function connectAgentStream(onEvent, onClose) {
+// Streaming agent execution over server-sent events.
+//
+// This used to open a WebSocket to /api/agent/stream, an endpoint the server
+// never registered, so the Run button failed without saying why. The server's
+// stream is POST /api/eino-agent/stream with `data: {json}` frames, so the
+// client reads the body with fetch and parses those frames itself.
+export async function streamAgentRun(payload, { onEvent, onDone, signal, endpoint = '/eino-agent/stream' } = {}) {
   const token = getToken()
-  const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
-  const ws = new WebSocket(`${proto}://${window.location.host}/api/agent/stream?token=${token}`)
-  ws.onmessage = (e) => {
-    try { onEvent(JSON.parse(e.data)) } catch { /* ignore */ }
+  const res = await fetch(`/api${endpoint}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(payload),
+    signal,
+  })
+  if (!res.ok) {
+    let message = `HTTP ${res.status}`
+    try { const body = await res.json(); message = body.error || body.message || message } catch { /* not JSON */ }
+    throw new Error(message)
   }
-  ws.onclose = onClose
-  ws.onerror = onClose
-  return ws
+  if (!res.body) throw new Error('This browser cannot stream responses.')
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let idx
+    while ((idx = buffer.indexOf('\n\n')) >= 0) {
+      const frame = buffer.slice(0, idx)
+      buffer = buffer.slice(idx + 2)
+      for (const line of frame.split('\n')) {
+        if (!line.startsWith('data:')) continue
+        const raw = line.slice(5).trim()
+        if (!raw) continue
+        try { onEvent?.(JSON.parse(raw)) } catch { /* keep-alive frame */ }
+      }
+    }
+  }
+  onDone?.()
 }

@@ -8,7 +8,11 @@ should re-run before trusting a release.
 ## Targets
 
 Only applications whose owners publish them as deliberately vulnerable training
-targets:
+targets. A ten-target breadth run from 2026-12-16 is recorded separately in
+[live-evaluation-10-sites.md](live-evaluation-10-sites.md); this page covers the
+deeper answer-key benchmark.
+
+
 
 | Target | Owner | Why it is safe to test |
 | --- | --- | --- |

@@ -132,11 +132,11 @@ export default function ProjectsPage() {
                   ▶ Agent
                 </button>
                 <button
-                  onClick={() => navigate(`/sessions?project=${p.id}`)}
+                  onClick={() => navigate(`/conversations?project=${p.id}`)}
                   style={{ fontSize: 12 }}
                   title="View sessions for this project"
                 >
-                  Sessions
+                  Runs
                 </button>
                 <button
                   onClick={() => navigate(`/projects/${p.id}/attack-chain`)}

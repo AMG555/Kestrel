@@ -1,10 +1,14 @@
 package demo
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/url"
+	"os"
 	"strings"
 	"time"
 
+	"kestrel/internal/config"
 	"kestrel/internal/database"
 	"kestrel/internal/report"
 	"kestrel/internal/security"
@@ -85,17 +89,32 @@ func SeedDemoProject(db *database.DB, jwtSecret []byte, baseURL string) (*DemoSe
 		return nil, fmt.Errorf("failed to mint admin jwt: %w", err)
 	}
 
-	// 3. Ensure demo project exists
+	// 3. Ensure demo project exists. The target is configurable because the
+	// same mode serves the local onboarding demo (Juice Shop on :3000) and the
+	// public deployment, whose target has to be a site that publishes itself as
+	// deliberately vulnerable rather than a container that is not there.
 	projectID := "proj-demo-juiceshop"
-	targetURL := "http://localhost:3000"
+	targetURL := strings.TrimSpace(os.Getenv("KESTREL_DEMO_TARGET"))
+	if targetURL == "" {
+		targetURL = "http://localhost:3000"
+	}
+	targetName := strings.TrimSpace(os.Getenv("KESTREL_DEMO_TARGET_NAME"))
+	if targetName == "" {
+		targetName = "OWASP Juice Shop"
+	}
+	scopeJSON, _ := json.Marshal(map[string]interface{}{
+		"targets": []string{targetURL},
+		"exclude": []string{},
+		"notes":   "Deliberately vulnerable target, published by its owner for security testing.",
+	})
 
 	proj, err := db.GetProject(projectID)
 	if err != nil || proj == nil {
 		p := &database.Project{
 			ID:          projectID,
-			Name:        "Demo Target — OWASP Juice Shop",
-			Description: "Automated agentic penetration test scenario against OWASP Juice Shop target instance",
-			ScopeJSON:   `{"in_scope":["localhost:3000","127.0.0.1:3000","http://juiceshop:3000"],"out_of_scope":["*.production.local"]}`,
+			Name:        "Demo Target — " + targetName,
+			Description: "Sample assessment against a deliberately vulnerable target; the findings below are seeded for illustration.",
+			ScopeJSON:   string(scopeJSON),
 			CreatedAt:   time.Now(),
 			UpdatedAt:   time.Now(),
 		}
@@ -185,4 +204,38 @@ func SeedDemoProject(db *database.DB, jwtSecret []byte, baseURL string) (*DemoSe
 		BadgeURL:       badgeURL,
 		TargetURL:      targetURL,
 	}, nil
+}
+
+// ConfigureChannel installs the model channel the public demo runs on. The
+// values come from the deployment environment, never from the repository, so
+// the key exists only in the process that calls the provider. The channel is
+// also made the default, which is what a request that names no channel
+// resolves to — and the demo guard rewrites every request to name it anyway.
+func ConfigureChannel(cfg *config.Config, channel, baseURL, model, apiKey string) error {
+	channel = strings.TrimSpace(channel)
+	baseURL = strings.TrimSpace(baseURL)
+	model = strings.TrimSpace(model)
+	apiKey = strings.TrimSpace(apiKey)
+	if channel == "" {
+		return fmt.Errorf("demo model channel id is empty")
+	}
+	if baseURL == "" || model == "" || apiKey == "" {
+		return fmt.Errorf("demo model channel %q needs KESTREL_DEMO_AI_BASE_URL, KESTREL_DEMO_AI_MODEL and KESTREL_DEMO_AI_KEY", channel)
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("demo model base URL is not a usable URL")
+	}
+	if cfg.AI.Channels == nil {
+		cfg.AI.Channels = map[string]config.AIChannelConfig{}
+	}
+	cfg.AI.Channels[channel] = config.AIChannelConfig{
+		Name:    "Hosted demo model",
+		APIKey:  apiKey,
+		BaseURL: baseURL,
+		Model:   model,
+	}
+	cfg.AI.DefaultChannel = channel
+	cfg.ApplyDefaultAIChannel()
+	return nil
 }

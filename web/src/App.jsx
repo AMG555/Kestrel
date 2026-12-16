@@ -1,5 +1,5 @@
 import { useState, useEffect, createContext, useContext } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from './api.js'
 import LoginPage from './pages/Login.jsx'
 import Dashboard from './pages/Dashboard.jsx'
@@ -17,8 +17,6 @@ import AttackChainPage from './pages/AttackChain.jsx'
 import WorkflowsPage from './pages/Workflows.jsx'
 import HITLPage from './pages/HITL.jsx'
 import ConversationsPage from './pages/Conversations.jsx'
-import SessionsPage from './pages/Sessions.jsx'
-import SessionDetailPage from './pages/SessionDetail.jsx'
 import ToolExecutionsPage from './pages/ToolExecutions.jsx'
 import SettingsPage from './pages/Settings.jsx'
 import SkillsPage from './pages/Skills.jsx'
@@ -34,6 +32,9 @@ import LiveBrowserPage from './pages/LiveBrowser.jsx'
 
 // ── Auth context ────────────────────────────────────────────────────────────
 export const AuthCtx = createContext(null)
+// HealthCtx carries the unauthenticated /healthz document. The demo uses it to
+// hide the parts of the console it does not allow and to say so plainly.
+export const HealthCtx = createContext(null)
 
 function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -64,7 +65,16 @@ function AuthProvider({ children }) {
     setUser(null)
   }
 
-  return <AuthCtx.Provider value={{ user, setUser, login, logout, loading }}>{children}</AuthCtx.Provider>
+  const [health, setHealth] = useState(null)
+  useEffect(() => {
+    api.health().then(setHealth).catch(() => setHealth(null))
+  }, [])
+
+  return (
+    <AuthCtx.Provider value={{ user, setUser, login, logout, loading }}>
+      <HealthCtx.Provider value={health}>{children}</HealthCtx.Provider>
+    </AuthCtx.Provider>
+  )
 }
 
 // ── Protected route ─────────────────────────────────────────────────────────
@@ -124,9 +134,8 @@ const NAV = [
   { group: 'Operate' },
   { to: '/',                label: 'Dashboard',     icon: 'dashboard' },
   { to: '/agent',           label: 'Agent',         icon: 'agent' },
-  { to: '/sessions',        label: 'Sessions',      icon: 'sessions' },
   { to: '/tool-executions', label: 'Tool History',  icon: 'wrench' },
-  { to: '/conversations',   label: 'Conversations', icon: 'chat' },
+  { to: '/conversations',   label: 'Run history',   icon: 'chat' },
   { to: '/batch',           label: 'Batch Tasks',   icon: 'batch' },
   { to: '/workflows',       label: 'Workflows',     icon: 'workflow' },
   { to: '/hitl',            label: 'Approvals',     icon: 'approve' },
@@ -154,8 +163,18 @@ const NAV = [
   { to: '/settings',        label: 'Settings',       icon: 'settings' },
 ]
 
+// DEMO_NAV is the part of the console the public demo actually permits. The
+// server refuses everything else with a 403, and a menu that leads to a refusal
+// is worse than a menu that is short.
+const DEMO_NAV = new Set([
+  '/', '/agent', '/tool-executions', '/conversations',
+  '/projects', '/vulns', '/tools-catalog', '/monitor', '/api-docs',
+])
+
 function Sidebar() {
   const { user, logout } = useContext(AuthCtx)
+  const health = useContext(HealthCtx)
+  const demo = !!health?.demo
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -164,29 +183,24 @@ function Sidebar() {
     navigate('/login')
   }
 
-  // Highlight sessions/:id under the Sessions nav entry.
+  // Conversations replaced the old session views; keep this for old links.
   const isActive = (to) => {
-    if (to === '/sessions') return location.pathname === '/sessions' || location.pathname.startsWith('/sessions/')
+    if (to === '/conversations') return location.pathname === '/conversations'
     return location.pathname === to
   }
 
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
-        <div className="mark" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M4 20 12 4l3 7 5-2-6 11-2.2-5.2z" />
-          </svg>
-        </div>
+        <img className="mark-img" src="/kestrel.svg" alt="" width="30" height="30" />
         <div>
           <div className="name">Kestrel</div>
-          <div className="tag">Security Operations</div>
+          <div className="tag">{demo ? 'Public demo' : 'Security Operations'}</div>
         </div>
       </div>
 
       <nav className="sidebar-nav">
-        {NAV.map((item, i) =>
+        {NAV.filter(item => !demo || item.group || DEMO_NAV.has(item.to)).map((item, i) =>
           item.group ? (
             <div key={`group-${i}`} className="nav-group">{item.group}</div>
           ) : (
@@ -209,11 +223,30 @@ function Sidebar() {
   )
 }
 
+// Old links (agent log, tool history, approvals) point at /sessions/:id.
+function SessionRedirect() {
+  const { id } = useParams()
+  return <Navigate to={`/conversations?session=${encodeURIComponent(id)}`} replace />
+}
+
 function Layout({ children }) {
+  const health = useContext(HealthCtx)
   return (
     <div className="app-shell">
       <Sidebar />
-      <main className="main">{children}</main>
+      <main className="main">
+        {health?.demo && (
+          <div className="demo-strip">
+            <span className="demo-pill">Demo</span>
+            <span>
+              A hosted model runs one bounded assessment at a time; everything else is read-only.
+              The model is not identified.
+            </span>
+            <Link to="/agent">Start an assessment</Link>
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   )
 }
@@ -250,8 +283,10 @@ export default function App() {
           <Route path="/workflows" element={<Protected><Layout><WorkflowsPage /></Layout></Protected>} />
           <Route path="/hitl" element={<Protected><Layout><HITLPage /></Layout></Protected>} />
           <Route path="/conversations" element={<Protected><Layout><ConversationsPage /></Layout></Protected>} />
-          <Route path="/sessions" element={<Protected><Layout><SessionsPage /></Layout></Protected>} />
-          <Route path="/sessions/:id" element={<Protected><Layout><SessionDetailPage /></Layout></Protected>} />
+          {/* The session views called /api/sessions, which the server has not
+              served for some time; the same records live under /conversations. */}
+          <Route path="/sessions" element={<Navigate to="/conversations" replace />} />
+          <Route path="/sessions/:id" element={<SessionRedirect />} />
           <Route path="/tool-executions" element={<Protected><Layout><ToolExecutionsPage /></Layout></Protected>} />
           <Route path="/settings" element={<Protected><Layout><SettingsPage /></Layout></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />

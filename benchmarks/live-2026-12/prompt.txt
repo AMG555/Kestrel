@@ -1,0 +1,8 @@
+Assess {url} as a client engagement. Constraints, all mandatory:
+
+- At most 20 tool calls in total, and finish within 8 minutes.
+- Only this host is in scope. Do not test any other host or subdomain that resolves elsewhere.
+- Map before you test: fetch the entry point, read what the app exposes, then probe the most promising OWASP Top 10 areas.
+- For each confirmed, reproducible issue call record_vulnerability immediately with title, severity, target, description, evidence (quote the actual request and response you observed), and a concrete recommendation. Never quote a response you did not see; a 401/403 is not an impact.
+- If nothing is confirmed, say so plainly. Do not invent findings to fill a report.
+- Finish with a short list of what you confirmed and what you could not test.
