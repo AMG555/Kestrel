@@ -1217,6 +1217,10 @@ When an operator configures a provider (`web_search.enabled: true`, `provider: b
 
 A long run compacts its context, and an observation from twenty turns ago (a header, status line, hidden parameter, token, error path) can fall out of the transcript while the execution record remains. `search_tool_traces` searches recorded executions by text across arguments, output, error and tool name, with `tool_name` / `status` filters and bounded snippets; an execution id can be passed to `get_tool_execution`. Conversation-scoped by default; `project_wide` reads sibling conversations in the same project (requires project read) so workers can reuse each other's observations, never crossing a project boundary. See `docs/trace-search.md`.
 
+### 73. 65-Target Read-Only Live Evaluation
+
+A single run against a training app is an anecdote; 65 live targets is a distribution. A bounded 2026-12-16 sweep ran one agent per project against 65 production URLs on 60 distinct hostnames whose owners publish them for testing (25 BadSSL endpoints, 6 Pentest-Ground services on distinct ports, and 34 other training apps, labs and HTTP test services), with a fail-closed scope file, a 15-call/5-minute prompt, and a server-enforced read-only guard that refused 13 state-changing (POST/PUT) calls before execution. All 65 runs completed, the coverage ledger marked 65/65 declared targets tested, and 144 findings were recorded — 7 critical, 48 high, 52 medium, 29 low, 8 informational. Every finding carries a bound capture whose stored bytes re-hash to its recorded SHA-256; record-time merge folded 4 re-described findings and 14 re-observations; 3 targets honestly recorded zero findings. The record, per-target table, caveats (evidence hash re-check is not human re-test, read-only limits POST-only probes) and reproduction steps are in `docs/live-evaluation-65-targets.md`, with the compact data in `benchmarks/live-2026-12-broad/`.
+
 ---
 
 ## Architecture

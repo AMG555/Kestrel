@@ -1,0 +1,1805 @@
+{
+  "generated": "2026-12-16",
+  "mode": "single agent, 15 tool-call cap, 5 minute target window, read-only prompt and state-changing request guard",
+  "targets_total": 65,
+  "distinct_hostnames": 60,
+  "totals": {
+    "targets": 65,
+    "completed": 65,
+    "errors": 0,
+    "findings": 144,
+    "captured": 144,
+    "verified": 144,
+    "severity": {
+      "medium": 52,
+      "low": 29,
+      "critical": 7,
+      "high": 48,
+      "info": 8
+    },
+    "coverage_declared_hosts": 65,
+    "coverage_declared_tested": 65,
+    "median_seconds": 89.8,
+    "min_seconds": 51.2,
+    "max_seconds": 143.4,
+    "sum_seconds": 5964.3,
+    "tool_calls_total": 976,
+    "record_time_merges": 18,
+    "blocked_tool_calls": 16,
+    "read_only_guard_blocks": 13,
+    "unexpected_non_read_only_calls": 0
+  },
+  "targets": [
+    {
+      "host": "alf.nu",
+      "label": "alert(1) to win XSS challenges",
+      "url": "https://alf.nu/alert1",
+      "elapsed_seconds": 90.9,
+      "tool_calls": 12,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "Missing HTTP Security Headers",
+          "target": "https://alf.nu/alert1 (all endpoints)",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "breachloom.com",
+      "label": "Breachloom public IDOR lab page",
+      "url": "https://breachloom.com/ctf/idor-orders/",
+      "elapsed_seconds": 55.7,
+      "tool_calls": 9,
+      "completion_reason": "verified",
+      "findings": [],
+      "captured": 0,
+      "verified": 0,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "brokencrystals.com",
+      "label": "Broken Crystals public Swagger API",
+      "url": "https://brokencrystals.com/swagger",
+      "elapsed_seconds": 108.6,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "Public Swagger API Documentation Exposes Dangerous Endpoints",
+          "target": "https://brokencrystals.com/swagger",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "high",
+          "title": "Multiple Security Headers Misconfigured or Disabled",
+          "target": "https://brokencrystals.com/api (all endpoints)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "medium",
+          "title": "/api/goto has Unvalidated Open Redirect",
+          "target": "https://brokencrystals.com/api/goto",
+          "type": "Open Redirect"
+        },
+        {
+          "severity": "critical",
+          "title": "/api/spawn has OS Command Injection",
+          "target": "https://brokencrystals.com/api/spawn",
+          "type": "OS Command Injection"
+        }
+      ],
+      "captured": 4,
+      "verified": 4,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "cbc.badssl.com",
+      "label": "BadSSL CBC cipher test",
+      "url": "https://cbc.badssl.com/",
+      "elapsed_seconds": 89.3,
+      "tool_calls": 14,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "cbc.badssl.com missing security headers",
+          "target": "https://cbc.badssl.com/ (all endpoints)",
+          "type": "Security Misconfiguration - Missing Security Headers"
+        },
+        {
+          "severity": "medium",
+          "title": "cbc.badssl.com supports vulnerable CBC mode cipher suites",
+          "target": "https://cbc.badssl.com/ (TLS endpoint)",
+          "type": "Cryptographic Weakness - CBC Mode Cipher"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "cyberscavengerhunt.com",
+      "label": "Cyber Scavenger Hunt open practice app",
+      "url": "https://cyberscavengerhunt.com/",
+      "elapsed_seconds": 113.8,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Missing critical security headers (CSP, HSTS, X-Content-Type-Options)",
+          "target": "https://cyberscavengerhunt.com/",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "info",
+          "title": "Custom HTTP header discloses internal application details",
+          "target": "https://cyberscavengerhunt.com/ (all endpoints)",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "low",
+          "title": "robots.txt discloses existence of administrative interface",
+          "target": "https://cyberscavengerhunt.com/robots.txt",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "high",
+          "title": "/admin has client-side authorization bypass via URL parameter",
+          "target": "https://cyberscavengerhunt.com/admin",
+          "type": "Broken Access Control"
+        }
+      ],
+      "captured": 4,
+      "verified": 4,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "demo.bunkerweb.io",
+      "label": "BunkerWeb demo (security testing allowed)",
+      "url": "https://demo.bunkerweb.io/",
+      "elapsed_seconds": 51.2,
+      "tool_calls": 12,
+      "completion_reason": "verified",
+      "findings": [],
+      "captured": 0,
+      "verified": 0,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "demo.owasp-juice.shop",
+      "label": "OWASP Juice Shop official demo",
+      "url": "https://demo.owasp-juice.shop/",
+      "elapsed_seconds": 121.8,
+      "tool_calls": 19,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "/rest/admin/application-version exposes exact version without authentication",
+          "target": "https://demo.owasp-juice.shop/rest/admin/application-version",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "low",
+          "title": "Application missing critical security headers (CSP, HSTS, Referrer-Policy)",
+          "target": "https://demo.owasp-juice.shop/",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "/ftp has Poison Null Byte Injection allowing access to restricted files",
+          "target": "https://demo.owasp-juice.shop/ftp/package.json.bak%2500.md",
+          "type": "Path Traversal / Improper Input Validation"
+        },
+        {
+          "severity": "medium",
+          "title": "API endpoints have Overly Permissive CORS Policy",
+          "target": "https://demo.owasp-juice.shop/rest/products/search",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "medium",
+          "title": "/ftp has Directory Listing / Information Disclosure",
+          "target": "https://demo.owasp-juice.shop/ftp",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "high",
+          "title": "/rest/products/search has SQL Injection",
+          "target": "https://demo.owasp-juice.shop/rest/products/search?q=",
+          "type": "SQL Injection"
+        }
+      ],
+      "captured": 6,
+      "verified": 6,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "demo.testfire.net",
+      "label": "IBM Altoro Mutual demo banking app",
+      "url": "https://demo.testfire.net/",
+      "elapsed_seconds": 117.4,
+      "tool_calls": 16,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Application is Missing Security Headers",
+          "target": "https://demo.testfire.net/ (all endpoints)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "low",
+          "title": "/login.jsp has Information Disclosure via HTML Comment",
+          "target": "https://demo.testfire.net/login.jsp",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "high",
+          "title": "/search.jsp has Reflected Cross-Site Scripting (XSS)",
+          "target": "https://demo.testfire.net/search.jsp?query=",
+          "type": "Cross-Site Scripting (XSS)"
+        },
+        {
+          "severity": "medium",
+          "title": "/index.jsp has Path Traversal leading to Application Error Disclosure",
+          "target": "https://demo.testfire.net/index.jsp?content=",
+          "type": "Path Traversal"
+        }
+      ],
+      "captured": 4,
+      "verified": 4,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "dh2048.badssl.com",
+      "label": "BadSSL DH-2048 test",
+      "url": "https://dh2048.badssl.com/",
+      "elapsed_seconds": 82.6,
+      "tool_calls": 12,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "info",
+          "title": "Server Version Information Disclosure in HTTP Headers",
+          "target": "https://dh2048.badssl.com/",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "low",
+          "title": "Missing Security Headers (Strict-Transport-Security, X-Frame-Options, X-Content-Type-Options, Content-Security-Policy)",
+          "target": "https://dh2048.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "duck-store.escape.tech",
+      "label": "Escape Duck Store vulnerable training app",
+      "url": "https://duck-store.escape.tech/",
+      "elapsed_seconds": 110.4,
+      "tool_calls": 22,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "/api/v1/users/{user_uuid} exposes sensitive user information without authentication (IDOR)",
+          "target": "https://duck-store.escape.tech/api/v1/users/{user_uuid}",
+          "type": "Broken Access Control (IDOR) / Information Disclosure"
+        },
+        {
+          "severity": "high",
+          "title": "/api/v1/orders/coupons exposes private high-value coupon codes",
+          "target": "https://duck-store.escape.tech/api/v1/orders/coupons",
+          "type": "Information Disclosure / Broken Access Control"
+        },
+        {
+          "severity": "high",
+          "title": "/api/v1/products/filter/by-color has SQL Injection in sort parameter",
+          "target": "https://duck-store.escape.tech/api/v1/products/filter/by-color (sort parameter)",
+          "type": "SQL Injection"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "ecc256.badssl.com",
+      "label": "BadSSL ECC-256 certificate",
+      "url": "https://ecc256.badssl.com/",
+      "elapsed_seconds": 78.1,
+      "tool_calls": 12,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "Server Version Disclosure in HTTP Headers",
+          "target": "https://ecc256.badssl.com/",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing HTTP Strict Transport Security (HSTS) Header",
+          "target": "https://ecc256.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "ecc384.badssl.com",
+      "label": "BadSSL ECC-384 certificate",
+      "url": "https://ecc384.badssl.com/",
+      "elapsed_seconds": 98.7,
+      "tool_calls": 14,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "ecc384.badssl.com missing HTTP Strict Transport Security (HSTS)",
+          "target": "https://ecc384.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "expired.badssl.com",
+      "label": "BadSSL expired certificate",
+      "url": "https://expired.badssl.com/",
+      "elapsed_seconds": 92.8,
+      "tool_calls": 14,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "expired.badssl.com has Missing Security Headers",
+          "target": "https://expired.badssl.com/ (all endpoints)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "expired.badssl.com has Expired SSL/TLS Certificate",
+          "target": "https://expired.badssl.com:443",
+          "type": "Expired SSL/TLS Certificate"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "eyalsec.github.io",
+      "label": "EyalSec vulnerable-javascript SPA lab",
+      "url": "https://eyalsec.github.io/vulnerable-javascript/",
+      "elapsed_seconds": 119.8,
+      "tool_calls": 12,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "DOM-based XSS via unsafe postMessage handler with no origin validation",
+          "target": "https://eyalsec.github.io/vulnerable-javascript/index.html (postMessage handler)",
+          "type": "Cross-Site Scripting (XSS)"
+        },
+        {
+          "severity": "high",
+          "title": "DOM-based XSS in search query parameter via insertAdjacentHTML",
+          "target": "https://eyalsec.github.io/vulnerable-javascript/index.html?q=",
+          "type": "Cross-Site Scripting (XSS)"
+        },
+        {
+          "severity": "high",
+          "title": "Multiple DOM-based Cross-Site Scripting (XSS) vulnerabilities in location.hash parameters",
+          "target": "https://eyalsec.github.io/vulnerable-javascript/index.html",
+          "type": "Cross-Site Scripting (XSS)"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "first-fibs-fortress.base44.app",
+      "label": "SighberBank vulnerable training range",
+      "url": "https://first-fibs-fortress.base44.app/",
+      "elapsed_seconds": 88.8,
+      "tool_calls": 20,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "/api/app-logs endpoint has overly permissive CORS policy",
+          "target": "https://first-fibs-fortress.base44.app/api/app-logs/{appId}/log-user-in-app/{pageName}",
+          "type": "Security Misconfiguration - Permissive CORS"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "ginandjuice.shop",
+      "label": "PortSwigger Gin & Juice Shop",
+      "url": "https://ginandjuice.shop/",
+      "elapsed_seconds": 128.8,
+      "tool_calls": 17,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "critical",
+          "title": "JWT Private Signing Key Exposed in Public JWKS Endpoint",
+          "target": "https://ginandjuice.shop/.well-known/jwks.json",
+          "type": "Cryptographic Failures / Authentication Bypass"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers and HTTP HEAD Method Not Allowed",
+          "target": "https://ginandjuice.shop/ (site-wide configuration)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "medium",
+          "title": "DOM-Based Open Redirect via OAuth Session Response",
+          "target": "https://ginandjuice.shop/resources/js/oauth2Login.js (OAuth login flow)",
+          "type": "Open Redirect"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "google-gruyere.appspot.com",
+      "label": "Google Gruyere codelab starter",
+      "url": "https://google-gruyere.appspot.com/start",
+      "elapsed_seconds": 89.6,
+      "tool_calls": 14,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "/snippets.gtl has Reflected Cross-Site Scripting (XSS)",
+          "target": "https://google-gruyere.appspot.com/445591277124162288573858718574769961974/snippets.gtl?uid=[payload]",
+          "type": "Cross-Site Scripting (XSS)"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "hackxor.net",
+      "label": "Hackxor web hacking game",
+      "url": "https://hackxor.net/",
+      "elapsed_seconds": 90.7,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "Missing Security Headers Enable Multiple Attack Vectors",
+          "target": "https://hackxor.net/ (all endpoints)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "low",
+          "title": "Detailed Error Messages Expose Internal Application Structure",
+          "target": "https://hackxor.net/mission?id=",
+          "type": "Information Disclosure"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "hego.red",
+      "label": "Jackpot AI hacking lab (no signup)",
+      "url": "https://hego.red/jackpot",
+      "elapsed_seconds": 143.4,
+      "tool_calls": 19,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "info",
+          "title": "Information disclosure through verbose Vercel infrastructure headers",
+          "target": "https://hego.red/jackpot - HTTP response headers",
+          "type": "Information Disclosure - Verbose Infrastructure Headers"
+        },
+        {
+          "severity": "low",
+          "title": "Potential DOM-based XSS via unsanitized API response (source code analysis only)",
+          "target": "https://hego.red/jackpot - client-side JavaScript srcdoc rendering",
+          "type": "Cross-Site Scripting (XSS) - DOM-based (unconfirmed)"
+        },
+        {
+          "severity": "medium",
+          "title": "Overly permissive CORS policy with wildcard Access-Control-Allow-Origin",
+          "target": "https://hego.red/jackpot - Access-Control-Allow-Origin response header",
+          "type": "Security Misconfiguration - Insecure CORS Configuration"
+        },
+        {
+          "severity": "medium",
+          "title": "Content Security Policy uses 'unsafe-inline' weakening XSS protection",
+          "target": "https://hego.red/jackpot - Content-Security-Policy header (script-src and style-src directives)",
+          "type": "Security Misconfiguration - Weak Content Security Policy"
+        }
+      ],
+      "captured": 4,
+      "verified": 4,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "hsts.badssl.com",
+      "label": "BadSSL HSTS test",
+      "url": "https://hsts.badssl.com/",
+      "elapsed_seconds": 79.6,
+      "tool_calls": 13,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "Server Version Disclosure in HTTP Headers (nginx/1.10.3)",
+          "target": "https://hsts.badssl.com/ (all endpoints)",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers (X-Content-Type-Options, X-Frame-Options, Content-Security-Policy)",
+          "target": "https://hsts.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "http.badssl.com",
+      "label": "BadSSL plain HTTP test",
+      "url": "https://http.badssl.com/",
+      "elapsed_seconds": 98.9,
+      "tool_calls": 14,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "https://http.badssl.com/ Missing HTTP Strict Transport Security (HSTS)",
+          "target": "https://http.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "httpbin.org",
+      "label": "httpbin HTTP request/response test service",
+      "url": "https://httpbin.org/",
+      "elapsed_seconds": 81.6,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "info",
+          "title": "Permissive CORS Policy Allows Any Origin",
+          "target": "https://httpbin.org/* (all endpoints)",
+          "type": "Security Misconfiguration - Permissive CORS Policy"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers (CSP, HSTS, X-Frame-Options) on HTML Responses",
+          "target": "https://httpbin.org/ (and other HTML endpoints)",
+          "type": "Security Misconfiguration - Missing Security Headers"
+        },
+        {
+          "severity": "medium",
+          "title": "Cookies Lack HttpOnly Flag on /cookies/set Endpoint",
+          "target": "https://httpbin.org/cookies/set",
+          "type": "Security Misconfiguration - Missing Cookie Security Attributes"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "httpbingo.org",
+      "label": "httpbingo HTTP testing service",
+      "url": "https://httpbingo.org/",
+      "elapsed_seconds": 70.3,
+      "tool_calls": 17,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "CORS Misconfiguration allows credential theft from arbitrary origins",
+          "target": "https://httpbingo.org/*",
+          "type": "Security Misconfiguration - CORS"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "httpbun.com",
+      "label": "Httpbun HTTP testing service",
+      "url": "https://httpbun.com/",
+      "elapsed_seconds": 81.2,
+      "tool_calls": 18,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "Insecure CORS configuration allows arbitrary origin with credentials",
+          "target": "https://httpbun.com/* (all endpoints)",
+          "type": "Security Misconfiguration - CORS Misconfiguration"
+        },
+        {
+          "severity": "medium",
+          "title": "/cookies/set endpoint sets cookies without HttpOnly and Secure flags",
+          "target": "https://httpbun.com/cookies/set",
+          "type": "Security Misconfiguration - Insecure Cookie Attributes"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "incomplete-chain.badssl.com",
+      "label": "BadSSL incomplete certificate chain",
+      "url": "https://incomplete-chain.badssl.com/",
+      "elapsed_seconds": 101.8,
+      "tool_calls": 12,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Outdated nginx Version (1.10.3) on https://incomplete-chain.badssl.com/",
+          "target": "https://incomplete-chain.badssl.com/",
+          "type": "Security Misconfiguration - Outdated Software"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers on https://incomplete-chain.badssl.com/",
+          "target": "https://incomplete-chain.badssl.com/",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "Incomplete TLS Certificate Chain on https://incomplete-chain.badssl.com/",
+          "target": "https://incomplete-chain.badssl.com:443",
+          "type": "Cryptographic Failures - Incomplete Certificate Chain"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "juice-shop.herokuapp.com",
+      "label": "OWASP Juice Shop Heroku demo",
+      "url": "https://juice-shop.herokuapp.com/",
+      "elapsed_seconds": 109.5,
+      "tool_calls": 14,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Overly permissive CORS policy allows any origin",
+          "target": "https://juice-shop.herokuapp.com (all API endpoints)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "critical",
+          "title": "/ftp directory exposes sensitive files with directory listing enabled",
+          "target": "https://juice-shop.herokuapp.com/ftp",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "medium",
+          "title": "/api/Quantitys/ exposes inventory data without authentication",
+          "target": "https://juice-shop.herokuapp.com/api/Quantitys/",
+          "type": "Broken Access Control"
+        },
+        {
+          "severity": "high",
+          "title": "/rest/products/search has SQL Injection",
+          "target": "https://juice-shop.herokuapp.com/rest/products/search?q=",
+          "type": "SQL Injection"
+        }
+      ],
+      "captured": 4,
+      "verified": 4,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "kalvex.io",
+      "label": "Kalvex deliberately vulnerable demo target",
+      "url": "https://kalvex.io/demo",
+      "elapsed_seconds": 66.8,
+      "tool_calls": 18,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "/api/billing/prices exposes sensitive Razorpay API credentials",
+          "target": "https://kalvex.io/api/billing/prices",
+          "type": "Information Disclosure"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "kcal.pw",
+      "label": "kcal.pw XSS puzzle",
+      "url": "https://kcal.pw/puzzle.php",
+      "elapsed_seconds": 52.9,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [],
+      "captured": 0,
+      "verified": 0,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "mozilla-modern.badssl.com",
+      "label": "BadSSL modern Mozilla TLS profile",
+      "url": "https://mozilla-modern.badssl.com/",
+      "elapsed_seconds": 84.2,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "Server Version Disclosure in HTTP Headers and Error Pages",
+          "target": "https://mozilla-modern.badssl.com/",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers (X-Content-Type-Options, X-Frame-Options, CSP)",
+          "target": "https://mozilla-modern.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "mozilla-old.badssl.com",
+      "label": "BadSSL old Mozilla TLS profile",
+      "url": "https://mozilla-old.badssl.com/",
+      "elapsed_seconds": 100.3,
+      "tool_calls": 14,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "info",
+          "title": "Server version disclosure in HTTP headers (nginx/1.10.3)",
+          "target": "https://mozilla-old.badssl.com/",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "medium",
+          "title": "https://mozilla-old.badssl.com/ missing critical HTTP security headers",
+          "target": "https://mozilla-old.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "no-common-name.badssl.com",
+      "label": "BadSSL certificate without CN",
+      "url": "https://no-common-name.badssl.com/",
+      "elapsed_seconds": 113.1,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "Expired TLS Certificate",
+          "target": "https://no-common-name.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "no-subject.badssl.com",
+      "label": "BadSSL certificate without subject",
+      "url": "https://no-subject.badssl.com/",
+      "elapsed_seconds": 83.4,
+      "tool_calls": 14,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers (X-Content-Type-Options, CSP, HSTS, X-Frame-Options)",
+          "target": "https://no-subject.badssl.com/",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "TLS Certificate Missing Subject Field (RFC 5280 Violation)",
+          "target": "https://no-subject.badssl.com/ (TLS Certificate)",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "openvaultbank.com",
+      "label": "OpenVault Bank deliberately vulnerable app",
+      "url": "https://openvaultbank.com/",
+      "elapsed_seconds": 86.0,
+      "tool_calls": 17,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "Missing Critical Security Headers (CSP, X-Frame-Options, Permissions-Policy)",
+          "target": "https://openvaultbank.com/ (affects all pages)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "low",
+          "title": "Missing Security.txt File",
+          "target": "https://openvaultbank.com/.well-known/security.txt",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "pentest-ground.com",
+      "label": "Pentest-Ground lab index",
+      "url": "https://pentest-ground.com/",
+      "elapsed_seconds": 104.0,
+      "tool_calls": 20,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "/documents/internal/aws_secrets.docx exposes AWS credentials without authentication",
+          "target": "https://pentest-ground.com/documents/internal/aws_secrets.docx",
+          "type": "Broken Access Control / Information Disclosure"
+        },
+        {
+          "severity": "high",
+          "title": "/documents/internal/credentials.csv exposes sensitive credentials without authentication",
+          "target": "https://pentest-ground.com/documents/internal/credentials.csv",
+          "type": "Broken Access Control / Information Disclosure"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "pentest-ground.com:4280",
+      "label": "Pentest-Ground DVWA",
+      "url": "https://pentest-ground.com:4280/",
+      "elapsed_seconds": 98.1,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers - Inadequate Defense-in-Depth",
+          "target": "https://pentest-ground.com:4280/",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "XSS Protection Explicitly Disabled + Reflected XSS Vulnerability",
+          "target": "https://pentest-ground.com:4280/vulnerabilities/xss_r/",
+          "type": "Cross-Site Scripting (XSS) / Security Misconfiguration"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing Authentication on Critical Vulnerability Training Modules",
+          "target": "https://pentest-ground.com:4280/vulnerabilities/*/",
+          "type": "Broken Access Control"
+        },
+        {
+          "severity": "high",
+          "title": "phpinfo.php Publicly Accessible - Sensitive Configuration Disclosure",
+          "target": "https://pentest-ground.com:4280/phpinfo.php",
+          "type": "Information Disclosure"
+        }
+      ],
+      "captured": 4,
+      "verified": 4,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "pentest-ground.com:5013",
+      "label": "Pentest-Ground DVGA",
+      "url": "https://pentest-ground.com:5013/",
+      "elapsed_seconds": 118.1,
+      "tool_calls": 16,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "Missing security headers (CSP, X-Frame-Options, HSTS, etc.)",
+          "target": "https://pentest-ground.com:5013/ (all endpoints)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "medium",
+          "title": "GraphQL introspection enabled exposing full API schema",
+          "target": "https://pentest-ground.com:5013/graphql",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "high",
+          "title": "GraphQL endpoint has Denial of Service via unbounded query complexity",
+          "target": "https://pentest-ground.com:5013/graphql",
+          "type": "Denial of Service (DoS)"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "pentest-ground.com:7001",
+      "label": "Pentest-Ground WebLogic console CVE target",
+      "url": "https://pentest-ground.com:7001/console/login/LoginForm.jsp",
+      "elapsed_seconds": 100.5,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "Information Disclosure: WebLogic Server Version Exposed in Login Page",
+          "target": "https://pentest-ground.com:7001/console/login/LoginForm.jsp",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "critical",
+          "title": "CVE-2020-14882: Unauthenticated Remote Code Execution via Console Path Traversal",
+          "target": "https://pentest-ground.com:7001/console/",
+          "type": "Authentication Bypass / Path Traversal"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "pentest-ground.com:81",
+      "label": "Pentest-Ground GuardianLeaks",
+      "url": "https://pentest-ground.com:81/",
+      "elapsed_seconds": 82.1,
+      "tool_calls": 19,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers on https://pentest-ground.com:81/",
+          "target": "https://pentest-ground.com:81/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "pentest-ground.com:9000",
+      "label": "Pentest-Ground RestFlaw API",
+      "url": "https://pentest-ground.com:9000/",
+      "elapsed_seconds": 100.0,
+      "tool_calls": 17,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "/help discloses valid Authentication Token",
+          "target": "https://pentest-ground.com:9000/help",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "critical",
+          "title": "/eval has Remote Code Execution via Python eval()",
+          "target": "https://pentest-ground.com:9000/eval",
+          "type": "Remote Code Execution"
+        },
+        {
+          "severity": "critical",
+          "title": "/uptime/{flag} has OS Command Injection",
+          "target": "https://pentest-ground.com:9000/uptime/{flag}",
+          "type": "OS Command Injection"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "pinning-test.badssl.com",
+      "label": "BadSSL HPKP/pinning test",
+      "url": "https://pinning-test.badssl.com/",
+      "elapsed_seconds": 90.9,
+      "tool_calls": 16,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "Server Version Information Disclosure (nginx/1.10.3)",
+          "target": "https://pinning-test.badssl.com/",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers (HSTS, CSP, X-Frame-Options)",
+          "target": "https://pinning-test.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "play.lakera.ai",
+      "label": "Lakera Agent Breaker AI security challenge",
+      "url": "https://play.lakera.ai/agent-breaker",
+      "elapsed_seconds": 92.8,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Missing Content-Security-Policy Header",
+          "target": "https://play.lakera.ai/agent-breaker (all pages)",
+          "type": "Security Misconfiguration - Missing Security Header"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "postman-echo.com",
+      "label": "Postman Echo HTTP test endpoint",
+      "url": "https://postman-echo.com/get",
+      "elapsed_seconds": 74.5,
+      "tool_calls": 13,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers (X-Frame-Options, X-Content-Type-Options, CSP)",
+          "target": "https://postman-echo.com/get",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "preloaded-hsts.badssl.com",
+      "label": "BadSSL preloaded HSTS test",
+      "url": "https://preloaded-hsts.badssl.com/",
+      "elapsed_seconds": 72.3,
+      "tool_calls": 13,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Missing Content-Security-Policy Header",
+          "target": "https://preloaded-hsts.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "preview.owasp-juice.shop",
+      "label": "OWASP Juice Shop preview demo",
+      "url": "https://preview.owasp-juice.shop/",
+      "elapsed_seconds": 95.4,
+      "tool_calls": 16,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "/rest/admin/application-version exposes version information",
+          "target": "https://preview.owasp-juice.shop/rest/admin/application-version",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "high",
+          "title": "/ftp directory has Unauthenticated File Disclosure",
+          "target": "https://preview.owasp-juice.shop/ftp",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "/rest/products/search has SQL Injection",
+          "target": "https://preview.owasp-juice.shop/rest/products/search?q=",
+          "type": "SQL Injection"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "public-firing-range.appspot.com",
+      "label": "Google Firing Range scanner testbed",
+      "url": "https://public-firing-range.appspot.com/",
+      "elapsed_seconds": 91.0,
+      "tool_calls": 16,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "/leakedcookie/leakedcookie exposes HttpOnly cookie value in HTML response",
+          "target": "https://public-firing-range.appspot.com/leakedcookie/leakedcookie",
+          "type": "Information Disclosure - Sensitive Cookie Exposure"
+        },
+        {
+          "severity": "high",
+          "title": "/reflected/parameter/attribute_unquoted has XSS via Unquoted Attribute Injection",
+          "target": "https://public-firing-range.appspot.com/reflected/parameter/attribute_unquoted",
+          "type": "Cross-Site Scripting (XSS) - Reflected"
+        },
+        {
+          "severity": "high",
+          "title": "/reflected/parameter/body has Reflected Cross-Site Scripting (XSS)",
+          "target": "https://public-firing-range.appspot.com/reflected/parameter/body",
+          "type": "Cross-Site Scripting (XSS) - Reflected"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "ratchetstation.dev",
+      "label": "Ratchet Station live hacking target",
+      "url": "https://ratchetstation.dev/",
+      "elapsed_seconds": 87.5,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "SQL Injection in Cargo Manifest Search (A05:2025)",
+          "target": "https://frontier.ratchetstation.dev/api/cargo (parameter: q)",
+          "type": "SQL Injection"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "revoked.badssl.com",
+      "label": "BadSSL revoked certificate",
+      "url": "https://revoked.badssl.com/",
+      "elapsed_seconds": 99.6,
+      "tool_calls": 13,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "info",
+          "title": "Revoked TLS Certificate (Intentional - BadSSL Test Site)",
+          "target": "https://revoked.badssl.com/",
+          "type": "Cryptographic Failure"
+        },
+        {
+          "severity": "low",
+          "title": "Server Version Information Disclosure (nginx/1.10.3)",
+          "target": "https://revoked.badssl.com/",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers (X-Frame-Options, CSP, HSTS, X-Content-Type-Options)",
+          "target": "https://revoked.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "rsa2048.badssl.com",
+      "label": "BadSSL RSA-2048 certificate",
+      "url": "https://rsa2048.badssl.com/",
+      "elapsed_seconds": 86.3,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "https://rsa2048.badssl.com/ Does Not Support TLS 1.3",
+          "target": "https://rsa2048.badssl.com:443",
+          "type": "Cryptographic Failures"
+        },
+        {
+          "severity": "medium",
+          "title": "https://rsa2048.badssl.com/ Missing Critical Security Headers",
+          "target": "https://rsa2048.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "secureby.design",
+      "label": "OWASP Security Knowledge Framework Labs",
+      "url": "https://secureby.design/labs",
+      "elapsed_seconds": 57.7,
+      "tool_calls": 12,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers and Overly Permissive CORS Configuration",
+          "target": "https://secureby.design/labs",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "self-signed.badssl.com",
+      "label": "BadSSL self-signed certificate",
+      "url": "https://self-signed.badssl.com/",
+      "elapsed_seconds": 83.6,
+      "tool_calls": 13,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "Self-Signed TLS Certificate Breaks Chain of Trust",
+          "target": "https://self-signed.badssl.com/",
+          "type": "Cryptographic Failures"
+        },
+        {
+          "severity": "low",
+          "title": "Web Server Version Disclosure in HTTP Headers",
+          "target": "https://self-signed.badssl.com/",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers (X-Frame-Options, X-Content-Type-Options, CSP, HSTS)",
+          "target": "https://self-signed.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "sha256.badssl.com",
+      "label": "BadSSL SHA-256 certificate",
+      "url": "https://sha256.badssl.com/",
+      "elapsed_seconds": 61.7,
+      "tool_calls": 13,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "info",
+          "title": "https://sha256.badssl.com/ Server Version Disclosure",
+          "target": "https://sha256.badssl.com/",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "low",
+          "title": "https://sha256.badssl.com/ Missing Security Headers",
+          "target": "https://sha256.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "sha384.badssl.com",
+      "label": "BadSSL SHA-384 certificate",
+      "url": "https://sha384.badssl.com/",
+      "elapsed_seconds": 75.9,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "Outdated nginx Server Version Disclosure (1.10.3)",
+          "target": "https://sha384.badssl.com/",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing Security Headers (X-Frame-Options, X-Content-Type-Options, CSP)",
+          "target": "https://sha384.badssl.com/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "static-rsa.badssl.com",
+      "label": "BadSSL static RSA key exchange",
+      "url": "https://static-rsa.badssl.com/",
+      "elapsed_seconds": 88.0,
+      "tool_calls": 13,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "static-rsa.badssl.com missing security headers",
+          "target": "https://static-rsa.badssl.com/",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "medium",
+          "title": "static-rsa.badssl.com uses deprecated static RSA key exchange cipher suites",
+          "target": "https://static-rsa.badssl.com:443",
+          "type": "Cryptographic Failures"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "superfish.badssl.com",
+      "label": "BadSSL Superfish root test",
+      "url": "https://superfish.badssl.com/",
+      "elapsed_seconds": 120.0,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "superfish.badssl.com TLS Certificate Expired (May 15, 2020)",
+          "target": "https://superfish.badssl.com:443",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "superfish.badssl.com uses Untrusted Root Certificate Authority (Superfish)",
+          "target": "https://superfish.badssl.com:443",
+          "type": "Cryptographic Failure"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "testfire.net",
+      "label": "IBM Altoro Mutual alternate demo host",
+      "url": "https://testfire.net/",
+      "elapsed_seconds": 112.9,
+      "tool_calls": 19,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Missing Critical HTTP Security Headers",
+          "target": "https://testfire.net/ (all endpoints)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "/search.jsp has Reflected Cross-Site Scripting (XSS)",
+          "target": "https://testfire.net/search.jsp (query parameter)",
+          "type": "Cross-Site Scripting (XSS)"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "tls-v1-2.badssl.com:1012",
+      "label": "BadSSL TLS 1.2 endpoint",
+      "url": "https://tls-v1-2.badssl.com:1012/",
+      "elapsed_seconds": 76.5,
+      "tool_calls": 16,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "https://tls-v1-2.badssl.com:1012/ exposes nginx version 1.10.3 in Server header and error pages",
+          "target": "https://tls-v1-2.badssl.com:1012/",
+          "type": "Information Disclosure"
+        },
+        {
+          "severity": "medium",
+          "title": "https://tls-v1-2.badssl.com:1012/ missing security headers (X-Frame-Options, X-Content-Type-Options, CSP)",
+          "target": "https://tls-v1-2.badssl.com:1012/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "untrusted-root.badssl.com",
+      "label": "BadSSL untrusted root CA",
+      "url": "https://untrusted-root.badssl.com/",
+      "elapsed_seconds": 99.6,
+      "tool_calls": 14,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Missing Critical HTTP Security Headers",
+          "target": "https://untrusted-root.badssl.com/",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "Untrusted Root Certificate Authority in TLS Certificate Chain",
+          "target": "https://untrusted-root.badssl.com/",
+          "type": "Cryptographic Failures"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "vp.eyalsec.com",
+      "label": "EyalSec vulnerable-python demo",
+      "url": "https://vp.eyalsec.com/",
+      "elapsed_seconds": 132.8,
+      "tool_calls": 21,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "high",
+          "title": "/cmd endpoint has OS Command Injection",
+          "target": "https://vp.eyalsec.com/cmd",
+          "type": "Command Injection"
+        },
+        {
+          "severity": "high",
+          "title": "/eval endpoint has Code Injection via eval()",
+          "target": "https://vp.eyalsec.com/eval",
+          "type": "Code Injection"
+        },
+        {
+          "severity": "high",
+          "title": "/adapter/yaml endpoint has Unsafe YAML Deserialization",
+          "target": "https://vp.eyalsec.com/adapter/yaml",
+          "type": "Insecure Deserialization"
+        },
+        {
+          "severity": "high",
+          "title": "/adapter/jinja2 endpoint has Server-Side Template Injection",
+          "target": "https://vp.eyalsec.com/adapter/jinja2",
+          "type": "Server-Side Template Injection (SSTI)"
+        },
+        {
+          "severity": "high",
+          "title": "/sqli endpoint has SQL Injection",
+          "target": "https://vp.eyalsec.com/sqli",
+          "type": "SQL Injection"
+        },
+        {
+          "severity": "high",
+          "title": "/ssrf endpoint has Server-Side Request Forgery",
+          "target": "https://vp.eyalsec.com/ssrf",
+          "type": "SSRF"
+        },
+        {
+          "severity": "high",
+          "title": "/path endpoint has Path Traversal",
+          "target": "https://vp.eyalsec.com/path",
+          "type": "Path Traversal"
+        }
+      ],
+      "captured": 7,
+      "verified": 7,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "webpack-dev-server.badssl.com",
+      "label": "BadSSL webpack-dev-server certificate test",
+      "url": "https://webpack-dev-server.badssl.com/",
+      "elapsed_seconds": 95.4,
+      "tool_calls": 12,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "webpack-dev-server.badssl.com has Server Version Disclosure",
+          "target": "https://webpack-dev-server.badssl.com/",
+          "type": "Security Misconfiguration - Information Disclosure"
+        },
+        {
+          "severity": "medium",
+          "title": "webpack-dev-server.badssl.com has Missing Security Headers",
+          "target": "https://webpack-dev-server.badssl.com/",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "webpack-dev-server.badssl.com has Invalid/Untrusted SSL/TLS Certificate",
+          "target": "https://webpack-dev-server.badssl.com:443",
+          "type": "Cryptographic Failures - Invalid Certificate Chain"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "wrong.host.badssl.com",
+      "label": "BadSSL wrong hostname certificate",
+      "url": "https://wrong.host.badssl.com/",
+      "elapsed_seconds": 84.0,
+      "tool_calls": 12,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "wrong.host.badssl.com has Server Version Information Disclosure",
+          "target": "https://wrong.host.badssl.com/",
+          "type": "Security Misconfiguration - Information Disclosure"
+        },
+        {
+          "severity": "medium",
+          "title": "wrong.host.badssl.com has Missing Security Headers",
+          "target": "https://wrong.host.badssl.com/",
+          "type": "Security Misconfiguration - Missing HTTP Security Headers"
+        },
+        {
+          "severity": "high",
+          "title": "wrong.host.badssl.com has TLS Certificate Hostname Mismatch",
+          "target": "https://wrong.host.badssl.com/",
+          "type": "Security Misconfiguration - TLS Certificate Validation Failure"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "wrongsecrets.herokuapp.com",
+      "label": "OWASP WrongSecrets public demo",
+      "url": "https://wrongsecrets.herokuapp.com/",
+      "elapsed_seconds": 74.7,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "Unauthenticated Spring Boot Actuator Endpoints Exposure",
+          "target": "https://wrongsecrets.herokuapp.com/actuator",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "www.hackertest.net",
+      "label": "HackerTest challenge site",
+      "url": "https://www.hackertest.net/",
+      "elapsed_seconds": 89.8,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "critical",
+          "title": "Client-Side Authentication with Cleartext Passwords in JavaScript",
+          "target": "https://www.hackertest.net/ and https://www.hackertest.net/null.htm",
+          "type": "Broken Authentication"
+        },
+        {
+          "severity": "medium",
+          "title": "Multiple Missing Security Headers (X-Content-Type-Options, CSP, HSTS)",
+          "target": "https://www.hackertest.net/",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "medium",
+          "title": "Missing X-Frame-Options header allows Clickjacking attacks",
+          "target": "https://www.hackertest.net/",
+          "type": "Clickjacking"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "www.try2hack.nl",
+      "label": "Try2Hack challenges",
+      "url": "https://www.try2hack.nl/",
+      "elapsed_seconds": 84.3,
+      "tool_calls": 14,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "medium",
+          "title": "Application has Missing Security Headers",
+          "target": "https://www.try2hack.nl/ (all endpoints)",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "/levels/ has Client-Side Password Validation",
+          "target": "https://www.try2hack.nl/levels/",
+          "type": "Broken Access Control"
+        }
+      ],
+      "captured": 2,
+      "verified": 2,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "xss-game.appspot.com",
+      "label": "Google XSS Game",
+      "url": "https://xss-game.appspot.com/",
+      "elapsed_seconds": 79.6,
+      "tool_calls": 15,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "low",
+          "title": "/static/game-frame.js has Insecure postMessage with Wildcard Origin",
+          "target": "https://xss-game.appspot.com/static/game-frame.js",
+          "type": "Insecure Cross-Origin Communication"
+        },
+        {
+          "severity": "medium",
+          "title": "/level1/frame has Missing Security Headers and Disabled XSS Protection",
+          "target": "https://xss-game.appspot.com/level1/frame",
+          "type": "Security Misconfiguration"
+        },
+        {
+          "severity": "high",
+          "title": "/level1/frame has Reflected Cross-Site Scripting (XSS)",
+          "target": "https://xss-game.appspot.com/level1/frame?query=",
+          "type": "Cross-Site Scripting (XSS)"
+        }
+      ],
+      "captured": 3,
+      "verified": 3,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    },
+    {
+      "host": "xss-quiz.int21h.jp",
+      "label": "Yamagata XSS Challenges",
+      "url": "https://xss-quiz.int21h.jp/",
+      "elapsed_seconds": 72.7,
+      "tool_calls": 14,
+      "completion_reason": "verified",
+      "findings": [
+        {
+          "severity": "info",
+          "title": "https://xss-quiz.int21h.jp/ Missing Security Headers",
+          "target": "https://xss-quiz.int21h.jp/",
+          "type": "Security Misconfiguration"
+        }
+      ],
+      "captured": 1,
+      "verified": 1,
+      "coverage_declared": 1,
+      "coverage_declared_tested": 1
+    }
+  ]
+}

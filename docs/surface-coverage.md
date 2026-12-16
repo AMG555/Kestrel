@@ -54,6 +54,13 @@ embedded in a *payload* is still not a visit: without both rules, an
 body passed to `-d`, would show up as a host the run contacted when it was only
 data the run sent.
 
+Only arguments that name a destination are read: URL/target fields (`url`,
+`target`, `endpoint`, `base_url`, …) and fetch commands. Header values
+(`X-Forwarded-For: 127.0.0.1`, `Origin: https://evil.com`), query parameters
+(`?host=127.0.0.1`), request bodies and bookkeeping records such as a
+`record_vulnerability` call are ignored — otherwise a header-spoofing probe or
+an SSRF payload would make the ledger claim the referenced host was tested.
+
 ## States
 
 The vocabulary is closed, so a reader cannot invent a shade of grey:
