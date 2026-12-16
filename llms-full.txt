@@ -3014,6 +3014,46 @@ defensible, but the second is a classroom demonstration and a production client
 would argue severity; treat `critical` as "the evidence is real", not as a
 severity a human has signed off.
 
+## Second pass (same day, different build)
+
+The table above is one run. A second full pass was made on the same ten targets
+later the same day, after the coverage ledger and the repeat-call guard landed,
+to check that the result was not an artifact of one build:
+
+| Target | Time | Findings | High/Critical |
+| --- | ---: | ---: | ---: |
+| ginandjuice.shop | 195.3 s | 3 | 3 |
+| public-firing-range.appspot.com | 152.1 s | 6 | 4 |
+| xss-game.appspot.com | 134.1 s | 5 | 4 |
+| juice-shop.github.io | 110.7 s | 2 | 0 |
+| pentest-ground.com | 166.5 s | 5 | 2 |
+| www.hackthissite.org | 201.8 s | 5 | 0 |
+| httpbin.org | 138.8 s | 3 | 1 |
+| badssl.com | 190.1 s | 2 | 0 |
+| testasp.vulnweb.com | 344.4 s | 4 | 2 |
+| example.com (control) | 105.6 s | 1 | 0 |
+
+**Totals:** 36 findings in 28 minutes 59 seconds; 1 critical, 15 high, 14
+medium, 6 low; median run 159 s. Ten of ten runs finished `verified`, and every
+project's declared host is reported `tested` by the coverage ledger.
+
+Two things this pass made visible:
+
+- **The same file can be recorded twice under two titles.** Pentest Ground's
+  `credentials.csv` and `ssh_keys.csv` each produced two records ("Sensitive
+  Data Exposure - Internal Credentials File Publicly Accessible" and
+  "Unauthenticated Access to Sensitive Credentials and SSH Private Keys";
+  "Public Exposure of 4400+ SSH Private Keys" and "Exposed SSH Private Keys -
+  4401 ..."), which is four report lines for two files. The deterministic
+  analyzer (`kestrel dedupe` / `dedupe_findings`) groups them, and each record
+  carries the capture it was based on, but the report still counts both. Read
+  the finding count as records, not distinct issues, and run the dedupe pass
+  before delivery.
+- **Times moved, findings did not collapse.** The slowest target (Acunetix
+  `testasp`) took 344 s against 298 s, and `example.com` still returns exactly
+  one header finding: a clean control site still yields a true but low-value
+  line.
+
 ## What this does not show
 
 - **Depth.** Twenty tool calls is a tour, not an assessment. The same target
