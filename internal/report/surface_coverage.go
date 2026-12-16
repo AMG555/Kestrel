@@ -267,7 +267,7 @@ func executionHosts(exec *mcp.ToolExecution) []string {
 	return out
 }
 
-// fetchVerbRE recognises a shell command whose argument fetches a URL. It is
+// fetchVerbRE recognizes a shell command whose argument fetches a URL. It is
 // deliberately narrow: a command payload that happens to contain "http" inside
 // another word does not qualify.
 var fetchVerbRE = regexp.MustCompile(`(?i)(?:^|[\s;&|(])(curl|wget|http|httpie|xh)(?:\s|$)`)
