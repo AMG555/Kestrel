@@ -125,7 +125,7 @@ func (t *Tracker) Repeat() int {
 
 // Before reports whether this call should be answered locally, and how many
 // identical answers the signature already has.
-func (t *Tracker) Before(scope, toolName string, args map[string]interface{}) (bool, int) {
+func (t *Tracker) Before(scope, toolName string, args map[string]interface{}) (blocked bool, repeats int) {
 	if t == nil || !readOnlyRequest(toolName, args) {
 		return false, 0
 	}

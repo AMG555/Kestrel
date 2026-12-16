@@ -24,7 +24,7 @@ func loopGuardCheck(entry *executionEntry) (*ToolResult, bool) {
 }
 
 // loopGuardRecord stores the answer a call produced so the next identical call
-// can be recognised. Errors are recorded too: the same failing call with the
+// can be recognized. Errors are recorded too: the same failing call with the
 // same error is the same loop.
 func loopGuardRecord(entry *executionEntry, result *ToolResult, err error) {
 	tracker := loopguard.Global()
