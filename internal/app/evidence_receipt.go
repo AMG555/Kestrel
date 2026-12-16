@@ -95,12 +95,12 @@ func bindProvenanceReceipt(db *database.DB, vuln *database.Vulnerability, p evid
 	}
 }
 
-// capReceiptBytes cuts s to at most max bytes without splitting a rune.
-func capReceiptBytes(s string, max int) string {
-	if len(s) <= max {
+// capReceiptBytes cuts s to at most limit bytes without splitting a rune.
+func capReceiptBytes(s string, limit int) string {
+	if len(s) <= limit {
 		return s
 	}
-	cut := max
+	cut := limit
 	for cut > 0 && (s[cut]&0xC0) == 0x80 {
 		cut--
 	}
