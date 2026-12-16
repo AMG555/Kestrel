@@ -1132,8 +1132,8 @@ commit message.
 The concepts below are documented publicly by ARTEX and appear in Kestrel as
 independent implementations. "Present" means the feature existed in Kestrel
 before this page was written; "added" means it was built during the review that
-produced this page; "different" means Kestrel solves the same problem another way
-on purpose.
+produced this page or afterwards (the row says when); "different" means Kestrel
+solves the same problem another way on purpose.
 
 | Concept | Kestrel implementation | Status |
 | --- | --- | --- |
