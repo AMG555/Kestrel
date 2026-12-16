@@ -146,6 +146,36 @@ func TestSurfaceCoverageReadsHostsFromShellCommands(t *testing.T) {
 	}
 }
 
+func TestSurfaceCoverageIgnoresHostnamesInHeadersQueryAndRecords(t *testing.T) {
+	// A real run sent X-Forwarded-For: 127.0.0.1, Origin: https://evil.com,
+	// and a query parameter host=127.0.0.1 to the in-scope target. None of
+	// those is a destination; the ledger must not invent hosts for them.
+	project := &database.Project{ScopeJSON: `{"targets":["https://app.example.test"]}`}
+	execs := []*mcp.ToolExecution{
+		{Arguments: map[string]interface{}{
+			"url":     "https://app.example.test/",
+			"headers": map[string]interface{}{"X-Forwarded-For": "127.0.0.1", "Origin": "https://evil.com"},
+		}},
+		{Arguments: map[string]interface{}{"url": "https://app.example.test/cmd?host=127.0.0.1;%20id"}},
+		{Arguments: map[string]interface{}{"url": "https://app.example.test/next", "body": "callback=https://evil.com/hook"}},
+		{ToolName: "record_vulnerability", Arguments: map[string]interface{}{
+			"target": "https://app.example.test/api/login", "evidence": "https://unvisited.example.test/leak",
+		}},
+	}
+	cov := BuildSurfaceCoverage(project, nil, execs, nil)
+	if cov.Declared != 1 || cov.DeclaredTested != 1 {
+		t.Fatalf("declared/tested = %d/%d, want 1/1", cov.Declared, cov.DeclaredTested)
+	}
+	for _, e := range cov.Entries {
+		if e.Host != "app.example.test" {
+			t.Errorf("invented host %q in coverage entries: %+v", e.Host, cov.Entries)
+		}
+	}
+	if cov.Entries[0].Executions != 3 {
+		t.Errorf("executions = %d, want 3 probe calls (record_vulnerability is not a probe)", cov.Entries[0].Executions)
+	}
+}
+
 func TestSurfaceCoverageRendersInMarkdown(t *testing.T) {
 	doc := BuildDocument(BuildInput{
 		Project: &database.Project{ID: "p1", Name: "Demo", ScopeJSON: `{"targets":["https://app.example.test","https://silent.example.test"]}`},

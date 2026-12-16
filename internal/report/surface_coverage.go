@@ -219,59 +219,94 @@ func declaredScopeHosts(project *database.Project) []string {
 }
 
 // executionHosts pulls every HTTP host a tool call addressed out of its
-// arguments. Arguments are where a request URL is recorded; the result may
-// contain links the run never visited, so it is not used here.
+// arguments. Only arguments that name a destination are read: a URL/target
+// field, or the command line of a fetch command. A header value, query-string
+// parameter, payload body or finding record can contain a hostname without the
+// run ever visiting it (an Origin header, X-Forwarded-For, an SSRF probe
+// parameter), and counting those made the coverage ledger claim hosts nobody
+// touched.
 func executionHosts(exec *mcp.ToolExecution) []string {
+	if exec == nil {
+		return nil
+	}
+	if nonProbeToolNames[strings.ToLower(strings.TrimSpace(exec.ToolName))] {
+		return nil
+	}
+	args := exec.Arguments
+	if len(args) == 0 {
+		return nil
+	}
 	seen := make(map[string]bool)
 	var out []string
-	var walk func(v interface{})
-	walk = func(v interface{}) {
+	add := func(host string) {
+		if host != "" && !seen[host] {
+			seen[host] = true
+			out = append(out, host)
+		}
+	}
+	// urlValues takes a destination field directly. A URL string names one
+	// host (its path/query never adds another); a list is a batch of
+	// destinations.
+	var urlValues func(v interface{})
+	urlValues = func(v interface{}) {
 		switch value := v.(type) {
 		case string:
-			if host := hostFromTarget(value); host != "" {
-				if !seen[host] {
-					seen[host] = true
-					out = append(out, host)
-				}
-				break
-			}
-			// A worker without an HTTP tool reaches a target through a shell
-			// command ("curl -sk https://host/... | head"), whose argument is a
-			// command line, not a URL. Reading only the URL-looking arguments
-			// made a 37-call run look like four calls. The fetch verb gate keeps
-			// a payload that merely contains a URL from inventing a host.
-			if !fetchVerbRE.MatchString(value) {
-				break
-			}
-			for _, loc := range embeddedURLRE.FindAllStringIndex(value, -1) {
-				// Only a URL that starts a shell word is the request's
-				// destination. A URL embedded inside a payload
-				// (curl 'https://target/?q=<img src="https://evil">') or a JSON
-				// body is data the run sent, not a host it visited.
-				if !urlStartsWord(value, loc[0]) {
-					continue
-				}
-				host := hostFromTarget(value[loc[0]:loc[1]])
-				if host == "" {
-					continue
-				}
-				if !seen[host] {
-					seen[host] = true
-					out = append(out, host)
-				}
-			}
+			add(hostFromTarget(value))
 		case []interface{}:
 			for _, item := range value {
-				walk(item)
-			}
-		case map[string]interface{}:
-			for _, item := range value {
-				walk(item)
+				urlValues(item)
 			}
 		}
 	}
-	walk(exec.Arguments)
+	// commandValues reads a shell command line. A bare URL that starts a
+	// shell word is a destination; a URL embedded inside a payload argument
+	// is data the run sent, not a host it visited.
+	var commandValues func(v interface{})
+	commandValues = func(v interface{}) {
+		switch value := v.(type) {
+		case string:
+			if !fetchVerbRE.MatchString(value) {
+				return
+			}
+			for _, loc := range embeddedURLRE.FindAllStringIndex(value, -1) {
+				if !urlStartsWord(value, loc[0]) {
+					continue
+				}
+				add(hostFromTarget(value[loc[0]:loc[1]]))
+			}
+		case []interface{}:
+			for _, item := range value {
+				commandValues(item)
+			}
+		}
+	}
+	for key, value := range args {
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "url", "urls", "uri", "uris", "target", "targets", "target_url", "target_urls", "endpoint", "endpoints", "base_url":
+			urlValues(value)
+		case "command", "commands", "cmd", "script", "shell_command":
+			commandValues(value)
+		}
+	}
 	return out
+}
+
+// nonProbeToolNames are bookkeeping/deliverable tools whose arguments can carry
+// a target URL without any request being sent. Their findings are counted by
+// the findings signal, not as an exercised host.
+var nonProbeToolNames = map[string]bool{
+	"record_vulnerability": true,
+	"list_vulnerabilities": true,
+	"get_vulnerability":    true,
+	"update_vulnerability": true,
+	"delete_vulnerability": true,
+	"confirm_finding":      true,
+	"dedupe_findings":      true,
+	"upsert_project_fact":  true,
+	"add_project_fact":     true,
+	"get_project_fact":     true,
+	"list_project_facts":   true,
+	"delete_project_fact":  true,
 }
 
 // fetchVerbRE recognizes a shell command whose argument fetches a URL. It is
