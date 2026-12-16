@@ -49,9 +49,10 @@ func classifyCommandToken(tok string) (string, bool) {
 		return "", false
 	}
 
-	// URL form: keep only the authority host.
+	// URL form: keep only the authority host. A regex fragment such as
+	// "https?://..." is not an authority and must not become a fake host.
 	if strings.Contains(tok, "://") {
-		if h := ExtractHost(tok); h != "" {
+		if h := ExtractHost(tok); h != "" && (net.ParseIP(h) != nil || looksLikeHostname(h)) {
 			return h, true
 		}
 		return "", false

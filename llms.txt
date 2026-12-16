@@ -32,6 +32,7 @@ page below is concatenated in `llms-full.txt`.
 - [Knowledge Base](docs/knowledge-base.md): The knowledge base turns local security notes, playbooks, vulnerability guides, and organizational standards into retrievable context for Agents.
 - [Live Browser](docs/live-browser.md): An agent that finds an XSS or an exposed admin panel can say so, but nobody can
 - [Live evaluation — ten public test targets](docs/live-evaluation-10-sites.md): Date: 2026-12-16
+- [Live evaluation — 100 production targets (read-only)](docs/live-evaluation-100-targets.md): Date: 2026-12-16
 - [Live evaluation — 65 production targets (read-only)](docs/live-evaluation-65-targets.md): Date: 2026-12-16
 - [Live evaluation against public training targets](docs/live-evaluation.md): Kestrel's unit tests use fixtures, and fixtures only prove the code does what the
 - [Repeat-call guard](docs/loop-guard.md): An agent that has run out of ideas does not stop. It asks the same question

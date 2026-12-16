@@ -132,7 +132,9 @@ func BuildSurfaceCoverage(project *database.Project, assets []*database.Asset, e
 	}
 
 	for _, exec := range execs {
-		if exec == nil {
+		if exec == nil || exec.Status == mcp.ToolExecutionStatusBlocked {
+			// A refused call never reached the host: counting it would let a
+			// blocked out-of-scope probe look like coverage.
 			continue
 		}
 		for _, host := range executionHosts(exec) {

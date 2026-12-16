@@ -26,6 +26,7 @@ ai:
       model: gpt-4.1
 agent:
   max_iterations: 12000
+  max_tool_calls: 0   # server-enforced cap on assessment tool calls per run; 0 disables
   tool_timeout_minutes: 60
 ```
 
@@ -108,6 +109,7 @@ Common Web UI operations:
 | `ai.default_channel` / `ai.channels` | new requests use the resolved default or selected channel | running streams keep their current state; reload config for the frontend channel list |
 | `openai` | compatibility field, usually synchronized from the default AI channel | prefer maintaining new config in `ai.channels` |
 | `agent.max_iterations` | new tasks | existing tasks continue |
+| `agent.max_tool_calls` | new tasks | default `0` (off); caps assessment tool calls, bookkeeping tools stay allowed |
 | `hitl.tool_whitelist` | new approval checks | pending approvals are not re-decided |
 | `knowledge.enabled` | initializes/updates components | scan and index are still required |
 | `knowledge.embedding` | updates retriever/indexer config | rebuild index for existing vectors |

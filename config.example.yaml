@@ -175,6 +175,7 @@ shodan:
 # When the maximum iteration count is reached, the AI will automatically summarise the test results
 agent:
   max_iterations: 12000 # global maximum iteration count (used by single-agent / Deep / Supervisor / Plan-Execute primary executor / sub-agents; max_iterations>0 in agents/*.md overrides individually)
+  max_tool_calls: 0 # server-enforced cap on assessment tool calls per agent run; bookkeeping tools (findings/facts/status) stay allowed after the cap; 0 disables (default)
   tool_timeout_minutes: 60 # maximum duration per tool execution (minutes); auto-terminates on timeout; 0 = unlimited (not recommended; prone to long hangs)
   tool_wait_timeout_seconds: 300 # maximum wait per tool round (seconds); returns execution_id when elapsed while worker continues in background; use wait_tool_execution to wait further; 0=wait until complete
   external_mcp_max_concurrent_per_server: 5 # concurrent tools per external MCP server; 0=default 2; negative=unlimited

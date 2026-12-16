@@ -181,6 +181,10 @@ func TestSchemaCarriesCuratedConstraints(t *testing.T) {
 	if maxIter == nil || maxIter.Minimum == nil || *maxIter.Minimum != 1 {
 		t.Fatalf("agent.max_iterations schema = %+v, want minimum 1", maxIter)
 	}
+	maxCalls := lookup(root.ValueSchema, "agent.max_tool_calls")
+	if maxCalls == nil || maxCalls.Minimum == nil || *maxCalls.Minimum != 0 {
+		t.Fatalf("agent.max_tool_calls schema = %+v, want minimum 0", maxCalls)
+	}
 	reserve := lookup(root.ValueSchema, "pricing.reserve_fraction")
 	if reserve == nil || reserve.Minimum == nil || reserve.Maximum == nil || *reserve.Maximum != 1 {
 		t.Fatalf("pricing.reserve_fraction schema = %+v, want range [0,1]", reserve)

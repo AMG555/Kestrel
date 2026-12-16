@@ -97,6 +97,24 @@ claim without it, or with a quote that appears nowhere in the session, is
 refused. The demonstrated impact is kept with the record so a reader can see the
 bytes the severity was based on.
 
+The impact check also refuses an argument that rests on a guard holding or on a
+redirect:
+
+- **Only rejected responses.** If every status line in `impact_evidence` is a
+  `4xx` or `5xx` refusal (a forged token the server returned `403` for, for
+  example), the record is refused: the response proves the guard worked, not
+  that it was bypassed. Quote the successful response or record the issue as
+  `high`.
+- **Only redirects.** If every status line is a `3xx` redirect, the record is
+  refused: a `302` to `console.portal?_nfpb=true` shows where the server points
+  a client, not what the protected page returned or what action ran. The check
+  matches both HTTP start lines and prose such as "The HTTP 302 redirect";
+  follow the redirect and quote the `200` page, or rate it `high`. In the
+  100-target evaluation this caught a WebLogic console record that quoted only
+  a `302`; re-running the target after the fix made the agent fetch the
+  redirect target, capture the `200` JNDI console page and record the issue as
+  `high`.
+
 ## Limits
 
 - The check stops invented bytes. It cannot stop a real observation from being

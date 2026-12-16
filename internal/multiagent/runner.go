@@ -321,6 +321,13 @@ func RunDeepAgent(
 					zap.Bool("tool_search_middleware", subToolSearchActive),
 				)
 			}
+			subToolCallMiddlewares := []compose.ToolMiddleware{
+				modelOutputExecutionGuardMiddleware(),
+				localToolRBACMiddleware(),
+				hitlToolCallMiddleware(),
+				softRecoveryToolMiddleware(),
+			}
+			subToolCallMiddlewares = appendToolCallBudgetMiddleware(subToolCallMiddlewares, appCfg, subLogger, "sub_agent:"+id)
 			sa, err := newEinoAgenticChatModelAgent(ctx, einoAgenticChatModelAgentConfig{
 				Name:          id,
 				Description:   desc,
@@ -331,12 +338,7 @@ func RunDeepAgent(
 					ToolsNodeConfig: compose.ToolsNodeConfig{
 						Tools:               subToolsForCfg,
 						UnknownToolsHandler: einomcp.UnknownToolReminderHandler(),
-						ToolCallMiddlewares: []compose.ToolMiddleware{
-							modelOutputExecutionGuardMiddleware(),
-							localToolRBACMiddleware(),
-							hitlToolCallMiddleware(),
-							softRecoveryToolMiddleware(),
-						},
+						ToolCallMiddlewares: subToolCallMiddlewares,
 					},
 					EmitInternalEvents: true,
 				},
@@ -511,16 +513,18 @@ func RunDeepAgent(
 		pricingTable:         pricingTable,
 	})
 
+	supervisorToolCallMiddlewares := []compose.ToolMiddleware{
+		modelOutputExecutionGuardMiddleware(),
+		localToolRBACMiddleware(),
+		hitlToolCallMiddleware(),
+		softRecoveryToolMiddleware(),
+	}
+	supervisorToolCallMiddlewares = appendToolCallBudgetMiddleware(supervisorToolCallMiddlewares, appCfg, logger, "supervisor_orchestrator")
 	mainToolsCfg := adk.ToolsConfig{
 		ToolsNodeConfig: compose.ToolsNodeConfig{
 			Tools:               mainToolsForCfg,
 			UnknownToolsHandler: einomcp.UnknownToolReminderHandler(),
-			ToolCallMiddlewares: []compose.ToolMiddleware{
-				modelOutputExecutionGuardMiddleware(),
-				localToolRBACMiddleware(),
-				hitlToolCallMiddleware(),
-				softRecoveryToolMiddleware(),
-			},
+			ToolCallMiddlewares: supervisorToolCallMiddlewares,
 		},
 		EmitInternalEvents: true,
 	}

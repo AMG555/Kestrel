@@ -23,10 +23,38 @@ func toolResultProtocolMeta(result *ToolResult) map[string]interface{} {
 	return nil
 }
 
+// bookkeepingToolNames are tools that record or read findings, facts and agent
+// status without touching the network or executing commands. Target and egress
+// guards must not block them based on prose in descriptions or annotations on
+// the target field: recording a finding is not an attack.
+var bookkeepingToolNames = map[string]struct{}{
+	"record_vulnerability":  {},
+	"list_vulnerabilities":  {},
+	"get_vulnerability":     {},
+	"bind_finding_evidence": {},
+	"get_finding_evidence":  {},
+	"dedupe_findings":       {},
+	"confirm_finding":       {},
+	"upsert_project_fact":   {},
+	"get_project_fact":      {},
+	"list_project_facts":    {},
+	"search_project_facts":  {},
+	"record_decision":       {},
+	"record_agent_status":   {},
+	"view_agent_graph":      {},
+	"exit":                  {},
+	"transfer_to_agent":     {},
+}
+
+func isBookkeepingTool(toolName string) bool {
+	_, ok := bookkeepingToolNames[strings.ToLower(strings.TrimSpace(toolName))]
+	return ok
+}
+
 // toolGuardBlockedResult uses the standard MCP error result so the refusal is
 // visible both to the model and in persisted execution monitoring records.
 func toolGuardBlockedResult(guard *toolguard.Manager, toolName string, args map[string]interface{}) *ToolResult {
-	if guard == nil {
+	if guard == nil || isBookkeepingTool(toolName) {
 		return nil
 	}
 	match := guard.Check(toolName, args)
@@ -87,6 +115,9 @@ func commandScopeCandidates(args map[string]interface{}) []string {
 // tool's command arguments. The host-native egress guard cannot see a target
 // that a spawned subprocess dials, so this catches it before the tool runs.
 func commandScopeBlockedResult(toolName string, args map[string]interface{}) *ToolResult {
+	if isBookkeepingTool(toolName) {
+		return nil
+	}
 	guard := toolguard.GetGlobalEgressGuard()
 	if guard == nil {
 		return nil

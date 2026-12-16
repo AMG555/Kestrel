@@ -16,16 +16,23 @@ A newly recorded finding is folded into an existing finding in the same project
 1. **Same target.** Host and path match after normalization (scheme, query,
    fragment, trailing slash, case, port dropped; a prose suffix such as
    `(all pages)` is ignored).
-2. **Overlapping evidence.** Distinctive evidence lines — 24 characters or more
+2. **Compatible vulnerability type.** When both records carry a type, the
+   normalized types must be equal; an empty type on either side is treated as
+   compatible. Two explicitly different classes — for example clickjacking and
+   information disclosure that happen to quote the same baseline headers — never
+   merge.
+3. **Overlapping evidence.** Distinctive evidence lines — 24 characters or more
    after ANSI, whitespace and case normalization — are shared:
    - containment ≥ **0.60** of the smaller finding's lines, **or**
    - Jaccard ≥ **0.40**, and
-3. **At least 3 shared lines**, so two findings that only quote the same status
-   line and content type can never merge.
+4. **At least 3 shared lines**, so two findings that only quote the same status
+   line and content type can never merge. Volatile `date:` response header lines
+   are ignored because every new capture has a different date.
 
-The comparison never reads titles (other than storing the new one), never calls
-a model and is deterministic. The code is `internal/findingmerge`; the decision
-is a fact about bytes both records quote.
+The comparison never reads titles or types to decide identity beyond the
+explicit type-compatibility guard, never calls a model and is deterministic.
+The code is `internal/findingmerge`; the decision is a fact about bytes both
+records quote.
 
 ## What a merge does
 
@@ -64,7 +71,8 @@ meet.
 ## Tests
 
 - `internal/findingmerge/findingmerge_test.go` — merges two titles for one file;
-  rejects different target paths, generic shared headers, and normalizes case,
+  rejects different target paths, different explicit vulnerability types,
+  generic shared headers, volatile `date:` lines, and normalizes case,
   whitespace and ANSI.
 - `internal/database/vulnerability_merge_test.go` — through `CreateVulnerability`:
   off by default, merges when enabled, raises severity, keeps evidence and note,

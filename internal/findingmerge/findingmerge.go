@@ -9,10 +9,12 @@
 //
 // The rule here is deliberately narrow and auditable:
 //
-//   - the two findings must name the same target (normalized host+path);
+//   - the two findings must name the same target (normalized host+path) and,
+//     when both carry a vulnerability type, agree on that type;
 //   - their evidence must share distinctive lines (24+ characters after case,
-//     whitespace and ANSI normalization), with either 60% containment of the
-//     smaller evidence or 0.40 Jaccard overlap; and
+//     whitespace and ANSI normalization, ignoring the volatile Date response
+//     header), with either 60% containment of the smaller evidence or 0.40
+//     Jaccard overlap; and
 //   - at least three lines must be shared, so two short boilerplate headers
 //     ("HTTP/1.1 200 OK", "content-type: text/html") can never merge two issues.
 //
@@ -50,6 +52,7 @@ var spaces = regexp.MustCompile(`\s+`)
 type Candidate struct {
 	Title    string
 	Target   string
+	Type     string
 	Evidence string
 }
 
@@ -73,6 +76,9 @@ func Compare(a, b Candidate, containment, jaccard float64) Result {
 	ta, tb := NormalizeTarget(a.Target), NormalizeTarget(b.Target)
 	if ta == "" || tb == "" || ta != tb {
 		return Result{Reason: "different target"}
+	}
+	if !typesCompatible(a.Type, b.Type) {
+		return Result{Reason: "different vulnerability type"}
 	}
 	la, lb := distinctiveLines(a.Evidence), distinctiveLines(b.Evidence)
 	if len(la) == 0 || len(lb) == 0 {
@@ -149,6 +155,26 @@ func NormalizeTarget(raw string) string {
 	return token
 }
 
+// typesCompatible reports whether two records describe the same class of issue.
+// An empty type on either side is treated as compatible so a re-description that
+// omits the field can still merge; two explicit, different classes cannot. This
+// keeps two findings that happen to quote the same baseline response (for
+// example "Clickjacking" and "Information Disclosure") separate.
+func typesCompatible(a, b string) bool {
+	a = normalizeType(a)
+	b = normalizeType(b)
+	if a == "" || b == "" {
+		return true
+	}
+	return a == b
+}
+
+func normalizeType(raw string) string {
+	raw = strings.ToLower(strings.TrimSpace(raw))
+	raw = spaces.ReplaceAllString(raw, " ")
+	return raw
+}
+
 func isSpace(b byte) bool {
 	return b == ' ' || b == '\t' || b == '\r' || b == '\n'
 }
@@ -160,6 +186,13 @@ func distinctiveLines(evidence string) map[string]bool {
 		line = spaces.ReplaceAllString(strings.TrimSpace(line), " ")
 		line = strings.ToLower(line)
 		if len(line) < minLineLen {
+			continue
+		}
+		// Date changes between captures of the same resource and is not
+		// evidence of what the resource returned; counting it lets two
+		// different findings that merely re-quote the same response headers
+		// merge on a volatile line.
+		if strings.HasPrefix(line, "date:") {
 			continue
 		}
 		out[line] = true

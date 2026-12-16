@@ -19,8 +19,9 @@ const minProvenanceFragment = 24
 var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
 
 // httpStatusLine finds the status a quoted response reported, whether it was
-// written as an HTTP start line or as a bare "status: 403".
-var httpStatusLine = regexp.MustCompile(`(?i)(?:HTTP/\d(?:\.\d)?\s+|status(?:[ _]code)?["']?\s*[:=]\s*["']?)([1-5]\d\d)\b`)
+// written as an HTTP start line, as prose ("HTTP 302 redirect") or as a bare
+// "status: 403".
+var httpStatusLine = regexp.MustCompile(`(?i)(?:HTTP(?:/\d(?:\.\d)?)?\s+|status(?:[ _]code)?["']?\s*[:=]\s*["']?)([1-5]\d\d)\b`)
 
 // evidenceProvenance reports whether a recorded finding's evidence can be tied
 // to output the agent actually received.
@@ -261,6 +262,26 @@ func impactIsOnlyRejection(impact string) bool {
 	}
 	for _, match := range statuses {
 		if match[1][0] != '4' && match[1][0] != '5' {
+			return false
+		}
+	}
+	return true
+}
+
+// impactIsOnlyRedirect reports whether a critical finding's impact evidence
+// quotes HTTP status lines and every one of them is a redirect. A 302 to a
+// protected page shows where the server points a client, not what the page
+// returned to an unauthenticated client; quoting only the redirect as proof of
+// impact (for example an authentication bypass that never loaded the console)
+// overstates what was demonstrated. Evidence with a 2xx line, or no status line
+// at all (command output, extracted data), is left to the normal gates.
+func impactIsOnlyRedirect(impact string) bool {
+	statuses := httpStatusLine.FindAllStringSubmatch(impact, -1)
+	if len(statuses) == 0 {
+		return false
+	}
+	for _, match := range statuses {
+		if match[1][0] != '3' {
 			return false
 		}
 	}

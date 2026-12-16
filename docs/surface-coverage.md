@@ -59,7 +59,10 @@ Only arguments that name a destination are read: URL/target fields (`url`,
 (`X-Forwarded-For: 127.0.0.1`, `Origin: https://evil.com`), query parameters
 (`?host=127.0.0.1`), request bodies and bookkeeping records such as a
 `record_vulnerability` call are ignored — otherwise a header-spoofing probe or
-an SSRF payload would make the ledger claim the referenced host was tested.
+an SSRF payload would make the ledger claim the referenced host was tested. A
+tool execution refused by the tool guard, egress guard or engagement scope is
+also ignored: the call was blocked before it could reach a host, so it proves
+neither coverage nor a gap.
 
 ## States
 

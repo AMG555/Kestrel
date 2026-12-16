@@ -155,16 +155,18 @@ func RunEinoSingleChatModelAgent(
 
 	maxIter := agentMaxIterations(appCfg)
 
+	mainToolCallMiddlewares := []compose.ToolMiddleware{
+		modelOutputExecutionGuardMiddleware(),
+		localToolRBACMiddleware(),
+		hitlToolCallMiddleware(),
+		softRecoveryToolMiddleware(),
+	}
+	mainToolCallMiddlewares = appendToolCallBudgetMiddleware(mainToolCallMiddlewares, appCfg, logger, "eino_single")
 	mainToolsCfg := adk.ToolsConfig{
 		ToolsNodeConfig: compose.ToolsNodeConfig{
 			Tools:               mainToolsForCfg,
 			UnknownToolsHandler: einomcp.UnknownToolReminderHandler(),
-			ToolCallMiddlewares: []compose.ToolMiddleware{
-				modelOutputExecutionGuardMiddleware(),
-				localToolRBACMiddleware(),
-				hitlToolCallMiddleware(),
-				softRecoveryToolMiddleware(),
-			},
+			ToolCallMiddlewares: mainToolCallMiddlewares,
 		},
 		EmitInternalEvents: true,
 	}

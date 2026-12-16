@@ -28,6 +28,20 @@ func TestCommandScopeBlockedResult(t *testing.T) {
 	if got := commandScopeBlockedResult("note", map[string]interface{}{"description": "see evil.test for details"}); got != nil {
 		t.Fatalf("free-text description must not be treated as a target, got %+v", got)
 	}
+
+	// Recording a finding is bookkeeping, not a network action: prose in the
+	// target annotation or description must not block it.
+	if got := commandScopeBlockedResult("record_vulnerability", map[string]interface{}{
+		"target":      "https://in.example.com/get (affects all endpoints setting sails.sid)",
+		"description": "Cookie sails.sid is missing Secure",
+	}); got != nil {
+		t.Fatalf("bookkeeping finding record must not be scope-blocked, got %+v", got)
+	}
+	if got := toolGuardBlockedResult(testToolGuard(t, true), "record_vulnerability", map[string]interface{}{
+		"description": "Outdated nginx; see https://nvd.nist.gov/vuln for details",
+	}); got != nil {
+		t.Fatalf("bookkeeping finding record must not be rule-blocked, got %+v", got)
+	}
 }
 
 func TestCommandScopeBlockedResult_NoGuard(t *testing.T) {

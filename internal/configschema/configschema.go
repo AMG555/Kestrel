@@ -227,6 +227,7 @@ func applyConstraints(root *ValueSchema) {
 	setEnum(root, "web_search.provider", "brave", "tavily")
 
 	setMin(root, "agent.max_iterations", 1)
+	setMin(root, "agent.max_tool_calls", 0)
 	setMin(root, "agent.shell_timeout_seconds", -1)
 	setMin(root, "pricing.max_run_usd", 0)
 	setMin(root, "pricing.pause_timeout_seconds", -1)

@@ -36,6 +36,27 @@ func TestSurfaceCoverageCountsDeclaredHostAsTested(t *testing.T) {
 	}
 }
 
+func TestSurfaceCoverageIgnoresBlockedExecutions(t *testing.T) {
+	project := &database.Project{ScopeJSON: `{"targets":["https://app.example.test"]}`}
+	execs := []*mcp.ToolExecution{{
+		Arguments: map[string]interface{}{"url": "https://outside.example.test/"},
+		Status:    mcp.ToolExecutionStatusBlocked,
+		StartTime: time.Now(),
+	}}
+	cov := BuildSurfaceCoverage(project, nil, execs, nil)
+	if cov.Declared != 1 || cov.DeclaredTested != 0 {
+		t.Fatalf("declared/tested = %d/%d, want 1/0", cov.Declared, cov.DeclaredTested)
+	}
+	for _, e := range cov.Entries {
+		if e.Host == "outside.example.test" {
+			t.Fatalf("blocked out-of-scope host entered coverage ledger: %+v", e)
+		}
+	}
+	if cov.Entries[0].State() != "untested" {
+		t.Errorf("declared host state = %q, want untested", cov.Entries[0].State())
+	}
+}
+
 func TestSurfaceCoverageLeavesUntestedDeclaredHostVisible(t *testing.T) {
 	project := &database.Project{ScopeJSON: `{"targets":["https://tested.example.test","https://silent.example.test"]}`}
 	execs := []*mcp.ToolExecution{{Arguments: map[string]interface{}{"url": "https://tested.example.test/"}}}

@@ -85,3 +85,41 @@ func TestNormalizeTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareDoesNotMergeDifferentVulnerabilityTypes(t *testing.T) {
+	// Two findings on one URL that quote the same baseline response must stay
+	// separate when they describe different classes of issue.
+	evidence := "HTTP/1.1 200 OK\ndate: Wed, 16 Dec 2026 16:24:28 GMT\nserver: Apache\nkeep-alive: timeout=5, max=75\nhost-header: c2hhcmVkLmJsdWVob3N0LmNvbQ==\ncontent-type: text/html; charset=UTF-8"
+	a := Candidate{Title: "Missing X-Frame-Options", Type: "Clickjacking", Target: "https://www.hackertest.net/", Evidence: evidence}
+	b := Candidate{Title: "Information Disclosure via Server headers", Type: "Information Disclosure", Target: "https://www.hackertest.net/", Evidence: evidence}
+	if res := Compare(a, b, 0, 0); res.Match {
+		t.Fatalf("different vulnerability types must not merge: %+v", res)
+	}
+	// A re-description that changes the title but keeps the class still merges.
+	c := Candidate{Title: "Clickjacking: page can be framed", Type: "clickjacking", Target: "https://www.hackertest.net/", Evidence: evidence}
+	if res := Compare(a, c, 0, 0); !res.Match {
+		t.Fatalf("same normalized type should merge: %+v", res)
+	}
+}
+
+func TestCompareIgnoresVolatileDateHeader(t *testing.T) {
+	a := Candidate{
+		Title:    "Missing headers",
+		Type:     "Security Misconfiguration",
+		Target:   "https://app.example.test/",
+		Evidence: "HTTP/1.1 200 OK\ndate: Wed, 16 Dec 2026 16:24:28 GMT\nkeep-alive: timeout=5, max=75\nhost-header: c2hhcmVkLmJsdWVob3N0LmNvbQ==\ncontent-type: text/html; charset=UTF-8",
+	}
+	b := Candidate{
+		Title:    "Missing headers (re-described)",
+		Type:     "Security Misconfiguration",
+		Target:   "https://app.example.test/",
+		Evidence: "HTTP/1.1 200 OK\ndate: Thu, 17 Dec 2026 00:00:00 GMT\nkeep-alive: timeout=5, max=75\nhost-header: c2hhcmVkLmJsdWVob3N0LmNvbQ==\ncontent-type: text/html; charset=UTF-8",
+	}
+	res := Compare(a, b, 0, 0)
+	if !res.Match {
+		t.Fatalf("same response with a different Date header should merge: %+v", res)
+	}
+	if res.Shared != 3 {
+		t.Fatalf("Shared = %d, want 3 (Date lines excluded), %+v", res.Shared, res)
+	}
+}

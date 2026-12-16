@@ -20,6 +20,7 @@ func TestExtractCommandHosts(t *testing.T) {
 		{`sslyze --regular host.example.org:443`, []string{"host.example.org"}},
 		{`curl --url=http://in.example.com/path`, []string{"in.example.com"}},
 		{`nmap 10.0.0.1 and 10.0.0.1 again`, []string{"10.0.0.1"}},
+		{`curl -s 'https://api.example.com/app.js' | grep -oE '(https?://[^"'\''[:space:]]+|/api/[^"'\''[:space:]]+)' | head -30`, []string{"api.example.com"}},
 	}
 	for _, c := range cases {
 		got := ExtractCommandHosts(c.in)

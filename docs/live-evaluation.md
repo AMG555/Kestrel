@@ -8,10 +8,11 @@ should re-run before trusting a release.
 ## Targets
 
 Only applications whose owners publish them as deliberately vulnerable training
-targets. Ten- and 65-target breadth runs from 2026-12-16 are recorded separately
-in [live-evaluation-10-sites.md](live-evaluation-10-sites.md) and
-[live-evaluation-65-targets.md](live-evaluation-65-targets.md); this page covers
-the deeper answer-key benchmark.
+targets. Ten-, 65- and 100-target breadth runs from 2026-12-16 are recorded separately
+in [live-evaluation-10-sites.md](live-evaluation-10-sites.md),
+[live-evaluation-65-targets.md](live-evaluation-65-targets.md) and
+[live-evaluation-100-targets.md](live-evaluation-100-targets.md); this page
+covers the deeper answer-key benchmark.
 
 
 

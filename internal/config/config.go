@@ -1585,7 +1585,12 @@ type DatabaseConfig struct {
 }
 
 type AgentConfig struct {
-	MaxIterations                      int `yaml:"max_iterations" json:"max_iterations"`
+	MaxIterations int `yaml:"max_iterations" json:"max_iterations"`
+	// MaxToolCalls caps assessment tool calls per agent run at the server-side
+	// tool boundary. Bookkeeping tools that record findings/facts/status stay
+	// available so a finding confirmed before the cap can still be saved. 0
+	// (default) disables the cap.
+	MaxToolCalls                       int `yaml:"max_tool_calls" json:"max_tool_calls"`
 	ToolTimeoutMinutes                 int `yaml:"tool_timeout_minutes" json:"tool_timeout_minutes"`                                     // maximum duration per tool execution (minutes), auto-terminated on timeout to prevent long hangs; 0 means unlimited (not recommended)
 	ToolWaitTimeoutSeconds             int `yaml:"tool_wait_timeout_seconds" json:"tool_wait_timeout_seconds"`                           // seconds to wait for tool in this round; returns execution_id when expired, worker continues background execution; 0 means wait until complete
 	ExternalMCPMaxConcurrentPerServer  int `yaml:"external_mcp_max_concurrent_per_server" json:"external_mcp_max_concurrent_per_server"` // number of tools running concurrently per external MCP server; 0 means default 2
