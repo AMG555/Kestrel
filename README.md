@@ -1209,6 +1209,14 @@ An agent that has run out of ideas does not stop; it asks the same question agai
 
 An agent that re-describes a finding it already recorded ("Public Exposure of 4400+ SSH Private Keys" then "Exposed SSH Private Keys - 4401 ...") produces a second row with a different title and therefore a different fingerprint; exact-fingerprint dedupe cannot see it. With `dedupe.merge_on_record: true`, `record_vulnerability` compares the new record against existing findings in the project and folds it into one when the **normalized target matches** (host+path, scheme/query/trailing slash dropped) and their **distinctive evidence lines overlap** (≥60% containment of the smaller, or ≥0.40 Jaccard, with at least 3 shared lines so boilerplate headers can never merge two issues). The merge appends the new evidence and description under a dated marker, keeps the higher severity, fills impact if empty and notes the overlap in `retest_notes`; the new capture is still bound as a proof artifact, so the evidence trail is not thinned — only the duplicate report line disappears. Off by default; the demo turns it on (`KESTREL_DEMO_AUTO_DEDUPE=0` opts out). No model, no title guessing: the decision reads bytes both records quote. See `docs/finding-merge.md`.
 
+### 71. Web Search Tool (`web_search`, opt-in)
+
+When an operator configures a provider (`web_search.enabled: true`, `provider: brave` or `tavily`, `api_key` — environment expansion supported), the agent gets a `web_search` tool for public research: product docs, framework defaults, CVE and advisory lookups. Queries are capped at 400 characters and results at 10 (default 5), returned as bounded title/URL/snippet entries marked as external untrusted data; the key is never logged or returned. The provider host — and only that host — is exempted from the target egress guard. Disabled by default: no tool is registered and nothing is dialed. See `docs/web-search.md`.
+
+### 72. Tool Trace Search (`search_tool_traces`)
+
+A long run compacts its context, and an observation from twenty turns ago (a header, status line, hidden parameter, token, error path) can fall out of the transcript while the execution record remains. `search_tool_traces` searches recorded executions by text across arguments, output, error and tool name, with `tool_name` / `status` filters and bounded snippets; an execution id can be passed to `get_tool_execution`. Conversation-scoped by default; `project_wide` reads sibling conversations in the same project (requires project read) so workers can reuse each other's observations, never crossing a project boundary. See `docs/trace-search.md`.
+
 ---
 
 ## Architecture

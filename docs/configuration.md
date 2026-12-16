@@ -184,6 +184,30 @@ pricing:
 
 The session workspace (`agent.workspace_root_dir`, default `tmp/workspace`, isolated per project or conversation) is the directory the agent is told to read from and write to. `kestrel stage <file>... -project <id>` copies a local wordlist or specification into it, applying the same credential guard to the destination that the agent's file tools use and refusing an absolute or `..` path, a symlinked path component, an over-cap file (default 256 MiB), or an existing destination without `-stage-force`. Each staged file is recorded with its source path, size and SHA-256 in an append-only `.kestrel/staged.jsonl` manifest inside the workspace; `kestrel stage -stage-list` reads it back. Staging is **curation and provenance**, not OS-level isolation: it keeps an agent reading its inputs from its own directory and records exactly what it was given.
 
+## Web search and finding merge
+
+Both are opt-in and off by default (`config.example.yaml` carries commented
+blocks).
+
+```yaml
+web_search:
+  enabled: false            # true registers the web_search tool
+  provider: brave           # brave | tavily
+  api_key: ""               # supports ${ENV_VAR}; never logged or returned
+  # base_url: https://api.search.brave.com
+  timeout_seconds: 15
+
+dedupe:
+  merge_on_record: false    # fold a near-duplicate into the existing finding
+  # evidence_containment: 0.60
+  # evidence_jaccard: 0.40
+```
+
+With `web_search.enabled: false` no search tool exists and no provider is
+dialed. When enabled, only the configured provider host is exempted from the
+target egress scope guard. See [web-search.md](web-search.md). Finding merge is
+described in [finding-merge.md](finding-merge.md).
+
 ## Recommended Values
 
 | Field | Conservative | Aggressive | Decide by |

@@ -100,7 +100,7 @@ For LLM/agent ingestion, use [`llms.txt`](../llms.txt) (concise index) or
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -1139,6 +1139,8 @@ solves the same problem another way on purpose.
 | Findings bound to captured request/response, not chat logs | `internal/app/evidence_provenance.go` refuses evidence the agent never observed; `database.FindingEvidence` stores content-addressed artifacts with SHA-256; `report/evidence_test.go` | present |
 | A finding keeps the exact bytes that proved it | `internal/app/evidence_receipt.go` binds the matching tool execution's output to the finding automatically (`machine_observed`, `source_execution_id`), so proof strength is `captured` and export re-hashes the receipt; output over the artifact cap falls back to the matching line with a note | added (2026-12) |
 | Proof strength next to status | `database.FindingVerification` (non-LLM oracle verdicts), `report/proof.go` (reported / captured / verified, computed from hashes and verdict), SARIF `proof` property, Markdown proof line | added |
+| Opt-in web search tool through a configured provider | `internal/websearch` + `app/web_search_tools.go`; Brave/Tavily, key never returned, provider host only egress exemption | added (2026-12) |
+| Search across recorded worker/tool traces to reuse earlier observations | `app/trace_tools.go` `search_tool_traces` with conversation/project scoping and bounded snippets | added (2026-12) |
 | Near-duplicate findings merged at record time instead of reported twice | `internal/findingmerge` + `database/vulnerability_merge.go` merge when target matches and distinctive evidence overlaps; off by default, demo posture on | added (2026-12) |
 | Host-level coverage ledger with a declared denominator, tested/untested states and a coverage view | `report/surface_coverage.go` derives it from the scope document, recorded executions, assets and findings; `GET /assets/coverage`; the Markdown/JSON/PDF report and the console overview render the same ledger | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
@@ -1683,6 +1685,30 @@ pricing:
 ### Workspace staging
 
 The session workspace (`agent.workspace_root_dir`, default `tmp/workspace`, isolated per project or conversation) is the directory the agent is told to read from and write to. `kestrel stage <file>... -project <id>` copies a local wordlist or specification into it, applying the same credential guard to the destination that the agent's file tools use and refusing an absolute or `..` path, a symlinked path component, an over-cap file (default 256 MiB), or an existing destination without `-stage-force`. Each staged file is recorded with its source path, size and SHA-256 in an append-only `.kestrel/staged.jsonl` manifest inside the workspace; `kestrel stage -stage-list` reads it back. Staging is **curation and provenance**, not OS-level isolation: it keeps an agent reading its inputs from its own directory and records exactly what it was given.
+
+## Web search and finding merge
+
+Both are opt-in and off by default (`config.example.yaml` carries commented
+blocks).
+
+```yaml
+web_search:
+  enabled: false            # true registers the web_search tool
+  provider: brave           # brave | tavily
+  api_key: ""               # supports ${ENV_VAR}; never logged or returned
+  # base_url: https://api.search.brave.com
+  timeout_seconds: 15
+
+dedupe:
+  merge_on_record: false    # fold a near-duplicate into the existing finding
+  # evidence_containment: 0.60
+  # evidence_jaccard: 0.40
+```
+
+With `web_search.enabled: false` no search tool exists and no provider is
+dialed. When enabled, only the configured provider host is exempted from the
+target egress scope guard. See [web-search.md](web-search.md). Finding merge is
+described in [finding-merge.md](finding-merge.md).
 
 ## Recommended Values
 
@@ -5810,6 +5836,62 @@ References: [cgroup v2](https://cdn.kernel.org/doc/html/latest/admin-guide/cgrou
 
 ---
 
+<!-- source: docs/trace-search.md -->
+
+# Tool trace search (`search_tool_traces`)
+
+Long runs compact their context. A response the agent saw twenty turns ago — a
+header, a status line, a hidden parameter, a token, a path in an error page —
+may no longer be in the transcript even though the platform still stores the
+execution record. `search_tool_traces` lets the agent find that observation
+again by searching the recorded tool executions, instead of re-sending the
+request or guessing what it saw.
+
+It is a read-only built-in tool, available in every run.
+
+## Inputs
+
+| Argument | Meaning |
+| --- | --- |
+| `query` | Case-insensitive text matched against tool name, arguments, output and error. Omit to list recent traces (filtered by the other fields). |
+| `tool_name` | Only traces of this tool (e.g. `execute`, `http_request`, `browser_snapshot`). |
+| `status` | Only traces with this status (`completed`, `failed`, `blocked`, …). |
+| `project_wide` | Search every conversation in the current project, not only this conversation. Default `false`. |
+| `limit` | Maximum traces returned (default 15, max 40). |
+| `snippet_chars` | Context characters around each match (default 180, max 600). |
+
+## Output
+
+Indented JSON with the scope searched, the number of hits, and for each hit its
+execution id, tool name, conversation, status, start time, a bounded arguments
+preview and up to three snippets around the match (or a short output preview
+when `query` is empty). An id can be passed to `get_tool_execution` for the full
+record.
+
+A trace stays inside the current conversation by default. `project_wide=true`
+reaches sibling conversations of the same project so a worker can reuse what
+another already observed; it requires project read permission and can never
+cross a project boundary. The tool's auth policy requires `agent:execute` and
+access to the current conversation.
+
+## Why it matters
+
+- **Less duplicate traffic.** A worker that needs a header again can search for
+  it instead of re-fetching the endpoint.
+- **No invented evidence.** Findings are checked against tool output; the tool
+  gives the agent a way to retrieve the exact line it saw rather than
+  paraphrasing it.
+- **Coordination.** In multi-agent runs, a sibling's observation (an admin
+  path, an error string) is searchable without copying whole transcripts.
+
+## Tests
+
+- `internal/app/trace_tools_test.go` — finds earlier output, honours tool/status
+  filters, keeps conversation/project boundaries (sibling only under
+  `project_wide`), safe UTF-8 snippet windows.
+
+---
+
 <!-- source: docs/traffic-log.md -->
 
 # Outbound Traffic Log
@@ -6084,6 +6166,59 @@ Server logs:
 Browser console:
 API response:
 ```
+
+---
+
+<!-- source: docs/web-search.md -->
+
+# Web search tool (`web_search`)
+
+The agent can research a target's stack, a product's documentation or a CVE
+advisory through an operator-configured search provider. The tool is **off by
+default**: with `web_search.enabled: false` it is not registered, the provider
+is never dialed, and an unconfigured build behaves exactly as before.
+
+## Configuration
+
+```yaml
+web_search:
+  enabled: true
+  provider: brave            # brave (default) or tavily
+  api_key: "${BRAVE_SEARCH_API_KEY}"   # never logged, never returned to the agent
+  # base_url: https://api.search.brave.com  # optional relay/test endpoint
+  timeout_seconds: 15        # default 15
+```
+
+`api_key` is read from the config (environment expansion is supported) and is
+used only in the request header to the provider. It is never written to tool
+output, errors, the audit log or the console response.
+
+## What it does
+
+- Registers one read-only tool, `web_search`, with `query` (capped at 400
+  characters) and optional `limit` (default 5, max 10).
+- Calls Brave's Web Search API or Tavily's Search API and returns a short
+  numbered list of title, URL and snippet.
+- The text is framed as external untrusted content, and the tool result passes
+  through the same untrusted-output boundary as every other tool result.
+- Errors report the provider's HTTP status and a bounded body snippet; the API
+  key is never included.
+
+## Network boundary
+
+Search is a research aid, not a target probe. When enabled, the startup code
+exempts **only the configured provider host** from the target egress guard (and
+from the politeness governor), exactly as model endpoints are exempted. Every
+other host still obeys the scope file, and the agent's target tools are
+unchanged. If `base_url` is set, only that host is exempted.
+
+## Tests
+
+- `internal/websearch/websearch_test.go` — Brave and Tavily parsing, request
+  headers, result limit/cleaning, key-free errors, provider validation.
+- `internal/app/web_search_tools_test.go` — disabled means unregistered; enabled
+  tool returns bounded results with the untrusted-data reminder and never leaks
+  the key; empty query is refused without dialing.
 
 ---
 

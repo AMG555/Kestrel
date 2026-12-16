@@ -213,3 +213,25 @@ func mustValidate(t *testing.T, doc []byte) []Violation {
 	}
 	return got
 }
+
+func TestValidateWebSearchAndDedupeConstraints(t *testing.T) {
+	t.Parallel()
+	got := mustValidate(t, []byte("web_search:\n  provider: google\n  timeout_seconds: -1\ndedupe:\n  evidence_containment: 1.5\n  evidence_jaccard: -0.2\n"))
+	want := map[string]bool{
+		"web_search.provider":         true,
+		"web_search.timeout_seconds":  true,
+		"dedupe.evidence_containment": true,
+		"dedupe.evidence_jaccard":     true,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("violations = %v", got)
+	}
+	for _, v := range got {
+		if !want[v.Path] {
+			t.Fatalf("unexpected violation %q", v.Path)
+		}
+	}
+	if v := mustValidate(t, []byte("web_search:\n  provider: tavily\n  timeout_seconds: 5\ndedupe:\n  evidence_containment: 0.8\n  evidence_jaccard: 0.5\n")); len(v) != 0 {
+		t.Fatalf("valid values produced violations: %v", v)
+	}
+}

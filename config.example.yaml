@@ -910,3 +910,22 @@ email:
   # min_severity: high           # critical | high | medium | low | info
   # security: starttls           # starttls | implicit | none
   # timeout_seconds: 10
+
+# Record-time near-duplicate merge: a finding recorded under a different title
+# whose target (host+path) and distinctive evidence lines overlap is folded into
+# the existing record instead of becoming a second report line. Off by default.
+dedupe:
+  merge_on_record: false
+  # evidence_containment: 0.60
+  # evidence_jaccard: 0.40
+
+# Opt-in web search tool for the agent (Brave Search API or Tavily).
+# Disabled by default: no tool is registered and nothing is dialed. The key is
+# never logged or returned; only the provider host is exempted from the target
+# egress scope guard.
+web_search:
+  enabled: false
+  provider: brave        # brave | tavily
+  api_key: ""            # supports ${ENV_VAR} expansion
+  # base_url: https://api.search.brave.com
+  timeout_seconds: 15

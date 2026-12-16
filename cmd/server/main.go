@@ -47,6 +47,7 @@ import (
 	"kestrel/internal/toolsandbox"
 	"kestrel/internal/triage"
 	"kestrel/internal/verify"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -1605,6 +1606,15 @@ func main() {
 		}
 	}
 
+	// The opt-in web_search tool talks to its configured provider. That host —
+	// and only that host — is exempted from the target scope guard; the key is
+	// never exposed to the agent.
+	if cfg.WebSearch.Enabled {
+		if host := webSearchEndpointHost(cfg); host != "" {
+			egressGuard.AddExemptHosts(host)
+			fmt.Fprintf(os.Stderr, "[WEB SEARCH] provider host %s exempted from target egress scope\n", host)
+		}
+	}
 	toolguard.SetGlobalEgressGuard(egressGuard)
 	if scopePolicy != nil {
 		fmt.Fprintf(os.Stderr, "[SCOPE GUARD] Enforcing network-layer egress policy from %s (target=%q, in_scope_cidrs=%d, in_scope_domains=%d, out_of_scope_cidrs=%d, fail_closed=%v, allow_imds=%v)\n",
@@ -3888,4 +3898,26 @@ func splitHostList(raw string) []string {
 		}
 	}
 	return out
+}
+
+// webSearchEndpointHost resolves the host the web_search tool will call, using
+// the same provider defaults as internal/websearch, so the egress guard can
+// exempt exactly that host.
+func webSearchEndpointHost(cfg *config.Config) string {
+	if cfg == nil {
+		return ""
+	}
+	base := strings.TrimSpace(cfg.WebSearch.BaseURL)
+	if base == "" {
+		if strings.EqualFold(strings.TrimSpace(cfg.WebSearch.Provider), "tavily") {
+			base = "https://api.tavily.com"
+		} else {
+			base = "https://api.search.brave.com"
+		}
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Host
 }

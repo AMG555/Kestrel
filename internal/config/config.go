@@ -113,6 +113,28 @@ type Config struct {
 	// severity is recorded, so a team without a webhook receiver still hears
 	// about a critical finding. Off by default; see internal/mailer.
 	Email EmailConfig `yaml:"email,omitempty" json:"email,omitempty"`
+	// WebSearch configures the opt-in web_search agent tool (Brave Search API
+	// or Tavily). Off by default: with enabled=false the tool is not registered
+	// and nothing is dialed. The provider host is exempted from the egress
+	// scope guard when enabled; the API key stays in the config and is never
+	// logged or returned in tool output. See internal/websearch.
+	WebSearch WebSearchConfig `yaml:"web_search,omitempty" json:"web_search,omitempty"`
+}
+
+// WebSearchConfig configures the agent's web search provider.
+type WebSearchConfig struct {
+	// Enabled registers the web_search tool and allows requests to the
+	// configured provider. With it off no search tool exists.
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// Provider is "brave" (default) or "tavily".
+	Provider string `yaml:"provider,omitempty" json:"provider,omitempty"`
+	// APIKey authenticates with the provider. It is never logged.
+	APIKey string `yaml:"api_key,omitempty" json:"api_key,omitempty"`
+	// BaseURL overrides the provider endpoint (for a relay or a local test
+	// server). Empty uses the provider's public API.
+	BaseURL string `yaml:"base_url,omitempty" json:"base_url,omitempty"`
+	// TimeoutSeconds bounds one search request (default 15).
+	TimeoutSeconds int `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
 }
 
 // EmailConfig configures SMTP alerts for new findings (see internal/mailer).

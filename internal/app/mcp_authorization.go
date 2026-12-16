@@ -232,8 +232,22 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			return require("knowledge:read")
 		case builtin.ToolAnalyzeImage:
 			return require("agent:execute")
+		case builtin.ToolWebSearch:
+			return require("agent:execute")
 		case builtin.ToolGetToolExecution, builtin.ToolWaitToolExecution:
 			return toolExecutionResource("monitor:read")
+		case builtin.ToolSearchToolTraces:
+			if err := require("agent:execute"); err != nil {
+				return err
+			}
+			conversationID := mcpAuthorizationConversationID(ctx)
+			if conversationID == "" || db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("agent:execute"), "conversation", conversationID) {
+				return fmt.Errorf("no access to conversation %s", conversationID)
+			}
+			if obj, _ := args["project_wide"].(bool); obj {
+				return authorizeProjectTool(ctx, principal, db, "project:read")
+			}
+			return nil
 		case builtin.ToolCancelToolExecution:
 			return toolExecutionResource("monitor:write")
 		case builtin.ToolBatchTaskList:

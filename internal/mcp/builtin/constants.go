@@ -79,6 +79,8 @@ const (
 	ToolGetToolExecution    = "get_tool_execution"
 	ToolWaitToolExecution   = "wait_tool_execution"
 	ToolCancelToolExecution = "cancel_tool_execution"
+	// Search recorded execution output across the current run/project.
+	ToolSearchToolTraces = "search_tool_traces"
 
 	// WebShell assistant tools (used by AI in the WebShell management - AI assistant)
 	ToolWebshellExec      = "webshell_exec"
@@ -117,6 +119,9 @@ const (
 	ToolC2Event      = "c2_event"       // Event query
 	ToolC2Profile    = "c2_profile"     // Malleable Profile management (list/get/create/update/delete)
 	ToolC2File       = "c2_file"        // File management (list/get_result)
+
+	// Opt-in web search provider tool (see internal/websearch)
+	ToolWebSearch = "web_search"
 
 	// Recorded outbound HTTP traffic (see internal/traffic)
 	ToolListTraffic   = "list_traffic"
@@ -176,6 +181,7 @@ func IsBuiltinTool(toolName string) bool {
 		ToolGetToolExecution,
 		ToolWaitToolExecution,
 		ToolCancelToolExecution,
+		ToolSearchToolTraces,
 		ToolWebshellExec,
 		ToolWebshellFileList,
 		ToolWebshellFileRead,
@@ -207,6 +213,7 @@ func IsBuiltinTool(toolName string) bool {
 		ToolC2Event,
 		ToolC2Profile,
 		ToolC2File,
+		ToolWebSearch,
 		ToolListTraffic,
 		ToolGetTraffic,
 		ToolReplayTraffic,
@@ -264,6 +271,7 @@ func GetAllBuiltinTools() []string {
 		ToolGetToolExecution,
 		ToolWaitToolExecution,
 		ToolCancelToolExecution,
+		ToolSearchToolTraces,
 		ToolWebshellExec,
 		ToolWebshellFileList,
 		ToolWebshellFileRead,
@@ -296,6 +304,7 @@ func GetAllBuiltinTools() []string {
 		ToolC2Profile,
 		ToolC2File,
 		// Recorded outbound HTTP traffic
+		ToolWebSearch,
 		ToolListTraffic,
 		ToolGetTraffic,
 		ToolReplayTraffic,

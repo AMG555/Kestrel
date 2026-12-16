@@ -224,6 +224,7 @@ func applyConstraints(root *ValueSchema) {
 		"eino_single", "deep", "plan_execute", "plan-execute", "planexecute", "pe", "supervisor", "super", "sv")
 	setEnum(root, "scan.mode", "quick", "standard", "deep", "diff")
 	setEnum(root, "pricing.on_exceeded", "stop", "pause")
+	setEnum(root, "web_search.provider", "brave", "tavily")
 
 	setMin(root, "agent.max_iterations", 1)
 	setMin(root, "agent.shell_timeout_seconds", -1)
@@ -231,6 +232,9 @@ func applyConstraints(root *ValueSchema) {
 	setMin(root, "pricing.pause_timeout_seconds", -1)
 	setRange(root, "pricing.warn_fraction", 0, 1)
 	setRange(root, "pricing.reserve_fraction", 0, 1)
+	setMin(root, "web_search.timeout_seconds", 0)
+	setRange(root, "dedupe.evidence_containment", 0, 1)
+	setRange(root, "dedupe.evidence_jaccard", 0, 1)
 }
 
 // lookup returns the schema at a dot-separated property path, or nil.
