@@ -45,6 +45,13 @@ those entries permit. A host that appears only as a *link inside a tool result*
 is not counted either — the ledger reads tool **arguments**, because a result
 can mention hosts the run never visited.
 
+An argument is not always a URL. A worker with no HTTP tool reaches the target
+through a shell command (`curl -sk https://host/login | head`), so a string that
+opens with a fetch verb (`curl`, `wget`, `http`, `httpie`, `xh`) is scanned for
+the URL it fetches. A URL embedded in a *payload* is still not a visit: without
+that verb gate, an `<img src=https://…>` test argument would show up as a
+discovered host the run never contacted.
+
 ## States
 
 The vocabulary is closed, so a reader cannot invent a shade of grey:

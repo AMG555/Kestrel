@@ -228,9 +228,30 @@ func executionHosts(exec *mcp.ToolExecution) []string {
 	walk = func(v interface{}) {
 		switch value := v.(type) {
 		case string:
-			if host := hostFromTarget(value); host != "" && !seen[host] {
-				seen[host] = true
-				out = append(out, host)
+			if host := hostFromTarget(value); host != "" {
+				if !seen[host] {
+					seen[host] = true
+					out = append(out, host)
+				}
+				break
+			}
+			// A worker without an HTTP tool reaches a target through a shell
+			// command ("curl -sk https://host/... | head"), whose argument is a
+			// command line, not a URL. Reading only the URL-looking arguments
+			// made a 37-call run look like four calls. The fetch verb gate keeps
+			// a payload that merely contains a URL from inventing a host.
+			if !fetchVerbRE.MatchString(value) {
+				break
+			}
+			for _, found := range embeddedURLRE.FindAllString(value, -1) {
+				host := hostFromTarget(found)
+				if host == "" {
+					continue
+				}
+				if !seen[host] {
+					seen[host] = true
+					out = append(out, host)
+				}
 			}
 		case []interface{}:
 			for _, item := range value {
@@ -245,6 +266,15 @@ func executionHosts(exec *mcp.ToolExecution) []string {
 	walk(exec.Arguments)
 	return out
 }
+
+// fetchVerbRE recognises a shell command whose argument fetches a URL. It is
+// deliberately narrow: a command payload that happens to contain "http" inside
+// another word does not qualify.
+var fetchVerbRE = regexp.MustCompile(`(?i)(?:^|[\s;&|(])(curl|wget|http|httpie|xh)(?:\s|$)`)
+
+// embeddedURLRE finds an http(s) URL inside free-form text such as a command
+// line. Quotes, shells separators and angle brackets end the URL.
+var embeddedURLRE = regexp.MustCompile("(?i)https?://[^\\s\"'<>|;`]+")
 
 // hostFromTarget extracts a lowercase hostname from a URL, a bare domain or a
 // host:port pair. Anything that is not a concrete host (empty, wildcard, CIDR)

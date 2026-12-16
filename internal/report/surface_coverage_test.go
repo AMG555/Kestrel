@@ -100,6 +100,34 @@ func TestSurfaceCoverageIgnoresWildcardsAndCountsAssets(t *testing.T) {
 	}
 }
 
+func TestSurfaceCoverageReadsHostsFromShellCommands(t *testing.T) {
+	// A worker that has no HTTP tool reaches the target through a shell
+	// command. The executor records the command line, not a URL field.
+	project := &database.Project{ScopeJSON: `{"targets":["https://app.example.test"]}`}
+	execs := []*mcp.ToolExecution{
+		{Arguments: map[string]interface{}{"command": "curl -sk https://app.example.test/login | head -20"}},
+		{Arguments: map[string]interface{}{"command": "wget -qO- https://app.example.test/api/Users"}},
+	}
+	cov := BuildSurfaceCoverage(project, nil, execs, nil)
+	if cov.Declared != 1 || cov.DeclaredTested != 1 {
+		t.Fatalf("declared/tested = %d/%d, want 1/1", cov.Declared, cov.DeclaredTested)
+	}
+	if cov.Entries[0].Executions != 2 {
+		t.Errorf("executions = %d, want 2 (one per command)", cov.Entries[0].Executions)
+	}
+	if cov.Entries[0].State() != "tested" {
+		t.Errorf("state = %q, want tested", cov.Entries[0].State())
+	}
+
+	// A payload that merely contains a URL is not a visit.
+	payloadExecs := []*mcp.ToolExecution{
+		{Arguments: map[string]interface{}{"payload": `<img src="https://evil.example.test/x">`}},
+	}
+	if cov := BuildSurfaceCoverage(project, nil, payloadExecs, nil); cov.DeclaredTested != 0 {
+		t.Errorf("declared tested = %d, want 0: a payload URL is not a visit", cov.DeclaredTested)
+	}
+}
+
 func TestSurfaceCoverageRendersInMarkdown(t *testing.T) {
 	doc := BuildDocument(BuildInput{
 		Project: &database.Project{ID: "p1", Name: "Demo", ScopeJSON: `{"targets":["https://app.example.test","https://silent.example.test"]}`},
