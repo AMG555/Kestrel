@@ -31,9 +31,12 @@ tester or with another product.
 Read the two Gin & Juice rows together: **8 / 22 is the blind recall baseline**.
 The **21 / 22** run used prompts that named candidate endpoints and classes from
 the gap list, so it measures execution and proof once a class is given, not
-blind discovery. The one missing entry is `/catalog/subscribe` reflected XSS;
-independent probes found JSON-only reflection and a `textContent` sink with no
-script-execution proof, so it is recorded as an open gap rather than claimed.
+blind discovery. The one unmatched row is `/catalog/subscribe` reflected XSS;
+independent probes found JSON-only reflection (`application/json`), escaped
+JSON strings, no HTML response context, and a client that assigns the email and
+coupon with `textContent`. No script-execution or HTML sink was demonstrated, so
+that published entry is recorded as **disputed** rather than claimed; the score
+remains 21/22.
 
 In the 200-target sweep, "verified" and "captured" mean a bound artifact exists
 and its SHA-256 re-hashes to the stored bytes; the 382 records were not manually
@@ -90,8 +93,9 @@ per-sweep documents linked above.
   time and are re-checked across the final 382 records.
 - **False positives are reported, not hidden.** Both Gin & Juice runs list the
   false positives that were recorded, and the mapping corrects one XXE record's
-  unsupported file-read claim to what the evidence actually showed (entity
-  expansion and external-entity fetch attempt).
+  unsupported file-read claim to what the evidence actually showed (internal and
+  external entity processing, with outbound HTTP(S) callbacks observed at a
+  controlled collector; parameter entities refused; no file content obtained).
 - **The hosted demo and the benchmarks are not the full tool.** See
   [Public demo](demo.md) for the demo's limits and
   [Documentation home](README.md) for the complete docs map.

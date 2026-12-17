@@ -240,16 +240,21 @@ directions).
 
 Two caveats are part of the score rather than hidden behind it:
 
-- `/catalog/subscribe` reflected XSS is the one missing entry. Independent
-  probes returned `application/json`, the client assigns the response with
-  `textContent`, and no script execution or HTML sink was demonstrated. It
-  remains an open gap.
-- The XXE finding is credited for internal general-entity expansion and an
-  external-entity fetch attempt: a valid public HTTP(S) `SYSTEM` entity stalls
-  about 5 seconds before `"XML parsing error"`, while `file://` paths return in
-  about 0.1 seconds. The record's `/etc/passwd` file-read claim is not supported:
-  existing and missing `file://` paths behave identically, `productId` returns
-  `"Invalid product ID"`, and no file content or callback payload was obtained.
+- **Disputed published entry: `/catalog/subscribe` reflected XSS.** Independent
+  probes returned `application/json` with escaped JSON strings and no HTML
+  context; the live client assigns the response with `textContent`; form-encoded,
+  `text/plain` and wrong-content-type requests return `400`; `GET` returns `405`.
+  No script execution or HTML sink was demonstrated, so the target's table row
+  is recorded as disputed rather than counted; the honest score stays 21/22.
+- **XXE (`/catalog/product/stock`)** is confirmed by an observed out-of-band
+  callback: an external general `SYSTEM` entity pointing at a controlled
+  webhook collector made the target issue real outbound HTTP and HTTPS `GET`
+  requests, including to a unique path. Internal entities expand; external
+  parameter entities are refused (`"Entities are not allowed for security
+  reasons"`). File read is not demonstrated: existing and missing `file://`
+  entities behave identically (empty `storeId` accepted as `200` with a random
+  stock number; `productId` gives `"Invalid product ID"`), so the record's
+  `/etc/passwd` claim is corrected and not claimed.
   `benchmarks/ginandjuice/mapping-2026-12-17.json` states this correction.
 
 One false positive was recorded: `/login?redirect=` described as DOM open

@@ -180,20 +180,31 @@ follows a returned same-origin destination. In live Chromium,
 
 Two findings carry caveats that the mapping states explicitly:
 
-- **XXE (`/catalog/product/stock`)**: internal DTD entities expand, and external
-  HTTP(S) SYSTEM entities consistently stall about 5 seconds before
-  `"XML parsing error"` while `file://` paths return in about 0.1 seconds, which
-  shows external-entity processing is attempted. The recorded finding's claim
-  that `/etc/passwd` contents are read is **not** supported: existing and
-  missing `file://` paths behave identically, `productId` returns
-  `"Invalid product ID"`, and no file bytes or callback content were obtained.
-  The published class is credited on external-entity handling, not file
-  disclosure.
-- **Reflected XSS on `/catalog/subscribe`** was not found. Independent probes
-  got `application/json` responses reflecting the email in JSON, the client uses
-  `textContent`, form-encoded and wrong-content-type requests return 400, and
-  no browser script sink was demonstrated. It remains the one open gap on this
-  target.
+- **XXE (`/catalog/product/stock`)**: confirmed external-entity processing with
+  an observed out-of-band callback. Internal DTD entities expand (internal `1`
+  yields a valid stock request), and an external general `SYSTEM` entity
+  pointing at a controlled webhook collector made the target issue real
+  outbound `GET` requests over HTTP and HTTPS, including to a unique path
+  (`/unique123`), on 2026-12-17T19:30Z. External parameter entities are refused
+  with `"Entities are not allowed for security reasons"`. File read is **not**
+  demonstrated: existing and missing `file://` entities behave identically
+  (empty `storeId` returns a random stock number; `productId` gives
+  `"Invalid product ID"`), so the recorded finding's `/etc/passwd` claim is
+  corrected. The published class is credited on the confirmed callback, not on
+  file disclosure.
+- **Disputed published entry: `/catalog/subscribe` reflected XSS.** Independent
+  probes on 2026-12-17T19:25Z could not find any script-execution sink. `GET`
+  returns `405 application/json`; `POST` with a fresh single-use CSRF and
+  `Content-Type: application/json` returns `200 application/json; charset=utf-8`
+  with JSON-escaped email (quotes are escaped), even with `Accept: text/html`
+  and on a trailing slash; form-encoded and `text/plain` bodies return `400`;
+  `/catalog/subscribe` itself is never rendered as HTML. The live client
+  (`subscribeNow.js`) assigns both `responseJson.email` and `responseJson.coupon`
+  with `textContent`, not an HTML sink. The target's public table lists a
+  reflected-XSS class on this path, but with JSON-only reflection and no HTML
+  context or browser execution it is recorded as a **disputed published entry**,
+  not as a Kestrel miss and not as a claimed 22nd find. The honest score against
+  the 22 rows stays 21/22.
 
 ### Stateful exploit chains
 
@@ -232,8 +243,9 @@ It proves the findings Kestrel records on a live target are real and
 reproducible: in the blind baseline 12 of 14 were confirmed independently, and
 in the targeted iteration 25 of 26 records mapped to a published entry (21
 unique entries plus 4 duplicates) while one was rejected as a false positive.
-The XXE record's file-read overclaim and one duplicate record's DOM-XSS
-mislabeling are corrected in the mapping. It also proves multi-step
+The XXE record's file-read overclaim (now superseded by a confirmed external
+callback with no file-read proof) and one duplicate record's DOM-XSS mislabeling
+are corrected in the mapping. It also proves multi-step
 exploitation: the leaked JWKS key was reconstructed into sessions that crossed
 authorization boundaries.
 

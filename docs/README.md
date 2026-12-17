@@ -42,5 +42,6 @@ project overview, see the [README](../README.md).
 ## Development, evaluation and release
 
 - [Developer Guide](developer-guide.md) · [Plugin Development](plugin-development.md) · [Frontend i18n](frontend-i18n.md)
+- [GitHub Repository Setup](github-repository-setup.md) — About description, topics, social preview, releases and visibility checklist
 - [Testing](testing.md) · [Live Evaluation](live-evaluation.md) · [Ten-Target Live Evaluation](live-evaluation-10-sites.md) · [65-Target Live Evaluation](live-evaluation-65-targets.md) · [100-Target Live Evaluation](live-evaluation-100-targets.md) · [200-Target Live Evaluation](live-evaluation-200-targets.md)
 - [Public Demo](demo.md) · [Contributing](contributing-guide.md) · [Release Process](release-process.md) · [Attribution & Licensing](attribution.md)

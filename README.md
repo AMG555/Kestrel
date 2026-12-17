@@ -157,8 +157,11 @@ method, caveats and raw files in [docs/benchmarks.md](docs/benchmarks.md).
 **Read the numbers honestly:** the 8/22 blind baseline is the recall figure to
 quote when candidate classes are not given; the 21/22 run was prompted toward the
 known gap list and demonstrates execution and proof once a class is named. The
-one missing entry, `/catalog/subscribe` reflected XSS, is an open gap because
-no script-execution sink was demonstrated. "Captured/verified" in the sweeps
+one unmatched row, `/catalog/subscribe` reflected XSS, is recorded as a
+**disputed published entry**: independent probes found JSON-only reflection, a
+JSON response content type, escaped JSON strings and a client that uses
+`textContent`; no script-execution or HTML sink was demonstrated, so it is not
+claimed as a 22nd find. "Captured/verified" in the sweeps
 means the stored bytes re-hash and (for the answer-key benchmark) were
 independently re-tested live as recorded in the mapping — not that a human
 manually reproduced every record. All reruns, timeouts and provider failures are
