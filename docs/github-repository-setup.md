@@ -50,7 +50,7 @@ tool X" or "full autonomous exploitation"). The bench record in
 Recommended:
 
 ```text
-https://kestrel-production-c9009f55.up.railway.app
+https://demo.kestrel.run.place
 ```
 
 That is the live hosted demo. The README and [`docs/demo.md`](demo.md) state
@@ -184,7 +184,7 @@ set the About fields in one pass:
 ```bash
 gh repo edit AMG555/Kestrel \
   --description "Open-source, self-hosted AI pentest workbench: evidence-bound findings, fail-closed scope, audit trail, MCP tools and SARIF reports." \
-  --homepage "https://kestrel-production-c9009f55.up.railway.app" \
+  --homepage "https://demo.kestrel.run.place" \
   --add-topic ai \
   --add-topic ai-agents \
   --add-topic appsec \

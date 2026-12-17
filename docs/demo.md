@@ -4,7 +4,7 @@ The hosted demo exists so someone can run a real assessment before installing
 anything. It is the same server, the same tools and the same agent as a
 self-hosted install; what differs is the posture around them.
 
-- URL: <https://kestrel-production-c9009f55.up.railway.app>
+- URL: <https://demo.kestrel.run.place>
 - Username: `admin`
 - Password: `kestrel-demo-admin`
 
@@ -140,7 +140,7 @@ result is a feature, not a bug.
 ## Verifying the posture
 
 ```bash
-BASE=https://kestrel-production-c9009f55.up.railway.app
+BASE=https://demo.kestrel.run.place
 
 curl -s "$BASE/healthz" | jq '{demo, llm_provider}'
 # {"demo": true, "llm_provider": "hosted demo model"}

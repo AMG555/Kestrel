@@ -27,7 +27,7 @@ The hosted demo is the real agent on a hosted model, pointed at a target that is
 published for security testing. It is read-only outside a bounded run, and it
 never names the model or exposes the deployment's settings.
 
-- **Demo URL:** https://kestrel-production-c9009f55.up.railway.app
+- **Demo URL:** https://demo.kestrel.run.place
 - **Username:** `admin`
 - **Password:** `kestrel-demo-admin`
 
