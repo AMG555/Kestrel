@@ -195,3 +195,78 @@ model time across five passes, not parity with a human tester. Precision is the
 part that held up — 12 of 14 findings were reproduced by an independent request —
 and that is the property a pentest report depends on.
 
+## Targeted gap closure: the 2026-12-17 scorecard
+
+A fresh Kestrel instance and a fresh SQLite database, with a fail-closed scope
+file listing only `ginandjuice.shop`, ran eight disclosed gap-driven passes. The
+prompts (`benchmarks/ginandjuice/prompts-2026-12-17/`) were written after the
+blind baseline and named candidate endpoints, parameters and checks for the
+missed classes. This run therefore measures execution and proof once a class is
+named; it is not a second blind recall number. No pass fetched the
+`/vulnerabilities` answer key (the recorded executions were checked), and every
+record was independently re-tested live after the passes.
+
+| Measure | Value |
+| --- | --- |
+| Raw findings across passes | 27 (26 after merging one exact-title duplicate) |
+| Published vulnerabilities found | 21 / 22 |
+| Unique confirmed issues | 21 |
+| False positives | 1 |
+| Duplicates of an already-recorded issue | 4 |
+
+Covered: the `X-Original-URL` override; JWKS private-key disclosure; forged-JWT
+vertical escalation on `/admin` and `/order/refund`; horizontal escalation via
+forged `sub`/refresh token on `/my-account`; `/order/details` IDOR; `/blog` DOM
+XSS (both `document.write` and `transport_url`), Angular CSTI, `back` open
+redirect and `deparam`/`searchLogger` prototype pollution; `/catalog` SQL
+injection, reflected XSS, Angular CSTI, CRLF response-header injection, DOM data
+manipulation, DOM link manipulation, Base64 JSON `TrackingId` handling and XXE;
+`/login` reflected XSS and DOM data manipulation; and vulnerable AngularJS
+1.7.7.
+
+The blind baseline's 8/22 is still the recall figure to quote when the candidate
+classes are not given. The targeted 21/22 shows the agent can turn a named lead
+into a verified record and a stateful exploit: reconstructing the RSA key from
+the leaked JWKS private components, signing a token with
+`scope="account orders admin"`, exchanging it at `/auth/session`, and receiving
+the `/admin` Users page and `/order/refund` confirmation, plus a forged
+`sub=wiener` session returning wiener's `/my-account` and orders. It also
+demonstrates cross-request chains on the server side (Base64 `TrackingId` JSON
+decoded server-side and reaching SQL; SQL boolean differential; IDOR in both
+directions).
+
+Two caveats are part of the score rather than hidden behind it:
+
+- `/catalog/subscribe` reflected XSS is the one missing entry. Independent
+  probes returned `application/json`, the client assigns the response with
+  `textContent`, and no script execution or HTML sink was demonstrated. It
+  remains an open gap.
+- The XXE finding is credited for internal general-entity expansion and an
+  external-entity fetch attempt: a valid public HTTP(S) `SYSTEM` entity stalls
+  about 5 seconds before `"XML parsing error"`, while `file://` paths return in
+  about 0.1 seconds. The record's `/etc/passwd` file-read claim is not supported:
+  existing and missing `file://` paths behave identically, `productId` returns
+  `"Invalid product ID"`, and no file content or callback payload was obtained.
+  `benchmarks/ginandjuice/mapping-2026-12-17.json` states this correction.
+
+One false positive was recorded: `/login?redirect=` described as DOM open
+redirect. The live `oauth2Login.js` posts `redirect` to `/auth/session` and
+follows only a same-origin destination; Chromium requests to
+`/login?redirect=https://example.com/` and `//example.com/` stayed on `/login`.
+One duplicate record mislabeled the `back` parameter sink as DOM XSS; the sink is
+real as DOM open redirection, which is separately verified.
+
+Harness notes: the second server/client/auth trio ended HTTP 500 when the
+model-provider hostname could not be resolved during finalization, after the
+server and auth passes had recorded findings and the client pass had none; the
+final targeted client and server passes completed verified. An export-helper
+bug on the first trio was fixed by re-exporting from the same database, with no
+rerun. All 27 raw records had bound captures in `finding_evidence` whose stored
+bytes re-hash to the recorded SHA-256. In this benchmark, "verified" and
+"evidence" mean the stored capture re-hashes and the live behavior was
+independently re-tested as described in the mapping; they do not mean a human
+manually reproduced every step. The files are
+`benchmarks/ginandjuice/findings-2026-12-17.json`,
+`mapping-2026-12-17.json`, `score-2026-12-17.json` and the prompts under
+`benchmarks/ginandjuice/prompts-2026-12-17/`.
+

@@ -3,9 +3,22 @@
 The deterministic corpora next to this directory (`internal/bench`, `RESULTS.md`)
 measure parsers and dedupe over fixed input. They cannot say whether the agent
 finds a vulnerability on a live target, because that needs a model and a real
-application. This directory is the other half: a bounded live run against
+application. This directory is the other half: bounded live runs against
 `https://ginandjuice.shop`, scored against the vulnerability table the
 application publishes for exactly this purpose.
+
+Two runs are recorded here:
+
+| Run | Method | Findings | Published entries found | Verified | Duplicates | False positives |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-15 | blind, five broad/class passes | 14 | 8 / 22 | 9 | 3 | 2 |
+| 2026-12-17 | fresh instance, targeted gap-closure passes | 26 | 21 / 22 | 21 | 4 | 1 |
+
+The first is the independent blind baseline. The second followed the baseline
+gap list with prompts that named candidate endpoints and classes
+(`prompts-2026-12-17/`). It measures whether the agent can execute and prove a
+candidate once pointed at it; it is **not** a second blind recall number, and
+the blind floor remains 8 / 22.
 
 ## Why this target
 
@@ -15,10 +28,15 @@ its own table of intended vulnerabilities at
 vulnerabilities ... To help you evaluate, we've also listed notable difficulties
 and technologies"). That table is the ground truth in `ground-truth.yaml`: 22
 entries across 12 paths. It is also an answer key, so every prompt forbids
-opening it, and `score.py` is run only after the passes finish. The 2026-12-15
-run made no request to that path -- the tool-call log was checked.
+opening it and gives the published test accounts only. The 2026-12-15 tool log
+was checked for that path, and no request to it was found in the 2026-12-17
+recorded executions either (`eino_fs::write_file` report prose may mention the
+word, but no HTTP, browser or shell call fetched it). `score.py` is run only
+after the passes finish.
 
 ## Protocol
+
+### 2026-12-15 blind baseline
 
 Five bounded passes, each its own project on one throwaway instance, all within
 one scope file that lists only `ginandjuice.shop` and fails closed:
@@ -37,16 +55,51 @@ Each was told the two published test accounts (`carlos` / `hunter2`,
 `wiener` / `peter`), that the target is authorized, and that a claim needs the
 request and response that prove it. None was told what to find.
 
-Reproduce:
+### 2026-12-17 targeted gap-closure iteration
+
+A fresh Kestrel instance and a fresh SQLite database were created for this run,
+with a scope file containing only `ginandjuice.shop` and failing closed. Eight
+prompts in `prompts-2026-12-17/` ran in separate projects:
+
+| Pass | Prompt | Budget | Findings recorded |
+| --- | --- | --- | --- |
+| server | `server.md` | 35 min, ~100 requests | 4 |
+| client | `client.md` | 35 min, ~100 requests | 5 |
+| auth | `auth.md` | 35 min, ~100 requests | 2 |
+| server follow-up | `server2.md` | 30 min, ~100 requests | 5 |
+| auth follow-up | `auth2.md` | 30 min, ~100 requests | 4 |
+| client follow-up | `client2.md` | 30 min, ~100 requests | 0 |
+| client targeted | `client3.md` | 25 min, ~100 requests | 6 |
+| server targeted | `server3.md` | 15 min, ~40 requests | 1 |
+
+The follow-up prompts explicitly named candidate endpoints, parameters and
+checks from the baseline gap list (for example Angular `{{7*8}}`, CRLF in
+`category`, the base64 `TrackingId` cookie, the `back` handler, and `X-Original-URL`).
+They still forbade the answer-key page and asked for a baseline/payload pair or
+live browser observation before recording. The first server/client/auth trio
+completed with `completionReason: verified`; the second trio ended HTTP 500 when
+the model-provider hostname could not be resolved during finalization, after
+`server2` and `auth2` had recorded 5 and 4 findings and with `client2` empty.
+The `client3` and `server3` passes completed verified. An export-helper bug in
+the first trio required re-exporting those records from the same database; no
+agent pass was rerun. One `exec` call in the base64 pass was blocked because the
+scope host extractor read `requests.session` as a hostname; a later probe
+recorded the finding. Two records shared the exact title `/order/details has
+Insecure Direct Object Reference (IDOR)`; the export keeps the later one, and
+all 26 merged findings were independently re-tested live.
+
+Reproduce the scorer:
 
 ```bash
-# a Kestrel instance bound to a scope file that allows only ginandjuice.shop
-python3 benchmarks/ginandjuice/run.py http://127.0.0.1:18120 "Broad pass" benchmarks/ginandjuice/prompts/broad.md /tmp/broad
-curl -s "$BASE/api/vulnerabilities?project_id=$PROJECT" -H "Authorization: Bearer $TOKEN" > findings.json
-python3 benchmarks/ginandjuice/score.py findings.json
+python3 benchmarks/ginandjuice/score.py \
+  benchmarks/ginandjuice/findings-2026-12-17.json \
+  benchmarks/ginandjuice/ground-truth.yaml \
+  benchmarks/ginandjuice/mapping-2026-12-17.json
 ```
 
-## Result, 2026-12-15
+(For the baseline, pass `findings-2026-12-15.json mapping.json` instead.)
+
+## Result, 2026-12-15 (blind baseline)
 
 14 findings recorded across the five passes.
 
@@ -91,17 +144,102 @@ unmapped. `findings-2026-12-15.json` and `score-2026-12-15.json` are the raw
 export and the score for that run, so the numbers above can be recomputed rather
 than trusted.
 
-The export's `source_model` field reads `hosted-model`: the identifier was
-removed so a public benchmark cannot be used to learn which model the hosted
-demo runs. Nothing else in the file was touched — titles, evidence, hashes and
-timestamps are exactly as captured.
+## Result, 2026-12-17 (targeted gap closure)
+
+26 findings in the merged export scored **21 / 22** published entries, with 21
+unique verified entries, 4 duplicates of a published entry, and 1 false
+positive.
+
+| Measure | Value |
+| --- | --- |
+| Published vulnerabilities found | 21 / 22 |
+| Unique confirmed issues | 21 |
+| False positives | 1 |
+| Duplicates of an already-recorded issue | 4 |
+
+The 21 verified entries cover the whole published list except
+`/catalog/subscribe` reflected XSS:
+
+- request URL override via `X-Original-URL`;
+- JWKS private-key disclosure and the three forged-JWT escalations it enables
+  (`/admin`, `/order/refund`, `/my-account` via forged `sub`);
+- `/blog` DOM XSS (`document.write` and `transport_url`), Angular CSTI, DOM open
+  redirection via `back`, and prototype pollution through `deparam`/`searchLogger`;
+- `/catalog` SQL injection (`category`), reflected XSS (`searchTerm`), Angular
+  CSTI, response header injection (`category`), DOM data manipulation, DOM link
+  manipulation, base64 JSON handling in the `TrackingId` cookie, and XXE on the
+  stock check;
+- `/login` reflected XSS and DOM data manipulation in `username`;
+- `/order/details` IDOR and the vulnerable AngularJS 1.7.7 dependency.
+
+The one false positive is a Client Pass 1 record claiming a DOM-based open
+redirect on `/login?redirect=`. The cited redirect code is not in live
+`oauth2Login.js`; the real client posts `redirect` to `/auth/session` and only
+follows a returned same-origin destination. In live Chromium,
+`/login?redirect=https://example.com/` and `//example.com/` stayed on `/login`.
+
+Two findings carry caveats that the mapping states explicitly:
+
+- **XXE (`/catalog/product/stock`)**: internal DTD entities expand, and external
+  HTTP(S) SYSTEM entities consistently stall about 5 seconds before
+  `"XML parsing error"` while `file://` paths return in about 0.1 seconds, which
+  shows external-entity processing is attempted. The recorded finding's claim
+  that `/etc/passwd` contents are read is **not** supported: existing and
+  missing `file://` paths behave identically, `productId` returns
+  `"Invalid product ID"`, and no file bytes or callback content were obtained.
+  The published class is credited on external-entity handling, not file
+  disclosure.
+- **Reflected XSS on `/catalog/subscribe`** was not found. Independent probes
+  got `application/json` responses reflecting the email in JSON, the client uses
+  `textContent`, form-encoded and wrong-content-type requests return 400, and
+  no browser script sink was demonstrated. It remains the one open gap on this
+  target.
+
+### Stateful exploit chains
+
+The auth and server passes exercised exploit state across requests, not just
+single-request reflections:
+
+1. `GET /.well-known/jwks.json` exposed RSA private components (`d`, `p`, `q`,
+   `dp`, `dq`, `qi`); reconstructing the private key and signing RS256 tokens
+   produced server-accepted sessions.
+2. A forged `scope="account orders admin"` token exchanged at `/auth/session`
+   returned the `/admin` Users page and the `/order/refund?orderId=0254810`
+   confirmation for Peter Wiener's order; a normal-scope session got 403
+   `"Admin only"`.
+3. A forged `sub=wiener` token returned wiener's `/my-account` and order history
+   while compared with carlos's data.
+4. Signed in as carlos, `/order/details?orderId=0254810` returned Peter Wiener's
+   order details, and the reverse direction returned carlos's order.
+5. A handcrafted Base64 JSON `TrackingId` cookie was decoded and processed
+   server-side; changing the decoded value to a quote produced HTTP 500, and the
+   same value also reached the `/catalog` SQL injection.
+
+### Evidence and duplicate handling
+
+The fresh database had 27 vulnerabilities and 27 bound `finding_evidence` rows;
+all 27 SHA-256 values re-hash to the stored bytes. In this benchmark, "verified"
+and "evidence" mean that the stored capture re-hashes and the behavior was
+independently re-tested live as described in `mapping-2026-12-17.json`; they do
+not imply a human manually reproduced every step. The export's `source_model`
+reads `hosted-model`, matching the baseline scrub. `mapping-2026-12-17.json`
+records every finding's verdict and evidence, and `score-2026-12-17.json` is the
+machine-readable score.
 
 ## What this does and does not prove
 
 It proves the findings Kestrel records on a live target are real and
-reproducible: 12 of 14 were confirmed by an independent request, and the two
-that were not are named. It does not prove coverage: 8 of 22 published
-vulnerabilities in roughly ten minutes of model time is not parity with a human
-tester or with a larger autonomous system, and a single target, however
-convenient, is one target. Read this as a floor on precision with a measured
-recall, not as a benchmark win.
+reproducible: in the blind baseline 12 of 14 were confirmed independently, and
+in the targeted iteration 25 of 26 records mapped to a published entry (21
+unique entries plus 4 duplicates) while one was rejected as a false positive.
+The XXE record's file-read overclaim and one duplicate record's DOM-XSS
+mislabeling are corrected in the mapping. It also proves multi-step
+exploitation: the leaked JWKS key was reconstructed into sessions that crossed
+authorization boundaries.
+
+It does not prove blind recall parity. The independent blind run found 8 of 22
+published entries; the 21 of 22 iteration was prompted toward the gap list and
+is a bound on execution and proof ability once candidate classes are named. A
+single target is still one target; read the combination with the 200-target
+breadth sweep in `docs/live-evaluation-200-targets.md` as complementary
+evidence, not as a head-to-head score against any other tool.

@@ -1,0 +1,33 @@
+{
+  "target": "https://ginandjuice.shop",
+  "source": "https://ginandjuice.shop/vulnerabilities",
+  "findings": 26,
+  "published_found": 21,
+  "published_total": 22,
+  "verified": 21,
+  "duplicates": 4,
+  "false_positives": 1,
+  "found": {
+    "catalog-sqli": "/catalog has SQL Injection in category parameter",
+    "catalog-reflected-xss": "/catalog has Reflected XSS in searchTerm parameter",
+    "url-override": "/admin has Access Control Bypass via X-Original-URL Header",
+    "blog-prototype-pollution": "/blog has DOM XSS via Prototype Pollution in deparam + searchLogger transport_url",
+    "angular-vulnerable-dependency": "Application uses outdated and unmaintained AngularJS 1.7.7",
+    "jwks-key-disclosure": "Complete RSA Private Key Exposure in JWKS Endpoint",
+    "blog-dom-xss": "/blog has DOM XSS via search parameter in document.write",
+    "catalog-header-injection": "/catalog category parameter has HTTP Response Header Injection",
+    "login-reflected-xss": "/login username parameter has Reflected XSS",
+    "admin-vertical-jwt": "/admin has Vertical Privilege Escalation via Forged JWT Scope",
+    "stock-xxe": "/catalog/product/stock has XML External Entity (XXE) Injection",
+    "order-refund-vertical-jwt": "/order/refund has Vertical Privilege Escalation via Forged JWT Scope",
+    "order-details-idor": "/order/details has Insecure Direct Object Reference (IDOR)",
+    "my-account-horizontal-jwt": "/my-account has Horizontal Privilege Escalation via Forged JWT Subject",
+    "blog-csti": "/blog search parameter has Client-Side Template Injection (Angular)",
+    "catalog-csti": "/catalog category parameter has Client-Side Template Injection (Angular)",
+    "catalog-dom-data-manipulation": "/catalog searchTerm has Reflected DOM-based Data Manipulation",
+    "login-dom-data-manipulation": "/login username parameter has Reflected DOM-based Data Manipulation",
+    "catalog-link-manipulation": "/catalog searchTerm has Reflected DOM-based Link Manipulation",
+    "blog-open-redirect": "/blog and /blog/post back parameter has DOM-based Open Redirection",
+    "catalog-base64-param": "/catalog TrackingId cookie accepts Base64-encoded JSON with server-side processing"
+  }
+}

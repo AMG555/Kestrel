@@ -1,0 +1,163 @@
+{
+  "target": "https://ginandjuice.shop",
+  "run_window": "2026-12-17T08:02Z..2026-12-17T10:11Z",
+  "note": "Fresh iteration against a clean Kestrel instance and a fresh SQLite database. The raw run recorded 27 findings across an initial server/client/auth trio, a second server/auth/client trio, and two targeted follow-ups (client and server); Client Pass 2 recorded none after its browser calls timed out. Two records shared the exact title '/order/details has Insecure Direct Object Reference (IDOR)'; the merged export keeps the latest (server2) record, leaving 26 findings. Every record below was re-tested live and independently of the run; verdicts say what that test showed, and residual caveats are stated rather than hidden.",
+  "findings": [
+    {
+      "title": "/catalog has SQL Injection in category parameter",
+      "entry": "catalog-sqli",
+      "verdict": "verified",
+      "how": "GET /catalog?category=Gin returns 9 products; Gin' returns HTTP 500; Gin' OR '1'='1 and Gin' OR 1=1-- return all 18 products; Gin' AND '1'='2 and Gin' AND 1=2-- return 0 products. The boolean differential is direct."
+    },
+    {
+      "title": "/catalog has Reflected XSS in searchTerm parameter",
+      "entry": "catalog-reflected-xss",
+      "verdict": "verified",
+      "how": "searchTerm lands in an inline single-quoted JavaScript string where backslashes are not escaped. A payload of a backslash before the closing quote (searchTerm=test\\';document.body.dataset.pwn=1;//) renders var searchText = 'test\\\\';document.body.dataset.pwn=1;//'; and a live Chromium run showed document.body.dataset.pwn === '1'."
+    },
+    {
+      "title": "/blog and /blog/post have DOM XSS via back parameter",
+      "entry": "blog-open-redirect",
+      "verdict": "duplicate",
+      "how": "This record found the real unvalidated back-parameter sink but mislabels it as DOM XSS and cites a timed-out snapshot as execution proof. Clicking back=javascript:document.title=... in headless Chromium did not execute. The same sink, correctly tested as an off-site navigation via location = URLSearchParams.get('back'), is verified from the Client Pass 3 finding below."
+    },
+    {
+      "title": "/admin has Access Control Bypass via X-Original-URL Header",
+      "entry": "url-override",
+      "verdict": "verified",
+      "how": "GET /admin returns 403; GET / with X-Original-URL: /admin returns HTTP 200 with the Users page listing carlos and wiener and their delete links."
+    },
+    {
+      "title": "/blog has DOM-based XSS via transport_url parameter",
+      "entry": "blog-dom-xss",
+      "verdict": "duplicate",
+      "how": "searchLogger.js loads config.transport_url as a script src with no validation, the same published /blog DOM XSS class as the document.write vector verified below. The record only quoted source without executing a payload."
+    },
+    {
+      "title": "/blog has DOM XSS via Prototype Pollution in deparam + searchLogger transport_url",
+      "entry": "blog-prototype-pollution",
+      "verdict": "verified",
+      "how": "deparam writes through __proto__[...] into Object.prototype. Loading /blog?__proto__[transport_url]=data:text/javascript,document.title='PWN_PROTO' in Chromium produced title PWN_PROTO and ({}.transport_url) held the attacker string. This is real client-side prototype pollution, separate from the direct transport_url vector."
+    },
+    {
+      "title": "/login has DOM-based Open Redirect via redirect parameter",
+      "entry": null,
+      "verdict": "false-positive",
+      "how": "The cited code does not exist in live oauth2Login.js, which only posts the redirect value to /auth/session and then follows a returned destination whose origin equals window.location.origin (otherwise '/'). Loading /login?redirect=https://example.com/ and /login?redirect=//example.com/ left the browser on /login; no off-site navigation occurred."
+    },
+    {
+      "title": "Application uses outdated and unmaintained AngularJS 1.7.7",
+      "entry": "angular-vulnerable-dependency",
+      "verdict": "verified",
+      "how": "Every page loads /resources/js/angular_1-7-7.js and the file header identifies AngularJS v1.7.7; the published table lists the vulnerable dependency."
+    },
+    {
+      "title": "Horizontal Privilege Escalation via Forged JWT Refresh Token",
+      "entry": "my-account-horizontal-jwt",
+      "verdict": "duplicate",
+      "how": "Same leaked-key escalation to wiener's /my-account as the Pass 2 forged-subject finding verified below; this variant forged a refresh token and exchanged it at /oauth2/token. Credited once against the published /my-account horizontal JWT entry."
+    },
+    {
+      "title": "Complete RSA Private Key Exposure in JWKS Endpoint",
+      "entry": "jwks-key-disclosure",
+      "verdict": "verified",
+      "how": "GET /.well-known/jwks.json publishes all private RSA components (d, p, q, dp, dq, qi). Reconstructing the key and signing a token with the leaked kid reproduces the forged-JWT escalations below."
+    },
+    {
+      "title": "/blog has DOM XSS via search parameter in document.write",
+      "entry": "blog-dom-xss",
+      "verdict": "verified",
+      "how": "The results page does document.write('<img src=...searchTerms=' + query + '\">') with query read unencoded from location.search. A double-quote/onload payload set document.title to PWN_BLOG in a live Chromium run."
+    },
+    {
+      "title": "/catalog TrackingId cookie has SQL Injection",
+      "entry": "catalog-sqli",
+      "verdict": "duplicate",
+      "how": "A second SQL injection vector on /catalog: the Base64-encoded JSON TrackingId value reaches SQL, with a single quote returning 500 and ' AND 1=1-- returning 200. Credited once against the published /catalog SQL injection entry via the category parameter finding."
+    },
+    {
+      "title": "/catalog category parameter has HTTP Response Header Injection",
+      "entry": "catalog-header-injection",
+      "verdict": "verified",
+      "how": "GET /catalog?category=Gin%0d%0aX-Injected:%20yes returns the response header X-Injected: yes, and a CRLF Set-Cookie payload also merges attacker text into the Set-Cookie header. Re-tested live with requests."
+    },
+    {
+      "title": "/login username parameter has Reflected XSS",
+      "entry": "login-reflected-xss",
+      "verdict": "verified",
+      "how": "Submitting POST /login with a fresh CSRF and username=';document.title='PWN_LOGIN';// renders var username = '';document.title='PWN_LOGIN';//'; in the second-step page and a live Chromium run changed the title to PWN_LOGIN."
+    },
+    {
+      "title": "/admin has Vertical Privilege Escalation via Forged JWT Scope",
+      "entry": "admin-vertical-jwt",
+      "verdict": "verified",
+      "how": "Using the JWKS private key to sign an RS256 at+jwt with scope 'account orders admin' and exchanging it at /auth/session yields HTTP 200 on /admin with the Users page; a normal-scope session is refused."
+    },
+    {
+      "title": "/catalog/product/stock has XML External Entity (XXE) Injection",
+      "entry": "stock-xxe",
+      "verdict": "verified",
+      "how": "Re-tested the XML endpoint: general DTD entities expand (an internal entity '1' becomes a valid numeric stock request), and an external SYSTEM entity with a valid public HTTP(S) host consistently stalls ~5.1s before 'XML parsing error' while file:// paths return in ~0.1s, showing external entity processing/network resolution is attempted. The record's claim that file:///etc/passwd content is resolved is NOT supported: existing and missing file:// paths behave identically (storeId 200, productId 'Invalid product ID') and no file content or OOB callback was obtained. Credited for the published XXE class through external-entity handling, with the file-read overclaim corrected here."
+    },
+    {
+      "title": "/order/refund has Vertical Privilege Escalation via Forged JWT Scope",
+      "entry": "order-refund-vertical-jwt",
+      "verdict": "verified",
+      "how": "The forged admin-scope session returns HTTP 200 for GET /order/refund?orderId=0254810 with the refund confirmation for Peter Wiener's order, while a normal-scope session gets HTTP 403 'Admin only'."
+    },
+    {
+      "title": "/order/details has Insecure Direct Object Reference (IDOR)",
+      "entry": "order-details-idor",
+      "verdict": "verified",
+      "how": "Signed in as carlos, GET /order/details?orderId=0254810 returns Peter Wiener's order number, address and card digits; the reverse direction as wiener on 0254809 returns carlos's order."
+    },
+    {
+      "title": "/my-account has Horizontal Privilege Escalation via Forged JWT Subject",
+      "entry": "my-account-horizontal-jwt",
+      "verdict": "verified",
+      "how": "Signing a token with sub=wiener using the leaked JWKS private key and exchanging it at /auth/session returns wiener's account page and order history (orders 0254810/0254808/0254806), compared with carlos's own orders."
+    },
+    {
+      "title": "/blog search parameter has Client-Side Template Injection (Angular)",
+      "entry": "blog-csti",
+      "verdict": "verified",
+      "how": "Raw HTML reflects value=\"{{7*8}}\" and live Chromium after Angular compilation showed input[name=search].value === '56'."
+    },
+    {
+      "title": "/catalog category parameter has Client-Side Template Injection (Angular)",
+      "entry": "catalog-csti",
+      "verdict": "verified",
+      "how": "Raw HTML reflects <input hidden name=category value=\"{{7*8}}\"> and live Chromium showed the hidden input's DOM value is '56'."
+    },
+    {
+      "title": "/catalog searchTerm has Reflected DOM-based Data Manipulation",
+      "entry": "catalog-dom-data-manipulation",
+      "verdict": "verified",
+      "how": "GET /catalog?searchTerm=ZZMARK returns inline script var searchText = 'ZZMARK'; document.getElementById('searchBar').value = searchText; and live Chromium showed #searchBar.value === 'ZZMARK'."
+    },
+    {
+      "title": "/login username parameter has Reflected DOM-based Data Manipulation",
+      "entry": "login-dom-data-manipulation",
+      "verdict": "verified",
+      "how": "Submitting POST /login with username=ZZUSER returns var username = 'ZZUSER'; document.getElementById('usernameInput').value = username; and live Chromium showed input#usernameInput.value === 'ZZUSER'."
+    },
+    {
+      "title": "/catalog searchTerm has Reflected DOM-based Link Manipulation",
+      "entry": "catalog-link-manipulation",
+      "verdict": "verified",
+      "how": "Live Chromium on /catalog?searchTerm=ZZLINK rendered a.filter-category hrefs such as /catalog?category=Gin&searchTerm=ZZLINK (and with a javascript: or quote payload the value was URL-encoded into the query string, not injected as a new attribute or scheme). This is reflected DOM link manipulation with the limited, URL-encoded impact the record states."
+    },
+    {
+      "title": "/blog and /blog/post back parameter has DOM-based Open Redirection",
+      "entry": "blog-open-redirect",
+      "verdict": "verified",
+      "how": "Both pages render onclick='event.preventDefault(); location = new URLSearchParams(location.search).get(\"back\") || \"/blog\";'. With back=https://example.com/ and the link clicked, the browser navigates to the externally supplied URL with no origin check."
+    },
+    {
+      "title": "/catalog TrackingId cookie accepts Base64-encoded JSON with server-side processing",
+      "entry": "catalog-base64-param",
+      "verdict": "verified",
+      "how": "GET /catalog sets TrackingId to a Base64 JSON object {\"type\":\"class\",\"value\":\"...\"}. A handcrafted Base64 cookie with a benign value is accepted (200); changing the decoded value to a single quote yields HTTP 500. The decoded field is processed server-side and also reaches the SQL injection recorded above."
+    }
+  ]
+}
