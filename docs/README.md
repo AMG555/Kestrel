@@ -1,23 +1,32 @@
-# English Documentation
+# Documentation
 
-[Documentation home](../README.md)
-
-For LLM/agent ingestion, use [`llms.txt`](../llms.txt) (concise index) or
-[`llms-full.txt`](../llms-full.txt) (all docs concatenated).
+Kestrel's documentation is split by intent: start quickly, learn the concepts,
+operate it safely, integrate it with your tooling and verify its claims. For
+LLM/agent ingestion, use [`llms.txt`](../llms.txt) (concise index) or
+[`llms-full.txt`](../llms-full.txt) (all docs concatenated). For the short
+project overview, see the [README](../README.md).
 
 ## Choose a path
 
 - **Try locally**: [Deployment](deployment.md) → [Configuration](configuration.md) → [Troubleshooting](troubleshooting.md)
 - **Try the hosted demo**: [Public demo posture](demo.md)
 - **Run in production**: [Configuration Profiles](configuration-profiles.md) → [Security Hardening](security-hardening.md) → [Runbooks](runbooks.md) → [Audit and Monitoring](audit-and-monitoring.md)
-- **Integrate and automate**: [API Reference](api-reference.md) → [API Recipes](api-recipes.md) → [MCP Federation](mcp-federation.md)
+- **Integrate and automate**: [API Reference](api-reference.md) → [API Recipes](api-recipes.md) → [MCP Federation](mcp-federation.md) → [CLI Reference](cli-reference.md)
 - **Contribute code**: [Developer Guide](developer-guide.md) → [Testing](testing.md) → [Contributing](contributing-guide.md)
+
+## Getting oriented
+
+- [FAQ](faq.md) — is Kestrel free, does it replace a tester, how does the demo differ, how is evidence proven?
+- [How Kestrel compares](comparison.md) — enterprise SaaS, ad-hoc scripts + LLM and other agentic security tools
+- [Features](features.md) — the full capability inventory
+- [Benchmarks and live evaluation](benchmarks.md) — honest results, methodology and caveats
+- [Attribution & Licensing](attribution.md) — clean-room lineage and Apache-2.0 boundary
 
 ## Concepts and orchestration
 
 - [Architecture](architecture.md) · [Security Model](security-model.md) · [RBAC](rbac.md)
 - [Agents and Roles](agent-and-role-guide.md) · [Skills](skills-guide.md) · [Eino Multi-Agent](MULTI_AGENT_EINO.md)
-- [Workflows](workflow-graph.md) · [Tool Execution Governance](tool-execution-governance.md) · [HITL Best Practices](hitl-best-practices.md)
+- [Workflows](workflow-graph.md) · [Tool Execution Governance](tool-execution-governance.md) · [Tool Call Blocking](tool-call-guard.md) · [HITL Best Practices](hitl-best-practices.md)
 
 ## Feature guides
 
@@ -28,9 +37,10 @@ For LLM/agent ingestion, use [`llms.txt`](../llms.txt) (concise index) or
 
 - [Deployment](deployment.md) · [Configuration](configuration.md) · [Configuration Profiles](configuration-profiles.md)
 - [Security Hardening](security-hardening.md) · [Audit and Monitoring](audit-and-monitoring.md) · [Runbooks](runbooks.md)
-- [API Reference](api-reference.md) · [API Recipes](api-recipes.md) · [Troubleshooting](troubleshooting.md)
+- [CLI Command Reference](cli-reference.md) · [API Reference](api-reference.md) · [API Recipes](api-recipes.md) · [Troubleshooting](troubleshooting.md)
 
-## Development and release
+## Development, evaluation and release
 
 - [Developer Guide](developer-guide.md) · [Plugin Development](plugin-development.md) · [Frontend i18n](frontend-i18n.md)
-- [Testing](testing.md) · [Live Evaluation](live-evaluation.md) · [200-Target Live Evaluation](live-evaluation-200-targets.md) · [100-Target Live Evaluation](live-evaluation-100-targets.md) · [65-Target Live Evaluation](live-evaluation-65-targets.md) · [Public Demo](demo.md) · [Contributing](contributing-guide.md) · [Release Process](release-process.md) · [Attribution & Licensing](attribution.md)
+- [Testing](testing.md) · [Live Evaluation](live-evaluation.md) · [Ten-Target Live Evaluation](live-evaluation-10-sites.md) · [65-Target Live Evaluation](live-evaluation-65-targets.md) · [100-Target Live Evaluation](live-evaluation-100-targets.md) · [200-Target Live Evaluation](live-evaluation-200-targets.md)
+- [Public Demo](demo.md) · [Contributing](contributing-guide.md) · [Release Process](release-process.md) · [Attribution & Licensing](attribution.md)

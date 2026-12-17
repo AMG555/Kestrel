@@ -1,0 +1,68 @@
+# Features
+
+Kestrel is a self-hosted pentest workbench: an AI agent orchestrates the tools
+you already trust, binds findings to captured evidence, proves scope compliance
+and exports audit-ready reports. This page is the full capability inventory; the
+[README](../README.md) gives the short version.
+
+> Looking for the command-line flags behind these features? See the
+> [CLI command reference](cli-reference.md). For configuration keys, see
+> [Configuration Reference](configuration.md).
+
+## Full capability table
+
+| Domain | Capability |
+|--------|-----------|
+| 🤖 **AI Orchestration** | Single / Plan-Execute / Supervisor agent modes; real LLM integration (OpenAI, Anthropic, Ollama) with rule-based fallback; per-sub-agent `model`/`effort` tiering; `<provider>:<model-id>` dialect pinning; per-run spend ceiling with a **sub-agent reserve** (`pricing.max_run_usd` + `reserve_fraction`) so the root agent always keeps budget to write the report, and an optional **pause-and-resume** mode (`pricing.on_exceeded: pause`) that parks a capped run for an operator to top up via `POST /api/system/budget/resume`; optional **capability ceiling** (`multi_agent.enforce_capability_ceiling`) bounds every delegated agent to the primary agent's own tools |
+| 🔧 **MCP Tool Registry** | Built-in asset/vulnerability/fact management tools + external MCP server federation; worker pool; output caps; per-role allowlists; optional generic dispatch (`mcp_list_tools`/`mcp_search_tools`/`mcp_describe_tool`/`mcp_call_tool`) keeps the first model request small when many external tools are configured |
+| 🔌 **MCP Client Wiring** | `kestrel mcp` install / uninstall / list / print writes the stdio server into Claude Code / Claude Desktop / Cursor configs — idempotent, non-destructive, `doctor`-checked |
+| 🧩 **Consumer Skill Packs** | `kestrel skills` lists / prints / installs embedded `SKILL.md` packs that teach a coding agent to drive Kestrel, gate CI and read a report — idempotent, atomic |
+| ✋ **Human-in-the-Loop** | DB-backed approval queue; agents block on `require_approval` mode until operator decides |
+| 🔐 **RBAC & Auth** | JWT HS256, bcrypt cost=12, forced password change, session revocation, 4 built-in system roles |
+| 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path; test-object registry records stateful objects created on a target and their teardown status |
+| 📁 **Projects** | Scoped work items with facts, attack chains, stats, and linked vulnerabilities |
+| 📥 **Workspace Staging** | `kestrel stage` copies operator wordlists/specs into the session workspace with path-safety guards (workspace confinement, symlink refusal, credential-path denial, size cap) and records SHA-256 provenance; the `stage_workspace_file` MCP tool gives the agent the same guarded staging from inside a conversation |
+| 🔑 **Authenticated Testing** | `kestrel auth login` performs one real login (form or JSON, with credentials supplied from the environment) and saves the cookie session 0600 — cookies only, never credentials; `kestrel auth validate` / `-validate-auth` re-proves it against an authenticated URL before a run is spent; setting `security.auth_session_file` feeds the session to the agent's live web tooling through the `${KESTREL_AUTH_COOKIES}` template placeholder (the shipped `http-framework-test` tool carries it by default) |
+| 🔬 **PR Diff-Scope** | `kestrel diff-scope` turns a pull request's changed files (full git history) into the served target URLs a review scan should cover, and can write them as an enforced `scope.yaml` — no network, no datastore |
+| 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates, age-based edge freshness, `kestrel forge` drafts a template from an advisory with schema validation + human review, installed operator templates) |
+| ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
+| 🔎 **Cheap Triage** | Deterministic, non-LLM false-positive/priority label per finding (`finding_scoring.enabled`) — a hint in the Markdown report and a SARIF `triage` property, never a suppression |
+| 🥊 **Confirmation Agent** | An adversarial confirm/refute negotiation over a claim: a challenger objects from the finding's recorded shape, the claimant answers, and a deterministic ruling returns `confirmed` / `refuted` / `unresolved` — asymmetric, so silence never refutes; the `confirm_finding` MCP tool runs it inside a swarm and `kestrel confirm` runs it over a project |
+| 🧬 **Semantic Dedupe** | `dedupe_findings` / `kestrel dedupe` group near-duplicate findings (a paraphrased title, reworded evidence, the same weakness on the same target) deterministically and read-only — an annotation that never merges, edits or removes a finding, with an `Adjudicator` seam for a model to judge the ambiguous band |
+| 📖 **Playbooks** | `kestrel playbook list\|show\|install\|dry-run` ships named presets over the workflow engine (quick recon, web assessment, findings digest, regression re-test) — validated by the engine's own graph validator and seeded idempotently, so a common job is one command; the `list_playbooks` / `get_playbook` / `install_playbook` MCP tools give the agent the same reach from inside a conversation |
+| 🧠 **Threat Models** | `get_threat_model` / `upsert_threat_model` / `list_threat_models` and `kestrel threat-model` store a reusable threat model keyed by the **normalized** identity of a target (host or CIDR network), so a later run reuses the trust boundaries, entry points and threats a previous run recorded instead of rebuilding them |
+| 🧾 **Verifiable Evidence** | `bind_finding_evidence` / `get_finding_evidence` and `kestrel evidence list\|get\|verify` bind the exact bytes that prove a finding — a request/response capture, a command and its output — content-addressed (SHA-256) and role-tagged, re-verified on read and export so a tampered or truncated capture is flagged rather than trusted; a ref naming a `tool_execution_id` is filled from the recorded execution and marked `machine_observed`, while agent-supplied bytes stay `agent_reported`. A finding accepted by the provenance gate is bound automatically: the matching execution's output becomes a `proof` artifact with its `source_execution_id`, so the report says `captured` and re-hashes the receipt at export |
+| 📬 **Agent Mailbox** | `send_agent_message` / `check_agent_messages` / `ack_agent_message` let the agents of one run talk by name — a bounded, closed-kind message with an optional wait — so a supervisor tree is debuggable: a sub-agent can hand off a finding or flag a problem and know a peer read it |
+| 🕸️ **Agent Graph** | every supervised run persists its team — the coordinator and its sub-agents, each with a role and a status from a closed vocabulary (`view_agent_graph` / `record_agent_status`, `kestrel agent-graph`) — so an interrupted or budget-paused run can be inspected and resumed with its team intact |
+| 🎛️ **Live Steering** | an operator watching a running scan can steer it without cancelling it: a bounded, typed directive (`focus` / `exclude` / `note`) is queued durably and delivered at the agent's next safe step (`POST /agent-loop/steer`, `check_steering_directives`, `kestrel steer`) — additive by construction, so a directive can only narrow or prioritise, never widen scope |
+| 🧾 **Schema-Validated Config** | one reflected JSON Schema (draft 2020-12) governs the config: `kestrel config schema` prints it for an editor, `kestrel config validate` reports every value whose type, closed vocabulary or range is wrong, and start-up and `kestrel doctor` warn about them — so a misspelled guard or an out-of-range number is caught instead of silently misread |
+| 🗂️ **Run Browser** | `kestrel runs list` / `kestrel runs html` read an exported run bundle **off disk** — no server, no datastore — re-verify it against its own manifest, and surface the completeness and evidence signals the bundle carries (assessment status, finding counts, verdicts, report-checkpoint lineage), so a headless CI job can inspect a run's exported output |
+| 🎚️ **Scan Modes** | one closed vocabulary — `quick` (fast CI), `standard`, `deep` (client tier), `diff` (quick depth on a changed surface) — names the depth of a run instead of three numbers: a tier caps (quick/diff) or raises (deep) the iteration, per-tool-timeout and plan-execute-loop knobs, every change is reported, `kestrel scan-mode show` previews it, and a request can pick its own tier with `scanMode` |
+| 📊 **Capability Benchmark** | `kestrel bench run` scores a fixed, in-repo corpus of deterministic tasks with real Kestrel stages (scanner-import fidelity, near-duplicate grouping) and reports precision/recall/F1; `kestrel bench compare` gates a fresh run against the committed baseline (`benchmark_regression`) — an objective, regression-tracked measure of what the deterministic stages actually do, and explicitly **not** a claim about vulnerability-detection capability |
+| 🧪 **Bundled Labs** | `kestrel labs list` / `up` / `scan` / `down` brings up a named, deliberately vulnerable app (OWASP Juice Shop, DVWA, WebGoat) on **loopback only**, polled to readiness, with a generated fail-closed scope document for exactly that target — so onboarding, demos and integration tests run against a reproducible, lawful target instead of a live system |
+| 🖥️ **TUI Launcher** | `kestrel tui` is a keyboard-driven front door for a headless or self-hosted operator: a menu that shows what would be served (config, listen address, scan mode) and offers only wired actions — run the validate-only preflight, validate the config against its schema, list the scan-depth tiers — with "start the server" as the default Enter, so nothing is a second implementation of an action the CLI already does (`kestrel tui -tui-json` prints the menu for a script or CI) |
+| 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
+| 💬 **Conversations** | Full message archive with role-coloured replay |
+| 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
+| 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
+| 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
+| 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
+| 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
+| 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
+| 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
+| 🚨 **Notification Webhooks** | Slack, Discord and generic HTTP alerts for findings and finished runs: deliveries are **HMAC-SHA256-signed** (`X-Kestrel-Signature-256`), filtered by a closed event list, **refused when the endpoint resolves to loopback/private/link-local space** (redirects never followed), and the endpoint is masked in logs; `kestrel notify show\|test` inspects and exercises the channel |
+| 🗄 **Findings Store** | One interface, two backends: a durable SQLite store (the source of truth) and an optional in-process hot backend (`findings.cache`) that answers repeated finding reads from memory during a run — every write lands in SQLite and drops the hot backend, so a read can never be newer than the durable store; `kestrel doctor` reports which backends are active |
+| 📚 **Knowledge Base** | RAG pipeline (chunk/ingest/keyword search; vector slot ready for embedding model) |
+| 📊 **Reports** | one canonical, versioned report document (`kestrel export json`, `kestrel.report/v1`) that every renderer reads — OASIS SARIF 2.1.0, Markdown, printable **PDF** and HTML permalink cannot drift apart; content-addressed evidence bundles with a `PUBLICATION.json` manifest and a `REPORT-CHECKPOINT.json` lineage (manifest-digest + ancestor proof); browser-side CSV of the current findings list |
+| 🔒 **TLS** | Self-signed cert for local dev; configurable cert/key paths for production |
+| 📡 **C2 Emulation** | Listener/session/payload management for authorized adversary emulation |
+| 🌐 **i18n** | English, Simplified Chinese, and Russian UI with live language switching |
+
+## See also
+
+- [Architecture](architecture.md) — packages, data flow and execution seams
+- [Security Model](security-model.md) — trust boundaries and guard invariants
+- [MCP Federation](mcp-federation.md) — connect external tools and scanners
+- [Finding Evidence](finding-evidence.md) — content-addressed proof and provenance
+- [Live Evaluation](live-evaluation.md) — what the agent finds on live targets
+- [Documentation home](README.md)

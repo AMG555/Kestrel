@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /agent/
+Disallow: /settings/
+
+Sitemap: https://kestrel-production-c9009f55.up.railway.app/sitemap.xml

@@ -48,7 +48,7 @@ These are single runs. Repeating the same prompt against the same target
 produces a different set of findings — a later 20-call run against Gin & Juice
 recorded six, not two — so read the table as what one bounded run did, not as a
 repeatable score. The per-target detail, including every title and severity, is
-in [`run.json`](run.json). The raw transcripts stayed outside the repository
+in [`benchmarks/live-2026-12/run.json`](../benchmarks/live-2026-12/run.json). The raw transcripts stayed outside the repository
 because they contain full request/response bodies; the record above is what a
 reader needs to reproduce a run.
 
@@ -151,6 +151,7 @@ Two things this pass made visible:
 kestrel -config config.yaml -scope-file scope.yaml
 ```
 
-The prompt used for every target is in [`prompt.txt`](prompt.txt). Times and
+The prompt used for every target is in
+[`benchmarks/live-2026-12/prompt.txt`](../benchmarks/live-2026-12/prompt.txt). Times and
 tool counts were read from `/api/tool-executions`; findings from
 `/api/vulnerabilities?project_id=…` immediately after each run.

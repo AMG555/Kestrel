@@ -1,0 +1,89 @@
+# How Kestrel compares
+
+Kestrel is not the only way to run AI-assisted security testing. This page
+describes the alternatives fairly and states where Kestrel fits — and where it
+does not. Names of other products are mentioned only for factual comparison; no
+affiliation or endorsement is implied.
+
+## At a glance
+
+| Dimension | Kestrel | Enterprise pentest SaaS | Ad-hoc scripts + LLM | Other agentic security tools |
+| --- | --- | --- | --- | --- |
+| Hosting | Self-hosted single Go binary or Docker; SQLite; embedded React UI | Vendor cloud | Your workstation | Varies: cloud, local CLI or self-hosted |
+| License | Apache-2.0, clean-room implementation | Proprietary subscription | Whatever you build | Mixed; some are AGPL-3.0 |
+| Data and evidence | Stays on your machine; content-addressed SHA-256 captures, append-only hash-chained audit log, optional Ed25519 provenance signatures | Vendor-managed | Wherever scripts write it | Often local; audit and evidence depth varies |
+| Scope enforcement | Fail-closed network egress guard, DNS pinning, IMDS block, optional authorization receipts | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
+| Tool model | MCP federation and shell; management/reporting tools built in, scanners supplied by you | Bundled scanner suite | Whatever you wire up | Often bundled or tightly coupled tool packs |
+| Verification | Non-LLM differential/timing/OAST oracle; provenance gate refuses unsupported evidence | Varies | Manual | Varies |
+| Reporting | One canonical document drives Markdown, PDF, HTML, JSON and OASIS SARIF 2.1.0; CEF and STIX 2.1 | Vendor templates | Rebuilt per script | Usually Markdown/JSON; SARIF support varies |
+| CI/CD | Three-way SARIF gate, GitHub Action, bundles and headless CLI | Platform integrations | Custom | Varies |
+| Cost | Infrastructure + your model/tool costs | Per-seat or per-scan subscription | Infrastructure + model/tool costs | Infrastructure + model/tool costs |
+
+## Kestrel versus enterprise pentest SaaS
+
+**Choose SaaS if** you want a fully managed scanner suite, vendor-maintained
+test catalogues, turnaround SLAs and no infrastructure to run. Kestrel does not
+bundle a scanner suite or a threat-intelligence subscription.
+
+**Choose Kestrel if** you need client data, evidence and audit logs to stay on
+your own infrastructure, you want to use tools and models you already pay for,
+or you need deliverables that survive a scope or billing dispute. Kestrel's
+differentiators are the cryptographic audit chain, SHA-256 evidence binding,
+authorization receipts, fail-closed network scope and a single canonical report
+document that cannot drift between Markdown, PDF, JSON and SARIF.
+
+## Kestrel versus ad-hoc scripts plus an LLM
+
+Prompting a model to run `curl` and writing the output to a Markdown file is
+fast to start. Kestrel adds the properties that make results usable in a
+professional engagement:
+
+- evidence is bound to the exact tool execution that produced it and re-hashed;
+- an unverified guess is not silently converted into a high or critical record;
+- the agent cannot leave the declared scope at the socket layer;
+- every action is recorded in an append-only, hash-chained audit log;
+- runs, findings, assets, coverage and reports live in one durable project
+  database instead of scattered files;
+- retests, near-duplicate merging, CI gates and SARIF exports are built in.
+
+The trade-off is setup: Kestrel is a server application with a database, RBAC
+and configuration, not a single shell alias.
+
+## Kestrel versus other agentic security tools
+
+The agentic security space includes open-source projects under a range of
+licences, including **AGPL-3.0** projects, as well as commercial agents. Kestrel
+studied the public documentation of other agentic security tools and
+reimplemented useful ideas clean-room under Apache-2.0; it contains no code,
+prompts, assets or prose from those projects. See
+[Attribution & Licensing](attribution.md) for the boundary and the specific
+concepts involved.
+
+**Where Kestrel is deliberately different:**
+
+- **Licence:** Apache-2.0 rather than copyleft, with the clean-room record
+  published in the repository.
+- **Evidence and audit posture:** content-addressed receipts, a hash-chained
+  audit log with optional Ed25519 provenance signatures, authorization receipts
+  and an explicit proof-strength signal on exports.
+- **Honest completeness:** every run is complete or *incomplete* with named
+  reasons, and a findings-free incomplete run fails CI rather than passing as
+  clean.
+- **Write-time calibration:** the server refuses or caps findings whose own
+  evidence admits blocked, unconfirmed or configuration-only validation.
+- **Single canonical report document:** SARIF, Markdown, PDF, HTML and JSON are
+  renderers of one document, not parallel exporters.
+
+**Where Kestrel is not the best choice:** if you want a bundled exploit
+arsenal, automated exploitation frameworks or a managed cloud service, another
+tool may fit better. Kestrel is a workbench for authorized, evidence-driven
+testing with tools you control.
+
+## What both share
+
+Across the category, the common ideas are not unique to any project: a planner
+that splits work, evidence-bound findings, approval gates, budgets, MCP tool
+federation and SARIF export. Kestrel's implementation, data model, tests and
+documentation are its own. If you find a concrete improvement in another project
+that is compatible with Apache-2.0 and clean-room practice, contributions are
+welcome — see [Contributing Guide](contributing-guide.md).

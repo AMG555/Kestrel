@@ -1,14 +1,14 @@
 # API Reference
 
-
-Kestrel exposes built-in OpenAPI docs:
+Kestrel exposes a JSON HTTP API protected by JWT authentication. The built-in
+OpenAPI documentation is served at `/api-docs` and the machine-readable spec at
+`GET /api/openapi/spec`; both require authentication to avoid exposing the API
+surface to unauthenticated users.
 
 ```text
 /api-docs
 GET /api/openapi/spec
 ```
-
-The OpenAPI spec is protected to avoid exposing the API surface to unauthenticated users.
 
 ## Authentication
 

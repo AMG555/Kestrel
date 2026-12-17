@@ -90,7 +90,10 @@ Six findings, all six independently reproduced:
 | low | ginandjuice.shop | `AWSALB` cookie without `Secure`/`HttpOnly` | `Set-Cookie` has neither |
 
 The run made 44 tool calls, 7 attempts to record a finding, and 6 accepted
-records.
+records. The table is historical: the later write-time calibration gate caps a
+configuration-only CORS observation at `medium`, so the same record would now be
+accepted at `medium` unless authenticated cross-origin data theft or another
+concrete compromise were separately evidenced.
 
 The seventh attempt — the insecure-cookie finding — was refused on its first
 try because the evidence paraphrased the nuclei output (`AWSALB=...; Expires=...`)

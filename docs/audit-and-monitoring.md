@@ -1,7 +1,7 @@
 # Audit and Monitoring
 
-
-Kestrel has separate observability streams:
+Kestrel keeps separate observability streams so platform actions, tool
+executions and agent reasoning can be reviewed independently:
 
 - Audit: who performed platform management actions.
 - Monitor: how tool executions ran.

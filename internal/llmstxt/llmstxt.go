@@ -14,8 +14,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -33,7 +35,7 @@ type Doc struct {
 	Path string
 	// Title is the first-level heading, or the filename when there is none.
 	Title string
-	// Summary is the first prose line after the heading.
+	// Summary is the first prose paragraph after the heading.
 	Summary string
 	// Content is the raw markdown.
 	Content string
@@ -106,17 +108,34 @@ func readDoc(root, rel string) (Doc, error) {
 	return doc, nil
 }
 
-// extractTitleSummary pulls the first markdown H1 and the first prose line that
-// follows it. Headings, blank lines, HTML comments and code fences are skipped
-// when looking for the summary, so a doc that opens with a badge block still
-// yields a usable description.
+var (
+	// metadataLine matches evaluation/build front-matter lines such as
+	// "Date: 2026-12-17" that often sit directly under a document heading.
+	metadataLine = regexp.MustCompile(`(?i)^(?:date|status|build|mode|author|owner|version|last updated|last modified|license|scope):\s*`)
+	// pureLinkLine matches a standalone navigation link like
+	// "[Back to English documentation](README.md)".
+	pureLinkLine = regexp.MustCompile(`^\[[^\]]+\]\([^)]+\)\s*$`)
+	// listLine matches markdown bullet or numbered list items.
+	listLine = regexp.MustCompile(`^(?:[-*+]\s|\d+\.\s)`)
+)
+
+// extractTitleSummary pulls the first markdown H1 and the first prose
+// paragraph that follows it. Headings, blank lines, HTML comments, badges,
+// tables, list items, metadata lines and code fences are skipped when looking
+// for the summary, and multi-line paragraphs are joined so a wrapped sentence
+// is not cut off at the first newline.
 func extractTitleSummary(content string) (title, summary string) {
 	lines := strings.Split(content, "\n")
 	inFence := false
-	for i, line := range lines {
+	inMetadata := false
+	var para []string
+	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") {
 			inFence = !inFence
+			if len(para) > 0 {
+				break
+			}
 			continue
 		}
 		if inFence {
@@ -128,17 +147,53 @@ func extractTitleSummary(content string) (title, summary string) {
 			}
 			continue
 		}
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		if len(para) == 0 {
+			if inMetadata {
+				if trimmed == "" {
+					inMetadata = false
+				}
+				continue
+			}
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			if strings.HasPrefix(trimmed, "<!--") || strings.HasPrefix(trimmed, "<") ||
+				strings.HasPrefix(trimmed, "!") || strings.HasPrefix(trimmed, "[![") {
+				continue
+			}
+			if metadataLine.MatchString(trimmed) {
+				inMetadata = true
+				continue
+			}
+			if strings.HasPrefix(trimmed, "|") || isHorizontalRule(trimmed) ||
+				pureLinkLine.MatchString(trimmed) || listLine.MatchString(trimmed) {
+				continue
+			}
+			para = append(para, stripBlockquote(trimmed))
 			continue
 		}
-		if strings.HasPrefix(trimmed, "<!--") || strings.HasPrefix(trimmed, "<") || strings.HasPrefix(trimmed, "!") || strings.HasPrefix(trimmed, "[![") {
-			continue
+		// A blank line or a new block ends the current paragraph.
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "```") ||
+			strings.HasPrefix(trimmed, "<") || strings.HasPrefix(trimmed, "|") ||
+			isHorizontalRule(trimmed) || metadataLine.MatchString(trimmed) ||
+			pureLinkLine.MatchString(trimmed) || listLine.MatchString(trimmed) {
+			break
 		}
-		_ = i
-		summary = truncate(cleanInline(trimmed), 220)
-		break
+		para = append(para, stripBlockquote(trimmed))
+	}
+	if len(para) > 0 {
+		summary = truncate(cleanInline(strings.Join(para, " ")), 240)
 	}
 	return title, summary
+}
+
+func stripBlockquote(line string) string {
+	return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), ">"))
+}
+
+func isHorizontalRule(line string) bool {
+	s := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(line, "-", ""), "*", ""), "_", "")
+	return strings.TrimSpace(s) == "" && len(strings.TrimSpace(line)) >= 3
 }
 
 // cleanInline strips the most common inline markdown so summaries read cleanly
@@ -166,7 +221,7 @@ func cleanInline(s string) string {
 		"]", "",
 	)
 	s = replacer.Replace(s)
-	return strings.TrimSpace(s)
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func truncate(s string, limit int) string {
@@ -174,7 +229,13 @@ func truncate(s string, limit int) string {
 	if len(r) <= limit {
 		return s
 	}
-	return strings.TrimSpace(string(r[:limit-1])) + "…"
+	cut := r[:limit-1]
+	for i := len(cut) - 1; i > limit/2; i-- {
+		if unicode.IsSpace(cut[i]) {
+			return strings.TrimSpace(string(cut[:i])) + "…"
+		}
+	}
+	return strings.TrimSpace(string(cut)) + "…"
 }
 
 func renderShort(docs []Doc) []byte {

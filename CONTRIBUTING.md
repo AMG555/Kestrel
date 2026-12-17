@@ -48,7 +48,7 @@ Copy `config.example.yaml` to `config.yaml` and adjust. Secrets can be supplied 
 
 ```bash
 go run ./cmd/server          # HTTP on :8080
-go run ./cmd/server --https  # HTTPS with self-signed cert on :8443
+go run ./cmd/server --https  # HTTPS with self-signed cert on :8080 (same configured port)
 ```
 
 On first start, the admin credentials are printed to stdout. Change them immediately.

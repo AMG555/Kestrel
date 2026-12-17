@@ -38,6 +38,24 @@ func TestExtractTitleSummary(t *testing.T) {
 			wantTitle:   "",
 			wantSummary: "",
 		},
+		{
+			name:        "metadata and back link skipped",
+			content:     "# Evaluation\n\nDate: 2026-12-17\nMode: read-only\n\n[Back to docs](README.md)\n\nThis paragraph spans\nseveral lines and\nends here.\n\nNext paragraph.\n",
+			wantTitle:   "Evaluation",
+			wantSummary: "This paragraph spans several lines and ends here.",
+		},
+		{
+			name:        "blockquote and list skipped before prose",
+			content:     "# Title\n\n- first item\n- second item\n\n> Quoted **tagline**.\n\nBody.\n",
+			wantTitle:   "Title",
+			wantSummary: "Quoted tagline.",
+		},
+		{
+			name:        "table skipped",
+			content:     "# Guide\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nReal summary.\n",
+			wantTitle:   "Guide",
+			wantSummary: "Real summary.",
+		},
 	}
 	for _, tc := range cases {
 		title, summary := extractTitleSummary(tc.content)

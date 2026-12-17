@@ -1,7 +1,5 @@
 # Tool Execution Governance
 
-[Back to English documentation](README.md)
-
 This document describes how Kestrel governs long-running tools, blocking MCP calls, oversized outputs, cancellation, and context restore. The goal is to preserve standard Agent/Eino tool semantics while preventing tool hangs, context blowups, oversized database records, and unsafe resume behavior.
 
 ## Goals
