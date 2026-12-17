@@ -145,6 +145,25 @@ var fileExtensionTLDs = map[string]bool{
 	"jpeg": true, "gif": true, "svg": true, "pdf": true, "zip": true, "tar": true,
 	"gz": true, "sarif": true, "cef": true, "stix": true, "docx": true,
 	"xlsx": true, "mmdb": true, "dat": true, "bin": true,
+	// Common code attribute/identifier suffixes that appear in Python and
+	// shell one-liners (response.headers, ssock.version(), urllib.parse) and
+	// are not DNS TLDs. Keeping them out of host extraction stops the scope
+	// guard treating ordinary script expressions as out-of-scope hosts.
+	"parse": true, "headers": true, "version": true, "getpeercert": true,
+	"urlparse": true, "urlencode": true, "getresponse": true, "settimeout": true,
+	"makefile": true, "selected_alpn_protocol": true, "cipher": true,
+	"readline": true, "readlines": true, "splitlines": true,
+	"get": true, "post": true, "put": true, "patch": true, "delete": true,
+	"head": true, "options": true, "request": true, "response": true,
+	"send": true, "recv": true, "decode": true, "encode": true, "close": true,
+	"read": true, "write": true, "items": true, "keys": true, "values": true,
+	"lower": true, "upper": true, "strip": true, "split": true, "join": true,
+	"format": true, "loads": true, "dumps": true, "append": true, "extend": true,
+	"update": true, "content": true, "status": true, "body": true, "text": true,
+	"url": true, "host": true, "port": true, "path": true, "query": true,
+	"sslerror": true, "certificateerror": true, "timeout": true, "gaierror": true,
+	"herror": true, "valueerror": true, "typeerror": true, "keyerror": true,
+	"error": true, "exception": true,
 }
 
 // CommandScopeViolation describes a host embedded in a command that the scope

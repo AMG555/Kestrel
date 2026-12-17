@@ -71,7 +71,7 @@ solves the same problem another way on purpose.
 | Host-level coverage ledger with a declared denominator, tested/untested states and a coverage view | `report/surface_coverage.go` derives it from the scope document, recorded executions, assets and findings; `GET /assets/coverage`; the Markdown/JSON/PDF report and the console overview render the same ledger | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
 | Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
-| Explicit proof gate for severity | `record_vulnerability` refuses unsupported evidence, requires demonstrated impact for `critical`, and refuses an impact that quotes only rejected responses | added (increments 2026-12) |
+| Explicit proof gate for severity | `record_vulnerability` refuses unsupported evidence, requires demonstrated impact for `critical`, refuses an impact that quotes only rejected responses/redirects, refuses blocked-probe overclaims for `high`/`critical`, and caps TLS/header/CORS configuration classes at `medium` | added (increments 2026-12) |
 | Scope + egress enforcement, fail closed | `internal/preflight`, scope files, DNS pinning, IMDS block | present |
 | Approval gates for dangerous actions | HITL approval, `commandguard` argv rules, per-tool policy | present |
 | Budgets and iteration caps | `internal/budget`, `max_iterations`, scan-mode tiers | present |

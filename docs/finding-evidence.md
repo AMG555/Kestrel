@@ -115,6 +115,33 @@ redirect:
   redirect target, capture the `200` JNDI console page and record the issue as
   `high`.
 
+## Calibration: blocked probes and configuration classes
+
+An honest record can still overstate what it proved. The calibration gate in
+`record_vulnerability` catches two common failures at write time:
+
+- **Blocked or unconfirmed validation.** A `high` or `critical` record whose own
+  text says the decisive probe was blocked, refused, skipped or left
+  unconfirmed (for example "POST requests were blocked by the read-only guard,
+  preventing full SQL injection validation") is refused. A blocked probe is a
+  lead, not a confirmed high-severity finding; the agent can record it at
+  `medium` or lower with low confidence, or complete a permitted verification.
+  This complements the surface coverage ledger, which also ignores blocked
+  executions because a guard refusal proves neither coverage nor a gap.
+- **Configuration classes capped at medium.** TLS/certificate,
+  missing-header/cookie and permissive-CORS observations in the finding's
+  title or type are accepted but capped at `medium` unless a separate impact
+  finding demonstrates interception, authenticated cross-origin data theft or
+  another concrete compromise. An invalid certificate or wildcard CORS header
+  is real configuration evidence, but on its own it does not show data taken or
+  a bypassed control. Scanner-test endpoints, labs and synthetic test APIs make
+  these test conditions common; the system prompt and tool contract also tell
+  the agent to rate them in context.
+
+The gates are general, not target-specific: any finding whose text admits an
+incomplete validation or whose class is configuration hardening is held to the
+same standard.
+
 ## Limits
 
 - The check stops invented bytes. It cannot stop a real observation from being

@@ -21,6 +21,7 @@ func TestExtractCommandHosts(t *testing.T) {
 		{`curl --url=http://in.example.com/path`, []string{"in.example.com"}},
 		{`nmap 10.0.0.1 and 10.0.0.1 again`, []string{"10.0.0.1"}},
 		{`curl -s 'https://api.example.com/app.js' | grep -oE '(https?://[^"'\''[:space:]]+|/api/[^"'\''[:space:]]+)' | head -30`, []string{"api.example.com"}},
+		{`python3 -c "import ssl, socket\nfrom urllib.parse import urlparse\nr = requests.get(target)\nprint(r.headers, ssock.version(), ssock.getpeercert())\nexcept ssl.sslerror as e: pass"`, nil},
 	}
 	for _, c := range cases {
 		got := ExtractCommandHosts(c.in)
