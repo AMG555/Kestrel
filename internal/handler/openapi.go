@@ -2566,6 +2566,15 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 							},
 						},
 						{
+							"name":        "target",
+							"in":          "query",
+							"required":    false,
+							"description": "exact target match (see GET /api/vulnerabilities/filter-options for available targets)",
+							"schema": map[string]interface{}{
+								"type": "string",
+							},
+						},
+						{
 							"name":        "severity",
 							"in":          "query",
 							"required":    false,

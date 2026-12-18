@@ -3017,12 +3017,14 @@ anything. It is the same server, the same tools and the same agent as a
 self-hosted install; what differs is the posture around them.
 
 - URL: <https://demo.kestrel.run.place>
-- Username: `admin`
-- Password: `kestrel-demo-admin`
+- Access: open the URL and select **Enter the demo**. No registration or
+  password is needed.
 
-Those credentials are public by design. They only unlock the demo service and
-must never be reused on another deployment. The demo database is ephemeral:
-data resets when the service is redeployed.
+The button signs in to one shared, publicly published demo account. API checks
+can sign in with the same published credentials (`admin` / `kestrel-demo-admin`);
+they only unlock the demo service and must never be reused on another
+deployment. The demo database is ephemeral: data resets when the service is
+redeployed.
 
 ## Hosted demo vs self-hosted
 
@@ -3557,8 +3559,8 @@ model and never discloses its identity.
 
 ## What is the hosted demo, and why is it not the full tool?
 
-The public demo at <https://demo.kestrel.run.place> (user
-`admin`, password `kestrel-demo-admin`) runs the real agent on a hosted model
+The public demo at <https://demo.kestrel.run.place> (open it and select
+**Enter the demo** — no account is needed) runs the real agent on a hosted model
 against one fixed, published-for-testing target so you can watch it plan, call
 tools and bind evidence. It runs on a free-tier container with ephemeral
 storage, bounded rounds, shared hourly budgets, a fixed target and a read-only

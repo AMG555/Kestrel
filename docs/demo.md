@@ -5,12 +5,14 @@ anything. It is the same server, the same tools and the same agent as a
 self-hosted install; what differs is the posture around them.
 
 - URL: <https://demo.kestrel.run.place>
-- Username: `admin`
-- Password: `kestrel-demo-admin`
+- Access: open the URL and select **Enter the demo**. No registration or
+  password is needed.
 
-Those credentials are public by design. They only unlock the demo service and
-must never be reused on another deployment. The demo database is ephemeral:
-data resets when the service is redeployed.
+The button signs in to one shared, publicly published demo account. API checks
+can sign in with the same published credentials (`admin` / `kestrel-demo-admin`);
+they only unlock the demo service and must never be reused on another
+deployment. The demo database is ephemeral: data resets when the service is
+redeployed.
 
 ## Hosted demo vs self-hosted
 

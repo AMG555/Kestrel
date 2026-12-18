@@ -55,8 +55,8 @@ model and never discloses its identity.
 
 ## What is the hosted demo, and why is it not the full tool?
 
-The public demo at <https://demo.kestrel.run.place> (user
-`admin`, password `kestrel-demo-admin`) runs the real agent on a hosted model
+The public demo at <https://demo.kestrel.run.place> (open it and select
+**Enter the demo** — no account is needed) runs the real agent on a hosted model
 against one fixed, published-for-testing target so you can watch it plan, call
 tools and bind evidence. It runs on a free-tier container with ephemeral
 storage, bounded rounds, shared hourly budgets, a fixed target and a read-only

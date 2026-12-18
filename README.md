@@ -28,8 +28,7 @@ published for security testing. It is read-only outside a bounded run, and it
 never names the model or exposes the deployment's settings.
 
 - **Demo URL:** https://demo.kestrel.run.place
-- **Username:** `admin`
-- **Password:** `kestrel-demo-admin`
+- **Access:** open the URL and select **Enter the demo** — no account or password is needed.
 
 Start an assessment from the Agent page and watch each tool call stream back. The
 findings that ship with the demo are seeded for illustration; a fresh run is real

@@ -110,6 +110,7 @@ export const api = {
 
   // Vulnerabilities
   listVulns:      (q)     => request('GET',  `/vulnerabilities?${new URLSearchParams(q || {})}`),
+  vulnFilterOptions: ()   => request('GET', '/vulnerabilities/filter-options'),
   evidence:       (id)    => request('GET',  `/vulnerabilities/${id}/evidence?include_content=true`),
   createVuln:     (d)     => request('POST', '/vulnerabilities', d),
   updateVuln:     (id, d) => request('PATCH', `/vulnerabilities/${id}`, d),

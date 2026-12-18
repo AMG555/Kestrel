@@ -76,7 +76,8 @@ export default function VulnsPage() {
   const demo = !!health.demo
   const [vulns, setVulns] = useState([])
   const [total, setTotal] = useState(0)
-  const [filters, setFilters] = useState({ severity: '', status: '', confidence: '' })
+  const [filters, setFilters] = useState({ severity: '', status: '', confidence: '', target: '' })
+  const [targets, setTargets] = useState([])
   const [error, setError] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ title: '', severity: 'medium', description: '', target: '', recommendation: '' })
@@ -104,12 +105,19 @@ export default function VulnsPage() {
     if (!evidence[id]) loadEvidence(id)
   }
 
+  const loadTargets = () => {
+    api.vulnFilterOptions()
+      .then(d => setTargets(d.targets || []))
+      .catch(() => {})
+  }
+
   const load = () => {
     api.listVulns(filters).then(d => { setVulns(d.vulnerabilities || []); setTotal(d.total || 0) })
       .catch(err => setError(err.message))
   }
 
-  useEffect(load, [filters.severity, filters.status, filters.confidence])
+  useEffect(loadTargets, [])
+  useEffect(load, [filters.severity, filters.status, filters.confidence, filters.target])
 
   const retest = async (id, title) => {
     setRetestingId(id)
@@ -140,6 +148,7 @@ export default function VulnsPage() {
       setShowForm(false)
       setForm({ title: '', severity: 'medium', description: '', target: '', recommendation: '' })
       load()
+      loadTargets()
     } catch (err) { setError(err.message) }
     finally { setSaving(false) }
   }
@@ -186,7 +195,9 @@ export default function VulnsPage() {
   const exportReport = async () => {
     try {
       const token = localStorage.getItem('kestrel_token') || ''
-      const res = await fetch('/api/vulnerabilities/export?mode=summary&group_by=conversation', {
+      const params = new URLSearchParams({ mode: 'summary', group_by: 'conversation' })
+      Object.entries(filters).forEach(([k, v]) => { if (v) params.set(k, v) })
+      const res = await fetch(`/api/vulnerabilities/export?${params}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       })
       if (!res.ok) throw new Error(`Export failed (${res.status})`)
@@ -266,7 +277,7 @@ export default function VulnsPage() {
         </div>
         <div className="head-actions">
           <button onClick={exportCSV} title="Export the current list as CSV">CSV</button>
-          <button onClick={exportReport} title="Export the full Markdown audit report">Report</button>
+          <button onClick={exportReport} title="Export the current findings as a Markdown report">Report</button>
           <button onClick={exportSARIF} title="Export an OASIS SARIF 2.1.0 report">SARIF</button>
           {!demo && <button className="primary" onClick={() => setShowForm(s => !s)}>New finding</button>}
         </div>
@@ -326,7 +337,19 @@ export default function VulnsPage() {
       )}
 
       <div className="card" style={{ padding: 0 }}>
-        <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)', display: 'flex', gap: 12 }}>
+        <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)', display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+          <select
+            style={{ width: 260, maxWidth: '100%' }}
+            value={filters.target}
+            onChange={e => setFilters(f => ({ ...f, target: e.target.value }))}
+            aria-label="Filter by target"
+            title="Show findings for one target"
+          >
+            <option value="">All targets</option>
+            {Array.from(new Set([...targets, ...(filters.target ? [filters.target] : [])])).map(t => (
+              <option key={t} value={t} title={t}>{t}</option>
+            ))}
+          </select>
           <select style={{ width: 140 }} value={filters.severity} onChange={e => setFilters(f => ({ ...f, severity: e.target.value }))}>
             <option value="">All severities</option>
             {SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}
@@ -356,8 +379,9 @@ export default function VulnsPage() {
             {(vulns || []).length === 0 && (
               <tr>
                 <td colSpan={7} className="vuln-empty">
-                  No findings yet. Start an assessment and every proven issue lands here with the
-                  request and response behind it.
+                  {(filters.severity || filters.status || filters.confidence || filters.target)
+                    ? 'No findings match the selected filters.'
+                    : 'No findings yet. Start an assessment and every proven issue lands here with the request and response behind it.'}
                 </td>
               </tr>
             )}

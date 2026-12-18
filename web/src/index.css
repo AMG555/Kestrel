@@ -762,7 +762,6 @@ textarea#intent { width: 100%; resize: vertical; min-height: 84px; line-height: 
 }
 .auth-demo p { color: var(--muted); font-size: 12.5px; line-height: 1.55; margin: 0 0 11px; }
 .auth-demo-button { width: 100%; padding: 9px 14px; font-size: 13px; }
-.auth-demo-alt { margin-top: 10px; text-align: center; color: var(--faint); font-size: 11px; }
 
 .recent-runs { display: flex; flex-direction: column; }
 .recent-run {

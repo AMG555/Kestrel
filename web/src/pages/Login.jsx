@@ -104,7 +104,6 @@ export default function LoginPage() {
               >
                 {loading ? 'Opening…' : 'Enter the demo'}
               </button>
-              <div className="auth-demo-alt">Shared credentials: admin / kestrel-demo-admin</div>
             </div>
           )}
 
