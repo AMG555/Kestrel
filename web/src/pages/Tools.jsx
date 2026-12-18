@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useContext } from 'react'
 import { api } from '../api'
+import { HealthCtx } from '../App.jsx'
 
 const CATEGORIES = [
   { id: '', label: 'All Categories' },
@@ -14,6 +15,8 @@ const CATEGORIES = [
 ]
 
 export default function Tools() {
+  const health = useContext(HealthCtx) || {}
+  const demo = !!health.demo
   const [tools, setTools] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -79,22 +82,22 @@ export default function Tools() {
   }
 
   return (
-    <div style={{ padding: '24px', maxWidth: '1400px', margin: '0 auto' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+    <div style={{ padding: '0 0 24px', maxWidth: '1400px', margin: '0 auto' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '24px' }}>
         <div>
           <h1 style={{ margin: 0, fontSize: '26px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px' }}>
             <span>🧰</span> Security Tool Recipes Catalog
           </h1>
-          <p style={{ margin: '6px 0 0', color: '#94a3b8', fontSize: '14px' }}>
+          <p style={{ margin: '6px 0 0', color: 'var(--muted)', fontSize: '14px' }}>
             Curated library of security tool recipes with defined flag parameters, input schemas, and role scoping.
           </p>
         </div>
         <button
           onClick={loadTools}
           style={{
-            background: '#1e293b',
-            color: '#e2e8f0',
-            border: '1px solid #334155',
+            background: 'var(--surface2)',
+            color: 'var(--text)',
+            border: '1px solid var(--border-strong)',
             padding: '8px 16px',
             borderRadius: '6px',
             cursor: 'pointer',
@@ -107,7 +110,7 @@ export default function Tools() {
       </div>
 
       {/* Category Pills & Search */}
-      <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '10px', padding: '16px', marginBottom: '24px' }}>
+      <div style={{ background: 'var(--surface)', border: '1px solid var(--surface2)', borderRadius: '10px', padding: '16px', marginBottom: '24px' }}>
         <div style={{ marginBottom: '14px' }}>
           <input
             type="text"
@@ -117,11 +120,11 @@ export default function Tools() {
             style={{
               width: '100%',
               boxSizing: 'border-box',
-              background: '#1e293b',
-              border: '1px solid #334155',
+              background: 'var(--surface2)',
+              border: '1px solid var(--border-strong)',
               borderRadius: '6px',
               padding: '10px 14px',
-              color: '#f8fafc',
+              color: 'var(--text)',
               fontSize: '14px'
             }}
           />
@@ -133,10 +136,10 @@ export default function Tools() {
               key={cat.id}
               onClick={() => setCategory(cat.id)}
               style={{
-                background: category === cat.id ? '#2563eb' : '#1e293b',
-                color: category === cat.id ? '#ffffff' : '#94a3b8',
+                background: category === cat.id ? 'var(--accent)' : 'var(--surface2)',
+                color: category === cat.id ? 'var(--accent-ink)' : 'var(--muted)',
                 border: '1px solid',
-                borderColor: category === cat.id ? '#3b82f6' : '#334155',
+                borderColor: category === cat.id ? 'var(--accent)' : 'var(--border-strong)',
                 padding: '6px 12px',
                 borderRadius: '6px',
                 cursor: 'pointer',
@@ -152,34 +155,34 @@ export default function Tools() {
       </div>
 
       {/* Stats Counter */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', color: '#64748b', fontSize: '13px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', color: 'var(--muted)', fontSize: '13px' }}>
         <span>Showing <strong>{filtered.length}</strong> tool recipes</span>
         <span>Curated Declarative Schemas</span>
       </div>
 
       {/* Error state */}
       {error && (
-        <div style={{ background: '#7f1d1d33', border: '1px solid #dc2626', color: '#fca5a5', padding: '12px', borderRadius: '8px', marginBottom: '20px' }}>
+        <div style={{ background: 'color-mix(in srgb, var(--danger) 14%, transparent)', border: '1px solid var(--danger)', color: 'var(--danger)', padding: '12px', borderRadius: '8px', marginBottom: '20px' }}>
           {error}
         </div>
       )}
 
       {/* Tools Grid */}
       {loading ? (
-        <div style={{ padding: '60px', textAlign: 'center', color: '#64748b' }}>Loading tool recipes...</div>
+        <div style={{ padding: '60px', textAlign: 'center', color: 'var(--muted)' }}>Loading tool recipes...</div>
       ) : filtered.length === 0 ? (
-        <div style={{ padding: '60px', textAlign: 'center', color: '#64748b', background: '#0f172a', borderRadius: '10px', border: '1px dashed #334155' }}>
+        <div style={{ padding: '60px', textAlign: 'center', color: 'var(--muted)', background: 'var(--surface)', borderRadius: '10px', border: '1px dashed var(--border-strong)' }}>
           No tools matched your criteria.
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 360px), 1fr))', gap: '16px' }}>
           {filtered.map(tool => (
             <div
               key={tool.name}
               onClick={() => openDetail(tool)}
               style={{
-                background: '#0f172a',
-                border: '1px solid #1e293b',
+                background: 'var(--surface)',
+                border: '1px solid var(--surface2)',
                 borderRadius: '10px',
                 padding: '18px',
                 cursor: 'pointer',
@@ -189,37 +192,37 @@ export default function Tools() {
                 transition: 'transform 0.15s ease, border-color 0.15s ease'
               }}
               onMouseEnter={e => {
-                e.currentTarget.style.borderColor = '#10b981'
+                e.currentTarget.style.borderColor = 'var(--success)'
                 e.currentTarget.style.transform = 'translateY(-2px)'
               }}
               onMouseLeave={e => {
-                e.currentTarget.style.borderColor = '#1e293b'
+                e.currentTarget.style.borderColor = 'var(--surface2)'
                 e.currentTarget.style.transform = 'none'
               }}
             >
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: '#f1f5f9' }}>
+                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: 'var(--text)' }}>
                     {tool.name}
                   </h3>
-                  <span style={{ fontSize: '11px', background: '#10b98122', color: '#10b981', padding: '2px 8px', borderRadius: '4px', textTransform: 'capitalize' }}>
+                  <span style={{ fontSize: '11px', background: 'color-mix(in srgb, var(--success) 14%, transparent)', color: 'var(--success)', padding: '2px 8px', borderRadius: '4px', textTransform: 'capitalize' }}>
                     {tool.category ? tool.category.replace('_', ' ') : 'General'}
                   </span>
                 </div>
                 <div style={{ marginBottom: '10px' }}>
-                  <code style={{ fontSize: '12px', background: '#1e293b', color: '#38bdf8', padding: '2px 6px', borderRadius: '4px' }}>
+                  <code style={{ fontSize: '12px', background: 'var(--surface2)', color: 'var(--accent)', padding: '2px 6px', borderRadius: '4px' }}>
                     {tool.command} {tool.args ? tool.args.join(' ') : ''}
                   </code>
                 </div>
-                <p style={{ margin: '0 0 14px', fontSize: '13px', color: '#94a3b8', lineHeight: '1.5', minHeight: '38px' }}>
+                <p style={{ margin: '0 0 14px', fontSize: '13px', color: 'var(--muted)', lineHeight: '1.5', minHeight: '38px' }}>
                   {tool.short_description || 'No description provided.'}
                 </p>
               </div>
 
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#64748b', borderTop: '1px solid #1e293b', paddingTop: '10px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--muted)', borderTop: '1px solid var(--surface2)', paddingTop: '10px' }}>
                   <span>{tool.parameters ? tool.parameters.length : 0} parameters</span>
-                  <span style={{ color: '#10b981', fontWeight: 500 }}>View Schema →</span>
+                  <span style={{ color: 'var(--success)', fontWeight: 500 }}>View Schema →</span>
                 </div>
               </div>
             </div>
@@ -244,8 +247,8 @@ export default function Tools() {
           padding: '20px'
         }}>
           <div style={{
-            background: '#0f172a',
-            border: '1px solid #334155',
+            background: 'var(--surface)',
+            border: '1px solid var(--border-strong)',
             borderRadius: '12px',
             width: '100%',
             maxWidth: '920px',
@@ -253,21 +256,21 @@ export default function Tools() {
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
-            boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)'
+            boxShadow: 'var(--shadow-lg)'
           }}>
             {/* Header */}
-            <div style={{ padding: '18px 24px', borderBottom: '1px solid #1e293b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--surface2)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
-                <h2 style={{ margin: 0, fontSize: '18px', color: '#f8fafc', fontWeight: 600 }}>
+                <h2 style={{ margin: 0, fontSize: '18px', color: 'var(--text)', fontWeight: 600 }}>
                   Recipe: {selectedTool.name}
                 </h2>
-                <span style={{ fontSize: '12px', color: '#10b981', textTransform: 'capitalize' }}>
+                <span style={{ fontSize: '12px', color: 'var(--success)', textTransform: 'capitalize' }}>
                   Category: {selectedTool.category ? selectedTool.category.replace('_', ' ') : 'General'}
                 </span>
               </div>
               <button
                 onClick={() => setSelectedTool(null)}
-                style={{ background: 'transparent', border: 'none', color: '#94a3b8', fontSize: '20px', cursor: 'pointer' }}
+                style={{ background: 'transparent', border: 'none', color: 'var(--muted)', fontSize: '20px', cursor: 'pointer' }}
               >
                 ✕
               </button>
@@ -276,31 +279,31 @@ export default function Tools() {
             {/* Body */}
             <div style={{ padding: '24px', overflowY: 'auto', flex: 1 }}>
               {/* Command Banner */}
-              <div style={{ background: '#020617', border: '1px solid #1e293b', borderRadius: '8px', padding: '14px 18px', marginBottom: '20px' }}>
-                <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '4px', textTransform: 'uppercase', fontWeight: 600 }}>Command Execution Template</div>
-                <code style={{ fontSize: '14px', color: '#38bdf8' }}>
+              <div style={{ background: 'var(--bg)', border: '1px solid var(--surface2)', borderRadius: '8px', padding: '14px 18px', marginBottom: '20px' }}>
+                <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '4px', textTransform: 'uppercase', fontWeight: 600 }}>Command Execution Template</div>
+                <code style={{ fontSize: '14px', color: 'var(--accent)' }}>
                   {selectedTool.command} {selectedTool.args ? selectedTool.args.join(' ') : ''}
                 </code>
               </div>
 
               {/* Description */}
               <div style={{ marginBottom: '20px' }}>
-                <h4 style={{ margin: '0 0 8px', fontSize: '13px', textTransform: 'uppercase', color: '#64748b' }}>Description</h4>
-                <div style={{ background: '#1e293b', borderRadius: '8px', padding: '14px', color: '#e2e8f0', fontSize: '13px', lineHeight: '1.6', whiteSpace: 'pre-wrap' }}>
+                <h4 style={{ margin: '0 0 8px', fontSize: '13px', textTransform: 'uppercase', color: 'var(--muted)' }}>Description</h4>
+                <div style={{ background: 'var(--surface2)', borderRadius: '8px', padding: '14px', color: 'var(--text)', fontSize: '13px', lineHeight: '1.6', whiteSpace: 'pre-wrap' }}>
                   {selectedTool.description || selectedTool.short_description || 'No description available.'}
                 </div>
               </div>
 
               {/* Parameter Table */}
               <div style={{ marginBottom: '20px' }}>
-                <h4 style={{ margin: '0 0 10px', fontSize: '13px', textTransform: 'uppercase', color: '#64748b' }}>
+                <h4 style={{ margin: '0 0 10px', fontSize: '13px', textTransform: 'uppercase', color: 'var(--muted)' }}>
                   Parameter Specification ({selectedTool.parameters ? selectedTool.parameters.length : 0})
                 </h4>
                 {selectedTool.parameters && selectedTool.parameters.length > 0 ? (
-                  <div style={{ overflowX: 'auto', border: '1px solid #1e293b', borderRadius: '8px' }}>
+                  <div style={{ overflowX: 'auto', border: '1px solid var(--surface2)', borderRadius: '8px' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
                       <thead>
-                        <tr style={{ background: '#1e293b', color: '#94a3b8' }}>
+                        <tr style={{ background: 'var(--surface2)', color: 'var(--muted)' }}>
                           <th style={{ padding: '10px 14px' }}>Name</th>
                           <th style={{ padding: '10px 14px' }}>Flag / Format</th>
                           <th style={{ padding: '10px 14px' }}>Type</th>
@@ -310,36 +313,41 @@ export default function Tools() {
                       </thead>
                       <tbody>
                         {selectedTool.parameters.map((p, idx) => (
-                          <tr key={p.name} style={{ borderTop: '1px solid #1e293b', background: idx % 2 === 0 ? 'transparent' : '#0f172a88' }}>
-                            <td style={{ padding: '10px 14px', color: '#38bdf8', fontWeight: 500 }}>{p.name}</td>
-                            <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#e2e8f0' }}>{p.flag || p.format || '-'}</td>
-                            <td style={{ padding: '10px 14px', color: '#cbd5e1' }}>{p.type}</td>
+                          <tr key={p.name} style={{ borderTop: '1px solid var(--surface2)', background: idx % 2 === 0 ? 'transparent' : 'color-mix(in srgb, var(--surface) 50%, transparent)' }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--accent)', fontWeight: 500 }}>{p.name}</td>
+                            <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: 'var(--text)' }}>{p.flag || p.format || '-'}</td>
+                            <td style={{ padding: '10px 14px', color: 'var(--text)' }}>{p.type}</td>
                             <td style={{ padding: '10px 14px' }}>
                               {p.required ? (
-                                <span style={{ color: '#ef4444', fontWeight: 600 }}>Yes</span>
+                                <span style={{ color: 'var(--danger)', fontWeight: 600 }}>Yes</span>
                               ) : (
-                                <span style={{ color: '#64748b' }}>No</span>
+                                <span style={{ color: 'var(--muted)' }}>No</span>
                               )}
                             </td>
-                            <td style={{ padding: '10px 14px', color: '#94a3b8' }}>{p.description}</td>
+                            <td style={{ padding: '10px 14px', color: 'var(--muted)' }}>{p.description}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
                 ) : (
-                  <p style={{ color: '#64748b', fontSize: '13px' }}>No parameters defined for this tool.</p>
+                  <p style={{ color: 'var(--muted)', fontSize: '13px' }}>No parameters defined for this tool.</p>
                 )}
               </div>
 
-              {/* Quick Test Console */}
-              <div style={{ background: '#020617', border: '1px solid #334155', borderRadius: '8px', padding: '16px', marginTop: '20px' }}>
-                <h4 style={{ margin: '0 0 12px', fontSize: '13px', color: '#f8fafc', fontWeight: 600 }}>Quick Test Execution</h4>
+              {/* Quick Test Console: disabled on the read-only hosted showcase. */}
+              {demo ? (
+                <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: '8px', padding: '14px', marginTop: '20px', color: 'var(--muted)', fontSize: '13px' }}>
+                  Tool execution is disabled in the public demo. Self-host Kestrel to run tool recipes.
+                </div>
+              ) : (
+              <div style={{ background: 'var(--bg)', border: '1px solid var(--border-strong)', borderRadius: '8px', padding: '16px', marginTop: '20px' }}>
+                <h4 style={{ margin: '0 0 12px', fontSize: '13px', color: 'var(--text)', fontWeight: 600 }}>Quick Test Execution</h4>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '12px', marginBottom: '14px' }}>
                   {(selectedTool.parameters || []).map(p => (
                     <div key={p.name}>
-                      <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>
-                        {p.name} {p.required && <span style={{ color: '#ef4444' }}>*</span>}
+                      <label style={{ display: 'block', fontSize: '12px', color: 'var(--muted)', marginBottom: '4px' }}>
+                        {p.name} {p.required && <span style={{ color: 'var(--danger)' }}>*</span>}
                       </label>
                       <input
                         type="text"
@@ -349,11 +357,11 @@ export default function Tools() {
                         style={{
                           width: '100%',
                           boxSizing: 'border-box',
-                          background: '#0f172a',
-                          border: '1px solid #334155',
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border-strong)',
                           borderRadius: '4px',
                           padding: '6px 10px',
-                          color: '#f8fafc',
+                          color: 'var(--text)',
                           fontSize: '12px'
                         }}
                       />
@@ -364,8 +372,8 @@ export default function Tools() {
                   onClick={runQuickTest}
                   disabled={executing}
                   style={{
-                    background: '#10b981',
-                    color: '#ffffff',
+                    background: 'var(--success)',
+                    color: 'var(--accent-ink)',
                     border: 'none',
                     padding: '8px 18px',
                     borderRadius: '6px',
@@ -379,13 +387,13 @@ export default function Tools() {
 
                 {execResult && (
                   <div style={{ marginTop: '14px' }}>
-                    <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '4px' }}>Execution Output:</div>
+                    <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '4px' }}>Execution Output:</div>
                     <pre style={{
-                      background: '#0a0f1d',
-                      border: '1px solid #1e293b',
+                      background: 'var(--bg)',
+                      border: '1px solid var(--surface2)',
                       borderRadius: '6px',
                       padding: '12px',
-                      color: execResult.error ? '#f87171' : '#38bdf8',
+                      color: execResult.error ? 'var(--danger)' : 'var(--accent)',
                       fontSize: '12px',
                       maxHeight: '200px',
                       overflowY: 'auto'
@@ -395,15 +403,16 @@ export default function Tools() {
                   </div>
                 )}
               </div>
+              )}
             </div>
 
             {/* Footer */}
-            <div style={{ padding: '14px 24px', borderTop: '1px solid #1e293b', display: 'flex', justifyContent: 'flex-end', background: '#0b1329' }}>
+            <div style={{ padding: '14px 24px', borderTop: '1px solid var(--surface2)', display: 'flex', justifyContent: 'flex-end', background: 'var(--surface2)' }}>
               <button
                 onClick={() => setSelectedTool(null)}
                 style={{
-                  background: '#334155',
-                  color: '#f8fafc',
+                  background: 'var(--border-strong)',
+                  color: 'var(--text)',
                   border: 'none',
                   padding: '8px 18px',
                   borderRadius: '6px',

@@ -501,7 +501,11 @@ button.badge:hover { filter: brightness(1.1); border-color: transparent; }
 }
 .demo-strip > span:not(.demo-pill) { flex: 1; min-width: 0; }
 .demo-strip a { flex: none; font-weight: 600; white-space: nowrap; }
-@media (max-width: 820px) { .demo-strip { flex-wrap: wrap; } }
+@media (max-width: 820px) {
+  .demo-strip { flex-direction: column; align-items: flex-start; gap: 6px; padding: 11px 12px; }
+  .demo-strip > span:not(.demo-pill) { flex: none; }
+  .demo-strip a { white-space: normal; }
+}
 .demo-pill {
   flex: none;
   padding: 1px 8px;

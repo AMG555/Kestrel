@@ -141,7 +141,7 @@ export default function ProjectsPage() {
           No projects yet. Create one to get started.
         </div>
       ) : (
-        <div style={{ display: 'grid', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
           {projects.map(p => {
             const scope = parseScope(p.scope_json)
             const hasScope = scope && (scope.targets.length > 0 || scope.exclude.length > 0 || scope.notes)
@@ -150,9 +150,10 @@ export default function ProjectsPage() {
               background: 'var(--surface)', border: '1px solid var(--border)',
               borderRadius: 8, padding: '14px 16px',
               display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
+              minWidth: 0, maxWidth: '100%',
             }}>
               {p.pinned && <span title="Pinned" style={{ fontSize: 14 }}>📌</span>}
-              <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>
                 <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 2 }}>{p.name}</div>
                 {p.description && (
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 4 }}>{p.description}</div>
@@ -167,7 +168,7 @@ export default function ProjectsPage() {
                   <div style={{ fontSize: 11, color: 'var(--muted)' }}>No scope targets recorded.</div>
                 )}
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 {badge(p.status || 'active')}
                 <button
                   onClick={() => navigate(`/agent?project=${p.id}`)}
