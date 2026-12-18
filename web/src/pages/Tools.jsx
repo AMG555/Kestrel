@@ -85,8 +85,8 @@ export default function Tools() {
     <div style={{ padding: '0 0 24px', maxWidth: '1400px', margin: '0 auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '24px' }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: '26px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span>🧰</span> Security Tool Recipes Catalog
+          <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 700 }}>
+            Security Tool Recipes Catalog
           </h1>
           <p style={{ margin: '6px 0 0', color: 'var(--muted)', fontSize: '14px' }}>
             Curated library of security tool recipes with defined flag parameters, input schemas, and role scoping.

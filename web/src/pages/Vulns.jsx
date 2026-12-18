@@ -378,6 +378,7 @@ export default function VulnsPage() {
             {CONFIDENCES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
+        <div className="table-scroll-hint">Swipe horizontally to see every column</div>
         <div className="table-scroll">
         <table className="vuln-table">
           <thead>

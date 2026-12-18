@@ -429,6 +429,7 @@ body {
 .sidebar-backdrop { display: none; }
 button.badge { font-family: inherit; line-height: 1.4; }
 button.badge:hover { filter: brightness(1.1); border-color: transparent; }
+.table-scroll-hint { display: none; }
 
 .pager {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -470,8 +471,11 @@ button.badge:hover { filter: brightness(1.1); border-color: transparent; }
   .two-col, .dash-pair { grid-template-columns: 1fr; }
   .card { min-width: 0; max-width: 100%; }
   table { display: block; width: 100%; max-width: 100%; overflow-x: auto; }
+  .table-scroll-hint { display: block; padding: 7px 14px 2px; font-size: 11px; color: var(--faint); }
   .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .table-scroll table { display: table; width: auto; max-width: none; overflow: visible; }
+  .coverage-table th, .coverage-table td { padding: 8px 6px; }
+  .coverage-table .num { width: 52px; }
   td, th { white-space: normal; }
   .vuln-table { table-layout: auto; min-width: 760px; }
   .form-row { grid-template-columns: 1fr !important; }

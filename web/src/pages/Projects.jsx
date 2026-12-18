@@ -1,10 +1,13 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useContext } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
+import { HealthCtx } from '../App.jsx'
 
 const STATUS_COLORS = { active: '#22c55e', archived: '#94a3b8', completed: '#3b82f6' }
 
 export default function ProjectsPage() {
+  const health = useContext(HealthCtx) || {}
+  const demo = !!health.demo
   const [projects, setProjects] = useState([])
   const [loading, setLoading]   = useState(true)
   const [error, setError]       = useState('')
@@ -84,14 +87,16 @@ export default function ProjectsPage() {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
         <h2 style={{ margin: 0 }}>Projects</h2>
-        <button onClick={() => setShowForm(v => !v)}>
-          {showForm ? 'Cancel' : '+ New Project'}
-        </button>
+        {!demo && (
+          <button onClick={() => setShowForm(v => !v)}>
+            {showForm ? 'Cancel' : '+ New Project'}
+          </button>
+        )}
       </div>
 
       {error && <div className="error-banner" style={{ marginBottom: 12 }}>{error}</div>}
 
-      {showForm && (
+      {showForm && !demo && (
         <form onSubmit={handleCreate} style={{
           background: 'var(--surface)', border: '1px solid var(--border)',
           borderRadius: 8, padding: 16, marginBottom: 20,
@@ -184,19 +189,23 @@ export default function ProjectsPage() {
                 >
                   Runs
                 </button>
-                <button
-                  onClick={() => navigate(`/projects/${p.id}/attack-chain`)}
-                  style={{ fontSize: 12 }}
-                  title="View project attack chain"
-                >
-                  Attack Chain
-                </button>
-                <button
-                  onClick={() => handleDelete(p.id)}
-                  style={{ fontSize: 12, color: 'var(--danger)' }}
-                >
-                  Delete
-                </button>
+                {!demo && (
+                  <button
+                    onClick={() => navigate(`/projects/${p.id}/attack-chain`)}
+                    style={{ fontSize: 12 }}
+                    title="View project attack chain"
+                  >
+                    Attack Chain
+                  </button>
+                )}
+                {!demo && (
+                  <button
+                    onClick={() => handleDelete(p.id)}
+                    style={{ fontSize: 12, color: 'var(--danger)' }}
+                  >
+                    Delete
+                  </button>
+                )}
               </div>
             </div>
             )
