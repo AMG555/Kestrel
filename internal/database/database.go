@@ -943,6 +943,72 @@ func (db *DB) initTables() error {
 		UNIQUE(project_id, surface, risk_area)
 	);`
 
+	createDiscoveryRunsTable := `
+	CREATE TABLE IF NOT EXISTS discovery_runs (
+		id TEXT PRIMARY KEY,
+		project_id TEXT NOT NULL,
+		conversation_id TEXT NOT NULL DEFAULT '',
+		seeds_json TEXT NOT NULL DEFAULT '[]',
+		started_at DATETIME NOT NULL,
+		finished_at DATETIME NOT NULL,
+		pages_fetched INTEGER NOT NULL DEFAULT 0,
+		nodes_seen INTEGER NOT NULL DEFAULT 0,
+		edges_seen INTEGER NOT NULL DEFAULT 0,
+		skipped_out_of_scope INTEGER NOT NULL DEFAULT 0,
+		skipped_unsafe INTEGER NOT NULL DEFAULT 0,
+		skipped_depth INTEGER NOT NULL DEFAULT 0,
+		skipped_page_limit INTEGER NOT NULL DEFAULT 0,
+		error_count INTEGER NOT NULL DEFAULT 0,
+		errors_json TEXT NOT NULL DEFAULT '[]',
+		truncated INTEGER NOT NULL DEFAULT 0,
+		max_pages INTEGER NOT NULL DEFAULT 0,
+		max_depth INTEGER NOT NULL DEFAULT 0,
+		max_body_bytes INTEGER NOT NULL DEFAULT 0,
+		timeout_seconds INTEGER NOT NULL DEFAULT 0,
+		max_duration_seconds INTEGER NOT NULL DEFAULT 0,
+		allow_private INTEGER NOT NULL DEFAULT 0,
+		FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+	);`
+
+	createDiscoveryNodesTable := `
+	CREATE TABLE IF NOT EXISTS discovery_nodes (
+		id TEXT PRIMARY KEY,
+		project_id TEXT NOT NULL,
+		node_key TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		url TEXT NOT NULL,
+		host TEXT NOT NULL DEFAULT '',
+		method TEXT NOT NULL DEFAULT '',
+		status_code INTEGER NOT NULL DEFAULT 0,
+		content_type TEXT NOT NULL DEFAULT '',
+		title TEXT NOT NULL DEFAULT '',
+		depth INTEGER NOT NULL DEFAULT 0,
+		discovered_from TEXT NOT NULL DEFAULT '',
+		attributes_json TEXT NOT NULL DEFAULT '{}',
+		first_run_id TEXT NOT NULL DEFAULT '',
+		last_run_id TEXT NOT NULL DEFAULT '',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(project_id, node_key),
+		FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+	);`
+
+	createDiscoveryEdgesTable := `
+	CREATE TABLE IF NOT EXISTS discovery_edges (
+		id TEXT PRIMARY KEY,
+		project_id TEXT NOT NULL,
+		from_node_id TEXT NOT NULL,
+		to_node_id TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		label TEXT NOT NULL DEFAULT '',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(project_id, from_node_id, to_node_id, kind),
+		FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+		FOREIGN KEY (from_node_id) REFERENCES discovery_nodes(id) ON DELETE CASCADE,
+		FOREIGN KEY (to_node_id) REFERENCES discovery_nodes(id) ON DELETE CASCADE
+	);`
+
 	createAgentMessagesTable := `
 	CREATE TABLE IF NOT EXISTS agent_messages (
 		id TEXT PRIMARY KEY,
@@ -1114,6 +1180,10 @@ func (db *DB) initTables() error {
 	CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_package_imports_inspection_success ON workflow_package_imports(inspection_id) WHERE result IN ('created','overwritten','renamed','kept_existing','skipped_identical');
 	CREATE INDEX IF NOT EXISTS idx_threat_models_project ON threat_models(project_id);
 	CREATE INDEX IF NOT EXISTS idx_test_coverage_project ON test_coverage_entries(project_id, surface, risk_area);
+	CREATE INDEX IF NOT EXISTS idx_discovery_runs_project ON discovery_runs(project_id, finished_at);
+	CREATE INDEX IF NOT EXISTS idx_discovery_nodes_project ON discovery_nodes(project_id, kind, url);
+	CREATE INDEX IF NOT EXISTS idx_discovery_nodes_host ON discovery_nodes(project_id, host);
+	CREATE INDEX IF NOT EXISTS idx_discovery_edges_project ON discovery_edges(project_id, kind);
 	CREATE INDEX IF NOT EXISTS idx_agent_messages_recipient ON agent_messages(conversation_id, to_agent, status, created_at);
 	CREATE INDEX IF NOT EXISTS idx_agent_graph_snapshots_project ON agent_graph_snapshots(project_id);
 	CREATE INDEX IF NOT EXISTS idx_steering_directives_conversation ON steering_directives(conversation_id, status, created_at);
@@ -1185,6 +1255,9 @@ func (db *DB) initTables() error {
 		{"auth_metadata", createAuthMetadataTable},
 		{"threat_models", createThreatModelsTable},
 		{"test_coverage_entries", createTestCoverageEntriesTable},
+		{"discovery_runs", createDiscoveryRunsTable},
+		{"discovery_nodes", createDiscoveryNodesTable},
+		{"discovery_edges", createDiscoveryEdgesTable},
 		{"agent_messages", createAgentMessagesTable},
 		{"agent_graph_snapshots", createAgentGraphSnapshotsTable},
 		{"steering_directives", createSteeringDirectivesTable},

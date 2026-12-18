@@ -734,6 +734,28 @@ project:
 # state and is never replaced by this ledger.
 test_coverage:
   enabled: false
+
+# ============================================
+# Bounded surface crawler and exploration graph (opt-in)
+# ============================================
+# When enabled, the agent can call crawl_surface to map a project target into
+# a persisted exploration graph (pages, links, forms without submission,
+# scripts, assets, robots.txt, sitemaps, script endpoint paths and OpenAPI /
+# Swagger declared endpoints), read it with list_surface_nodes and
+# get_surface_graph. A crawl is GET-only and bounded by the limits below.
+# It enforces the project's scope_json allowlist and excludes (fail-closed:
+# empty or malformed scope refuses to crawl), always blocks cloud metadata
+# endpoints, and refuses loopback/private addresses unless allow_private is
+# set for an explicitly scoped local lab. Discovery graph data is
+# machine-observed surface mapping, not proof of testing or exploitability.
+discovery:
+  enabled: false
+  # max_pages: 25              # per crawl, hard cap 200
+  # max_depth: 2               # link depth from seeds, hard cap 5
+  # max_body_bytes: 262144     # per response, min 1024, hard cap 2 MiB
+  # timeout_seconds: 10        # per request, hard cap 60
+  # max_duration_seconds: 60   # whole crawl, hard cap 300
+  # allow_private: false       # local lab only; metadata stays blocked
 # ============================================
 # Finding reliability (model-tier annotation)
 # ============================================

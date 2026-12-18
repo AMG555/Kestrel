@@ -231,6 +231,31 @@ Findings can also carry optional server-validated `cwe`, `cve` and
 its score calculated and stored by the server, and the canonical report uses it
 in preference to a severity default.
 
+## Bounded surface discovery
+
+The bounded surface crawler and exploration graph are opt-in and off by default:
+
+```yaml
+discovery:
+  enabled: false             # true registers crawl_surface, list_surface_nodes, get_surface_graph
+  # max_pages: 25            # hard cap 200
+  # max_depth: 2             # hard cap 5
+  # max_body_bytes: 262144   # hard cap 2 MiB
+  # timeout_seconds: 10      # hard cap 60
+  # max_duration_seconds: 60 # hard cap 300
+  # allow_private: false     # local lab only; cloud metadata remains blocked
+```
+
+With `discovery.enabled: false` no discovery tool exists and no crawl request is
+made. When enabled, `crawl_surface` performs bounded `GET`-only crawling
+validated against the project's `scope_json` allowlist and excludes (fail-closed:
+an empty or malformed scope refuses the crawl), pins validated DNS answers at
+dial time, always refuses cloud metadata endpoints and refuses loopback/private
+targets unless `allow_private` is set. `list_surface_nodes` and
+`get_surface_graph` read the persisted project graph. Graph data is
+machine-observed discovery metadata, not proof of testing or exploitability. See
+[discovery.md](discovery.md).
+
 ## Recommended Values
 
 | Field | Conservative | Aggressive | Decide by |

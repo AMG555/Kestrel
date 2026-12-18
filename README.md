@@ -181,7 +181,8 @@ disclosed in the per-run write-ups.
   external MCP servers, per-role allowlists, generic tool dispatch and consumer
   skill packs.
 - **Pentest workflow** — projects, assets, findings lifecycle, attack-chain DAGs,
-  threat models, playbooks, workflows, batch tasks and bundled local labs.
+  threat models, playbooks, workflows, batch tasks, an opt-in bounded surface
+  crawler with a per-project exploration graph, and bundled local labs.
 - **Evidence and audit** — SHA-256 finding evidence receipts, append-only
   audit log, external checkpoints, Ed25519 provenance signatures, test-object
   registry and reverse-order cleanup.

@@ -232,6 +232,10 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			return authorizeProjectTool(ctx, principal, db, "project:write")
 		case builtin.ToolListTestCoverage:
 			return authorizeProjectTool(ctx, principal, db, "project:read")
+		case builtin.ToolCrawlSurface:
+			return authorizeProjectTool(ctx, principal, db, "project:write")
+		case builtin.ToolListSurfaceNodes, builtin.ToolGetSurfaceGraph:
+			return authorizeProjectTool(ctx, principal, db, "project:read")
 		case builtin.ToolListKnowledgeRiskTypes, builtin.ToolSearchKnowledgeBase:
 			return require("knowledge:read")
 		case builtin.ToolAnalyzeImage:

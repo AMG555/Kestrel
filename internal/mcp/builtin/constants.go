@@ -28,6 +28,11 @@ const (
 	ToolRecordTestCoverage = "record_test_coverage"
 	ToolListTestCoverage   = "list_test_coverage"
 
+	// Bounded surface crawler and project exploration graph (opt-in)
+	ToolCrawlSurface     = "crawl_surface"
+	ToolListSurfaceNodes = "list_surface_nodes"
+	ToolGetSurfaceGraph  = "get_surface_graph"
+
 	// Structured decision log
 	ToolRecordDecision = "record_decision"
 
@@ -175,6 +180,9 @@ func IsBuiltinTool(toolName string) bool {
 		ToolRestoreProjectFact,
 		ToolRecordTestCoverage,
 		ToolListTestCoverage,
+		ToolCrawlSurface,
+		ToolListSurfaceNodes,
+		ToolGetSurfaceGraph,
 		ToolListPlaybooks,
 		ToolGetPlaybook,
 		ToolInstallPlaybook,
@@ -267,6 +275,9 @@ func GetAllBuiltinTools() []string {
 		ToolRestoreProjectFact,
 		ToolRecordTestCoverage,
 		ToolListTestCoverage,
+		ToolCrawlSurface,
+		ToolListSurfaceNodes,
+		ToolGetSurfaceGraph,
 		ToolListPlaybooks,
 		ToolGetPlaybook,
 		ToolInstallPlaybook,

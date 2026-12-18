@@ -57,7 +57,12 @@ type Config struct {
 	// agent_reported and reconciled against machine-observed executions and
 	// findings; they never replace the host-level machine-observed ledger.
 	TestCoverage TestCoverageConfig `yaml:"test_coverage,omitempty" json:"test_coverage,omitempty"`
-	Vision       VisionConfig       `yaml:"vision,omitempty" json:"vision,omitempty"`
+	// Discovery gates the opt-in bounded surface crawler and exploration graph.
+	// Off by default: with enabled=false no discovery tool is registered and no
+	// request is made. The crawler enforces the project scope_json allowlist and
+	// blocks private/IMDS targets unless discovery.allow_private is explicitly set.
+	Discovery DiscoveryConfig `yaml:"discovery,omitempty" json:"discovery,omitempty"`
+	Vision    VisionConfig    `yaml:"vision,omitempty" json:"vision,omitempty"`
 	// AttackChain configures the operator chain-template registry: a directory
 	// of extra templates (most often ones forged from an advisory with
 	// `kestrel forge` and approved by a human) that the chain builder consults
@@ -368,6 +373,65 @@ type ProjectConfig struct {
 // TestCoverageConfig configures the opt-in agent-reported test coverage ledger.
 type TestCoverageConfig struct {
 	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+}
+
+// DiscoveryConfig configures the opt-in bounded surface crawler and exploration
+// graph (see internal/discovery). It is off by default: no discovery tool is
+// registered and no request is made until enabled. Every crawl is bounded by
+// max_pages, max_depth, max_body_bytes, timeout_seconds and max_duration_seconds
+// and restricted to the project's scope_json allowlist.
+type DiscoveryConfig struct {
+	// Enabled registers crawl_surface, list_surface_nodes and get_surface_graph.
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// MaxPages bounds fetched URLs per crawl (default 25, hard cap 200).
+	MaxPages int `yaml:"max_pages,omitempty" json:"max_pages,omitempty"`
+	// MaxDepth bounds link depth from the seed URLs (default 2, hard cap 5).
+	MaxDepth int `yaml:"max_depth,omitempty" json:"max_depth,omitempty"`
+	// MaxBodyBytes bounds each fetched response body (default 256 KiB, hard cap 2 MiB).
+	MaxBodyBytes int `yaml:"max_body_bytes,omitempty" json:"max_body_bytes,omitempty"`
+	// TimeoutSeconds bounds one HTTP request (default 10, hard cap 60).
+	TimeoutSeconds int `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
+	// MaxDurationSeconds bounds a whole crawl (default 60, hard cap 300).
+	MaxDurationSeconds int `yaml:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
+	// AllowPrivate permits crawling loopback and private addresses that are
+	// explicitly in the project scope (for a local lab). Cloud metadata
+	// endpoints remain blocked either way.
+	AllowPrivate bool `yaml:"allow_private,omitempty" json:"allow_private,omitempty"`
+}
+
+// EffectiveMaxPages returns the bounded page budget for a crawl.
+func (c DiscoveryConfig) EffectiveMaxPages() int { return boundedInt(c.MaxPages, 25, 1, 200) }
+
+// EffectiveMaxDepth returns the bounded link-depth budget for a crawl.
+func (c DiscoveryConfig) EffectiveMaxDepth() int { return boundedInt(c.MaxDepth, 2, 0, 5) }
+
+// EffectiveMaxBodyBytes returns the bounded response-body budget for a crawl.
+func (c DiscoveryConfig) EffectiveMaxBodyBytes() int {
+	return boundedInt(c.MaxBodyBytes, 256*1024, 1024, 2*1024*1024)
+}
+
+// EffectiveTimeoutSeconds returns the per-request timeout for a crawl.
+func (c DiscoveryConfig) EffectiveTimeoutSeconds() int {
+	return boundedInt(c.TimeoutSeconds, 10, 1, 60)
+}
+
+// EffectiveMaxDurationSeconds returns the total crawl timeout.
+func (c DiscoveryConfig) EffectiveMaxDurationSeconds() int {
+	return boundedInt(c.MaxDurationSeconds, 60, 1, 300)
+}
+
+// boundedInt applies a default when v <= 0 and clamps positive values.
+func boundedInt(v, def, min, max int) int {
+	if v <= 0 {
+		return def
+	}
+	if v < min {
+		return min
+	}
+	if v > max {
+		return max
+	}
+	return v
 }
 
 // FactIndexMaxRunesEffective Maximum runes for auto-injected blackboard index.
