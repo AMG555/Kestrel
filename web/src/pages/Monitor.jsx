@@ -53,15 +53,15 @@ export default function Monitor() {
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span>📈</span> System Telemetry & Health
+          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>
+            System Telemetry &amp; Health
           </h1>
           <p style={{ color: 'var(--muted)', fontSize: 13, margin: '4px 0 0' }}>
             Real-time metrics, goroutines, memory usage, and persistent storage telemetry.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--muted)', cursor: 'pointer' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--muted)', cursor: 'pointer', whiteSpace: 'nowrap' }}>
             <input
               type="checkbox"
               checked={autoRefresh}
@@ -128,8 +128,8 @@ export default function Monitor() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))', gap: 20 }}>
         {/* System & Go Runtime */}
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: 20 }}>
-          <h2 style={{ fontSize: 16, fontWeight: 600, margin: '0 0 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span>⚙️</span> Go Runtime Environment
+          <h2 style={{ fontSize: 16, fontWeight: 600, margin: '0 0 16px' }}>
+            Go Runtime Environment
           </h2>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <tbody>
@@ -163,8 +163,8 @@ export default function Monitor() {
 
         {/* Database & Platform Records */}
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: 20 }}>
-          <h2 style={{ fontSize: 16, fontWeight: 600, margin: '0 0 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span>🗄️</span> SQLite Storage & Entity Inventory
+          <h2 style={{ fontSize: 16, fontWeight: 600, margin: '0 0 16px' }}>
+            SQLite Storage &amp; Entity Inventory
           </h2>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <tbody>
