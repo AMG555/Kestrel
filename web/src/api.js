@@ -143,6 +143,7 @@ export const api = {
   browserClose:   (id)    => request('DELETE', `/browser/${id}`),
   browserNavigate:(id, u) => request('POST', `/browser/${id}/navigate`, { url: u }),
   browserSnapshot:(id)    => request('GET',  `/browser/${id}/snapshot`),
+  browserNetwork: (id, q) => request('GET',  `/browser/${id}/network?${new URLSearchParams(q || {})}`),
   browserControl: (id, c) => request('POST', `/browser/${id}/control`, { controller: c }),
   browserInput:   (id, e) => request('POST', `/browser/${id}/input`, e),
   // Frames are fetched with the auth header and turned into a blob URL: an

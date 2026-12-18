@@ -186,7 +186,8 @@ disclosed in the per-run write-ups.
 - **Evidence and audit** — SHA-256 finding evidence receipts, append-only
   audit log, external checkpoints, Ed25519 provenance signatures, test-object
   registry and reverse-order cleanup.
-- **Agentic web testing** — live browser sessions, authenticated cookie
+- **Agentic web testing** — live browser sessions with optional bounded
+  network-activity capture for SPA/XHR/WebSocket traffic, authenticated cookie
   sessions, OAST/Interactsh client, non-LLM verification oracle with
   differential/timing/OOB rungs, PoC retest replay and auto-remediation patches.
 - **Reports and CI/CD** — canonical report JSON, Markdown, PDF, HTML permalinks,

@@ -109,7 +109,7 @@ project overview, see the [README](../README.md).
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -1154,6 +1154,7 @@ solves the same problem another way on purpose.
 | Near-duplicate findings merged at record time instead of reported twice | `internal/findingmerge` + `database/vulnerability_merge.go` merge when target matches and distinctive evidence overlaps; off by default, demo posture on | added (2026-12) |
 | Host-level coverage ledger with a declared denominator, tested/untested states and a coverage view | `report/surface_coverage.go` derives it from the scope document, recorded executions, assets and findings; `GET /assets/coverage`; the Markdown/JSON/PDF report and the console overview render the same ledger | added (2026-12) |
 | Opt-in agent-reported endpoint/component x risk-area coverage with machine reconciliation | `internal/testcoverage` + `app/test_coverage_tools.go` (`record_test_coverage` / `list_test_coverage`, `test_coverage.enabled` default off); entries always `agent_reported`, reconciled in the canonical report against non-bookkeeping executions and findings while the host-level ledger stays separate | added (2026-12) |
+| Bounded scope-enforced surface crawler and persisted exploration graph | `internal/discovery` (fail-closed `scope_json` parser, bounded GET-only crawler, DNS-pinned transport, HTML/robots/sitemap/OpenAPI/script extraction) + `app/discovery_tools.go` (`crawl_surface` / `list_surface_nodes` / `get_surface_graph`, `discovery.enabled` default off) + `database/discovery.go` per-project runs/nodes/edges; graph records machine-observed surface metadata, not tested or exploitable findings | added (2026-12) |
 | Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
 | Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
@@ -1163,6 +1164,7 @@ solves the same problem another way on purpose.
 | Budgets and iteration caps | `internal/budget`, `max_iterations`, scan-mode tiers | present |
 | Asset graph / exploration state | `internal/agentgraph`, `internal/database/asset.go` | present |
 | Live browser with operator hand-off | `browser_*` tools, shared browser, console control | present |
+| Optional live-browser network capture | `browser.network_capture` default-off bounded request metadata (`browser_network`, `GET /api/browser/:id/network`); redacted URLs, no headers/cookies/bodies, curl-able filters and cursor polling; observations only, not testing or replay | added (2026-12) |
 | Traffic replay | `replay` command over recorded tool executions | present |
 | Prompt-injection handling | Tool output treated as data; provenance gate checks claims against output; `internal/eval/safety.go` cases | different (no injected banner in every tool result) |
 | Reports and exports | Markdown, PDF, SARIF 2.1.0, JSON, CEF, STIX, bundle | present |
@@ -2367,7 +2369,7 @@ affiliation or endorsement is implied.
 | Hosting | Self-hosted single Go binary or Docker; SQLite; embedded React UI | Vendor cloud | Your workstation | Varies: cloud, local CLI or self-hosted |
 | License | Apache-2.0, clean-room implementation | Proprietary subscription | Whatever you build | Mixed; some are AGPL-3.0 |
 | Data and evidence | Stays on your machine; content-addressed SHA-256 captures, append-only hash-chained audit log, optional Ed25519 provenance signatures | Vendor-managed | Wherever scripts write it | Often local; audit and evidence depth varies |
-| Scope enforcement | Fail-closed network egress guard, DNS pinning, IMDS block, optional authorization receipts | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
+| Scope enforcement | Fail-closed egress guard in Kestrel's HTTP transports, DNS pinning, IMDS block, static command-scope checks, optional authorization receipts; external processes should be sandboxed for hard egress isolation | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
 | Tool model | MCP federation and shell; management/reporting tools built in, scanners supplied by you | Bundled scanner suite | Whatever you wire up | Often bundled or tightly coupled tool packs |
 | Verification | Non-LLM differential/timing/OAST oracle; provenance gate refuses unsupported evidence | Varies | Manual | Varies |
 | Reporting | One canonical document drives Markdown, PDF, HTML, JSON and OASIS SARIF 2.1.0; CEF and STIX 2.1 | Vendor templates | Rebuilt per script | Usually Markdown/JSON; SARIF support varies |
@@ -2395,7 +2397,7 @@ professional engagement:
 
 - evidence is bound to the exact tool execution that produced it and re-hashed;
 - an unverified guess is not silently converted into a high or critical record;
-- the agent cannot leave the declared scope at the socket layer;
+- the in-process HTTP client refuses off-scope destinations, spawned tool arguments are checked against the scope, and external processes should run under matching network isolation;
 - every action is recorded in an append-only, hash-chained audit log;
 - runs, findings, assets, coverage and reports live in one durable project
   database instead of scattered files;
@@ -2842,6 +2844,53 @@ Findings can also carry optional server-validated `cwe`, `cve` and
 its score calculated and stored by the server, and the canonical report uses it
 in preference to a severity default.
 
+## Bounded surface discovery
+
+The bounded surface crawler and exploration graph are opt-in and off by default:
+
+```yaml
+discovery:
+  enabled: false             # true registers crawl_surface, list_surface_nodes, get_surface_graph
+  # max_pages: 25            # hard cap 200
+  # max_depth: 2             # hard cap 5
+  # max_body_bytes: 262144   # hard cap 2 MiB
+  # timeout_seconds: 10      # hard cap 60
+  # max_duration_seconds: 60 # hard cap 300
+  # allow_private: false     # local lab only; cloud metadata remains blocked
+```
+
+With `discovery.enabled: false` no discovery tool exists and no crawl request is
+made. When enabled, `crawl_surface` performs bounded `GET`-only crawling
+validated against the project's `scope_json` allowlist and excludes (fail-closed:
+an empty or malformed scope refuses the crawl), pins validated DNS answers at
+dial time, always refuses cloud metadata endpoints and refuses loopback/private
+targets unless `allow_private` is set. `list_surface_nodes` and
+`get_surface_graph` read the persisted project graph. Graph data is
+machine-observed discovery metadata, not proof of testing or exploitability. See
+[discovery.md](discovery.md).
+
+## Live browser and network capture
+
+The operator-visible browser and its optional network capture are separate
+opt-ins, both off by default:
+
+```yaml
+browser:
+  enabled: false          # true launches/attaches a live browser session
+  # network_capture: false # true records bounded request metadata (no headers/cookies/bodies)
+  # allow_private: false   # local lab only; cloud metadata stays blocked
+  # max_sessions: 4
+```
+
+With `browser.enabled: false` no process is launched and every browser endpoint
+reports unavailable. With `browser.network_capture: false` (the default even
+when the browser is enabled) no DevTools Network command is sent and
+`browser_network` / `GET /api/browser/:id/network` answer `enabled: false` with
+an empty list. When enabled, capture retains at most 500 request-metadata
+entries per session, redacts sensitive URL query values and never captures
+headers, cookies, post data or bodies; evictions are counted in `dropped`.
+`browser.*` is read at start-up. See [live-browser.md](live-browser.md).
+
 ## Recommended Values
 
 | Field | Conservative | Aggressive | Decide by |
@@ -2929,7 +2978,7 @@ This guide defines baseline expectations when adding features, APIs, tools, fron
 
 - New features need documentation.
 - New APIs need OpenAPI updates.
-- New frontend text needs zh-CN and en-US i18n.
+- New frontend text is in English; the console has no translation layer yet (see [Frontend i18n](frontend-i18n.md)).
 - New config must state hot-apply behavior.
 - New high-risk tools must define HITL policy.
 - New DB fields must be compatible with old databases.
@@ -2970,8 +3019,8 @@ For YAML tools and Go MCP tools:
 
 ## New Frontend Page Checklist
 
-- Reuse `apiFetch`, modal, notifications, and existing state patterns.
-- Add all visible text to `zh-CN.json` and `en-US.json`.
+- Reuse the helpers in `web/src/api.js` and the CSS tokens in `web/src/index.css`.
+- New visible text is English; the console has no translation layer yet (see [Frontend i18n](frontend-i18n.md)).
 - Include loading, empty, and error states.
 - Confirm destructive/high-risk actions.
 - Avoid overflow in long English labels.
@@ -3011,20 +3060,12 @@ Each important feature should document:
 - troubleshooting;
 - source anchors.
 
-Chinese and English docs must have matching filenames:
-
-```text
-docs/zh-CN/
-docs/en-US/
-```
-
-Update:
-
-- `docs/README.md`
-- `docs/zh-CN/README.md`
-- `docs/en-US/README.md`
-
-Before submitting documentation changes, verify local links, fenced code blocks, bilingual filename parity, locale index coverage, and the Go version documented by the root READMEs. Keep versioned examples derived from authoritative files such as `go.mod` and `config.example.yaml` whenever possible.
+Documentation in this repository is currently English-only under `docs/`.
+Update the relevant page and [Documentation home](README.md) when adding or
+renaming a doc. Before submitting documentation changes, verify local links,
+fenced code blocks, and the Go version documented by the README. Keep versioned
+examples derived from authoritative files such as `go.mod` and
+`config.example.yaml` whenever possible.
 
 ## Review Focus
 
@@ -3369,7 +3410,7 @@ Do not add only a handler. A complete module usually needs:
 5. MCP: whether Agents should call it.
 6. HITL: approval boundary for MCP tools.
 7. OpenAPI: update `/api/openapi/spec`.
-8. Frontend: i18n, states, empty/error UI.
+8. Frontend: loading, empty and error states (the console is English-only today).
 9. Tests: DB, handler, edge cases.
 10. Docs: config, usage, troubleshooting, safety impact.
 
@@ -3409,7 +3450,7 @@ Built-in tools should define clear input schemas, handle timeouts and errors, an
 
 ## Frontend Changes
 
-Use existing helpers such as `apiFetch`, modal utilities, notifications, and i18n. Update both `web/static/i18n/zh-CN.json` and `web/static/i18n/en-US.json` for new visible text.
+Use the helpers in `web/src/api.js` and the CSS tokens in `web/src/index.css`. The console is English-only today; if an i18n layer is added later, follow [Frontend i18n](frontend-i18n.md).
 
 Avoid putting secrets or provider keys in frontend code.
 
@@ -3432,6 +3473,196 @@ High-value tests:
 - OpenAPI: `internal/handler/openapi.go`
 - Tool executor: `internal/security/executor.go`
 - Skill package: `internal/skillpackage/`
+
+---
+
+<!-- source: docs/discovery.md -->
+
+# Discovery and the exploration graph
+
+Kestrel can map a target's HTTP surface before testing it. The **bounded surface
+crawler** starts from explicit seed URLs, fetches only same-scope `GET` requests,
+extracts the observable structure of each response and persists a per-project
+**exploration graph** of nodes and edges.
+
+It is opt-in and off by default. With `discovery.enabled: false` no discovery
+tool is registered and no crawl request is made.
+
+```yaml
+discovery:
+  enabled: true
+  max_pages: 25              # optional; default 25, hard cap 200
+  max_depth: 2               # optional; default 2, hard cap 5
+  max_body_bytes: 262144     # optional; default 256 KiB, hard cap 2 MiB
+  timeout_seconds: 10        # optional; default 10, hard cap 60
+  max_duration_seconds: 60   # optional; default 60, hard cap 300
+  allow_private: false       # local lab only; cloud metadata stays blocked
+```
+
+## What it does
+
+When enabled, three project-scoped MCP tools are available:
+
+| Tool | Permission | Purpose |
+| --- | --- | --- |
+| `crawl_surface` | `project:write` | Crawl one or more in-scope `seeds` into the project graph (`max_pages` / `max_depth` may narrow the configured limits, never widen them). |
+| `list_surface_nodes` | `project:read` | List persisted nodes with optional `kind`, `host`, `method`, `query` and `limit` filters. |
+| `get_surface_graph` | `project:read` | Return a bounded view of persisted nodes, edges and the latest crawl run. |
+
+Every call requires the current conversation to be bound to a project. Graph
+rows are stored per project in `discovery_runs`, `discovery_nodes` and
+`discovery_edges`; deleting a project cascades those rows. Re-crawling the same
+surface upserts nodes by `(project_id, node_key)` and edges by
+`(project_id, from_node_id, to_node_id, kind)` instead of duplicating them,
+keeping the first/last run IDs, earliest observed depth and creation timestamps.
+
+### What is collected
+
+Each crawl is `GET`-only and never submits a form or issues a non-`GET` method:
+
+- **Pages and links** — `<a href>`, `<area href>`, `<base href>`, iframes, meta
+  refresh, in-scope redirect `Location` targets, `robots.txt` `Sitemap:`
+  directives and sitemap `<urlset>`/`<sitemapindex>` entries.
+- **Forms, without submitting them** — action URL, method, enctype and named
+  fields, with their input types and `required` flag.
+- **Scripts and assets** — `<script src>` bodies are fetched once and scanned as
+  text for absolute URLs and quoted root-relative paths; inline `<script>` text
+  gets the same text scan. Stylesheets, icons, images, media and preload links
+  are recorded as asset nodes.
+- **API declarations** — fetched OpenAPI 3.x / Swagger 2.0 documents yield one
+  endpoint node per declared path and HTTP method (`GET` and `POST` on the same
+  path stay separate nodes), plus the specification title, version and declared
+  base URLs.
+
+The script scan is a regular-expression text pass, **not** a JavaScript engine:
+it cannot evaluate computed URLs, bundles built at runtime or browser-rendered
+single-page applications, and it can record strings that are not real endpoints.
+Those candidate paths are never fetched by the crawler.
+
+### Graph vocabulary
+
+| Node kind | Meaning |
+| --- | --- |
+| `page` | Fetched HTML document (or a link discovered but not fetched because of a limit) |
+| `endpoint` | Declared API operation or script-discovered candidate path |
+| `form` | HTML form operation (keyed by method, action and sorted field names) |
+| `script` | Fetched or discovered JavaScript resource |
+| `asset` | Stylesheet, image, media, font, archive or other static resource |
+| `robots` | `robots.txt` document and its recorded `Allow`/`Disallow` lines |
+| `sitemap` | Sitemap or sitemap index document |
+| `api_spec` | OpenAPI / Swagger specification document |
+
+| Edge kind | From → to |
+| --- | --- |
+| `link` | Page → linked page, iframe or meta-refresh target |
+| `form` | Page → form operation |
+| `script` | Page → script resource |
+| `asset` | Page → static asset |
+| `iframe` | Page → iframe document |
+| `sitemap` | Sitemap → child sitemap or page URL |
+| `robots_sitemap` | `robots.txt` → declared sitemap |
+| `redirect` | Requested URL → in-scope redirect target |
+| `spec_endpoint` | API spec → declared endpoint operation |
+| `inline_script` | Page → endpoint candidate found in inline script text |
+| `script_endpoint` | Script → URL/path candidate found in script text |
+
+## Safety model
+
+Discovery uses the project's stored `scope_json` and is **fail closed**:
+
+- **Explicit allowlist.** At least one `targets` or `domains` entry is required.
+  An empty, malformed or targetless `scope_json` refuses the crawl with an
+  error. `exclude` rules always win.
+- **Validated before every request.** Seeds are all validated before the first
+  network request; every discovered link, form action, redirect target and
+  queued URL passes the same check. Only `http` and `https` are accepted.
+- **Cloud metadata is always blocked.** `169.254.169.254` and equivalent
+  metadata addresses are refused even if listed in scope and even when
+  `allow_private` is enabled.
+- **Private targets require explicit opt-in.** Loopback, private, link-local,
+  unspecified and multicast addresses are refused unless `allow_private: true`
+  (intended for a scoped local lab).
+- **DNS pinning at dial time.** The transport resolves the host, re-validates
+  every resolved address against scope/excludes and the private/metadata rules,
+  then dials the validated IP directly so a DNS rebinding between the URL check
+  and the socket connect cannot redirect the request. Environment proxies are
+  disabled for the crawl transport.
+- **Hard bounds.** Pages, link depth, response body bytes, per-request timeout,
+  whole-crawl duration, discovered nodes per run, extracted references per page,
+  form fields, sitemap entries and API endpoints are all capped. Truncation and
+  skipped counts are reported on the run record.
+
+Discovery uses a plain HTTP client with **no** authenticated session, cookies or
+browser state, and does not execute JavaScript. `robots.txt` `Allow`/`Disallow`
+lines are recorded as metadata; they are not used as a crawl allow/deny list
+because an authorized assessment targets what the scope permits. Crawls still
+follow only `Sitemap:` directives that pass scope and safety checks.
+
+## Honest limits
+
+The graph is machine-observed discovery metadata, not proof of testing or
+exploitability. A node means the crawler saw a reference or declaration; it does
+not mean the endpoint exists, accepts the method, is reachable with credentials
+or is vulnerable. `crawl_surface` does not count as vulnerability testing in the
+host-level [surface coverage](surface-coverage.md) ledger.
+
+This is not a full web scanner or browser crawler. It does not:
+
+- submit forms, authenticate, replay sessions or test `POST`/`PUT`/`DELETE`
+  endpoints;
+- execute JavaScript, capture XHR/fetch traffic or discover client-rendered
+  routes (use the [live browser](live-browser.md) for browser-rendered flows);
+- intercept proxy traffic, recurse GraphQL schemas, inspect WebSockets, or
+  enumerate content with wordlists;
+- parse source code or diff pull requests (see `kestrel diff-scope` for a
+  changed-surface starting list);
+- replace manual review or a class-aware exploit verification run.
+
+Use the graph as a starting map: feed discovered endpoints, forms and API
+operations into the agent's normal scoped testing workflow, then verify findings
+with the evidence and proof gates.
+
+## Example
+
+```json
+// crawl_surface
+{"seeds": ["https://app.example.test/"], "max_pages": 10}
+```
+
+The response carries a `run_id`, counts by node kind, truncation/skip/error
+counters, the effective limits and a short node preview. Follow up with:
+
+```json
+// list_surface_nodes
+{"kind": "form", "method": "POST", "limit": 25}
+
+// get_surface_graph
+{"max_nodes": 150, "max_edges": 300}
+```
+
+Node and edge counts in `get_surface_graph` describe the bounded view returned
+in that response; `truncated: true` means more rows exist in the project graph.
+`get_surface_graph` also returns the latest crawl run's timestamps, seed list,
+effective limits and counters.
+
+## Configuration
+
+See [Configuration Reference](configuration.md#bounded-surface-discovery) and the
+commented `discovery:` block in `config.example.yaml`. The settings are read
+when the discovery tools are registered, and the tools are re-registered when
+configuration is applied through the API.
+
+## Verification
+
+Tests cover fail-closed scope parsing, excludes, CIDR/domain rules, private and
+metadata refusal, mixed DNS answer rejection, HTML/robots/sitemap/OpenAPI/script
+extraction, redirect refusal before network contact, page/depth/body limits,
+deterministic ordering, idempotent graph upsert, project isolation, cascade
+deletion, disabled-by-default registration, MCP tool validation and RBAC:
+
+```bash
+go test ./internal/discovery ./internal/database ./internal/config ./internal/app
+```
 
 ---
 
@@ -3545,7 +3776,7 @@ Kestrel is an open-source, self-hosted **pentest workbench for small security
 teams**. An AI agent (single, plan-execute or supervisor mode) drives the
 reconnaissance and web-testing tools you configure through MCP or the shell,
 then binds every finding to captured evidence, records an append-only audit
-trail, enforces network-level scope and exports audit-ready reports in Markdown,
+trail, enforces fail-closed scope for its HTTP transports and exports audit-ready reports in Markdown,
 JSON, PDF, HTML and OASIS SARIF 2.1.0.
 
 It is written in Go with an embedded React console and SQLite storage, so a
@@ -3630,9 +3861,12 @@ gates. No credentials are stored in the session file.
 
 ## Does Kestrel enforce scope and authorization?
 
-Yes. Scope is enforced fail-closed at the network layer, with CIDR/domain
-boundaries, DNS pinning, default blocking of cloud metadata endpoints
-(`169.254.169.254`) and link-local addresses. Optional **authorization receipts**
+Yes. Scope is enforced fail-closed in Kestrel's HTTP transports, with
+CIDR/domain boundaries, DNS pinning, default blocking of cloud metadata
+endpoints (`169.254.169.254`) and link-local addresses. Spawned CLI tools also
+pass a static argument scope guard; because external processes open their own
+sockets, hard isolation should add a network namespace or container egress
+policy. Optional **authorization receipts**
 record who approved what, against byte-exact scope terms, with expiry and
 revocation; a run can refuse to start without a valid receipt. See
 [Security Model](security-model.md) and [Security Hardening](security-hardening.md).
@@ -3719,18 +3953,20 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering; optional server-validated `cwe`/`cve`/`cvss_vector` fields with CVSS v3.1 base score calculation and persistence |
 | 🗺️ **Agent-Reported Test Coverage** | Opt-in (`test_coverage.enabled`, default off) endpoint/component x risk-area ledger via `record_test_coverage` / `list_test_coverage`, persisted per project with closed risk-area and outcome vocabularies; always labelled `agent_reported` and reconciled in the canonical report against machine-observed executions and findings, while the host-level Surface Coverage ledger stays machine-derived and separate |
+| 🖥️ **Live Browser & Network Capture** | Operator-visible shared Chromium session (`browser_*` tools, console frame stream, input lease with take-over/hand-back); optional `browser.network_capture` (default off) records bounded request metadata for SPA/XHR/fetch/WebSocket traffic through `browser_network` and `GET /api/browser/:id/network` — redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, cursor polling |
+| 🕸️ **Surface Discovery & Exploration Graph** | Opt-in (`discovery.enabled`, default off) bounded, `GET`-only, fail-closed-scope crawler (`crawl_surface`) plus persisted per-project graph (`list_surface_nodes`, `get_surface_graph`): pages, forms without submission, scripts, assets, robots/sitemaps and OpenAPI/Swagger declared endpoints; DNS-pinned transport, metadata/private-target refusal, hard page/depth/body/time limits; graph data is machine-observed discovery metadata, not proof of testing or exploitability |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
-| 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
+| 🩹 **Automated Remediation** | `apply-patch` recipe for unified git diff patching with syntax dry-run verification and automatic rollback (requires the recipe toolchain) |
 | 🚨 **Notification Webhooks** | Slack, Discord and generic HTTP alerts for findings and finished runs: deliveries are **HMAC-SHA256-signed** (`X-Kestrel-Signature-256`), filtered by a closed event list, **refused when the endpoint resolves to loopback/private/link-local space** (redirects never followed), and the endpoint is masked in logs; `kestrel notify show\|test` inspects and exercises the channel |
 | 🗄 **Findings Store** | One interface, two backends: a durable SQLite store (the source of truth) and an optional in-process hot backend (`findings.cache`) that answers repeated finding reads from memory during a run — every write lands in SQLite and drops the hot backend, so a read can never be newer than the durable store; `kestrel doctor` reports which backends are active |
 | 📚 **Knowledge Base** | RAG pipeline (chunk/ingest/keyword search; vector slot ready for embedding model) |
 | 📊 **Reports** | one canonical, versioned report document (`kestrel export json`, `kestrel.report/v1`) that every renderer reads — OASIS SARIF 2.1.0, Markdown, printable **PDF** and HTML permalink cannot drift apart; content-addressed evidence bundles with a `PUBLICATION.json` manifest and a `REPORT-CHECKPOINT.json` lineage (manifest-digest + ancestor proof); browser-side CSV of the current findings list |
 | 🔒 **TLS** | Self-signed cert for local dev; configurable cert/key paths for production |
-| 📡 **C2 Emulation** | Listener/session/payload management for authorized adversary emulation |
-| 🌐 **i18n** | English, Simplified Chinese, and Russian UI with live language switching |
+| 📡 **C2 Emulation** | Listener/session/payload management for authorized adversary emulation (opt-in module, disabled by default) |
+| 🌐 **i18n** | The console is currently English-only; API, CLI and report formats are language-neutral. A frontend translation layer is not wired yet — see [Frontend i18n](frontend-i18n.md) |
 
 ## See also
 
@@ -3904,8 +4140,9 @@ same standard.
   the only part of the reasoning the server can check at all.
 - It verifies against this conversation's stored tool output. If retention
   removed those executions, the gate cannot check a later record.
-- It is a quality gate, not an authorisation control. Scope enforcement remains
-  at the network layer; see [Security Model](security-model.md).
+- It is a quality gate, not an authorisation control. Scope enforcement is
+  handled by the egress guard, command-scope guard and authorization receipts;
+  see [Security Model](security-model.md).
 
 ---
 
@@ -3997,57 +4234,37 @@ meet.
 
 # Frontend i18n
 
+## Current status
 
-Kestrel frontend i18n is static and lightweight. Text is organized in JSON files and applied through `data-i18n` attributes plus JavaScript helper functions.
+The React console in `web/src` is **English-only**. There is no translation
+runtime, no `data-i18n` layer and no `web/static/i18n/` files in the current
+tree. Earlier design notes that referenced those files were stale; this page
+records the actual state so contributors do not look for a layer that is not
+wired.
 
-## Files
+The backend API, CLI and report formats are language-neutral. The only
+localised artifacts are user-supplied assets (CSV/XLSX import and export) and
+project content.
 
-```text
-web/static/i18n/zh-CN.json
-web/static/i18n/en-US.json
-web/static/js/i18n.js
-```
+## Adding translations later
 
-## Key Principles
+If a frontend i18n layer is introduced, keep it small and testable:
 
-- Keep keys stable and semantic.
-- Update Chinese and English together.
-- Do not hardcode new visible text in JS when it should be localized.
-- Preserve default HTML text as fallback before JS initialization.
+1. Add one translation source (for example `web/src/i18n/en.json`) and a typed
+   helper, instead of scattering string tables across pages.
+2. Keep keys stable and semantic; update every language together.
+3. Preserve readable English defaults in source so a missing key never renders
+   blank.
+4. Cover navigation, auth, findings, agent runs, approvals and error states
+   first, then the long-tail operator pages.
+5. Add a test that renders the shell with each language and checks key labels.
 
-## HTML Usage
-
-```html
-<button data-i18n="common.save">Save</button>
-```
-
-For attributes, follow the existing `i18n.js` conventions.
-
-## JavaScript Usage
-
-Use the global translation helper where available:
-
-```javascript
-const label = t('common.save');
-```
-
-When adding dynamic UI, make sure language switching refreshes the text or re-renders the component.
-
-## Migration Workflow
-
-1. Add or update UI text.
-2. Add keys to `zh-CN.json`.
-3. Add matching keys to `en-US.json`.
-4. Replace hardcoded text with `data-i18n` or `t()`.
-5. Test both languages and browser console.
-
-## Common Pitfalls
+## Common pitfalls
 
 - Missing keys only in one language.
-- Dynamic text built from hardcoded fragments.
-- Button labels too long in English.
-- HTML fallback text diverges from JSON text.
-- Adding new page text without updating language switch behavior.
+- Dynamic sentences built from hardcoded fragments instead of placeholders.
+- Labels that fit in one language but overflow buttons or tables in another.
+- Documenting a translation layer that does not exist in the tree.
 
 ---
 
@@ -4325,6 +4542,7 @@ browser:
   headless: true
   # no_sandbox: false            # some containers require true
   # allow_private: false         # a local lab target; metadata stays blocked
+  # network_capture: false       # bounded request metadata for browser_network
   width: 1280
   height: 800
   idle_timeout_seconds: 600
@@ -4333,8 +4551,11 @@ browser:
 
 The feature is off by default. With `enabled: false` no process is launched and
 every endpoint reports the feature as unavailable — it does not pretend a
-session exists. `browser.*` is read at start-up, so a change takes effect on the
-next restart; sessions already running are kept until they close or go idle.
+session exists. `browser.network_capture` is a second, independent opt-in (off
+by default) that turns on bounded request-metadata capture for the page's own
+traffic; with it off no DevTools Network domain command is sent and nothing is
+retained. `browser.*` is read at start-up, so a change takes effect on the next
+restart; sessions already running are kept until they close or go idle.
 
 The browser binary is, in order: `browser.binary`, `KESTREL_BROWSER_BINARY`,
 then `chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable` or
@@ -4357,7 +4578,7 @@ page.
 
 ## What the agent gets
 
-Four MCP tools:
+Six MCP tools:
 
 | Tool | What it does |
 | --- | --- |
@@ -4366,6 +4587,7 @@ Four MCP tools:
 | `browser_act` | Click (by CSS selector, visible label, or x/y), move, scroll, type or press a key — only while the agent holds the lease. |
 | `browser_list` | List the live sessions with their ids, conversations, URLs, controllers and idle seconds, so an agent can recover a lost id. |
 | `browser_close` | Close the session and its throwaway profile. |
+| `browser_network` | Read bounded captured request metadata when `browser.network_capture` is enabled: XHR/fetch API calls, documents, scripts, assets and WebSockets with method, redacted URL, resource type, status, MIME type, timing, redirect and failure state. |
 
 The snapshot also lists the interactive elements — links, buttons, inputs,
 selects, `[role=button]`, `[onclick]`, `contenteditable` — each with `x`, `y`,
@@ -4382,6 +4604,37 @@ The agent reasons about **text, not pixels**. It reads the extracted page text
 and drives the page; it does not receive screenshots, and no image model is
 called. That is a deliberate limit: the frame stream is for the human.
 
+### Network activity capture
+
+With `browser.network_capture: true` the session enables Chromium's Network
+domain and records metadata for requests the page itself makes — document
+navigations, scripts, stylesheets, images, XHR/fetch API calls and WebSockets.
+That is how JavaScript-driven SPA traffic that never appears in the DOM becomes
+observable to the agent and the console. The record contains the method,
+redacted URL, resource type, status, MIME type, timing, encoded size, redirect
+flag and failure state; redirects retain both the redirecting request and its
+target, and WebSocket handshakes record their status.
+
+Capture is deliberately metadata-only and bounded:
+
+- **No secrets.** Request/response headers, cookies, post data and bodies are
+  never captured. URLs have userinfo and sensitive query values redacted through
+  the same redaction rules as the outbound traffic log, and long URLs are
+  truncated with a flag.
+- **Bounded retention.** A session retains at most 500 entries; older entries
+  are evicted and the dropped count is reported alongside the total observed, so
+  a reader can tell the view is incomplete.
+- **Filters for polling.** `browser_network` and
+  `GET /api/browser/:id/network` accept `resource_type`, `method`, `state`
+  (`pending` / `completed` / `failed`), `contains` (URL substring), `limit`
+  (default 100, max 500) and `since_sequence`. With `since_sequence`, the first
+  matching entries after the cursor are returned and `next_sequence` advances to
+  the last returned entry so polling does not skip work.
+- **Honest scope.** Captured requests are observations of what the page loaded,
+  not proof that an endpoint is reachable with credentials, was tested or is
+  vulnerable. The capture does not replay or resend requests and does not
+  replace a class-aware verification run.
+
 ## HTTP API
 
 All routes require a session and are permission-checked: reading needs
@@ -4395,6 +4648,7 @@ All routes require a session and are permission-checked: reading needs
 | `DELETE /api/browser/:id` | Close a session. |
 | `POST /api/browser/:id/navigate` | Open a URL. |
 | `GET /api/browser/:id/snapshot` | URL, title, bounded text, and interactive elements with x/y/width/height. |
+| `GET /api/browser/:id/network` | Bounded captured request metadata (`resource_type`, `method`, `state`, `contains`, `since_sequence`, `limit` query parameters); reports `enabled: false` when `browser.network_capture` is off. |
 | `GET /api/browser/:id/frame` | One JPEG of the viewport. |
 | `GET /api/browser/:id/stream` | `multipart/x-mixed-replace` frame stream for a client that can send the auth header. |
 | `POST /api/browser/:id/control` | `{"controller":"operator"}` or `"agent"`. |
@@ -4424,6 +4678,10 @@ image URL.
   profile directory is deleted when the session closes.
 - **Input is a lease, not a suggestion.** Agent input during an operator
   take-over is refused by the session itself, not only by the API.
+- **Network capture is opt-in metadata, not a wiretap.** It is off unless
+  `browser.network_capture` is true, sends no extra Network command when off,
+  and never reads headers, cookies, post data or bodies even when on; URLs pass
+  through the shared redaction helper.
 
 ## What it is not
 
@@ -4438,8 +4696,10 @@ image URL.
   needs a second session (`browser.max_sessions`).
 - **Not a substitute for the traffic log.** A browser's own requests do not pass
   through the platform's HTTP transport, so they are not in
-  [the outbound traffic log](traffic-log.md); they are governed by the
-  navigation guard above.
+  [the outbound traffic log](traffic-log.md); optional browser network capture
+  is session-scoped metadata, not the platform's outbound request receipt.
+- **Not a full proxy or HAR capture.** It does not read bodies, replay captured
+  requests, intercept TLS, capture WebSocket frames or store a HAR file.
 
 ---
 
@@ -6851,7 +7111,7 @@ Use this guide for maintainers and operators preparing upgrades or releases.
 - README and docs updated.
 - `config.yaml` sample includes new fields.
 - OpenAPI includes new endpoints.
-- i18n updated when frontend text changed.
+- frontend text reviewed; update translations only if a frontend i18n layer exists.
 - Security docs updated for high-risk capabilities.
 
 ## Release Risk Tiers
@@ -7924,9 +8184,12 @@ replaces the list and `security.path_guard: false` disables it.
 
 ## Engagement Authorization
 
-Scope is enforced at the network layer, but a network rule cannot prove that
-anyone agreed to the test. Kestrel therefore records an **authorization
-receipt**: who granted permission, which targets, which exact scope document
+Scope is enforced in Kestrel's Go HTTP transports (with DNS pinning and
+metadata blocking) and by a static argument check before spawned tools run,
+but an in-process rule cannot see sockets opened by external CLIs or MCP
+servers; run those under a matching network namespace or container policy for
+hard isolation. Scope rules also cannot prove that anyone agreed to the test.
+Kestrel therefore records an **authorization receipt**: who granted permission, which targets, which exact scope document
 (SHA-256), which terms file (SHA-256), and the validity window.
 
 - `kestrel authorize record` appends a content-addressed receipt to

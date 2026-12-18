@@ -17,6 +17,7 @@ export default function LiveBrowser() {
   const [busy, setBusy] = useState('')
   const [streamNonce, setStreamNonce] = useState(0)
   const [frame, setFrame] = useState('')
+  const [network, setNetwork] = useState({ loading: false, enabled: false, reason: '', entries: [], total: 0, dropped: 0 })
   const frameRef = useRef(null)
 
   const load = useCallback(async () => {
@@ -60,6 +61,30 @@ export default function LiveBrowser() {
     const id = setInterval(() => refreshSnapshot(current.id), 5000)
     return () => clearInterval(id)
   }, [current && current.id, refreshSnapshot])
+
+  // Poll the session's captured request metadata when enabled. This is
+  // read-only observation of traffic the page made itself; headers, cookies
+  // and bodies are never captured.
+  useEffect(() => {
+    const id = current && current.id
+    if (!id) {
+      setNetwork({ loading: false, enabled: false, reason: '', entries: [], total: 0, dropped: 0 })
+      return undefined
+    }
+    let cancelled = false
+    setNetwork({ loading: true, enabled: false, reason: '', entries: [], total: 0, dropped: 0 })
+    const tick = async () => {
+      try {
+        const data = await api.browserNetwork(id, { limit: 100 })
+        if (!cancelled) setNetwork({ ...data, loading: false })
+      } catch (err) {
+        if (!cancelled) setNetwork(prev => ({ ...prev, loading: false, reason: err.message }))
+      }
+    }
+    tick()
+    const timer = setInterval(tick, 2500)
+    return () => { cancelled = true; clearInterval(timer) }
+  }, [current && current.id])
 
   // Poll viewport frames at a few a second. A blob URL keeps the bearer token
   // in a header instead of a query string, and the previous URL is released so
@@ -316,6 +341,64 @@ export default function LiveBrowser() {
                     <div style={{ fontSize: 11, color: 'var(--faint)', marginTop: 4 }}>
                       {snapshot.title} — {snapshot.url}
                     </div>
+                  )}
+                </details>
+
+                <details style={{ marginTop: 8 }}>
+                  <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--muted)' }}>
+                    Network activity {network.enabled ? `(${network.entries ? network.entries.length : 0})` : ''}
+                  </summary>
+                  {network.loading ? (
+                    <div style={{ fontSize: 12, color: 'var(--faint)', marginTop: 8 }}>Loading network activity…</div>
+                  ) : !network.enabled ? (
+                    <div style={{ fontSize: 12, color: 'var(--faint)', marginTop: 8 }}>
+                      {network.reason || 'Browser network capture is disabled (set browser.network_capture: true and restart the server).'}
+                    </div>
+                  ) : (!network.entries || network.entries.length === 0) ? (
+                    <div style={{ fontSize: 12, color: 'var(--faint)', marginTop: 8 }}>
+                      No requests captured yet. Navigate or interact with the page to observe its traffic.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="table-scroll" style={{
+                        marginTop: 8, maxHeight: 260, overflowX: 'auto', overflowY: 'auto',
+                        border: '1px solid var(--border)', borderRadius: 6,
+                      }}>
+                        <table style={{ fontSize: 11, fontFamily: 'var(--mono)' }}>
+                          <thead>
+                            <tr>
+                              <th style={{ textAlign: 'left', padding: '6px 8px' }}>Method</th>
+                              <th style={{ textAlign: 'left', padding: '6px 8px' }}>Status</th>
+                              <th style={{ textAlign: 'left', padding: '6px 8px' }}>Type</th>
+                              <th style={{ textAlign: 'left', padding: '6px 8px' }}>URL</th>
+                              <th style={{ textAlign: 'right', padding: '6px 8px' }}>ms</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {network.entries.map(e => (
+                              <tr key={e.sequence} style={{ borderTop: '1px solid var(--border)' }}>
+                                <td style={{ padding: '5px 8px', whiteSpace: 'nowrap' }}>{e.method}</td>
+                                <td style={{
+                                  padding: '5px 8px', whiteSpace: 'nowrap',
+                                  color: e.state === 'failed' ? 'var(--danger)' : e.status >= 400 ? 'var(--warn)' : 'var(--muted)',
+                                }}>
+                                  {e.state === 'failed' ? 'failed' : (e.status || '…')}
+                                </td>
+                                <td style={{ padding: '5px 8px', whiteSpace: 'nowrap', color: 'var(--muted)' }}>{e.resource_type || 'other'}</td>
+                                <td style={{ padding: '5px 8px', wordBreak: 'break-all', minWidth: 220 }} title={e.error_text || e.mime_type || e.url}>{e.url}</td>
+                                <td style={{ padding: '5px 8px', textAlign: 'right', whiteSpace: 'nowrap', color: 'var(--muted)' }}>
+                                  {e.state === 'pending' ? '…' : e.duration_ms}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--faint)', marginTop: 4 }}>
+                        {network.total} observed{network.dropped > 0 ? ` · ${network.dropped} evicted by the per-session cap` : ''}
+                        {' · '}metadata only; headers, cookies and bodies are not captured.
+                      </div>
+                    </>
                   )}
                 </details>
               </>

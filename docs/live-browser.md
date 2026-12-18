@@ -19,6 +19,7 @@ browser:
   headless: true
   # no_sandbox: false            # some containers require true
   # allow_private: false         # a local lab target; metadata stays blocked
+  # network_capture: false       # bounded request metadata for browser_network
   width: 1280
   height: 800
   idle_timeout_seconds: 600
@@ -27,8 +28,11 @@ browser:
 
 The feature is off by default. With `enabled: false` no process is launched and
 every endpoint reports the feature as unavailable — it does not pretend a
-session exists. `browser.*` is read at start-up, so a change takes effect on the
-next restart; sessions already running are kept until they close or go idle.
+session exists. `browser.network_capture` is a second, independent opt-in (off
+by default) that turns on bounded request-metadata capture for the page's own
+traffic; with it off no DevTools Network domain command is sent and nothing is
+retained. `browser.*` is read at start-up, so a change takes effect on the next
+restart; sessions already running are kept until they close or go idle.
 
 The browser binary is, in order: `browser.binary`, `KESTREL_BROWSER_BINARY`,
 then `chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable` or
@@ -51,7 +55,7 @@ page.
 
 ## What the agent gets
 
-Four MCP tools:
+Six MCP tools:
 
 | Tool | What it does |
 | --- | --- |
@@ -60,6 +64,7 @@ Four MCP tools:
 | `browser_act` | Click (by CSS selector, visible label, or x/y), move, scroll, type or press a key — only while the agent holds the lease. |
 | `browser_list` | List the live sessions with their ids, conversations, URLs, controllers and idle seconds, so an agent can recover a lost id. |
 | `browser_close` | Close the session and its throwaway profile. |
+| `browser_network` | Read bounded captured request metadata when `browser.network_capture` is enabled: XHR/fetch API calls, documents, scripts, assets and WebSockets with method, redacted URL, resource type, status, MIME type, timing, redirect and failure state. |
 
 The snapshot also lists the interactive elements — links, buttons, inputs,
 selects, `[role=button]`, `[onclick]`, `contenteditable` — each with `x`, `y`,
@@ -76,6 +81,37 @@ The agent reasons about **text, not pixels**. It reads the extracted page text
 and drives the page; it does not receive screenshots, and no image model is
 called. That is a deliberate limit: the frame stream is for the human.
 
+### Network activity capture
+
+With `browser.network_capture: true` the session enables Chromium's Network
+domain and records metadata for requests the page itself makes — document
+navigations, scripts, stylesheets, images, XHR/fetch API calls and WebSockets.
+That is how JavaScript-driven SPA traffic that never appears in the DOM becomes
+observable to the agent and the console. The record contains the method,
+redacted URL, resource type, status, MIME type, timing, encoded size, redirect
+flag and failure state; redirects retain both the redirecting request and its
+target, and WebSocket handshakes record their status.
+
+Capture is deliberately metadata-only and bounded:
+
+- **No secrets.** Request/response headers, cookies, post data and bodies are
+  never captured. URLs have userinfo and sensitive query values redacted through
+  the same redaction rules as the outbound traffic log, and long URLs are
+  truncated with a flag.
+- **Bounded retention.** A session retains at most 500 entries; older entries
+  are evicted and the dropped count is reported alongside the total observed, so
+  a reader can tell the view is incomplete.
+- **Filters for polling.** `browser_network` and
+  `GET /api/browser/:id/network` accept `resource_type`, `method`, `state`
+  (`pending` / `completed` / `failed`), `contains` (URL substring), `limit`
+  (default 100, max 500) and `since_sequence`. With `since_sequence`, the first
+  matching entries after the cursor are returned and `next_sequence` advances to
+  the last returned entry so polling does not skip work.
+- **Honest scope.** Captured requests are observations of what the page loaded,
+  not proof that an endpoint is reachable with credentials, was tested or is
+  vulnerable. The capture does not replay or resend requests and does not
+  replace a class-aware verification run.
+
 ## HTTP API
 
 All routes require a session and are permission-checked: reading needs
@@ -89,6 +125,7 @@ All routes require a session and are permission-checked: reading needs
 | `DELETE /api/browser/:id` | Close a session. |
 | `POST /api/browser/:id/navigate` | Open a URL. |
 | `GET /api/browser/:id/snapshot` | URL, title, bounded text, and interactive elements with x/y/width/height. |
+| `GET /api/browser/:id/network` | Bounded captured request metadata (`resource_type`, `method`, `state`, `contains`, `since_sequence`, `limit` query parameters); reports `enabled: false` when `browser.network_capture` is off. |
 | `GET /api/browser/:id/frame` | One JPEG of the viewport. |
 | `GET /api/browser/:id/stream` | `multipart/x-mixed-replace` frame stream for a client that can send the auth header. |
 | `POST /api/browser/:id/control` | `{"controller":"operator"}` or `"agent"`. |
@@ -118,6 +155,10 @@ image URL.
   profile directory is deleted when the session closes.
 - **Input is a lease, not a suggestion.** Agent input during an operator
   take-over is refused by the session itself, not only by the API.
+- **Network capture is opt-in metadata, not a wiretap.** It is off unless
+  `browser.network_capture` is true, sends no extra Network command when off,
+  and never reads headers, cookies, post data or bodies even when on; URLs pass
+  through the shared redaction helper.
 
 ## What it is not
 
@@ -132,5 +173,7 @@ image URL.
   needs a second session (`browser.max_sessions`).
 - **Not a substitute for the traffic log.** A browser's own requests do not pass
   through the platform's HTTP transport, so they are not in
-  [the outbound traffic log](traffic-log.md); they are governed by the
-  navigation guard above.
+  [the outbound traffic log](traffic-log.md); optional browser network capture
+  is session-scoped metadata, not the platform's outbound request receipt.
+- **Not a full proxy or HAR capture.** It does not read bodies, replay captured
+  requests, intercept TLS, capture WebSocket frames or store a HAR file.

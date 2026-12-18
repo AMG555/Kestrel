@@ -44,9 +44,20 @@ type cdpConn struct {
 	wmu  sync.Mutex
 	mu   sync.Mutex
 	pend map[int64]chan cdpMessage
-	done chan struct{}
-	fail error
-	once sync.Once
+	// eventHandler receives protocol events (frames without an id). It runs on
+	// the read loop and must not block or issue another CDP call.
+	eventHandler func(method string, params json.RawMessage)
+	done         chan struct{}
+	fail         error
+	once         sync.Once
+}
+
+// setEventHandler installs the callback that receives protocol events. Only
+// one handler is supported; the session owns it for its lifetime.
+func (c *cdpConn) setEventHandler(fn func(method string, params json.RawMessage)) {
+	c.mu.Lock()
+	c.eventHandler = fn
+	c.mu.Unlock()
 }
 
 // dialCDP connects to a page's DevTools WebSocket endpoint. No Origin header is
@@ -75,7 +86,16 @@ func (c *cdpConn) readLoop() {
 			return
 		}
 		if msg.ID == 0 {
-			continue // an event; nothing subscribes to them
+			if msg.Method == "" {
+				continue
+			}
+			c.mu.Lock()
+			h := c.eventHandler
+			c.mu.Unlock()
+			if h != nil {
+				h(msg.Method, msg.Params)
+			}
+			continue
 		}
 		c.mu.Lock()
 		ch := c.pend[msg.ID]

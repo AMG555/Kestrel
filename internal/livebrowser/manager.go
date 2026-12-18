@@ -44,6 +44,10 @@ type Options struct {
 	Width, Height int
 	// AllowPrivate permits navigation to loopback/private addresses.
 	AllowPrivate bool
+	// NetworkCapture enables bounded request-metadata capture from the page's
+	// own network traffic (XHR/fetch, scripts, documents and WebSockets). Off
+	// by default: no Network domain command is sent and nothing is retained.
+	NetworkCapture bool
 	// IdleTimeout is how long a session with no activity is kept open.
 	IdleTimeout time.Duration
 	// MaxSessions bounds concurrent sessions.
@@ -173,10 +177,15 @@ func (m *Manager) Create(ctx context.Context, conversationID string) (*Session, 
 		return nil, err
 	}
 	session := newSession(id, conversationID, launched.cdp, launched.cleanup, launched.version, width, height, Options{
-		AllowPrivate: m.opts.AllowPrivate,
-		IdleTimeout:  m.opts.idle(),
-		Now:          m.opts.Now,
+		AllowPrivate:   m.opts.AllowPrivate,
+		NetworkCapture: m.opts.NetworkCapture,
+		IdleTimeout:    m.opts.idle(),
+		Now:            m.opts.Now,
 	})
+	if err := session.startNetworkCapture(launchCtx); err != nil {
+		session.Close()
+		return nil, err
+	}
 
 	m.mu.Lock()
 	if m.closed {

@@ -199,6 +199,29 @@ func (h *BrowserHandler) Snapshot(c *gin.Context) {
 	c.JSON(http.StatusOK, page)
 }
 
+// Network returns the session's bounded captured request metadata: method,
+// redacted URL, resource type, status, MIME type, timing, failure and redirect
+// flags. Headers, cookies, post data and bodies are never captured. When
+// browser.network_capture is disabled the response says so with an empty list.
+func (h *BrowserHandler) Network(c *gin.Context) {
+	if !h.availability(c) {
+		return
+	}
+	s, ok := h.session(c)
+	if !ok {
+		return
+	}
+	snap := s.NetworkRequests(livebrowser.NetworkQuery{
+		ResourceType:  c.Query("resource_type"),
+		Method:        c.Query("method"),
+		State:         c.Query("state"),
+		URLContains:   c.Query("contains"),
+		SinceSequence: int64(intQuery(c, "since_sequence")),
+		Limit:         intQuery(c, "limit"),
+	})
+	c.JSON(http.StatusOK, snap)
+}
+
 // Frame writes the current viewport as one JPEG.
 func (h *BrowserHandler) Frame(c *gin.Context) {
 	if !h.availability(c) {

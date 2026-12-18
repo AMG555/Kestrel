@@ -212,6 +212,11 @@ type BrowserConfig struct {
 	// AllowPrivate permits navigation to loopback and private addresses, for a
 	// lab target. Cloud metadata endpoints stay blocked either way.
 	AllowPrivate bool `yaml:"allow_private,omitempty" json:"allow_private,omitempty"`
+	// NetworkCapture enables bounded capture of the page's own request metadata
+	// (XHR/fetch, documents, scripts, assets and WebSockets) for browser_network
+	// and GET /api/browser/:id/network. Off by default; request/response
+	// headers, cookies and bodies are never captured.
+	NetworkCapture bool `yaml:"network_capture,omitempty" json:"network_capture,omitempty"`
 	// Width and Height are the captured viewport in CSS pixels.
 	Width  int `yaml:"width,omitempty" json:"width,omitempty"`
 	Height int `yaml:"height,omitempty" json:"height,omitempty"`

@@ -77,6 +77,7 @@ type Session struct {
 	allowPrivate bool
 	idle         time.Duration
 	now          func() time.Time
+	network      *networkCapture
 	navMu        sync.Mutex
 	closeOnce    sync.Once
 
@@ -100,7 +101,7 @@ func newSession(id, conversationID string, cdp *cdpConn, cleanup func(), version
 	if idle <= 0 {
 		idle = DefaultIdleTimeout
 	}
-	return &Session{
+	s := &Session{
 		ID:             id,
 		ConversationID: conversationID,
 		CreatedAt:      now(),
@@ -117,6 +118,13 @@ func newSession(id, conversationID string, cdp *cdpConn, cleanup func(), version
 		title:          "about:blank",
 		lastActivity:   now(),
 	}
+	if opts.NetworkCapture {
+		s.network = newNetworkCapture(now)
+	}
+	if cdp != nil {
+		cdp.setEventHandler(s.onCDPEvent)
+	}
+	return s
 }
 
 // Status returns the session's current state.

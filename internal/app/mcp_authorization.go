@@ -73,9 +73,10 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 				return fmt.Errorf("no access to conversation %s", conversationID)
 			}
 			return nil
-		case builtin.ToolBrowserList:
-			// Listing sessions reveals other runs' pages, but does not drive
-			// anything, so viewing is enough.
+		case builtin.ToolBrowserList, builtin.ToolBrowserNetwork:
+			// Listing sessions and reading captured request metadata reveals
+			// what a page loaded, but does not drive anything, so viewing is
+			// enough.
 			return require("browser:read")
 		case builtin.ToolBrowserOpen, builtin.ToolBrowserSnapshot, builtin.ToolBrowserAct, builtin.ToolBrowserClose:
 			// Driving a browser is a tool-execution action on a live session.

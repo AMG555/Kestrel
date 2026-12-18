@@ -107,6 +107,9 @@ type fakeCDP struct {
 	lastMouseX int
 	lastMouseY int
 	closed     chan struct{}
+
+	writeMu sync.Mutex
+	conns   []*websocket.Conn
 }
 
 func newFakeCDP(t *testing.T) *fakeCDP {
@@ -138,7 +141,20 @@ func (f *fakeCDP) servePage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	defer func() { _ = conn.Close() }()
+	f.mu.Lock()
+	f.conns = append(f.conns, conn)
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		for i, c := range f.conns {
+			if c == conn {
+				f.conns = append(f.conns[:i], f.conns[i+1:]...)
+				break
+			}
+		}
+		f.mu.Unlock()
+		_ = conn.Close()
+	}()
 	for {
 		var msg struct {
 			ID     int64           `json:"id"`
@@ -202,9 +218,28 @@ func (f *fakeCDP) servePage(w http.ResponseWriter, r *http.Request) {
 			result = map[string]interface{}{"data": base64.StdEncoding.EncodeToString(f.shotJPEG)}
 		}
 		resp := map[string]interface{}{"id": msg.ID, "result": result}
-		if err := conn.WriteJSON(resp); err != nil {
+		if err := f.write(conn, resp); err != nil {
 			return
 		}
+	}
+}
+
+// write serialises frames on one connection so the server loop and a test
+// emitting protocol events never interleave on the same websocket.
+func (f *fakeCDP) write(conn *websocket.Conn, v interface{}) error {
+	f.writeMu.Lock()
+	defer f.writeMu.Unlock()
+	return conn.WriteJSON(v)
+}
+
+// emit sends one DevTools event to every connected page socket.
+func (f *fakeCDP) emit(method string, params interface{}) {
+	f.mu.Lock()
+	conns := append([]*websocket.Conn(nil), f.conns...)
+	f.mu.Unlock()
+	msg := map[string]interface{}{"method": method, "params": params}
+	for _, conn := range conns {
+		_ = f.write(conn, msg)
 	}
 }
 

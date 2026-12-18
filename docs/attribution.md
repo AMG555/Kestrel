@@ -80,6 +80,7 @@ solves the same problem another way on purpose.
 | Budgets and iteration caps | `internal/budget`, `max_iterations`, scan-mode tiers | present |
 | Asset graph / exploration state | `internal/agentgraph`, `internal/database/asset.go` | present |
 | Live browser with operator hand-off | `browser_*` tools, shared browser, console control | present |
+| Optional live-browser network capture | `browser.network_capture` default-off bounded request metadata (`browser_network`, `GET /api/browser/:id/network`); redacted URLs, no headers/cookies/bodies, curl-able filters and cursor polling; observations only, not testing or replay | added (2026-12) |
 | Traffic replay | `replay` command over recorded tool executions | present |
 | Prompt-injection handling | Tool output treated as data; provenance gate checks claims against output; `internal/eval/safety.go` cases | different (no injected banner in every tool result) |
 | Reports and exports | Markdown, PDF, SARIF 2.1.0, JSON, CEF, STIX, bundle | present |

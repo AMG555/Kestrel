@@ -256,6 +256,28 @@ targets unless `allow_private` is set. `list_surface_nodes` and
 machine-observed discovery metadata, not proof of testing or exploitability. See
 [discovery.md](discovery.md).
 
+## Live browser and network capture
+
+The operator-visible browser and its optional network capture are separate
+opt-ins, both off by default:
+
+```yaml
+browser:
+  enabled: false          # true launches/attaches a live browser session
+  # network_capture: false # true records bounded request metadata (no headers/cookies/bodies)
+  # allow_private: false   # local lab only; cloud metadata stays blocked
+  # max_sessions: 4
+```
+
+With `browser.enabled: false` no process is launched and every browser endpoint
+reports unavailable. With `browser.network_capture: false` (the default even
+when the browser is enabled) no DevTools Network command is sent and
+`browser_network` / `GET /api/browser/:id/network` answer `enabled: false` with
+an empty list. When enabled, capture retains at most 500 request-metadata
+entries per session, redacts sensitive URL query values and never captures
+headers, cookies, post data or bodies; evictions are counted in `dropped`.
+`browser.*` is read at start-up. See [live-browser.md](live-browser.md).
+
 ## Recommended Values
 
 | Field | Conservative | Aggressive | Decide by |

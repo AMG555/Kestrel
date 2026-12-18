@@ -158,16 +158,17 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	// and a human can take over, with the agent driving the same page. Off by
 	// default, and inert when no browser binary or remote endpoint exists.
 	browserManager := livebrowser.NewManager(livebrowser.Options{
-		Enabled:      cfg.Browser.Enabled,
-		Binary:       cfg.Browser.Binary,
-		RemoteURL:    cfg.Browser.RemoteURL,
-		Headless:     cfg.Browser.EffectiveHeadless(),
-		NoSandbox:    cfg.Browser.NoSandbox,
-		AllowPrivate: cfg.Browser.AllowPrivate,
-		Width:        cfg.Browser.EffectiveWidth(),
-		Height:       cfg.Browser.EffectiveHeight(),
-		IdleTimeout:  cfg.Browser.EffectiveIdleTimeout(),
-		MaxSessions:  cfg.Browser.EffectiveMaxSessions(),
+		Enabled:        cfg.Browser.Enabled,
+		Binary:         cfg.Browser.Binary,
+		RemoteURL:      cfg.Browser.RemoteURL,
+		Headless:       cfg.Browser.EffectiveHeadless(),
+		NoSandbox:      cfg.Browser.NoSandbox,
+		AllowPrivate:   cfg.Browser.AllowPrivate,
+		NetworkCapture: cfg.Browser.NetworkCapture,
+		Width:          cfg.Browser.EffectiveWidth(),
+		Height:         cfg.Browser.EffectiveHeight(),
+		IdleTimeout:    cfg.Browser.EffectiveIdleTimeout(),
+		MaxSessions:    cfg.Browser.EffectiveMaxSessions(),
 	})
 	if cfg.Browser.Enabled {
 		if browserManager.Available() {

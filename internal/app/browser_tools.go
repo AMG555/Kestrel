@@ -156,6 +156,60 @@ func registerBrowserTools(mcpServer *mcp.Server, manager *livebrowser.Manager, l
 	})
 
 	mcpServer.RegisterTool(mcp.Tool{
+		Name:             builtin.ToolBrowserNetwork,
+		ShortDescription: "Read captured browser request metadata",
+		Description: "Read the live browser session's bounded captured network activity: requests the page itself made — documents, scripts, " +
+			"stylesheets, images, XHR/fetch API calls and WebSockets — with method, redacted URL, resource type, status, MIME type, timing, " +
+			"redirect and failure metadata. This is how SPA and JavaScript-driven API traffic becomes observable to the agent. " +
+			"Requires browser.network_capture: true in the server config; otherwise returns enabled: false with an empty list. " +
+			"No request/response headers, cookies, post data or bodies are captured, and sensitive query values are redacted. " +
+			"Retention is bounded per session (oldest entries are evicted and counted in dropped); use since_sequence to poll for new entries. " +
+			"Captured requests are observations, not proof that any endpoint was tested or is vulnerable.",
+		InputSchema: map[string]interface{}{
+			"type":     "object",
+			"required": []string{"session_id"},
+			"properties": map[string]interface{}{
+				"session_id":     map[string]interface{}{"type": "string", "description": "Session id from browser_open."},
+				"resource_type":  map[string]interface{}{"type": "string", "description": "Optional resource type filter (e.g. xhr, fetch, document, script, websocket)."},
+				"method":         map[string]interface{}{"type": "string", "description": "Optional HTTP method filter (e.g. GET, POST)."},
+				"state":          map[string]interface{}{"type": "string", "description": "Optional state filter: pending, completed or failed."},
+				"contains":       map[string]interface{}{"type": "string", "description": "Optional case-insensitive substring match over the redacted URL."},
+				"since_sequence": map[string]interface{}{"type": "integer", "description": "Only return entries with sequence greater than this value, for polling."},
+				"limit":          map[string]interface{}{"type": "integer", "description": "Maximum entries to return (default 100, max 500)."},
+			},
+		},
+	}, func(ctx context.Context, args map[string]interface{}) (*mcp.ToolResult, error) {
+		session, errResult := browserSession(manager, args)
+		if errResult != nil {
+			return errResult, nil
+		}
+		snap := session.NetworkRequests(livebrowser.NetworkQuery{
+			ResourceType:  browserStringArg(args, "resource_type"),
+			Method:        browserStringArg(args, "method"),
+			State:         browserStringArg(args, "state"),
+			URLContains:   browserStringArg(args, "contains"),
+			SinceSequence: browserInt64Arg(args, "since_sequence"),
+			Limit:         browserIntArg(args, "limit"),
+		})
+		payload := map[string]interface{}{
+			"session_id":      session.ID,
+			"enabled":         snap.Enabled,
+			"total":           snap.Total,
+			"retained":        snap.Retained,
+			"dropped":         snap.Dropped,
+			"count":           snap.Count,
+			"truncated":       snap.Truncated,
+			"latest_sequence": snap.LatestSequence,
+			"next_sequence":   snap.NextSequence,
+			"entries":         snap.Entries,
+		}
+		if snap.Reason != "" {
+			payload["reason"] = snap.Reason
+		}
+		return jsonResult(payload, false), nil
+	})
+
+	mcpServer.RegisterTool(mcp.Tool{
 		Name:             builtin.ToolBrowserList,
 		ShortDescription: "List the live browser sessions",
 		Description: "Return the live browser sessions with their ids, conversations, current URL, title, controller and idle " +
@@ -256,6 +310,25 @@ func browserStringArg(args map[string]interface{}, key string) string {
 		}
 	}
 	return ""
+}
+
+func browserInt64Arg(args map[string]interface{}, key string) int64 {
+	if args == nil {
+		return 0
+	}
+	switch v := args[key].(type) {
+	case float64:
+		return int64(v)
+	case int:
+		return int64(v)
+	case int64:
+		return v
+	case json.Number:
+		if n, err := v.Int64(); err == nil {
+			return n
+		}
+	}
+	return 0
 }
 
 func browserIntArg(args map[string]interface{}, key string) int {

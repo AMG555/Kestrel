@@ -374,6 +374,7 @@ func setupRoutes(
 			protected.GET("/browser/:id", security.RequirePermission("browser:read"), app.browserHandler.Get)
 			protected.DELETE("/browser/:id", security.RequirePermission("browser:control"), app.browserHandler.Close)
 			protected.GET("/browser/:id/snapshot", security.RequirePermission("browser:read"), app.browserHandler.Snapshot)
+			protected.GET("/browser/:id/network", security.RequirePermission("browser:read"), app.browserHandler.Network)
 			protected.GET("/browser/:id/frame", security.RequirePermission("browser:read"), app.browserHandler.Frame)
 			protected.GET("/browser/:id/stream", security.RequirePermission("browser:read"), app.browserHandler.Stream)
 			protected.POST("/browser/:id/navigate", security.RequirePermission("browser:control"), app.browserHandler.Navigate)

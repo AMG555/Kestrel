@@ -70,6 +70,7 @@ func (f *browserFakeCDP) serve(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 
 		result := map[string]interface{}{}
+		var events []map[string]interface{}
 		switch msg.Method {
 		case "Page.navigate":
 			var p struct {
@@ -80,6 +81,19 @@ func (f *browserFakeCDP) serve(w http.ResponseWriter, r *http.Request) {
 			f.pageURL = p.URL
 			f.mu.Unlock()
 			result = map[string]interface{}{"frameId": "F1"}
+			events = []map[string]interface{}{
+				{"method": "Network.requestWillBeSent", "params": map[string]interface{}{
+					"requestId": "req-1", "type": "XHR",
+					"request": map[string]interface{}{"url": "https://example.com/api/items?token=secret", "method": "GET"},
+				}},
+				{"method": "Network.responseReceived", "params": map[string]interface{}{
+					"requestId": "req-1",
+					"response":  map[string]interface{}{"status": 200, "mimeType": "application/json"},
+				}},
+				{"method": "Network.loadingFinished", "params": map[string]interface{}{
+					"requestId": "req-1", "encodedDataLength": 42,
+				}},
+			}
 		case "Runtime.evaluate":
 			var p struct {
 				Expression string `json:"expression"`
@@ -96,6 +110,13 @@ func (f *browserFakeCDP) serve(w http.ResponseWriter, r *http.Request) {
 		case "Page.captureScreenshot":
 			result = map[string]interface{}{"data": base64.StdEncoding.EncodeToString([]byte("JPEGDATA"))}
 		}
+		// Emit page events before the command response so a caller that observes
+		// the completed navigation is guaranteed the events were processed.
+		for _, ev := range events {
+			if err := conn.WriteJSON(ev); err != nil {
+				return
+			}
+		}
 		if err := conn.WriteJSON(map[string]interface{}{"id": msg.ID, "result": result}); err != nil {
 			return
 		}
@@ -106,7 +127,7 @@ func newBrowserRouter(t *testing.T) (*gin.Engine, *browserFakeCDP) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	fake := newBrowserFakeCDP(t)
-	manager := livebrowser.NewManager(livebrowser.Options{Enabled: true, RemoteURL: fake.server.URL})
+	manager := livebrowser.NewManager(livebrowser.Options{Enabled: true, RemoteURL: fake.server.URL, NetworkCapture: true})
 	t.Cleanup(manager.Close)
 	h := NewBrowserHandler(manager, zap.NewNop())
 
@@ -116,6 +137,7 @@ func newBrowserRouter(t *testing.T) (*gin.Engine, *browserFakeCDP) {
 	router.GET("/browser/:id", h.Get)
 	router.DELETE("/browser/:id", h.Close)
 	router.GET("/browser/:id/snapshot", h.Snapshot)
+	router.GET("/browser/:id/network", h.Network)
 	router.GET("/browser/:id/frame", h.Frame)
 	router.POST("/browser/:id/navigate", h.Navigate)
 	router.POST("/browser/:id/control", h.Control)
@@ -147,6 +169,7 @@ func TestBrowserHandler_Unavailable(t *testing.T) {
 			router.GET("/browser", h.List)
 			router.POST("/browser", h.Create)
 			router.GET("/browser/x/frame", h.Frame)
+			router.GET("/browser/x/network", h.Network)
 			// The list endpoint always answers, so the console can explain why
 			// the feature is off; everything that needs a session refuses.
 			w := doJSON(t, router, http.MethodGet, "/browser", "")
@@ -170,6 +193,7 @@ func TestBrowserHandler_Unavailable(t *testing.T) {
 			for _, tc := range []struct{ method, path, body string }{
 				{http.MethodPost, "/browser", ""},
 				{http.MethodGet, "/browser/x/frame", ""},
+				{http.MethodGet, "/browser/x/network", ""},
 			} {
 				w := doJSON(t, router, tc.method, tc.path, tc.body)
 				if w.Code != http.StatusServiceUnavailable {
@@ -258,6 +282,19 @@ func TestBrowserHandler_Lifecycle(t *testing.T) {
 		t.Fatalf("snapshot has no positioned elements: %+v", snap)
 	}
 
+	w = doJSON(t, router, http.MethodGet, "/browser/"+created.ID+"/network?resource_type=xhr&method=get&contains=/api/items&limit=10", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("network = %d: %s", w.Code, w.Body.String())
+	}
+	var netSnap livebrowser.NetworkSnapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &netSnap); err != nil {
+		t.Fatal(err)
+	}
+	if !netSnap.Enabled || netSnap.Count != 1 || netSnap.Entries[0].Status != 200 ||
+		netSnap.Entries[0].MimeType != "application/json" || strings.Contains(netSnap.Entries[0].URL, "secret") {
+		t.Fatalf("network snapshot = %+v", netSnap)
+	}
+
 	w = doJSON(t, router, http.MethodGet, "/browser/"+created.ID+"/frame", "")
 	if w.Code != http.StatusOK || w.Body.String() != "JPEGDATA" {
 		t.Fatalf("frame = %d %q", w.Code, w.Body.String())
@@ -327,6 +364,7 @@ func TestBrowserHandler_UnknownSession(t *testing.T) {
 		{http.MethodGet, "/browser/nope", ""},
 		{http.MethodPost, "/browser/nope/navigate", `{"url":"https://example.com"}`},
 		{http.MethodGet, "/browser/nope/snapshot", ""},
+		{http.MethodGet, "/browser/nope/network", ""},
 		{http.MethodGet, "/browser/nope/frame", ""},
 		{http.MethodPost, "/browser/nope/control", `{"controller":"operator"}`},
 		{http.MethodPost, "/browser/nope/input", `{"type":"type","text":"x"}`},
@@ -356,5 +394,39 @@ func TestBrowserHandler_BadBodies(t *testing.T) {
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("%s = %d, want 400: %s", tc.path, w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestBrowserHandler_NetworkCaptureDisabled(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	fake := newBrowserFakeCDP(t)
+	manager := livebrowser.NewManager(livebrowser.Options{Enabled: true, RemoteURL: fake.server.URL})
+	t.Cleanup(manager.Close)
+	h := NewBrowserHandler(manager, zap.NewNop())
+	router := gin.New()
+	router.POST("/browser", h.Create)
+	router.POST("/browser/:id/navigate", h.Navigate)
+	router.GET("/browser/:id/network", h.Network)
+
+	w := doJSON(t, router, http.MethodPost, "/browser", "")
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create = %d: %s", w.Code, w.Body.String())
+	}
+	var created livebrowser.Status
+	_ = json.Unmarshal(w.Body.Bytes(), &created)
+	w = doJSON(t, router, http.MethodPost, "/browser/"+created.ID+"/navigate", `{"url":"https://example.com/app"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("navigate = %d: %s", w.Code, w.Body.String())
+	}
+	w = doJSON(t, router, http.MethodGet, "/browser/"+created.ID+"/network", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("network = %d: %s", w.Code, w.Body.String())
+	}
+	var snap livebrowser.NetworkSnapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Enabled || snap.Reason == "" || snap.Count != 0 || snap.Entries == nil || len(snap.Entries) != 0 {
+		t.Fatalf("disabled network snapshot = %+v", snap)
 	}
 }

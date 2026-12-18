@@ -903,6 +903,7 @@ browser:
   # headless: true                # frames stream either way
   # no_sandbox: false             # some containers require true
   # allow_private: false          # a local lab target; metadata stays blocked
+  # network_capture: false        # bounded browser request metadata (no headers/cookies/bodies)
   # width: 1280
   # height: 800
   # idle_timeout_seconds: 600     # a session no viewer or actor touches

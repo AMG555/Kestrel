@@ -143,6 +143,7 @@ const (
 	ToolBrowserAct      = "browser_act"
 	ToolBrowserClose    = "browser_close"
 	ToolBrowserList     = "browser_list"
+	ToolBrowserNetwork  = "browser_network"
 
 	// Bundled wordlists (see internal/wordlist)
 	ToolWordlistList = "wordlist_list"
@@ -236,6 +237,7 @@ func IsBuiltinTool(toolName string) bool {
 		ToolBrowserAct,
 		ToolBrowserClose,
 		ToolBrowserList,
+		ToolBrowserNetwork,
 		ToolWordlistList,
 		ToolWordlistGet:
 		return true
@@ -333,6 +335,7 @@ func GetAllBuiltinTools() []string {
 		ToolBrowserAct,
 		ToolBrowserClose,
 		ToolBrowserList,
+		ToolBrowserNetwork,
 		// Bundled wordlists
 		ToolWordlistList,
 		ToolWordlistGet,
