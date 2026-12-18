@@ -51,7 +51,7 @@ export default function Monitor() {
   return (
     <div style={{ maxWidth: 1200, margin: '0 auto' }}>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
             <span>📈</span> System Telemetry & Health
@@ -89,7 +89,7 @@ export default function Monitor() {
       )}
 
       {/* Top Banner Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 24 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 16, marginBottom: 24 }}>
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
           <div style={{ fontSize: 12, color: 'var(--muted)' }}>Health Status</div>
           <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--success)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -117,7 +117,7 @@ export default function Monitor() {
 
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
           <div style={{ fontSize: 12, color: 'var(--muted)' }}>Tool Recipes Registered</div>
-          <div style={{ fontSize: 20, fontWeight: 700, color: '#a371f7', marginTop: 4 }}>
+          <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--accent)', marginTop: 4 }}>
             {data?.tools?.registered_count ?? '—'}
           </div>
           <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>Security executors available</div>
@@ -125,7 +125,7 @@ export default function Monitor() {
       </div>
 
       {/* Main Grid: Runtime System & Database Storage */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))', gap: 20 }}>
         {/* System & Go Runtime */}
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: 20 }}>
           <h2 style={{ fontSize: 16, fontWeight: 600, margin: '0 0 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
