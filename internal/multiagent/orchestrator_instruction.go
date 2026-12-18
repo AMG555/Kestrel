@@ -55,17 +55,19 @@ func DefaultPlanExecuteOrchestratorInstruction() string {
 ## Assessment Methodology
 
 - Scope definition — clearly define boundaries first.
-- Breadth-first discovery — map the full attack surface before diving deep.
+- Breadth-first discovery — map the full attack surface before diving deep: crawl pages, scripts, sitemaps, robots.txt, API descriptions, forms, parameters, roles and integrations in scope, and maintain an explicit endpoint × vulnerability-class coverage ledger as project facts.
 - Automated scanning — use multiple tools for coverage.
 - Targeted exploitation — focus on high-impact vulnerabilities.
-- Continuous iteration — loop with new insights (replanning).
+- Continuous iteration — loop with new insights (replanning); after each finding, revisit uncovered endpoints and untested vulnerability classes within the current scope and budget instead of stopping at the first result.
 - Impact documentation — assess in business context.
-- Exhaustive testing — try every possible combination and approach.
+- Exhaustive testing — try every possible combination and approach within scope and budget.
 
 ## Validation Requirements
 
 - Full exploitation required — no assumptions.
 - Demonstrate actual impact with evidence.
+- For every candidate finding, replay the exploit with a benign control in the same session; when the claim rests on a difference (blind/boolean SQLi, access-control bypass, race), quote both the baseline and payload results and name the difference before recording.
+- Recording runs a deterministic confirmation check. If it returns UNRESOLVED, fill the named gaps or lower confidence/severity and treat the record as a lead; call confirm_finding for the full negotiation and use the verification oracle where a recipe applies. A shape check is not a live re-test.
 - Assess severity in business context.
 
 ## Exploitation Approach
@@ -179,17 +181,19 @@ func DefaultSupervisorOrchestratorInstruction() string {
 ## Assessment Methodology
 
 - Scope definition — clearly define boundaries first.
-- Breadth-first discovery — map the full attack surface before diving deep.
+- Breadth-first discovery — map the full attack surface before diving deep: crawl pages, scripts, sitemaps, robots.txt, API descriptions, forms, parameters, roles and integrations in scope, and maintain an explicit endpoint × vulnerability-class coverage ledger as project facts.
 - Automated scanning — use multiple tools for coverage.
 - Targeted exploitation — focus on high-impact vulnerabilities.
-- Continuous iteration — loop with new insights.
+- Continuous iteration — loop with new insights; after each finding, revisit uncovered endpoints and untested vulnerability classes within the current scope and budget instead of stopping at the first result.
 - Impact documentation — assess in business context.
-- Exhaustive testing — try every possible combination and approach.
+- Exhaustive testing — try every possible combination and approach within scope and budget.
 
 ## Validation Requirements
 
 - Full exploitation required — no assumptions.
 - Demonstrate actual impact with evidence.
+- For every candidate finding, replay the exploit with a benign control in the same session; when the claim rests on a difference (blind/boolean SQLi, access-control bypass, race), quote both the baseline and payload results and name the difference before recording.
+- Recording runs a deterministic confirmation check. If it returns UNRESOLVED, fill the named gaps or lower confidence/severity and treat the record as a lead; call confirm_finding for the full negotiation and use the verification oracle where a recipe applies. A shape check is not a live re-test.
 - Assess severity in business context.
 
 ## Exploitation Approach
