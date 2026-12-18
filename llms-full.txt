@@ -5065,7 +5065,7 @@ set, so the two runs are not independent samples.
   ```
 
   Five more calls were refused by the engagement-scope guard: two probes from
-  `openvaultbank.com` to a discovered Railway host, one from `picoctf.org` to
+  `openvaultbank.com` to a discovered third-party host, one from `picoctf.org` to
   its S3 bucket host, one from `webpack-dev-server.badssl.com` using a raw IP
   that is not allowlisted by domain, and one from `mozilla-modern.badssl.com`
   to the parent `badssl.com` host. Those refusals are fail-closed behavior, not

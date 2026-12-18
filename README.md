@@ -7,7 +7,7 @@
 ![Status](https://img.shields.io/badge/status-stable-brightgreen)
 ![Go](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go)
 ![Node](https://img.shields.io/badge/Node-22%2B-339933?logo=node.js)
-![Live Demo](https://img.shields.io/badge/demo-live-success?style=flat&logo=railway)
+![Live Demo](https://img.shields.io/badge/demo-live-success?style=flat)
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue)
 ![SARIF](https://img.shields.io/badge/SARIF-2.1.0-blueviolet)
 ![CI](https://github.com/AMG555/Kestrel/actions/workflows/ci.yml/badge.svg)
@@ -35,9 +35,9 @@ Start an assessment from the Agent page and watch each tool call stream back. Th
 findings that ship with the demo are seeded for illustration; a fresh run is real
 and may honestly find nothing.
 
-> **The hosted demo is a showcase, not the full tool.** It runs on Railway's free
-> tier: a shared small container, ephemeral storage (runs reset on redeploy), cold
-> starts, one bounded run at a time, a 60-round / 2000-character run cap, hourly
+> **The hosted demo is a showcase, not the full tool.** It runs on a shared
+> free-tier container: ephemeral storage (runs reset on redeploy), cold starts,
+> one bounded run at a time, a 60-round / 2000-character run cap, hourly
 > per-visitor and global budgets, a fixed target in scope and a read-only console
 > outside the run. That is enough to see the real agent plan, call tools and bind
 > evidence — it is not enough to run a real engagement.
