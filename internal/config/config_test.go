@@ -995,3 +995,37 @@ func TestLoadResolvesModelReferenceWithoutPersistingEnvCredential(t *testing.T) 
 		t.Fatalf("env credential was written back to the channel: %q", ch.APIKey)
 	}
 }
+
+func TestLoadAppendsCORSAllowedOriginsEnv(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	yaml := "server:\n  host: 127.0.0.1\n  port: 8080\n  cors_allowed_origins:\n    - https://from-yaml.example\n"
+	if err := os.WriteFile(path, []byte(yaml), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	// Unset by default: the config file is authoritative.
+	t.Setenv("KESTREL_CORS_ALLOWED_ORIGINS", "")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Server.CORSAllowedOrigins) != 1 || cfg.Server.CORSAllowedOrigins[0] != "https://from-yaml.example" {
+		t.Fatalf("default origins = %#v, want only YAML entry", cfg.Server.CORSAllowedOrigins)
+	}
+
+	t.Setenv("KESTREL_CORS_ALLOWED_ORIGINS", " https://public.example , https://FROM-YAML.example,https://second.example ")
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load with env: %v", err)
+	}
+	want := []string{"https://from-yaml.example", "https://public.example", "https://second.example"}
+	if len(cfg.Server.CORSAllowedOrigins) != len(want) {
+		t.Fatalf("origins = %#v, want %#v", cfg.Server.CORSAllowedOrigins, want)
+	}
+	for i := range want {
+		if cfg.Server.CORSAllowedOrigins[i] != want[i] {
+			t.Fatalf("origins = %#v, want %#v", cfg.Server.CORSAllowedOrigins, want)
+		}
+	}
+}

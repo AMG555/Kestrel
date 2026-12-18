@@ -103,3 +103,23 @@ func TestCORSMiddlewareRejectsUnsafeConfiguredEntries(t *testing.T) {
 		})
 	}
 }
+
+func TestCORSMiddlewareAllowsExplicitlyConfiguredOrigin(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(corsMiddleware([]string{"https://public.example"}))
+	router.POST("/api/auth/login", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+	req := httptest.NewRequest(http.MethodPost, "http://internal-upstream/api/auth/login", nil)
+	req.Host = "internal-upstream"
+	req.Header.Set("Origin", "https://public.example")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("response = %d, want %d", w.Code, http.StatusNoContent)
+	}
+	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "https://public.example" {
+		t.Fatalf("allow-origin = %q", got)
+	}
+}

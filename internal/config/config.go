@@ -2157,6 +2157,33 @@ type ParameterConfig struct {
 	Options     []string    `yaml:"options,omitempty"`   // Optional value list (for enumerations)
 }
 
+// applyCORSOriginsEnv appends exact origins from KESTREL_CORS_ALLOWED_ORIGINS
+// (comma-separated) to server.cors_allowed_origins. It is opt-in: unset means
+// the config file is authoritative. Entries still pass through the CORS
+// middleware's origin validation, so wildcards and malformed values are ignored.
+func applyCORSOriginsEnv(cfg *Config) {
+	raw := strings.TrimSpace(os.Getenv("KESTREL_CORS_ALLOWED_ORIGINS"))
+	if raw == "" {
+		return
+	}
+	seen := make(map[string]struct{}, len(cfg.Server.CORSAllowedOrigins))
+	for _, origin := range cfg.Server.CORSAllowedOrigins {
+		seen[strings.ToLower(strings.TrimSpace(origin))] = struct{}{}
+	}
+	for _, part := range strings.Split(raw, ",") {
+		origin := strings.TrimSpace(part)
+		if origin == "" {
+			continue
+		}
+		key := strings.ToLower(origin)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		cfg.Server.CORSAllowedOrigins = append(cfg.Server.CORSAllowedOrigins, origin)
+	}
+}
+
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -2167,6 +2194,7 @@ func Load(path string) (*Config, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse configuration file: %w", err)
 	}
+	applyCORSOriginsEnv(&cfg)
 	if cfg.ToolGuard != nil {
 		if err := validateToolGuardYAML(data); err != nil {
 			return nil, fmt.Errorf("interceptor config is invalid: %w", err)
