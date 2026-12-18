@@ -7,18 +7,22 @@ application. This directory is the other half: bounded live runs against
 `https://ginandjuice.shop`, scored against the vulnerability table the
 application publishes for exactly this purpose.
 
-Two runs are recorded here:
+Five runs are recorded here:
 
 | Run | Method | Findings | Published entries found | Verified | Duplicates | False positives |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-15 | blind, five broad/class passes | 14 | 8 / 22 | 9 | 3 | 2 |
 | 2026-12-17 | fresh instance, targeted gap-closure passes | 26 | 21 / 22 | 21 | 4 | 1 |
+| 2026-12-18 | blind, single shared prompt, Kestrel | 6 | 6 / 22 | 6 | 0 | 0 |
+| 2026-12-18 | blind, single shared prompt, reference agent | 3 | 3 / 22 | 3 | 0 | 0 |
 
 The first is the independent blind baseline. The second followed the baseline
 gap list with prompts that named candidate endpoints and classes
 (`prompts-2026-12-17/`). It measures whether the agent can execute and prove a
 candidate once pointed at it; it is **not** a second blind recall number, and
-the blind floor remains 8 / 22.
+the blind floor remains 8 / 22. The 2026-12-18 rows are one blind head-to-head
+run of Kestrel and an anonymized reference agent under the shared prompt; see
+[Blind head-to-head, 2026-12-18](#blind-head-to-head-2026-12-18).
 
 ## Why this target
 
@@ -236,6 +240,81 @@ not imply a human manually reproduced every step. The export's `source_model`
 reads `hosted-model`, matching the baseline scrub. `mapping-2026-12-17.json`
 records every finding's verdict and evidence, and `score-2026-12-17.json` is the
 machine-readable score.
+
+## Blind head-to-head, 2026-12-18
+
+One blind bounded run of each tool on `https://ginandjuice.shop`, using:
+- the same shared prompt (`prompts-2026-12-18/ginandjuice.md`), target,
+  authorization and stated budget (25 minutes / roughly 100 HTTP requests);
+- the same model channel (IBM Bob through an OpenAI-compatible endpoint) at
+  high reasoning effort;
+- each tool's out-of-the-box defaults (Kestrel single-agent default; reference
+  agent's default deep scan mode and default turn limit);
+- sequential runs (Kestrel 08:17–08:24 UTC, then the reference agent 08:27–08:35
+  UTC), each with its own clean state and a server/harness hard stop at 30
+  minutes;
+- no access to the `/vulnerabilities` answer-key page. Logs, JSON artifacts and
+  the state databases were audited afterwards: **0 hits** for both tools.
+
+The reference tool's name is withheld from this repository to keep the record
+unaffiliated; its sanitized findings, mapping to the published table and raw
+score are committed so the comparison is checkable.
+
+| Measure | Kestrel | Reference agent |
+| --- | --- | --- |
+| Findings recorded | 6 | 3 |
+| Unique confirmed published entries | **6 / 22** (27.3%) | **3 / 22** (13.6%) |
+| True positives (all confirmed) | 6 | 3 |
+| Precision | 100.0% | 100.0% |
+| False-positive rate | 0.0% | 0.0% |
+| Duplicates of a real issue | 0 (0.0%) | 0 (0.0%) |
+| Wall clock | 426.1 s (7.1 min) | 452.1 s (7.5 min) |
+| Model API requests | 52 | 120 |
+| Prompt tokens | 4,548,792 | 11,155,798 |
+| Completion tokens | 27,141 | 21,973 |
+| Cached tokens | 4,288,768 | 11,029,595 (plus 121,960 cache writes) |
+| Total tokens | 4,575,933 | 11,177,771 |
+| Recorded cost | $0.00 (unpriced) | $0.00 (unpriced) |
+| Deadline cancellation | no | no |
+
+Both runs returned a final report well before the 25-minute prompt window and
+the 30-minute hard stop. Kestrel made 52 model requests; the reference agent
+made 120 model requests, because the prompt's "roughly 100 requests" was not a
+hard server-enforced cap for it. Neither tool was rerun or tuned to chase a
+score. IBM Bob is unpriced by both tools: `$0.00` is the recorded cost field,
+not a claim of zero billing, so tokens and model requests are reported instead
+of an invented USD figure.
+
+Definitions: a true positive is a recorded finding independently confirmed as a
+real issue (including duplicates of a real issue); precision = true positives /
+all recorded findings; false-positive rate = unsupported or false findings / all
+recorded findings; duplicates are counted separately and do not increase unique
+recall; recall = unique confirmed published entries / 22. The per-finding
+verdicts and live re-test notes are in
+`mapping-2026-12-18-kestrel.json` and `mapping-2026-12-18-reference.json`;
+metadata is in `metadata-2026-12-18-*.json`, the sanitized exports in
+`findings-2026-12-18-*.json`, and machine scores in `score-2026-12-18-*.json`.
+
+What the comparison showed:
+- **Kestrel** confirmed six published entries: `X-Original-URL` `/admin`
+  override, `/order/details` IDOR, `/blog` DOM open redirect via `back`, `/blog`
+  prototype pollution via `deparam`/`searchLogger` (`transport_url`), `/blog`
+  DOM XSS via `document.write`, and `/catalog` reflected XSS via `searchTerm`.
+  All six were re-tested live on 2026-12-18.
+- **Reference agent** confirmed three published entries: `/catalog` SQL
+  injection (`category`), `/order/details` IDOR, and `/catalog/product/stock`
+  XXE. Its XXE record inferred file disclosure from different stock-number
+  responses; repeated baseline and `file:///` requests return random values and
+  do not demonstrate file read. Independent testing confirmed the underlying
+  XXE class with an internal DTD entity and a live external-entity callback to
+  a controlled collector, so `stock-xxe` is credited for that class only, with
+  the file-disclosure claim corrected.
+
+This is a single bounded run of each tool on one target, both ending after
+about seven minutes with a small number of findings; it is not a statistically
+stable ranking and does not erase Kestrel's earlier 8/22 blind baseline or imply
+parity on other targets. Read it as one reproducible data point with the
+protocol, prompts, mappings and caveats published.
 
 ## What this does and does not prove
 

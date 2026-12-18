@@ -1,0 +1,32 @@
+{
+  "tool": "anonymized reference agent (name withheld for clean-room record)",
+  "version": "1.8.0",
+  "target": "https://ginandjuice.shop",
+  "prompt": "benchmarks/ginandjuice/prompts-2026-12-18/ginandjuice.md",
+  "protocol": "one blind bounded run; same shared prompt, target, authorization, budgets, hosted model channel and high reasoning effort as Kestrel; out-of-box scan defaults (deep scan mode, tool default max turns)",
+  "model": "IBM Bob via OpenAI-compatible endpoint",
+  "reasoning_effort": "high",
+  "started_at": "2026-12-18T08:27:33Z",
+  "ended_at": "2026-12-18T08:35:05Z",
+  "elapsed_seconds": 452.1,
+  "deadline_minutes": 30,
+  "cancelled_at_deadline": false,
+  "termination": "completed and printed final report early (its run state reports status=completed, finished_by_tool); process exit code 2 was not a deadline cancellation",
+  "model_requests": 120,
+  "input_tokens": 11155798,
+  "output_tokens": 21973,
+  "cached_tokens": 11029595,
+  "cache_write_tokens": 121960,
+  "reasoning_tokens": 0,
+  "total_tokens": 11177771,
+  "cost": {
+    "currency": "USD",
+    "amount": 0.0,
+    "priced": false,
+    "note": "recorded cost 0.0; unpriced for this model"
+  },
+  "answer_key_access_hits": 0,
+  "answer_key_audit": "run directory logs, JSON, markdown and .state/agents.db searched for /vulnerabilities references; 0 hits",
+  "findings_recorded": 3,
+  "notes": "The run ended before the 25-minute/roughly-100-request prompt budget window (it made 120 model requests because the prompt request budget was not a server-enforced hard cap; the 30-minute wall-clock cap did not fire). Three findings were recorded; all three map to real published entries, with the XXE record evidence caveat stated in the mapping."
+}

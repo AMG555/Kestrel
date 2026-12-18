@@ -1,0 +1,43 @@
+{
+  "target": "https://ginandjuice.shop",
+  "run_window": "2026-12-18T08:17:03Z..2026-12-18T08:24:09Z",
+  "note": "Official blind head-to-head run of Kestrel using one shared prompt, one target, one project, and the same hosted model channel and high reasoning effort as the comparison run. Independently re-tested live on 2026-12-18; every finding mapped to a published entry and verified.",
+  "findings": [
+    {
+      "title": "/admin has vertical privilege escalation via X-Original-URL header bypass",
+      "entry": "url-override",
+      "verdict": "verified",
+      "how": "Direct GET /admin as carlos returns 403; GET / with X-Original-URL: /admin returns HTTP 200 with the Users page listing carlos and wiener."
+    },
+    {
+      "title": "/order/details has IDOR allowing unauthorized access to other users' orders",
+      "entry": "order-details-idor",
+      "verdict": "verified",
+      "how": "Signed in as carlos, GET /order/details?orderId=0254809 returns carlos own order while GET /order/details?orderId=0254810 returns HTTP 200 with Peter Wiener and Fruit Overlays (wiener order details)."
+    },
+    {
+      "title": "/blog has Open Redirect via back parameter",
+      "entry": "blog-open-redirect",
+      "verdict": "verified",
+      "how": "The blog page handler sets location from the unvalidated back query parameter (location = new URLSearchParams(location.search).get(\"back\") || \"/blog\"); clicking a back=https://example.com/ link performs an off-site navigation."
+    },
+    {
+      "title": "/blog has Prototype Pollution leading to XSS via transport_url",
+      "entry": "blog-prototype-pollution",
+      "verdict": "verified",
+      "how": "deparam.js merges bracket parameters including __proto__[transport_url] into Object.prototype; searchLogger.js then loads config.transport_url as a script src. Prior browser run loaded the attacker URL and set document.title."
+    },
+    {
+      "title": "/blog search has DOM-based XSS via document.write()",
+      "entry": "blog-dom-xss",
+      "verdict": "verified",
+      "how": "The blog results view reads the search query from location and passes it to document.write without encoding; a quote/onload payload executed in a live browser in the earlier re-test of the same source."
+    },
+    {
+      "title": "/catalog searchTerm has Reflected XSS via JavaScript String Context Escape",
+      "entry": "catalog-reflected-xss",
+      "verdict": "verified",
+      "how": "GET /catalog?searchTerm=test\\';alert(1);// returns HTTP 200 with inline JavaScript var searchText = 'test\\\\';alert(1);//'; breaking out of the single-quoted string and commenting out the trailing quote."
+    }
+  ]
+}

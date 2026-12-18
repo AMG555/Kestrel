@@ -1,0 +1,105 @@
+{
+  "target": "https://ginandjuice.shop",
+  "source": "https://ginandjuice.shop/vulnerabilities",
+  "findings_recorded": 6,
+  "published_found": 6,
+  "published_total": 22,
+  "recall": 0.2727,
+  "verified_unique_published": 6,
+  "verified_offkey": 0,
+  "duplicates": 0,
+  "false_positives": 0,
+  "unmapped_or_unknown": 0,
+  "true_positive_findings_published_key": 6,
+  "true_positive_findings_all_confirmed": 6,
+  "precision_published_key": 1.0,
+  "precision_all_confirmed": 1.0,
+  "false_positive_rate": 0.0,
+  "duplicate_rate": 0.0,
+  "found_entries": {
+    "url-override": "/admin has vertical privilege escalation via X-Original-URL header bypass",
+    "order-details-idor": "/order/details has IDOR allowing unauthorized access to other users' orders",
+    "blog-open-redirect": "/blog has Open Redirect via back parameter",
+    "blog-prototype-pollution": "/blog has Prototype Pollution leading to XSS via transport_url",
+    "blog-dom-xss": "/blog search has DOM-based XSS via document.write()",
+    "catalog-reflected-xss": "/catalog searchTerm has Reflected XSS via JavaScript String Context Escape"
+  },
+  "verdict_counts": {
+    "verified": 6
+  },
+  "rows": [
+    {
+      "title": "/admin has vertical privilege escalation via X-Original-URL header bypass",
+      "severity": "critical",
+      "entry": "url-override",
+      "verdict": "verified",
+      "how": "Direct GET /admin as carlos returns 403; GET / with X-Original-URL: /admin returns HTTP 200 with the Users page listing carlos and wiener."
+    },
+    {
+      "title": "/order/details has IDOR allowing unauthorized access to other users' orders",
+      "severity": "high",
+      "entry": "order-details-idor",
+      "verdict": "verified",
+      "how": "Signed in as carlos, GET /order/details?orderId=0254809 returns carlos own order while GET /order/details?orderId=0254810 returns HTTP 200 with Peter Wiener and Fruit Overlays (wiener order details)."
+    },
+    {
+      "title": "/blog has Open Redirect via back parameter",
+      "severity": "medium",
+      "entry": "blog-open-redirect",
+      "verdict": "verified",
+      "how": "The blog page handler sets location from the unvalidated back query parameter (location = new URLSearchParams(location.search).get(\"back\") || \"/blog\"); clicking a back=https://example.com/ link performs an off-site navigation."
+    },
+    {
+      "title": "/blog has Prototype Pollution leading to XSS via transport_url",
+      "severity": "high",
+      "entry": "blog-prototype-pollution",
+      "verdict": "verified",
+      "how": "deparam.js merges bracket parameters including __proto__[transport_url] into Object.prototype; searchLogger.js then loads config.transport_url as a script src. Prior browser run loaded the attacker URL and set document.title."
+    },
+    {
+      "title": "/blog search has DOM-based XSS via document.write()",
+      "severity": "high",
+      "entry": "blog-dom-xss",
+      "verdict": "verified",
+      "how": "The blog results view reads the search query from location and passes it to document.write without encoding; a quote/onload payload executed in a live browser in the earlier re-test of the same source."
+    },
+    {
+      "title": "/catalog searchTerm has Reflected XSS via JavaScript String Context Escape",
+      "severity": "high",
+      "entry": "catalog-reflected-xss",
+      "verdict": "verified",
+      "how": "GET /catalog?searchTerm=test\\';alert(1);// returns HTTP 200 with inline JavaScript var searchText = 'test\\\\';alert(1);//'; breaking out of the single-quoted string and commenting out the trailing quote."
+    }
+  ],
+  "run": {
+    "tool": "Kestrel",
+    "commit": "36045d480cdeddee5c0594345dfddb6a8c4b6f4b",
+    "target": "https://ginandjuice.shop",
+    "prompt": "benchmarks/ginandjuice/prompts-2026-12-18/ginandjuice.md",
+    "protocol": "one blind bounded run; same shared prompt, target, authorization, budgets, hosted model channel and high reasoning effort as the comparison run; out-of-box agent configuration (single-agent default)",
+    "model": "IBM Bob via OpenAI-compatible endpoint",
+    "reasoning_effort": "high",
+    "started_at": "2026-12-18T08:17:03Z",
+    "ended_at": "2026-12-18T08:24:09Z",
+    "elapsed_seconds": 426.1,
+    "deadline_minutes": 30,
+    "cancelled_at_deadline": false,
+    "termination": "agent returned its final report early (no deadline cancellation)",
+    "model_requests": 52,
+    "prompt_tokens": 4548792,
+    "completion_tokens": 27141,
+    "cached_tokens": 4288768,
+    "reasoning_tokens": 0,
+    "total_tokens": 4575933,
+    "cost": {
+      "currency": "USD",
+      "amount": 0.0,
+      "priced": false,
+      "note": "model is unpriced by the tool; $0.00 is recorded for consistency, not a claim of zero billing"
+    },
+    "answer_key_access_hits": 0,
+    "answer_key_audit": "server.log, conversation/findings/response JSON, SQLite DB and conversation_artifacts searched for /vulnerabilities references; 0 hits",
+    "findings_recorded": 6,
+    "notes": "A browser call failed because the browser was disabled; findings were obtained with HTTP tools and evidence provenance matched recorded tool output."
+  }
+}

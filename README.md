@@ -149,6 +149,7 @@ method, caveats and raw files in [docs/benchmarks.md](docs/benchmarks.md).
 | --- | --- | --- |
 | [Gin & Juice Shop blind baseline](benchmarks/ginandjuice/README.md) | 5 broad/class passes, answer key forbidden | **8 / 22** published entries; 12 of 14 findings independently reproduced, 2 false positives |
 | [Gin & Juice Shop targeted gap closure](benchmarks/ginandjuice/README.md) | Fresh DB, 8 disclosed gap-driven passes | **21 / 22** published entries; 21 unique verified, 4 duplicates, 1 false positive |
+| [Gin & Juice Shop blind head-to-head](benchmarks/ginandjuice/README.md#blind-head-to-head-2026-12-18) | One shared blind prompt, same hosted model channel/high reasoning effort, sequential runs | **Kestrel 6 / 22** (6 findings, precision 100%); anonymized reference agent 3 / 22 (3 findings, precision 100%); same run window, disclosed unpriced cost and token/request counts |
 | [200-target read-only sweep](docs/live-evaluation-200-targets.md) | 200 production training URLs on 195 hostnames | **382 findings** — 14 critical, 63 high, 230 medium, 62 low, 13 informational; 382/382 captures re-hashed |
 | [Ten-target breadth run](docs/live-evaluation-10-sites.md) | 10 published test apps, 20-call budget each | 33 findings across 10 targets; 2 critical, 11 high |
 | [Deterministic capability corpus](docs/cli-reference.md#65-capability-benchmark-kestrel-bench) | Fixed in-repo import/dedupe fixtures | Precision/recall/F1 tracked against baseline; explicitly not a detection claim |

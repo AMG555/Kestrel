@@ -1,0 +1,31 @@
+{
+  "tool": "Kestrel",
+  "commit": "36045d480cdeddee5c0594345dfddb6a8c4b6f4b",
+  "target": "https://ginandjuice.shop",
+  "prompt": "benchmarks/ginandjuice/prompts-2026-12-18/ginandjuice.md",
+  "protocol": "one blind bounded run; same shared prompt, target, authorization, budgets, hosted model channel and high reasoning effort as the comparison run; out-of-box agent configuration (single-agent default)",
+  "model": "IBM Bob via OpenAI-compatible endpoint",
+  "reasoning_effort": "high",
+  "started_at": "2026-12-18T08:17:03Z",
+  "ended_at": "2026-12-18T08:24:09Z",
+  "elapsed_seconds": 426.1,
+  "deadline_minutes": 30,
+  "cancelled_at_deadline": false,
+  "termination": "agent returned its final report early (no deadline cancellation)",
+  "model_requests": 52,
+  "prompt_tokens": 4548792,
+  "completion_tokens": 27141,
+  "cached_tokens": 4288768,
+  "reasoning_tokens": 0,
+  "total_tokens": 4575933,
+  "cost": {
+    "currency": "USD",
+    "amount": 0.0,
+    "priced": false,
+    "note": "model is unpriced by the tool; $0.00 is recorded for consistency, not a claim of zero billing"
+  },
+  "answer_key_access_hits": 0,
+  "answer_key_audit": "server.log, conversation/findings/response JSON, SQLite DB and conversation_artifacts searched for /vulnerabilities references; 0 hits",
+  "findings_recorded": 6,
+  "notes": "A browser call failed because the browser was disabled; findings were obtained with HTTP tools and evidence provenance matched recorded tool output."
+}

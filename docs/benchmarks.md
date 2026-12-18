@@ -22,13 +22,21 @@ tester or with another product.
 | --- | --- | --- | --- |
 | Gin & Juice Shop blind baseline | 2026-12-15 | 5 broad/class passes, answer key forbidden | **8 / 22** published entries; 14 findings, 12 independently reproduced, 2 false positives |
 | Gin & Juice Shop targeted gap closure | 2026-12-17 | Fresh DB, 8 disclosed gap-driven passes | **21 / 22** published entries; 26 merged findings, 21 unique verified, 4 duplicates, 1 false positive |
+| Gin & Juice Shop blind head-to-head | 2026-12-18 | One shared blind prompt, same model channel and budgets, sequential runs | **Kestrel 6 / 22** (6 findings, 100% precision); **anonymized reference agent 3 / 22** (3 findings, 100% precision); both after ~7 minutes, 0 answer-key hits |
 | Ten public test targets | 2026-12-16 | 10 apps, 20-call / 8-minute budget each | 33 findings across 10 targets, 2 critical, 11 high |
 | 65-target read-only sweep | 2026-12-16 | 65 URLs on 60 hostnames | 144 findings, 65/65 runs completed, 144/144 captures re-hashed |
 | 100-target read-only sweep | 2026-12-16 | 100 URLs on 95 hostnames | 210 findings, 100/100 runs completed, 210/210 captures re-hashed |
 | 200-target read-only sweep | 2026-12-17 | 200 URLs on 195 hostnames | **382 findings** (14 critical, 63 high, 230 medium, 62 low, 13 informational), 200/200 runs completed, 382/382 captures re-hashed |
 | Deterministic capability corpus | current | Fixed in-repo import and dedupe fixtures | Precision/recall/F1 tracked against `benchmarks/baseline.json`; not a detection claim |
 
-Read the two Gin & Juice rows together: **8 / 22 is the blind recall baseline**.
+The 2026-12-18 head-to-head is one blind bounded run per tool under a shared
+prompt, target, model channel, reasoning effort and stated budget; its protocol,
+terminating status, token/request counts and per-finding re-tests are in
+[`benchmarks/ginandjuice/README.md`](../benchmarks/ginandjuice/README.md#blind-head-to-head-2026-12-18).
+It is one data point and does not replace the independent blind baseline of
+8 / 22.
+
+Read the two earlier Gin & Juice rows together: **8 / 22 is the blind recall baseline**.
 The **21 / 22** run used prompts that named candidate endpoints and classes from
 the gap list, so it measures execution and proof once a class is given, not
 blind discovery. The one unmatched row is `/catalog/subscribe` reflected XSS;
@@ -49,7 +57,7 @@ during the evaluation is disclosed in the run write-ups.
 | Document | What it records |
 | --- | --- |
 | [Live evaluation](live-evaluation.md) | Deep answer-key benchmark on public training targets, prompt iterations, severity-gate lessons and the 2026-12-17 gap-closure result |
-| [`benchmarks/ginandjuice/`](../benchmarks/ginandjuice/README.md) | Prompts, raw findings, per-finding mapping and scorer for both answer-key runs |
+| [`benchmarks/ginandjuice/`](../benchmarks/ginandjuice/README.md) | Prompts, raw findings, per-finding mapping and scorer for all Gin & Juice runs, including the 2026-12-18 blind head-to-head against the anonymized reference agent |
 | [Ten-target evaluation](live-evaluation-10-sites.md) | First breadth pass across ten published applications |
 | [65-target evaluation](live-evaluation-65-targets.md) | Read-only breadth and evidence measurement |
 | [100-target evaluation](live-evaluation-100-targets.md) | Read-only sweep with server-enforced tool-call cap |
