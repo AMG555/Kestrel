@@ -35,10 +35,19 @@ export default function Tools() {
     setLoading(true)
     setError(null)
     try {
-      const q = {}
-      if (category) q.category = category
-      const data = await api.listToolCatalog(q)
-      setTools(data.tools || [])
+      // The catalog endpoint is paginated (20 per page by default). Load every
+      // page so the search box filters the full catalog rather than page one.
+      const base = { page_size: 100 }
+      if (category) base.category = category
+      const all = []
+      for (let page = 1; page <= 20; page++) {
+        const data = await api.listToolCatalog({ ...base, page })
+        const batch = data.tools || []
+        all.push(...batch)
+        const totalPages = data.total_pages || 1
+        if (page >= totalPages || batch.length === 0) break
+      }
+      setTools(all)
     } catch (err) {
       setError(err.message)
     } finally {
