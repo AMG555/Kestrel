@@ -281,15 +281,15 @@ func collapseWhitespace(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-func truncateRunes(s string, max int) string {
-	if max <= 0 {
+func truncateRunes(s string, limit int) string {
+	if limit <= 0 {
 		return ""
 	}
 	r := []rune(s)
-	if len(r) <= max {
+	if len(r) <= limit {
 		return s
 	}
-	return string(r[:max])
+	return string(r[:limit])
 }
 
 // parseRobotsTxt extracts Sitemap directives and Allow/Disallow paths from a
@@ -323,13 +323,13 @@ func parseRobotsTxt(body []byte) (sitemaps, disallow, allow []string) {
 	return sitemaps, disallow, allow
 }
 
-func appendBounded(list []string, value string, max int) []string {
+func appendBounded(list []string, value string, limit int) []string {
 	for _, existing := range list {
 		if existing == value {
 			return list
 		}
 	}
-	if len(list) >= max {
+	if len(list) >= limit {
 		return list
 	}
 	return append(list, value)
@@ -338,7 +338,7 @@ func appendBounded(list []string, value string, max int) []string {
 // extractSitemap reads a sitemap XML document and returns page URLs (urlset)
 // or child sitemap URLs (sitemapindex). Nested extension <loc> elements such as
 // image:loc are ignored unless their parent is <url> or <sitemap>.
-func extractSitemap(body []byte) (urls []string, sitemaps []string, truncated bool, err error) {
+func extractSitemap(body []byte) (urls, sitemaps []string, truncated bool, err error) {
 	dec := xml.NewDecoder(bytes.NewReader(body))
 	var stack []xml.Name
 	var root string

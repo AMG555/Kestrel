@@ -111,7 +111,7 @@ func cleanNonEmpty(values []string) []string {
 	return out
 }
 
-func parseScopeRules(raws []string, label string) (cidrs []*net.IPNet, domains []string, urls []string, err error) {
+func parseScopeRules(raws []string, label string) (cidrs []*net.IPNet, domains, urls []string, err error) {
 	for _, raw := range raws {
 		raw = strings.TrimSpace(raw)
 		if raw == "" {

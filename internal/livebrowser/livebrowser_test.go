@@ -224,7 +224,7 @@ func (f *fakeCDP) servePage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// write serialises frames on one connection so the server loop and a test
+// write serializes frames on one connection so the server loop and a test
 // emitting protocol events never interleave on the same websocket.
 func (f *fakeCDP) write(conn *websocket.Conn, v interface{}) error {
 	f.writeMu.Lock()

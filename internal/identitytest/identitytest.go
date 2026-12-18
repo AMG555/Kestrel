@@ -26,7 +26,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -364,7 +363,7 @@ func runOne(ctx context.Context, client *http.Client, method, requestURL, rawURL
 	start := time.Now()
 	reqCtx, cancel := context.WithTimeout(ctx, client.Timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, method, requestURL, nil)
+	req, err := http.NewRequestWithContext(reqCtx, method, requestURL, http.NoBody)
 	if err != nil {
 		obs.Error = boundError(fmt.Sprintf("build request: %v", err), rawURL, redactedURL)
 		return obs
@@ -402,16 +401,16 @@ func runOne(ctx context.Context, client *http.Client, method, requestURL, rawURL
 	return obs
 }
 
-func readLimitedBody(r io.Reader, max int) (body []byte, truncated bool, err error) {
-	if max <= 0 {
-		max = DefaultMaxBodyBytes
+func readLimitedBody(r io.Reader, limit int) (body []byte, truncated bool, err error) {
+	if limit <= 0 {
+		limit = DefaultMaxBodyBytes
 	}
-	if max > HardMaxBodyBytes {
-		max = HardMaxBodyBytes
+	if limit > HardMaxBodyBytes {
+		limit = HardMaxBodyBytes
 	}
-	data, err := io.ReadAll(io.LimitReader(r, int64(max)+1))
-	if len(data) > max {
-		return data[:max], true, err
+	data, err := io.ReadAll(io.LimitReader(r, int64(limit)+1))
+	if len(data) > limit {
+		return data[:limit], true, err
 	}
 	return data, false, err
 }
@@ -589,16 +588,6 @@ func clip(s string, limit int) string {
 		cut--
 	}
 	return s[:cut]
-}
-
-// sortedProfileNames is a small helper for deterministic messages and tests.
-func sortedProfileNames(profiles []Profile) []string {
-	names := make([]string, 0, len(profiles))
-	for _, p := range profiles {
-		names = append(names, p.Name)
-	}
-	sort.Strings(names)
-	return names
 }
 
 // JSONPreview returns the compact JSON encoding of the result without

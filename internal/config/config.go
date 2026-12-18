@@ -475,15 +475,15 @@ func (c IdentityTestingConfig) EffectiveTimeoutSeconds() int {
 }
 
 // boundedInt applies a default when v <= 0 and clamps positive values.
-func boundedInt(v, def, min, max int) int {
+func boundedInt(v, def, minVal, maxVal int) int {
 	if v <= 0 {
 		return def
 	}
-	if v < min {
-		return min
+	if v < minVal {
+		return minVal
 	}
-	if v > max {
-		return max
+	if v > maxVal {
+		return maxVal
 	}
 	return v
 }

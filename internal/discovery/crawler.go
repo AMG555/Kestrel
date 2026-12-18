@@ -223,15 +223,15 @@ func Crawl(ctx context.Context, opts Options) (*Result, error) {
 	return c.finish(), nil
 }
 
-func clampOption(v, def, min, max int) int {
+func clampOption(v, def, minVal, maxVal int) int {
 	if v <= 0 {
 		return def
 	}
-	if v < min {
-		return min
+	if v < minVal {
+		return minVal
 	}
-	if v > max {
-		return max
+	if v > maxVal {
+		return maxVal
 	}
 	return v
 }
@@ -272,7 +272,7 @@ func (c *crawler) runQueue() {
 		}
 
 		c.result.PagesFetched++
-		req, err := http.NewRequestWithContext(c.ctx, http.MethodGet, reqURL.String(), nil)
+		req, err := http.NewRequestWithContext(c.ctx, http.MethodGet, reqURL.String(), http.NoBody)
 		if err != nil {
 			c.recordError(fmt.Errorf("build request for %s: %w", reqURL.String(), err))
 			continue
@@ -440,7 +440,7 @@ func (c *crawler) runQueue() {
 	}
 }
 
-func (c *crawler) addScriptRefs(fromKey string, base *url.URL, script string, edgeKind, discoveredFrom string, depth int) {
+func (c *crawler) addScriptRefs(fromKey string, base *url.URL, script, edgeKind, discoveredFrom string, depth int) {
 	refs := extractScriptRefs([]byte(script))
 	for _, rawURL := range refs.URLs {
 		kind := KindEndpoint
@@ -784,13 +784,13 @@ func resolveHostIPs(ctx context.Context, host string) ([]net.IP, error) {
 	return out, nil
 }
 
-func readLimitedBody(r io.Reader, max int) ([]byte, bool, error) {
-	if max <= 0 {
-		max = defaultMaxBodyBytes
+func readLimitedBody(r io.Reader, limit int) (body []byte, truncated bool, err error) {
+	if limit <= 0 {
+		limit = defaultMaxBodyBytes
 	}
-	body, err := io.ReadAll(io.LimitReader(r, int64(max)+1))
-	if len(body) > max {
-		return body[:max], true, err
+	body, err = io.ReadAll(io.LimitReader(r, int64(limit)+1))
+	if len(body) > limit {
+		return body[:limit], true, err
 	}
 	return body, false, err
 }

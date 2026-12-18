@@ -355,7 +355,7 @@ func clipString(s string, limit int) string {
 }
 
 // CDP event payloads: only the fields needed for metadata are decoded, so large
-// headers, post data and response bodies are never even materialised in memory.
+// headers, post data and response bodies are never even materialized in memory.
 
 type cdpRequestWillBeSent struct {
 	RequestID string `json:"requestId"`
