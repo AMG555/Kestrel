@@ -7,7 +7,7 @@ This guide defines baseline expectations when adding features, APIs, tools, fron
 
 - New features need documentation.
 - New APIs need OpenAPI updates.
-- New frontend text needs zh-CN and en-US i18n.
+- New frontend text is in English; the console has no translation layer yet (see [Frontend i18n](frontend-i18n.md)).
 - New config must state hot-apply behavior.
 - New high-risk tools must define HITL policy.
 - New DB fields must be compatible with old databases.
@@ -48,8 +48,8 @@ For YAML tools and Go MCP tools:
 
 ## New Frontend Page Checklist
 
-- Reuse `apiFetch`, modal, notifications, and existing state patterns.
-- Add all visible text to `zh-CN.json` and `en-US.json`.
+- Reuse the helpers in `web/src/api.js` and the CSS tokens in `web/src/index.css`.
+- New visible text is English; the console has no translation layer yet (see [Frontend i18n](frontend-i18n.md)).
 - Include loading, empty, and error states.
 - Confirm destructive/high-risk actions.
 - Avoid overflow in long English labels.
@@ -89,20 +89,12 @@ Each important feature should document:
 - troubleshooting;
 - source anchors.
 
-Chinese and English docs must have matching filenames:
-
-```text
-docs/zh-CN/
-docs/en-US/
-```
-
-Update:
-
-- `docs/README.md`
-- `docs/zh-CN/README.md`
-- `docs/en-US/README.md`
-
-Before submitting documentation changes, verify local links, fenced code blocks, bilingual filename parity, locale index coverage, and the Go version documented by the root READMEs. Keep versioned examples derived from authoritative files such as `go.mod` and `config.example.yaml` whenever possible.
+Documentation in this repository is currently English-only under `docs/`.
+Update the relevant page and [Documentation home](README.md) when adding or
+renaming a doc. Before submitting documentation changes, verify local links,
+fenced code blocks, and the Go version documented by the README. Keep versioned
+examples derived from authoritative files such as `go.mod` and
+`config.example.yaml` whenever possible.
 
 ## Review Focus
 

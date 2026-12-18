@@ -10,7 +10,7 @@ the same thing.
 | --- | --- | --- |
 | [`RESULTS.md`](RESULTS.md) | Deterministic capability corpus over fixed scanner-import and near-duplicate fixtures | Regression benchmark for import/dedupe plumbing only; **not** a vulnerability-detection benchmark |
 | [`baseline.json`](baseline.json) | Tracked precision/recall/F1 baseline for that deterministic corpus | A drop below baseline fails `kestrel bench compare` |
-| [`ginandjuice/`](ginandjuice/README.md) | Answer-key live evaluation against Gin & Juice Shop's published vulnerability table | Two runs: **8/22 blind baseline** and **21/22 targeted gap-closure** (prompted toward the gap list), with raw prompts, findings, mapping and scorer |
+| [`ginandjuice/`](ginandjuice/README.md) | Answer-key live evaluation against Gin & Juice Shop's published vulnerability table | Four recorded rows: **8/22 blind baseline**, **21/22 targeted gap-closure** (prompted toward the gap list), and one 2026-12-18 **blind head-to-head** (Kestrel 6/22 vs. anonymized reference agent 3/22), with raw prompts, findings, mapping and scorer |
 | [`live-2026-12/`](live-2026-12/run.json) | Ten-target public training-application run | Breadth and evidence capture across ten published vulnerable apps |
 | `live-2026-12-broad/`, `live-2026-12-65-targets/`, `live-2026-12-100-targets/`, `live-2026-12-200-targets/` | Bounded read-only sweeps over published training targets | Breadth, evidence-capture and calibration measurements; not precision claims against a complete answer key |
 
@@ -38,15 +38,20 @@ go run ./cmd/server bench run
 go run ./cmd/server bench compare
 ```
 
-## Why there is no head-to-head score against another product
+## About head-to-head comparisons
 
 Kestrel is a clean-room Apache-2.0 implementation. It does not copy code,
 prompts, assets or prose from other agentic security projects, including
 projects distributed under AGPL-3.0 (see
 [`docs/attribution.md`](../docs/attribution.md)), and it does not publish a
-"we beat tool X" table assembled from incomparable runs. A meaningful
-side-by-side needs the same targets, same permissions, same tool set, same
-model budget and the same answer key on both sides.
+"we beat tool X" table assembled from incomparable runs.
+
+One blind head-to-head is recorded in
+[`ginandjuice/README.md`](ginandjuice/README.md#blind-head-to-head-2026-12-18):
+one shared prompt, target, model channel, reasoning effort and stated budget,
+sequential runs, the answer key forbidden on both sides, and the comparison
+agent anonymized as the "reference agent". It is one bounded data point, not a
+parity claim, and it does not replace the independent blind baseline of 8/22.
 
 If you run a comparison, publish the prompts, raw findings, evidence hashes,
 model/budget disclosure and scoring script the way the records here do; that

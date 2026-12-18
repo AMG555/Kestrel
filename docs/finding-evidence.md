@@ -157,5 +157,6 @@ same standard.
   the only part of the reasoning the server can check at all.
 - It verifies against this conversation's stored tool output. If retention
   removed those executions, the gate cannot check a later record.
-- It is a quality gate, not an authorisation control. Scope enforcement remains
-  at the network layer; see [Security Model](security-model.md).
+- It is a quality gate, not an authorisation control. Scope enforcement is
+  handled by the egress guard, command-scope guard and authorization receipts;
+  see [Security Model](security-model.md).

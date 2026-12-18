@@ -121,7 +121,12 @@ export default function Dashboard() {
     // The coverage ledger is per project; show the most recently updated one.
     api.listProjects()
       .then(d => {
-        const project = (d.projects || [])[0]
+        const list = (d.projects || []).slice().sort((a, b) => {
+          const at = new Date(a.updated_at || a.created_at || 0).getTime()
+          const bt = new Date(b.updated_at || b.created_at || 0).getTime()
+          return bt - at
+        })
+        const project = list[0]
         if (!project) return
         setCoverageProject(project)
         return api.coverage(project.id).then(setCoverage)

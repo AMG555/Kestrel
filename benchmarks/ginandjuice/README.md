@@ -7,7 +7,8 @@ application. This directory is the other half: bounded live runs against
 `https://ginandjuice.shop`, scored against the vulnerability table the
 application publishes for exactly this purpose.
 
-Five runs are recorded here:
+Four runs are recorded here (two Kestrel runs, then one blind head-to-head
+pair):
 
 | Run | Method | Findings | Published entries found | Verified | Duplicates | False positives |
 | --- | --- | --- | --- | --- | --- | --- |

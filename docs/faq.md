@@ -10,7 +10,7 @@ Kestrel is an open-source, self-hosted **pentest workbench for small security
 teams**. An AI agent (single, plan-execute or supervisor mode) drives the
 reconnaissance and web-testing tools you configure through MCP or the shell,
 then binds every finding to captured evidence, records an append-only audit
-trail, enforces network-level scope and exports audit-ready reports in Markdown,
+trail, enforces fail-closed scope for its HTTP transports and exports audit-ready reports in Markdown,
 JSON, PDF, HTML and OASIS SARIF 2.1.0.
 
 It is written in Go with an embedded React console and SQLite storage, so a
@@ -95,9 +95,12 @@ gates. No credentials are stored in the session file.
 
 ## Does Kestrel enforce scope and authorization?
 
-Yes. Scope is enforced fail-closed at the network layer, with CIDR/domain
-boundaries, DNS pinning, default blocking of cloud metadata endpoints
-(`169.254.169.254`) and link-local addresses. Optional **authorization receipts**
+Yes. Scope is enforced fail-closed in Kestrel's HTTP transports, with
+CIDR/domain boundaries, DNS pinning, default blocking of cloud metadata
+endpoints (`169.254.169.254`) and link-local addresses. Spawned CLI tools also
+pass a static argument scope guard; because external processes open their own
+sockets, hard isolation should add a network namespace or container egress
+policy. Optional **authorization receipts**
 record who approved what, against byte-exact scope terms, with expiry and
 revocation; a run can refuse to start without a valid receipt. See
 [Security Model](security-model.md) and [Security Hardening](security-hardening.md).

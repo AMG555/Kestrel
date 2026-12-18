@@ -12,7 +12,7 @@ affiliation or endorsement is implied.
 | Hosting | Self-hosted single Go binary or Docker; SQLite; embedded React UI | Vendor cloud | Your workstation | Varies: cloud, local CLI or self-hosted |
 | License | Apache-2.0, clean-room implementation | Proprietary subscription | Whatever you build | Mixed; some are AGPL-3.0 |
 | Data and evidence | Stays on your machine; content-addressed SHA-256 captures, append-only hash-chained audit log, optional Ed25519 provenance signatures | Vendor-managed | Wherever scripts write it | Often local; audit and evidence depth varies |
-| Scope enforcement | Fail-closed network egress guard, DNS pinning, IMDS block, optional authorization receipts | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
+| Scope enforcement | Fail-closed egress guard in Kestrel's HTTP transports, DNS pinning, IMDS block, static command-scope checks, optional authorization receipts; external processes should be sandboxed for hard egress isolation | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
 | Tool model | MCP federation and shell; management/reporting tools built in, scanners supplied by you | Bundled scanner suite | Whatever you wire up | Often bundled or tightly coupled tool packs |
 | Verification | Non-LLM differential/timing/OAST oracle; provenance gate refuses unsupported evidence | Varies | Manual | Varies |
 | Reporting | One canonical document drives Markdown, PDF, HTML, JSON and OASIS SARIF 2.1.0; CEF and STIX 2.1 | Vendor templates | Rebuilt per script | Usually Markdown/JSON; SARIF support varies |
@@ -40,7 +40,7 @@ professional engagement:
 
 - evidence is bound to the exact tool execution that produced it and re-hashed;
 - an unverified guess is not silently converted into a high or critical record;
-- the agent cannot leave the declared scope at the socket layer;
+- the in-process HTTP client refuses off-scope destinations, spawned tool arguments are checked against the scope, and external processes should run under matching network isolation;
 - every action is recorded in an append-only, hash-chained audit log;
 - runs, findings, assets, coverage and reports live in one durable project
   database instead of scattered files;

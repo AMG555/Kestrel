@@ -45,7 +45,7 @@ Do not add only a handler. A complete module usually needs:
 5. MCP: whether Agents should call it.
 6. HITL: approval boundary for MCP tools.
 7. OpenAPI: update `/api/openapi/spec`.
-8. Frontend: i18n, states, empty/error UI.
+8. Frontend: loading, empty and error states (the console is English-only today).
 9. Tests: DB, handler, edge cases.
 10. Docs: config, usage, troubleshooting, safety impact.
 
@@ -85,7 +85,7 @@ Built-in tools should define clear input schemas, handle timeouts and errors, an
 
 ## Frontend Changes
 
-Use existing helpers such as `apiFetch`, modal utilities, notifications, and i18n. Update both `web/static/i18n/zh-CN.json` and `web/static/i18n/en-US.json` for new visible text.
+Use the helpers in `web/src/api.js` and the CSS tokens in `web/src/index.css`. The console is English-only today; if an i18n layer is added later, follow [Frontend i18n](frontend-i18n.md).
 
 Avoid putting secrets or provider keys in frontend code.
 

@@ -8,7 +8,7 @@ Use this guide for maintainers and operators preparing upgrades or releases.
 - README and docs updated.
 - `config.yaml` sample includes new fields.
 - OpenAPI includes new endpoints.
-- i18n updated when frontend text changed.
+- frontend text reviewed; update translations only if a frontend i18n layer exists.
 - Security docs updated for high-risk capabilities.
 
 ## Release Risk Tiers

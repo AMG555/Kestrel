@@ -76,12 +76,15 @@ export default function VulnsPage() {
   const demo = !!health.demo
   const [vulns, setVulns] = useState([])
   const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
+  const [loading, setLoading] = useState(true)
   const [filters, setFilters] = useState({ severity: '', status: '', confidence: '', target: '' })
   const [targets, setTargets] = useState([])
   const [error, setError] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ title: '', severity: 'medium', description: '', target: '', recommendation: '' })
   const [saving, setSaving] = useState(false)
+  const PAGE_SIZE = 25
   const [editing, setEditing] = useState(null)
   const [retestingId, setRetestingId] = useState(null)
   const [retestResult, setRetestResult] = useState(null)
@@ -112,12 +115,24 @@ export default function VulnsPage() {
   }
 
   const load = () => {
-    api.listVulns(filters).then(d => { setVulns(d.vulnerabilities || []); setTotal(d.total || 0) })
-      .catch(err => setError(err.message))
+    setLoading(true)
+    api.listVulns({ ...filters, limit: PAGE_SIZE, page })
+      .then(d => {
+        setVulns(d.vulnerabilities || [])
+        setTotal(d.total || 0)
+        setError('')
+        setLoading(false)
+      })
+      .catch(err => { setError(err.message); setLoading(false) })
+  }
+
+  const setFilter = (key, value) => {
+    setPage(1)
+    setFilters(f => ({ ...f, [key]: value }))
   }
 
   useEffect(loadTargets, [])
-  useEffect(load, [filters.severity, filters.status, filters.confidence, filters.target])
+  useEffect(load, [filters.severity, filters.status, filters.confidence, filters.target, page])
 
   const retest = async (id, title) => {
     setRetestingId(id)
@@ -341,7 +356,7 @@ export default function VulnsPage() {
           <select
             style={{ width: 260, maxWidth: '100%' }}
             value={filters.target}
-            onChange={e => setFilters(f => ({ ...f, target: e.target.value }))}
+            onChange={e => setFilter('target', e.target.value)}
             aria-label="Filter by target"
             title="Show findings for one target"
           >
@@ -350,19 +365,20 @@ export default function VulnsPage() {
               <option key={t} value={t} title={t}>{t}</option>
             ))}
           </select>
-          <select style={{ width: 140 }} value={filters.severity} onChange={e => setFilters(f => ({ ...f, severity: e.target.value }))}>
+          <select style={{ width: 140 }} value={filters.severity} onChange={e => setFilter('severity', e.target.value)} aria-label="Filter by severity">
             <option value="">All severities</option>
             {SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
-          <select style={{ width: 140 }} value={filters.status} onChange={e => setFilters(f => ({ ...f, status: e.target.value }))}>
+          <select style={{ width: 140 }} value={filters.status} onChange={e => setFilter('status', e.target.value)} aria-label="Filter by status">
             <option value="">All statuses</option>
             {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
-          <select style={{ width: 140 }} value={filters.confidence} onChange={e => setFilters(f => ({ ...f, confidence: e.target.value }))}>
+          <select style={{ width: 140 }} value={filters.confidence} onChange={e => setFilter('confidence', e.target.value)} aria-label="Filter by confidence">
             <option value="">All confidence</option>
             {CONFIDENCES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
+        <div className="table-scroll">
         <table className="vuln-table">
           <thead>
             <tr>
@@ -379,9 +395,11 @@ export default function VulnsPage() {
             {(vulns || []).length === 0 && (
               <tr>
                 <td colSpan={7} className="vuln-empty">
-                  {(filters.severity || filters.status || filters.confidence || filters.target)
-                    ? 'No findings match the selected filters.'
-                    : 'No findings yet. Start an assessment and every proven issue lands here with the request and response behind it.'}
+                  {loading
+                    ? 'Loading findings…'
+                    : (filters.severity || filters.status || filters.confidence || filters.target)
+                      ? 'No findings match the selected filters.'
+                      : 'No findings yet. Start an assessment and every proven issue lands here with the request and response behind it.'}
                 </td>
               </tr>
             )}
@@ -470,6 +488,19 @@ export default function VulnsPage() {
             ))}
           </tbody>
         </table>
+        </div>
+        {total > PAGE_SIZE && (
+          <div className="pager" role="navigation" aria-label="Findings pagination">
+            <span className="pager-info">
+              Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
+            </span>
+            <div className="pager-actions">
+              <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1 || loading}>Previous</button>
+              <span className="pager-page">Page {page} of {Math.max(1, Math.ceil(total / PAGE_SIZE))}</span>
+              <button onClick={() => setPage(p => p + 1)} disabled={page >= Math.ceil(total / PAGE_SIZE) || loading}>Next</button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

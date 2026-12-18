@@ -50,14 +50,14 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
-| 🩹 **Automated Remediation** | Unified git diff patching (`apply-patch`) with syntax dry-run verification and automatic rollback |
+| 🩹 **Automated Remediation** | `apply-patch` recipe for unified git diff patching with syntax dry-run verification and automatic rollback (requires the recipe toolchain) |
 | 🚨 **Notification Webhooks** | Slack, Discord and generic HTTP alerts for findings and finished runs: deliveries are **HMAC-SHA256-signed** (`X-Kestrel-Signature-256`), filtered by a closed event list, **refused when the endpoint resolves to loopback/private/link-local space** (redirects never followed), and the endpoint is masked in logs; `kestrel notify show\|test` inspects and exercises the channel |
 | 🗄 **Findings Store** | One interface, two backends: a durable SQLite store (the source of truth) and an optional in-process hot backend (`findings.cache`) that answers repeated finding reads from memory during a run — every write lands in SQLite and drops the hot backend, so a read can never be newer than the durable store; `kestrel doctor` reports which backends are active |
 | 📚 **Knowledge Base** | RAG pipeline (chunk/ingest/keyword search; vector slot ready for embedding model) |
 | 📊 **Reports** | one canonical, versioned report document (`kestrel export json`, `kestrel.report/v1`) that every renderer reads — OASIS SARIF 2.1.0, Markdown, printable **PDF** and HTML permalink cannot drift apart; content-addressed evidence bundles with a `PUBLICATION.json` manifest and a `REPORT-CHECKPOINT.json` lineage (manifest-digest + ancestor proof); browser-side CSV of the current findings list |
 | 🔒 **TLS** | Self-signed cert for local dev; configurable cert/key paths for production |
-| 📡 **C2 Emulation** | Listener/session/payload management for authorized adversary emulation |
-| 🌐 **i18n** | English, Simplified Chinese, and Russian UI with live language switching |
+| 📡 **C2 Emulation** | Listener/session/payload management for authorized adversary emulation (opt-in module, disabled by default) |
+| 🌐 **i18n** | The console is currently English-only; API, CLI and report formats are language-neutral. A frontend translation layer is not wired yet — see [Frontend i18n](frontend-i18n.md) |
 
 ## See also
 

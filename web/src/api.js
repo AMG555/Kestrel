@@ -56,15 +56,7 @@ export const api = {
       const bySev = vulnStats?.by_severity || {}
       const byStat = vulnStats?.by_status || {}
       const pendingCount = Array.isArray(hitlRes) ? hitlRes.length : (hitlRes?.total ?? hitlRes?.items?.length ?? 0)
-      const trendData = assetStats?.trend || [
-        { day: new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10), count: 2 },
-        { day: new Date(Date.now() - 5 * 864e5).toISOString().slice(0, 10), count: 5 },
-        { day: new Date(Date.now() - 4 * 864e5).toISOString().slice(0, 10), count: 3 },
-        { day: new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10), count: 8 },
-        { day: new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10), count: 6 },
-        { day: new Date(Date.now() - 1 * 864e5).toISOString().slice(0, 10), count: 11 },
-        { day: new Date().toISOString().slice(0, 10), count: 4 },
-      ]
+      const trendData = Array.isArray(assetStats?.trend) ? assetStats.trend : []
       return {
         projects: projectsRes?.total || 0,
         agent_sessions: sessRes?.total || (sessRes?.sessions?.length || 0),
@@ -76,7 +68,7 @@ export const api = {
         vulns_critical: bySev['critical'] || 0,
         high_vulns: bySev['high'] || 0,
         vulns_high: bySev['high'] || 0,
-        tools_available: toolsRes?.tools?.length || 23,
+        tools_available: toolsRes?.tools?.length || 0,
         hitl_pending: pendingCount,
         vulns_by_severity: bySev,
         vulns_by_status: byStat,

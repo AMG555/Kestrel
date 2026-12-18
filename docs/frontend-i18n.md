@@ -1,53 +1,33 @@
 # Frontend i18n
 
+## Current status
 
-Kestrel frontend i18n is static and lightweight. Text is organized in JSON files and applied through `data-i18n` attributes plus JavaScript helper functions.
+The React console in `web/src` is **English-only**. There is no translation
+runtime, no `data-i18n` layer and no `web/static/i18n/` files in the current
+tree. Earlier design notes that referenced those files were stale; this page
+records the actual state so contributors do not look for a layer that is not
+wired.
 
-## Files
+The backend API, CLI and report formats are language-neutral. The only
+localised artifacts are user-supplied assets (CSV/XLSX import and export) and
+project content.
 
-```text
-web/static/i18n/zh-CN.json
-web/static/i18n/en-US.json
-web/static/js/i18n.js
-```
+## Adding translations later
 
-## Key Principles
+If a frontend i18n layer is introduced, keep it small and testable:
 
-- Keep keys stable and semantic.
-- Update Chinese and English together.
-- Do not hardcode new visible text in JS when it should be localized.
-- Preserve default HTML text as fallback before JS initialization.
+1. Add one translation source (for example `web/src/i18n/en.json`) and a typed
+   helper, instead of scattering string tables across pages.
+2. Keep keys stable and semantic; update every language together.
+3. Preserve readable English defaults in source so a missing key never renders
+   blank.
+4. Cover navigation, auth, findings, agent runs, approvals and error states
+   first, then the long-tail operator pages.
+5. Add a test that renders the shell with each language and checks key labels.
 
-## HTML Usage
-
-```html
-<button data-i18n="common.save">Save</button>
-```
-
-For attributes, follow the existing `i18n.js` conventions.
-
-## JavaScript Usage
-
-Use the global translation helper where available:
-
-```javascript
-const label = t('common.save');
-```
-
-When adding dynamic UI, make sure language switching refreshes the text or re-renders the component.
-
-## Migration Workflow
-
-1. Add or update UI text.
-2. Add keys to `zh-CN.json`.
-3. Add matching keys to `en-US.json`.
-4. Replace hardcoded text with `data-i18n` or `t()`.
-5. Test both languages and browser console.
-
-## Common Pitfalls
+## Common pitfalls
 
 - Missing keys only in one language.
-- Dynamic text built from hardcoded fragments.
-- Button labels too long in English.
-- HTML fallback text diverges from JSON text.
-- Adding new page text without updating language switch behavior.
+- Dynamic sentences built from hardcoded fragments instead of placeholders.
+- Labels that fit in one language but overflow buttons or tables in another.
+- Documenting a translation layer that does not exist in the tree.

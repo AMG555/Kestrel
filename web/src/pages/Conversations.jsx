@@ -1,5 +1,5 @@
 import { useState, useEffect, useContext } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { Markdown } from '../markdown.jsx'
 import { HealthCtx } from '../App.jsx'
@@ -27,7 +27,9 @@ export default function ConversationsPage() {
 
   const load = () => {
     setLoading(true)
-    api.listConversations()
+    setError('')
+    const projectID = searchParams.get('project') || ''
+    api.listConversations(projectID ? { project_id: projectID } : undefined)
       .then(d => {
         const list = d.conversations || []
         setConversations(list)
@@ -70,6 +72,11 @@ export default function ConversationsPage() {
       </header>
 
       {error && <div className="error-banner mb-16">{error}</div>}
+      {searchParams.get('project') && (
+        <div className="mb-16" style={{ fontSize: 12, color: 'var(--muted)' }}>
+          Filtered to one project. <Link to="/conversations">Show all runs</Link>
+        </div>
+      )}
 
       <div className="runs-layout">
         <div className="card runs-list">

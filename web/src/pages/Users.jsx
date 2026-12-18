@@ -8,7 +8,7 @@ export default function UsersPage() {
   const [roles, setRoles] = useState([])
   const [error, setError] = useState('')
   const [showForm, setShowForm] = useState(false)
-  const [form, setForm] = useState({ username: '', password: '', email: '', display_name: '' })
+  const [form, setForm] = useState({ username: '', password: '', email: '', display_name: '', roles: [] })
   const [saving, setSaving] = useState(false)
 
   const load = () => {
@@ -21,13 +21,24 @@ export default function UsersPage() {
 
   const createUser = async () => {
     setSaving(true)
+    setError('')
     try {
       await api.createUser(form)
       setShowForm(false)
-      setForm({ username: '', password: '', email: '', display_name: '' })
+      setForm({ username: '', password: '', email: '', display_name: '', roles: [] })
       load()
     } catch (err) { setError(err.message) }
     finally { setSaving(false) }
+  }
+
+  const toggleRole = async (u, roleId) => {
+    setError('')
+    const has = (u.roles || []).includes(roleId)
+    try {
+      if (has) await api.revokeRole(u.id, roleId)
+      else await api.assignRole(u.id, roleId)
+      load()
+    } catch (err) { setError(err.message) }
   }
 
   const deleteUser = async (id) => {
@@ -57,12 +68,29 @@ export default function UsersPage() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,1fr)', gap: 12 }}>
             {[['Username*', 'username'], ['Password*', 'password'], ['Email', 'email'], ['Display Name', 'display_name']].map(([label, key]) => (
               <div key={key}>
-                <label style={{ display: 'block', color: 'var(--muted)', fontSize: 12, marginBottom: 4 }}>{label}</label>
-                <input type={key === 'password' ? 'password' : 'text'} value={form[key]}
+                <label htmlFor={`user-${key}`} style={{ display: 'block', color: 'var(--muted)', fontSize: 12, marginBottom: 4 }}>{label}</label>
+                <input id={`user-${key}`} type={key === 'password' ? 'password' : 'text'} value={form[key]}
                   onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))} />
               </div>
             ))}
           </div>
+          {roles.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <div style={{ color: 'var(--muted)', fontSize: 12, marginBottom: 6 }}>Roles</div>
+              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                {roles.map(r => (
+                  <label key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}>
+                    <input type="checkbox" checked={form.roles.includes(r.id)}
+                      onChange={e => setForm(f => ({
+                        ...f,
+                        roles: e.target.checked ? [...f.roles, r.id] : f.roles.filter(id => id !== r.id),
+                      }))} />
+                    {r.name}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="flex gap-8 mt-16">
             <button className="primary" onClick={createUser} disabled={saving || !form.username || !form.password}>{saving ? 'Saving…' : 'Create'}</button>
             <button onClick={() => setShowForm(false)}>Cancel</button>
@@ -73,20 +101,37 @@ export default function UsersPage() {
       <div className="card" style={{ padding: 0 }}>
         <table>
           <thead>
-            <tr><th>Username</th><th>Display Name</th><th>Email</th><th>Status</th><th>Must Change Pwd</th><th></th></tr>
+            <tr><th>Username</th><th>Display Name</th><th>Email</th><th>Roles</th><th>Status</th><th>Must Change Pwd</th><th></th></tr>
           </thead>
           <tbody>
-            {(users || []).length === 0 && <tr><td colSpan={6} style={{ color: 'var(--muted)', textAlign: 'center', padding: 24 }}>No users.</td></tr>}
+            {(users || []).length === 0 && <tr><td colSpan={7} style={{ color: 'var(--muted)', textAlign: 'center', padding: 24 }}>No users.</td></tr>}
             {(users || []).map(u => (
               <tr key={u.id}>
                 <td style={{ fontWeight: 600 }}>{u.username}</td>
                 <td>{u.display_name || '—'}</td>
                 <td style={{ color: 'var(--muted)' }}>{u.email || '—'}</td>
                 <td>
-                  <span className={`badge badge-${(u.enabled !== undefined ? u.enabled : u.is_active) ? 'active' : 'info'}`}
-                    style={{ cursor: 'pointer' }} onClick={() => toggleActive(u)}>
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    {roles.map(r => {
+                      const active = (u.roles || []).includes(r.id)
+                      return (
+                        <button key={r.id} type="button" onClick={() => toggleRole(u, r.id)}
+                          className={`badge badge-button ${active ? 'badge-active' : 'badge-info'}`}
+                          style={{ cursor: 'pointer', opacity: active ? 1 : 0.55 }}
+                          title={active ? `Remove ${r.name} role` : `Assign ${r.name} role`}
+                          aria-pressed={active}>
+                          {r.name}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </td>
+                <td>
+                  <button key={u.id} type="button" className={`badge badge-button badge-${(u.enabled !== undefined ? u.enabled : u.is_active) ? 'active' : 'info'}`}
+                    style={{ cursor: 'pointer' }} onClick={() => toggleActive(u)}
+                    aria-label={`${(u.enabled !== undefined ? u.enabled : u.is_active) ? 'Deactivate' : 'Activate'} ${u.username}`}>
                     {(u.enabled !== undefined ? u.enabled : u.is_active) ? 'active' : 'inactive'}
-                  </span>
+                  </button>
                 </td>
                 <td style={{ color: u.must_change_password ? 'var(--warn)' : 'var(--muted)', fontSize: 12 }}>
                   {u.must_change_password ? 'Yes' : 'No'}

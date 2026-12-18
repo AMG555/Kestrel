@@ -92,9 +92,12 @@ playbooks and threat models — stays on your infrastructure.
 - **Evidence-bound findings** — every accepted finding can be tied to the exact
   tool output that produced it, content-addressed with SHA-256 and re-hashed on
   export.
-- **Fail-closed scope and authorization** — network-level CIDR/domain egress
-  enforcement, DNS pinning, cloud-metadata blocking, and optional authorization
-  receipts bound to byte-exact scope terms.
+- **Fail-closed scope and authorization** — an egress guard on Kestrel's HTTP
+  transports (CIDR/domain allow-list, DNS pinning, cloud-metadata blocking), a
+  static command-scope check for spawned tools, and optional authorization
+  receipts bound to byte-exact scope terms. External CLIs and MCP servers open
+  their own sockets, so hard isolation should add a network namespace or
+  container egress policy.
 - **Honest completeness** — every run is explicitly *complete* or *incomplete*
   with named reasons; a findings-free run is never silently reported as clean.
 - **Audit-ready by construction** — immutable audit tables, external signed
@@ -125,8 +128,10 @@ and teaching authorized testing in local labs.
   and SQLite; no mandatory cloud dependency or external database.
 - **Verbatim tool evidence** — raw tool outputs, arguments, target IPs and exit
   codes are preserved, and accepted findings are bound to captured proof.
-- **Fail-closed egress guard** — CIDR and domain scope enforced at the socket
-  layer; blocks cloud IMDS (`169.254.169.254`) and link-local targets by default.
+- **Fail-closed egress guard** — CIDR and domain scope enforced in Kestrel's Go
+  HTTP transports, with DNS pinning and cloud IMDS (`169.254.169.254`) /
+  link-local blocking by default; spawned CLI tools get a static argument
+  scope check (see the scope note below for isolation guidance).
 - **Cryptographic audit trail** — SHA-256 hash-chained operation ledger with
   immutable triggers, pinned-head verification, offline checkpoints and optional
   per-write Ed25519 provenance signatures.
@@ -191,7 +196,7 @@ disclosed in the per-run write-ups.
   engagement authorization receipts and hard budget caps.
 - **Built to be operated** — TUI launcher, preflight checks, doctor, scan modes
   (`quick` / `standard` / `deep` / `diff`), MCP client wiring, SIEM exports,
-  webhooks, email alerts, robot integrations and EN/ZH/RU UI.
+  webhooks, email alerts and robot integrations.
 
 The complete capability table — including knowledge base, C2 emulation, WebShell
 management, wordlists, web search, trace search and every CLI operator tool —
@@ -342,8 +347,15 @@ copy in your own checkout.
 
 ### Enforced scope guard (`scope.yaml`)
 
-Unlike advisory string filters, Kestrel enforces target authorization boundaries
-at the **network layer**, dropping off-scope sockets before SYN packets egress:
+Unlike advisory string filters, Kestrel enforces target authorization in its
+Go HTTP transport: off-scope destinations are refused before a connection is
+made, DNS answers are pinned, and cloud-metadata/link-local ranges are blocked
+by default. A command-scope guard also extracts hosts from tool arguments and
+refuses out-of-scope commands before spawning them.
+
+Spawned CLIs and external MCP servers open their own sockets, which an
+in-process guard cannot see; for hard isolation, run them in a network
+namespace or container whose egress policy matches the same scope file.
 
 ```bash
 ./kestrel --scope-file scope.yaml
@@ -539,13 +551,14 @@ Kestrel/
     ├── embed.go            //go:embed dist embed filesystem (embedded directly into binary)
     ├── dist/               Pre-compiled production React 18 SPA bundle
     └── src/                React 18 SPA source code
-        ├── pages/          29 pages: Dashboard, Agent, Projects, AttackChain,
+        ├── pages/          28 page components: Dashboard, Agent, Projects, AttackChain,
         │                              BatchTasks, Workflows, HITL, Conversations,
         │                              Assets, Vulns, Knowledge, Audit, Users, Roles,
-        │                              Sessions, Tools, Skills, Monitor, C2, OSINT,
-        │                              Webshell, Terminal, Robots, Settings, and more
+        │                              Skills, Tools, LiveBrowser, Monitor, C2, OSINT,
+        │                              Webshell, Terminal, Robots, ApiDocs, Settings,
+        │                              Login, ChangePassword
         ├── App.jsx         Router + Auth context + Sidebar layout
-        └── api.js          Typed fetch helpers + WebSocket
+        └── api.js          Typed fetch helpers + fetch-streamed agent runner
 ```
 
 ## Built-in tools
@@ -563,8 +576,10 @@ those classes of capability are provided by **external tools registered through
 MCP servers** (see `mcp-servers/` and the `tools/*.yaml` catalog).
 
 > Exploitation, credential-dumping and remote-shell tool classes are
-> **deliberately excluded** from the default tool set. Additional tools can be
-> registered via external MCP servers for authorized deployments.
+> **deliberately excluded** from the default tool set. The opt-in C2/WebShell
+> emulation modules are disabled by default and exist for authorized red-team
+> labs; additional tools can be registered via external MCP servers for
+> authorized deployments.
 
 ## System roles
 

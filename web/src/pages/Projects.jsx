@@ -9,9 +9,29 @@ export default function ProjectsPage() {
   const [loading, setLoading]   = useState(true)
   const [error, setError]       = useState('')
   const [showForm, setShowForm] = useState(false)
-  const [form, setForm]         = useState({ name: '', description: '', scope: '' })
+  const [form, setForm]         = useState({ name: '', description: '', scope: '', exclude: '', notes: '' })
   const [saving, setSaving]     = useState(false)
   const navigate = useNavigate()
+
+  const parseScope = (raw) => {
+    if (!raw) return null
+    try {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) return { targets: parsed, exclude: [], notes: '' }
+      if (parsed && typeof parsed === 'object') {
+        return {
+          targets: Array.isArray(parsed.targets) ? parsed.targets : [],
+          exclude: Array.isArray(parsed.exclude) ? parsed.exclude : [],
+          notes: parsed.notes || '',
+        }
+      }
+    } catch {
+      return { targets: [String(raw)], exclude: [], notes: '' }
+    }
+    return null
+  }
+
+  const splitList = (value) => (value || '').split(',').map(s => s.trim()).filter(Boolean)
 
   const load = () => {
     setLoading(true)
@@ -24,13 +44,19 @@ export default function ProjectsPage() {
   const handleCreate = async (e) => {
     e.preventDefault()
     setSaving(true)
+    setError('')
     try {
+      const scope = {
+        targets: splitList(form.scope),
+        exclude: splitList(form.exclude),
+        notes: form.notes.trim(),
+      }
       await api.createProject({
         name: form.name,
         description: form.description,
-        scope: form.scope ? form.scope.split(',').map(s => s.trim()).filter(Boolean) : [],
+        scope_json: JSON.stringify(scope),
       })
-      setForm({ name: '', description: '', scope: '' })
+      setForm({ name: '', description: '', scope: '', exclude: '', notes: '' })
       setShowForm(false)
       load()
     } catch (err) {
@@ -71,21 +97,33 @@ export default function ProjectsPage() {
           borderRadius: 8, padding: 16, marginBottom: 20,
           display: 'grid', gap: 10,
         }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
               <label style={{ fontSize: 12, color: 'var(--muted)' }}>Name *</label>
               <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
                 required style={{ width: '100%', marginTop: 4 }} placeholder="Project name" />
             </div>
             <div>
-              <label style={{ fontSize: 12, color: 'var(--muted)' }}>Scope (comma-separated domains/IPs)</label>
-              <input value={form.scope} onChange={e => setForm(f => ({ ...f, scope: e.target.value }))}
-                style={{ width: '100%', marginTop: 4 }} placeholder="example.com, 10.0.0.0/24" />
+              <label htmlFor="project-scope" style={{ fontSize: 12, color: 'var(--muted)' }}>Scope targets (comma-separated domains/IPs/URLs)</label>
+              <input id="project-scope" value={form.scope} onChange={e => setForm(f => ({ ...f, scope: e.target.value }))}
+                style={{ width: '100%', marginTop: 4 }} placeholder="example.com, https://app.example.com" />
+            </div>
+          </div>
+          <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label htmlFor="project-exclude" style={{ fontSize: 12, color: 'var(--muted)' }}>Exclusions (comma-separated, optional)</label>
+              <input id="project-exclude" value={form.exclude} onChange={e => setForm(f => ({ ...f, exclude: e.target.value }))}
+                style={{ width: '100%', marginTop: 4 }} placeholder="staging.example.com" />
+            </div>
+            <div>
+              <label htmlFor="project-notes" style={{ fontSize: 12, color: 'var(--muted)' }}>Scope notes (optional)</label>
+              <input id="project-notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
+                style={{ width: '100%', marginTop: 4 }} placeholder="Authorized by SOW-2026-14; no destructive tests" />
             </div>
           </div>
           <div>
-            <label style={{ fontSize: 12, color: 'var(--muted)' }}>Description</label>
-            <textarea value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+            <label htmlFor="project-description" style={{ fontSize: 12, color: 'var(--muted)' }}>Description</label>
+            <textarea id="project-description" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
               rows={2} style={{ width: '100%', marginTop: 4 }} placeholder="Optional description" />
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
@@ -104,11 +142,14 @@ export default function ProjectsPage() {
         </div>
       ) : (
         <div style={{ display: 'grid', gap: 12 }}>
-          {projects.map(p => (
+          {projects.map(p => {
+            const scope = parseScope(p.scope_json)
+            const hasScope = scope && (scope.targets.length > 0 || scope.exclude.length > 0 || scope.notes)
+            return (
             <div key={p.id} style={{
               background: 'var(--surface)', border: '1px solid var(--border)',
               borderRadius: 8, padding: '14px 16px',
-              display: 'flex', alignItems: 'center', gap: 12,
+              display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
             }}>
               {p.pinned && <span title="Pinned" style={{ fontSize: 14 }}>📌</span>}
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -116,10 +157,14 @@ export default function ProjectsPage() {
                 {p.description && (
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 4 }}>{p.description}</div>
                 )}
-                {p.scope?.length > 0 && (
+                {hasScope ? (
                   <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                    Scope: {p.scope.join(', ')}
+                    {scope.targets.length > 0 && <div>Scope: {scope.targets.join(', ')}</div>}
+                    {scope.exclude.length > 0 && <div>Exclude: {scope.exclude.join(', ')}</div>}
+                    {scope.notes && <div>Notes: {scope.notes}</div>}
                   </div>
+                ) : (
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>No scope targets recorded.</div>
                 )}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -153,7 +198,8 @@ export default function ProjectsPage() {
                 </button>
               </div>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

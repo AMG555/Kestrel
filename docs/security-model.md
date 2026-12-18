@@ -85,9 +85,12 @@ replaces the list and `security.path_guard: false` disables it.
 
 ## Engagement Authorization
 
-Scope is enforced at the network layer, but a network rule cannot prove that
-anyone agreed to the test. Kestrel therefore records an **authorization
-receipt**: who granted permission, which targets, which exact scope document
+Scope is enforced in Kestrel's Go HTTP transports (with DNS pinning and
+metadata blocking) and by a static argument check before spawned tools run,
+but an in-process rule cannot see sockets opened by external CLIs or MCP
+servers; run those under a matching network namespace or container policy for
+hard isolation. Scope rules also cannot prove that anyone agreed to the test.
+Kestrel therefore records an **authorization receipt**: who granted permission, which targets, which exact scope document
 (SHA-256), which terms file (SHA-256), and the validity window.
 
 - `kestrel authorize record` appends a content-addressed receipt to

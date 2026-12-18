@@ -100,6 +100,9 @@ export default function WorkflowsPage() {
   }
 
   useEffect(() => { load() }, [])
+  useEffect(() => () => {
+    if (pollRef.current) clearInterval(pollRef.current)
+  }, [])
 
   const handleCreate = async (e) => {
     e.preventDefault()
@@ -125,6 +128,7 @@ export default function WorkflowsPage() {
     if (!d) return
     setRunId(d.run_id)
     setRunStatus('running')
+    if (pollRef.current) clearInterval(pollRef.current)
     pollRef.current = setInterval(async () => {
       const r = await api.getWorkflowRun(d.run_id).catch(() => null)
       if (r) {

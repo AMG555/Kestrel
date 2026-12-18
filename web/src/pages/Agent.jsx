@@ -60,6 +60,7 @@ export default function AgentPage() {
   const abortRef = useRef(null)
   const logRef = useRef(null)
   const intentRef = useRef(null)
+  const sessionIDRef = useRef(null)
 
   useEffect(() => {
     api.listProjects().then(d => {
@@ -77,13 +78,17 @@ export default function AgentPage() {
 
   const choosePreset = (preset) => {
     setIntent(preset.intent)
-    setSearchParams(preset.intent ? { intent: preset.intent } : {}, { replace: true })
+    const next = {}
+    if (preset.intent) next.intent = preset.intent
+    if (projectID) next.project = projectID
+    setSearchParams(next, { replace: true })
     intentRef.current?.focus()
   }
 
   const run = async () => {
     if (!intent.trim() || running) return
     setEvents([])
+    sessionIDRef.current = null
     setSessionID(null)
     setError('')
     setRunning(true)
@@ -104,7 +109,10 @@ export default function AgentPage() {
           signal: controller.signal,
           onEvent: (ev) => {
             setEvents(prev => [...prev, ev])
-            if (ev.conversation_id && !sessionID) setSessionID(ev.conversation_id)
+            if (ev.conversation_id && !sessionIDRef.current) {
+              sessionIDRef.current = ev.conversation_id
+              setSessionID(ev.conversation_id)
+            }
             if (ev.type === 'done' || ev.type === 'error') {
               setRunning(false)
               if (ev.type === 'error') {

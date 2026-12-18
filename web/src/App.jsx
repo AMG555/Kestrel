@@ -183,7 +183,7 @@ const DEMO_NAV = new Set([
   '/projects', '/vulns', '/tools-catalog', '/monitor', '/api-docs',
 ])
 
-function Sidebar() {
+function Sidebar({ open, onClose }) {
   const { user, logout } = useContext(AuthCtx)
   const health = useContext(HealthCtx)
   const demo = !!health?.demo
@@ -198,25 +198,29 @@ function Sidebar() {
   // Conversations replaced the old session views; keep this for old links.
   const isActive = (to) => {
     if (to === '/conversations') return location.pathname === '/conversations'
+    if (to === '/projects') return location.pathname === '/projects' || location.pathname.startsWith('/projects/')
     return location.pathname === to
   }
 
   return (
-    <aside className="sidebar">
+    <aside id="primary-sidebar" className={`sidebar${open ? ' open' : ''}`}>
       <div className="sidebar-brand">
         <img className="mark-img" src="/kestrel.svg" alt="" width="30" height="30" />
-        <div>
+        <div style={{ flex: 1 }}>
           <div className="name">Kestrel</div>
           <div className="tag">{demo ? 'Public demo' : 'Security Operations'}</div>
         </div>
+        <button className="sidebar-close" onClick={onClose} aria-label="Close navigation">✕</button>
       </div>
 
-      <nav className="sidebar-nav">
+      <nav className="sidebar-nav" aria-label="Primary navigation">
         {NAV.filter(item => !demo || item.group || DEMO_NAV.has(item.to)).map((item, i) =>
           item.group ? (
             <div key={`group-${i}`} className="nav-group">{item.group}</div>
           ) : (
-            <Link key={item.to} to={item.to} className={`nav-item${isActive(item.to) ? ' active' : ''}`}>
+            <Link key={item.to} to={item.to} onClick={onClose}
+              className={`nav-item${isActive(item.to) ? ' active' : ''}`}
+              aria-current={isActive(item.to) ? 'page' : undefined}>
               <Icon name={item.icon} />
               <span>{item.label}</span>
             </Link>
@@ -243,11 +247,42 @@ function SessionRedirect() {
 
 function Layout({ children }) {
   const health = useContext(HealthCtx)
+  const location = useLocation()
+  const demo = !!health?.demo
+  const [navOpen, setNavOpen] = useState(false)
+
+  useEffect(() => { setNavOpen(false) }, [location.pathname, location.search])
+
+  useEffect(() => {
+    if (!navOpen) return
+    const onKey = (e) => { if (e.key === 'Escape') setNavOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [navOpen])
+
+  // The server enforces the demo allow-list with 403s; the route guard keeps
+  // the console from leading a visitor to a dead end with a raw error.
+  const demoBlocked = demo && !DEMO_NAV.has(location.pathname)
+
   return (
     <div className="app-shell">
-      <Sidebar />
-      <main className="main">
-        {health?.demo && (
+      <a className="skip-link" href="#main-content">Skip to content</a>
+      <header className="mobile-bar">
+        <button className="mobile-menu-button" onClick={() => setNavOpen(true)}
+          aria-label="Open navigation" aria-expanded={navOpen}
+          aria-controls="primary-sidebar">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16" />
+          </svg>
+        </button>
+        <img className="mark-img" src="/kestrel.svg" alt="" width="24" height="24" />
+        <span className="mobile-brand">Kestrel</span>
+      </header>
+      {navOpen && <div className="sidebar-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />}
+      <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
+      <main id="main-content" className="main">
+        {demo && (
           <div className="demo-strip">
             <span className="demo-pill">Demo</span>
             <span>
@@ -258,7 +293,21 @@ function Layout({ children }) {
             <Link to="/agent">Start an assessment</Link>
           </div>
         )}
-        {children}
+        {demoBlocked ? (
+          <div className="card" style={{ maxWidth: 620 }}>
+            <div className="section-title">Not available in the public demo</div>
+            <p className="start-copy" style={{ marginTop: 8 }}>
+              This view is disabled on the shared hosted showcase. Self-host Kestrel to
+              run the full console, including this page.
+            </p>
+            <div className="start-actions" style={{ marginTop: 16 }}>
+              <Link to="/" className="btn primary">Back to overview</Link>
+              <a className="btn" href="https://github.com/AMG555/Kestrel" target="_blank" rel="noreferrer">
+                Self-host Kestrel
+              </a>
+            </div>
+          </div>
+        ) : children}
       </main>
     </div>
   )
