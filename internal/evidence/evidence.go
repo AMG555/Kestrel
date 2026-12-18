@@ -30,6 +30,7 @@ import (
 	"kestrel/internal/database"
 	"kestrel/internal/findings"
 	"kestrel/internal/mcp"
+	"kestrel/internal/testcoverage"
 )
 
 // Set is the committed state a deliverable is assembled from.
@@ -48,6 +49,10 @@ type Set struct {
 	Suppressions map[string]string
 	// TestObjects is the registry of what the engagement created on the target.
 	TestObjects []*database.TestObject
+	// TestCoverage is the opt-in agent-reported endpoint/component x risk-area
+	// coverage ledger. It rides the same fail-closed load as the other committed
+	// components and remains labelled agent_reported in the deliverable.
+	TestCoverage []*testcoverage.Entry
 	// Artifacts maps a finding id to its bound, content-addressed evidence,
 	// oldest first. It rides the same fail-closed load as everything else, so a
 	// deliverable never publishes a finding set whose evidence was only partly
@@ -100,6 +105,14 @@ func Load(db *database.DB, projectID string) (Set, error) {
 		return Set{}, fmt.Errorf("finding evidence: %w", err)
 	}
 
+	var testCoverage []*testcoverage.Entry
+	if projectID != "" {
+		testCoverage, err = db.ListTestCoverageEntries(projectID, testcoverage.Filter{})
+		if err != nil {
+			return Set{}, fmt.Errorf("test coverage ledger: %w", err)
+		}
+	}
+
 	return Set{
 		Findings:     findingSet,
 		Executions:   executions,
@@ -107,6 +120,7 @@ func Load(db *database.DB, projectID string) (Set, error) {
 		Verdicts:     verdicts,
 		Suppressions: suppressions,
 		TestObjects:  testObjects,
+		TestCoverage: testCoverage,
 		Artifacts:    artifacts,
 	}, nil
 }
@@ -124,6 +138,7 @@ type Summary struct {
 	ToolExecutions  int            `json:"tool_executions"`
 	Decisions       int            `json:"decisions"`
 	TestObjects     int            `json:"test_objects"`
+	TestCoverage    int            `json:"test_coverage,omitempty"`
 	// EvidenceArtifacts counts the content-addressed artifacts bound to the
 	// finding set. Only their count is recorded here; the artifacts themselves
 	// ride the canonical report document.
@@ -146,6 +161,7 @@ func (s Set) Summary(project string) Summary {
 		ToolExecutions:    len(s.Executions),
 		Decisions:         len(s.Decisions),
 		TestObjects:       len(s.TestObjects),
+		TestCoverage:      len(s.TestCoverage),
 		EvidenceArtifacts: s.artifactCount(),
 		Digest:            s.Digest(),
 	}

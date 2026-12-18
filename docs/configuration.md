@@ -210,6 +210,27 @@ dialed. When enabled, only the configured provider host is exempted from the
 target egress scope guard. See [web-search.md](web-search.md). Finding merge is
 described in [finding-merge.md](finding-merge.md).
 
+## Agent-reported test coverage
+
+The endpoint/component x risk-area coverage ledger is opt-in and off by default:
+
+```yaml
+test_coverage:
+  enabled: false   # true registers record_test_coverage and list_test_coverage
+```
+
+When disabled (the default) neither tool is registered and reports keep their
+existing shape. When enabled, the agent can record what it tested per surface
+and risk area; entries are stamped `agent_reported` and appear in the report
+with a machine-observed reconciliation against recorded executions and
+findings. The host-level Surface Coverage ledger is independent and always
+derived from recorded state. See [surface-coverage.md](surface-coverage.md).
+
+Findings can also carry optional server-validated `cwe`, `cve` and
+`cvss_vector` fields through `record_vulnerability`; a CVSS v3.1 base vector has
+its score calculated and stored by the server, and the canonical report uses it
+in preference to a severity default.
+
 ## Recommended Values
 
 | Field | Conservative | Aggressive | Decide by |

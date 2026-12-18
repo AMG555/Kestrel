@@ -12,6 +12,7 @@ import (
 	"kestrel/internal/mcp"
 	"kestrel/internal/modeltier"
 	"kestrel/internal/runstate"
+	"kestrel/internal/testcoverage"
 	"kestrel/internal/triage"
 )
 
@@ -49,7 +50,12 @@ type Document struct {
 	Coverage   *runstate.Coverage
 	// Surface is the host-level coverage ledger derived from the declared scope,
 	// recorded executions, assets and findings.
-	Surface        *SurfaceCoverage
+	Surface *SurfaceCoverage
+	// TestCoverage is the opt-in agent-reported endpoint/component x risk-area
+	// coverage ledger, reconciled against machine-observed state. It is separate
+	// from the machine-derived Surface ledger and carries agent_reported
+	// provenance.
+	TestCoverage   *testcoverage.Ledger
 	Decisions      []*database.DecisionLogEntry
 	TestObjects    []*database.TestObject
 	ToolExecutions []*mcp.ToolExecution
@@ -202,10 +208,14 @@ type BuildInput struct {
 	ToolExecutions []*mcp.ToolExecution
 	// Assets are the hosts recorded as assets for the project (optional). They
 	// contribute discovered hosts to the surface coverage ledger.
-	Assets        []*database.Asset
-	Decisions     []*database.DecisionLogEntry
-	TestObjects   []*database.TestObject
-	Authorization *AuthorizationEvidence
+	Assets      []*database.Asset
+	Decisions   []*database.DecisionLogEntry
+	TestObjects []*database.TestObject
+	// TestCoverageEntries are the project's persisted agent-reported coverage
+	// entries (optional). Only loaded when the ledger already has entries, so a
+	// default build produces exactly the same document as before.
+	TestCoverageEntries []*testcoverage.Entry
+	Authorization       *AuthorizationEvidence
 
 	Assessment *runstate.Assessment
 	Coverage   *runstate.Coverage
@@ -300,6 +310,7 @@ func BuildDocument(in BuildInput) *Document {
 	if surface := BuildSurfaceCoverage(in.Project, in.Assets, in.ToolExecutions, in.Vulns); surface != nil && (surface.Declared > 0 || len(surface.Entries) > 0) {
 		doc.Surface = surface
 	}
+	doc.TestCoverage = buildTestCoverageLedger(in.TestCoverageEntries, in.Vulns, in.ToolExecutions)
 
 	scoring := in.Scoring.EnabledEffective()
 
@@ -336,7 +347,7 @@ func BuildDocument(in BuildInput) *Document {
 			RuleID:           NormalizeRuleID(v.Type, v.Title),
 			Level:            level,
 			SecuritySeverity: securitySeverity,
-			CVSS:             DefaultCVSSForSeverity(v.Severity),
+			CVSS:             CVSSForVulnerability(v),
 			Fingerprint:      FindingFingerprint(v),
 			Verdict:          in.Verdicts[v.ID],
 		}
@@ -521,6 +532,7 @@ type documentJSON struct {
 	Assessment     map[string]interface{}       `json:"assessment,omitempty"`
 	Coverage       map[string]interface{}       `json:"coverage,omitempty"`
 	Surface        *SurfaceCoverage             `json:"surface_coverage,omitempty"`
+	TestCoverage   *testcoverage.Ledger         `json:"test_coverage,omitempty"`
 	Decisions      []*database.DecisionLogEntry `json:"decisions,omitempty"`
 	TestObjects    []*database.TestObject       `json:"test_objects,omitempty"`
 	ToolExecutions []*mcp.ToolExecution         `json:"tool_executions,omitempty"`
@@ -537,6 +549,7 @@ func (d *Document) view() documentJSON {
 		Summary:        d.Summary,
 		Findings:       d.Findings,
 		Surface:        d.Surface,
+		TestCoverage:   d.TestCoverage,
 		Decisions:      d.Decisions,
 		TestObjects:    d.TestObjects,
 		ToolExecutions: d.ToolExecutions,
@@ -585,6 +598,7 @@ func ParseDocument(data []byte) (*Document, error) {
 		TestObjects:    view.TestObjects,
 		ToolExecutions: view.ToolExecutions,
 		Surface:        view.Surface,
+		TestCoverage:   view.TestCoverage,
 		Authorization:  view.Authorization,
 	}
 	if view.Assessment != nil {

@@ -24,6 +24,10 @@ const (
 	ToolDeprecateProjectFact = "deprecate_project_fact"
 	ToolRestoreProjectFact   = "restore_project_fact"
 
+	// Agent-reported endpoint/component x risk-area coverage ledger (opt-in)
+	ToolRecordTestCoverage = "record_test_coverage"
+	ToolListTestCoverage   = "list_test_coverage"
+
 	// Structured decision log
 	ToolRecordDecision = "record_decision"
 
@@ -169,6 +173,8 @@ func IsBuiltinTool(toolName string) bool {
 		ToolSearchProjectFacts,
 		ToolDeprecateProjectFact,
 		ToolRestoreProjectFact,
+		ToolRecordTestCoverage,
+		ToolListTestCoverage,
 		ToolListPlaybooks,
 		ToolGetPlaybook,
 		ToolInstallPlaybook,
@@ -259,6 +265,8 @@ func GetAllBuiltinTools() []string {
 		ToolSearchProjectFacts,
 		ToolDeprecateProjectFact,
 		ToolRestoreProjectFact,
+		ToolRecordTestCoverage,
+		ToolListTestCoverage,
 		ToolListPlaybooks,
 		ToolGetPlaybook,
 		ToolInstallPlaybook,

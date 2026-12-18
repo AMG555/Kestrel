@@ -51,7 +51,13 @@ type Config struct {
 	AgentsDir   string                `yaml:"agents_dir,omitempty" json:"agents_dir,omitempty"` // Multi-agent sub-Agent Markdown definition directory (*.md, YAML front matter)
 	MultiAgent  MultiAgentConfig      `yaml:"multi_agent,omitempty" json:"multi_agent,omitempty"`
 	Project     ProjectConfig         `yaml:"project,omitempty" json:"project,omitempty"`
-	Vision      VisionConfig          `yaml:"vision,omitempty" json:"vision,omitempty"`
+	// TestCoverage gates the agent-reported endpoint/component x risk-area
+	// coverage ledger tools. Off by default so an unconfigured build exposes no
+	// extra tool and reports exactly as before. Entries are always labelled
+	// agent_reported and reconciled against machine-observed executions and
+	// findings; they never replace the host-level machine-observed ledger.
+	TestCoverage TestCoverageConfig `yaml:"test_coverage,omitempty" json:"test_coverage,omitempty"`
+	Vision       VisionConfig       `yaml:"vision,omitempty" json:"vision,omitempty"`
 	// AttackChain configures the operator chain-template registry: a directory
 	// of extra templates (most often ones forged from an advisory with
 	// `kestrel forge` and approved by a human) that the chain builder consults
@@ -357,6 +363,11 @@ type ProjectConfig struct {
 	FactIndexPathMaxRunes   int    `yaml:"fact_index_path_max_runes,omitempty" json:"fact_index_path_max_runes,omitempty"`
 	FactSummaryMaxRunes     int    `yaml:"fact_summary_max_runes,omitempty" json:"fact_summary_max_runes,omitempty"`
 	DefaultInjectDeprecated bool   `yaml:"default_inject_deprecated,omitempty" json:"default_inject_deprecated,omitempty"`
+}
+
+// TestCoverageConfig configures the opt-in agent-reported test coverage ledger.
+type TestCoverageConfig struct {
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 }
 
 // FactIndexMaxRunesEffective Maximum runes for auto-injected blackboard index.

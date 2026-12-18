@@ -13,6 +13,7 @@ import (
 	"kestrel/internal/mcp"
 	"kestrel/internal/modeltier"
 	"kestrel/internal/runstate"
+	"kestrel/internal/testcoverage"
 	"kestrel/internal/triage"
 )
 
@@ -32,6 +33,10 @@ type MarkdownReportOptions struct {
 	Assessment *runstate.Assessment
 	// Coverage, when set, is rendered as the coverage ledger section.
 	Coverage *runstate.Coverage
+	// TestCoverage, when set, is the persisted agent-reported endpoint/component
+	// x risk-area ledger, rendered with its agent_reported provenance and
+	// machine-observed reconciliation.
+	TestCoverage []*testcoverage.Entry
 	// Decisions, when set, is rendered as the structured decision-log appendix.
 	Decisions []*database.DecisionLogEntry
 	// TestObjects, when set, is rendered as the test-object registry section: what
@@ -81,22 +86,23 @@ type AuthorizationEvidence struct {
 // deliverables can never disagree about a finding's derived facts.
 func RenderMarkdownReport(opts MarkdownReportOptions) string {
 	return RenderMarkdownDocument(BuildDocument(BuildInput{
-		Project:        opts.Project,
-		Vulns:          opts.Vulns,
-		ToolExecutions: opts.ToolExecutions,
-		Assets:         opts.Assets,
-		Decisions:      opts.Decisions,
-		TestObjects:    opts.TestObjects,
-		Authorization:  opts.Authorization,
-		Assessment:     opts.Assessment,
-		Coverage:       opts.Coverage,
-		Verdicts:       opts.Verdicts,
-		Reliability:    opts.Reliability,
-		Relevance:      opts.Relevance,
-		Scoring:        opts.Scoring,
-		RedactPoC:      opts.RedactPoC,
-		GeneratedAt:    opts.GeneratedAt,
-		Now:            opts.Now,
+		Project:             opts.Project,
+		Vulns:               opts.Vulns,
+		ToolExecutions:      opts.ToolExecutions,
+		Assets:              opts.Assets,
+		Decisions:           opts.Decisions,
+		TestObjects:         opts.TestObjects,
+		Authorization:       opts.Authorization,
+		Assessment:          opts.Assessment,
+		Coverage:            opts.Coverage,
+		TestCoverageEntries: opts.TestCoverage,
+		Verdicts:            opts.Verdicts,
+		Reliability:         opts.Reliability,
+		Relevance:           opts.Relevance,
+		Scoring:             opts.Scoring,
+		RedactPoC:           opts.RedactPoC,
+		GeneratedAt:         opts.GeneratedAt,
+		Now:                 opts.Now,
 	}))
 }
 
@@ -233,9 +239,20 @@ func RenderMarkdownDocument(doc *Document) string {
 				sb.WriteString(fmt.Sprintf("- **CWE:** `%s`\n", v.CWE))
 			}
 			if v.CVSSScore > 0 || v.CVSSVector != "" {
-				scoreStr := fmt.Sprintf("%.1f", v.CVSSScore)
-				if v.CVSSVector != "" {
-					scoreStr += fmt.Sprintf(" (`%s`)", v.CVSSVector)
+				score := v.CVSSScore
+				vector := v.CVSSVector
+				if vector != "" {
+					// The canonical document recomputes the score from a valid
+					// stored vector, so the narrative and SARIF/JSON carry the
+					// same number even if the row's cached score drifted.
+					score = f.CVSS.Score
+					if f.CVSS.Vector != "" {
+						vector = f.CVSS.Vector
+					}
+				}
+				scoreStr := fmt.Sprintf("%.1f", score)
+				if vector != "" {
+					scoreStr += fmt.Sprintf(" (`%s`)", vector)
 				}
 				sb.WriteString(fmt.Sprintf("- **CVSS v3.1 Score:** %s\n", scoreStr))
 			}
@@ -278,7 +295,7 @@ func RenderMarkdownDocument(doc *Document) string {
 		}
 	}
 
-	if doc.Assessment != nil || (doc.Coverage != nil && !doc.Coverage.Empty()) || (doc.Surface != nil && len(doc.Surface.Entries) > 0) {
+	if doc.Assessment != nil || (doc.Coverage != nil && !doc.Coverage.Empty()) || (doc.Surface != nil && len(doc.Surface.Entries) > 0) || (doc.TestCoverage != nil && doc.TestCoverage.Total > 0) {
 		sb.WriteString("## Coverage & Assessment Completeness\n\n")
 		if doc.Assessment != nil {
 			state := "COMPLETE"
@@ -315,6 +332,49 @@ func RenderMarkdownDocument(doc *Document) string {
 					e.Surface, tested, e.Provenance, e.Observations, e.Detail))
 			}
 			sb.WriteString("\n")
+		}
+		if doc.TestCoverage != nil && doc.TestCoverage.Total > 0 {
+			sb.WriteString("### Agent-Reported Test Coverage\n\n")
+			sb.WriteString(doc.TestCoverage.Summary() + "\n\n")
+			sb.WriteString("| Surface | Risk Area | Outcome | Finding | Provenance | Note |\n")
+			sb.WriteString("| :--- | :--- | :--- | :--- | :--- | :--- |\n")
+			for _, e := range doc.TestCoverage.Entries {
+				if e == nil {
+					continue
+				}
+				finding := e.VulnerabilityID
+				if finding == "" {
+					finding = "—"
+				}
+				note := mdTableSafe(strings.TrimSpace(e.Note))
+				if note == "" {
+					note = "—"
+				}
+				sb.WriteString(fmt.Sprintf("| `%s` | `%s` | `%s` | `%s` | `%s` | %s |\n",
+					mdTableSafe(e.Surface), e.RiskArea, e.Outcome, finding, e.Provenance, note))
+			}
+			sb.WriteString("\n")
+			if r := doc.TestCoverage.Reconciliation; r != nil {
+				sb.WriteString(fmt.Sprintf("**Machine-observed reconciliation:** %d non-bookkeeping tool execution(s); %d recorded finding(s); %d finding(s) linked by an agent-reported entry.\n\n",
+					r.MachineToolExecutions, r.MachineFindings, r.LinkedFindings))
+				if len(r.UnlinkedFindings) > 0 {
+					names := make([]string, 0, len(r.UnlinkedFindings))
+					for _, f := range r.UnlinkedFindings {
+						names = append(names, fmt.Sprintf("`%s` %s", f.ID, mdTableSafe(firstNonEmpty(f.Title, f.Severity))))
+					}
+					sb.WriteString("- Findings not linked by any agent-reported coverage entry: " + strings.Join(names, "; ") + "\n")
+				}
+				if len(r.MissingLinkedFindings) > 0 {
+					sb.WriteString("- Linked vulnerability IDs not present in this report's findings: " + strings.Join(r.MissingLinkedFindings, ", ") + "\n")
+				}
+				if len(r.Warnings) > 0 {
+					sb.WriteString("\n")
+					for _, w := range r.Warnings {
+						sb.WriteString("- " + w + "\n")
+					}
+				}
+				sb.WriteString("\n")
+			}
 		}
 		if doc.Surface != nil && len(doc.Surface.Entries) > 0 {
 			sb.WriteString("### Surface Coverage\n\n")

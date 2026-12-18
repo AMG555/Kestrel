@@ -43,6 +43,7 @@ import (
 	"kestrel/internal/security"
 	"kestrel/internal/siemexport"
 	"kestrel/internal/termout"
+	"kestrel/internal/testcoverage"
 	"kestrel/internal/toolguard"
 	"kestrel/internal/toolsandbox"
 	"kestrel/internal/triage"
@@ -2690,6 +2691,13 @@ func runExportReport(cfg *config.Config, projectID, outFile string, evidence *re
 	if err != nil {
 		return fmt.Errorf("failed to load test objects: %w", err)
 	}
+	var testCoverage []*testcoverage.Entry
+	if strings.TrimSpace(projectID) != "" {
+		testCoverage, err = db.ListTestCoverageEntries(strings.TrimSpace(projectID), testcoverage.Filter{})
+		if err != nil {
+			return fmt.Errorf("failed to load test coverage ledger: %w", err)
+		}
+	}
 
 	mdContent := report.RenderMarkdownReport(report.MarkdownReportOptions{
 		Project:        proj,
@@ -2700,6 +2708,7 @@ func runExportReport(cfg *config.Config, projectID, outFile string, evidence *re
 		Coverage:       report.BuildCoverage(execs),
 		Decisions:      decisions,
 		TestObjects:    testObjects,
+		TestCoverage:   testCoverage,
 		Verdicts:       verdicts,
 		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
 		Relevance:      decay.FromConfig(cfg.FindingRelevance),
@@ -2782,27 +2791,35 @@ func runExportJSON(cfg *config.Config, projectID, outFile string, redactPoC bool
 	if err != nil {
 		return fmt.Errorf("failed to load finding evidence: %w", err)
 	}
+	var testCoverage []*testcoverage.Entry
+	if strings.TrimSpace(projectID) != "" {
+		testCoverage, err = db.ListTestCoverageEntries(strings.TrimSpace(projectID), testcoverage.Filter{})
+		if err != nil {
+			return fmt.Errorf("failed to load test coverage ledger: %w", err)
+		}
+	}
 
 	now := time.Now().UTC()
 	doc := report.BuildDocument(report.BuildInput{
-		Project:        proj,
-		Vulns:          vulns,
-		ToolExecutions: execs,
-		Decisions:      decisions,
-		TestObjects:    testObjects,
-		Authorization:  evidence,
-		Assessment:     report.BuildAssessment(execs),
-		Coverage:       report.BuildCoverage(execs),
-		Verdicts:       verdicts,
-		Suppressions:   suppressions,
-		Evidence:       evidenceMap,
-		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
-		Relevance:      decay.FromConfig(cfg.FindingRelevance),
-		Scoring:        triage.FromConfig(cfg.FindingScoring),
-		RedactPoC:      redactPoC,
-		GeneratedAt:    now,
-		StartTime:      now,
-		CommandLine:    strings.Join(os.Args, " "),
+		Project:             proj,
+		Vulns:               vulns,
+		ToolExecutions:      execs,
+		Decisions:           decisions,
+		TestObjects:         testObjects,
+		Authorization:       evidence,
+		Assessment:          report.BuildAssessment(execs),
+		Coverage:            report.BuildCoverage(execs),
+		Verdicts:            verdicts,
+		Suppressions:        suppressions,
+		Evidence:            evidenceMap,
+		TestCoverageEntries: testCoverage,
+		Reliability:         modeltier.FromConfig(cfg.FindingReliability),
+		Relevance:           decay.FromConfig(cfg.FindingRelevance),
+		Scoring:             triage.FromConfig(cfg.FindingScoring),
+		RedactPoC:           redactPoC,
+		GeneratedAt:         now,
+		StartTime:           now,
+		CommandLine:         strings.Join(os.Args, " "),
 	})
 
 	data, err := report.MarshalDocument(doc, report.MarshalOptions{Pretty: true})
@@ -3322,6 +3339,7 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 	verdicts := ev.Verdicts
 	suppressions := ev.Suppressions
 	testObjects := ev.TestObjects
+	testCoverage := ev.TestCoverage
 
 	assessment := report.BuildAssessment(execs)
 	coverage := report.BuildCoverage(execs)
@@ -3333,24 +3351,25 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 	// them.
 	now := time.Now().UTC()
 	doc := report.BuildDocument(report.BuildInput{
-		Project:        proj,
-		Vulns:          vulns,
-		ToolExecutions: execs,
-		Decisions:      decisions,
-		TestObjects:    testObjects,
-		Authorization:  authEvidence,
-		Assessment:     assessment,
-		Coverage:       coverage,
-		Verdicts:       verdicts,
-		Suppressions:   suppressions,
-		Evidence:       ev.Artifacts,
-		RedactPoC:      redactPoC,
-		Reliability:    modeltier.FromConfig(cfg.FindingReliability),
-		Relevance:      decay.FromConfig(cfg.FindingRelevance),
-		Scoring:        triage.FromConfig(cfg.FindingScoring),
-		GeneratedAt:    now,
-		StartTime:      now,
-		CommandLine:    "kestrel export bundle",
+		Project:             proj,
+		Vulns:               vulns,
+		ToolExecutions:      execs,
+		Decisions:           decisions,
+		TestObjects:         testObjects,
+		Authorization:       authEvidence,
+		Assessment:          assessment,
+		Coverage:            coverage,
+		Verdicts:            verdicts,
+		Suppressions:        suppressions,
+		Evidence:            ev.Artifacts,
+		TestCoverageEntries: testCoverage,
+		RedactPoC:           redactPoC,
+		Reliability:         modeltier.FromConfig(cfg.FindingReliability),
+		Relevance:           decay.FromConfig(cfg.FindingRelevance),
+		Scoring:             triage.FromConfig(cfg.FindingScoring),
+		GeneratedAt:         now,
+		StartTime:           now,
+		CommandLine:         "kestrel export bundle",
 	})
 
 	markdown := report.RenderMarkdownDocument(doc)

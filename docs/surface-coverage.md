@@ -83,6 +83,46 @@ strongest evidence (`untested`, `finding only`, `discovered`, `tested`), with
 declared hosts before discovered ones, so an operator meets the untouched
 targets first.
 
+## Agent-reported depth ledger (opt-in)
+
+The host-level ledger above is deliberately machine-observed and host-level. It
+cannot say whether an endpoint was tried against a particular risk area, and it
+must never take an agent's word for it. When an operator wants endpoint-level
+depth, Kestrel offers a **separate, opt-in** ledger for the agent's own claims:
+
+```yaml
+test_coverage:
+  enabled: false   # default off; no tools and no report block when false
+```
+
+With `test_coverage.enabled: true`, two MCP tools are registered:
+
+- `record_test_coverage` logs one entry per `(surface, risk_area)` pair with an
+  outcome from a closed vocabulary: `tested_clean`, `finding_recorded`
+  (requires `vulnerability_id` of a finding returned by `record_vulnerability`
+  in the same project), `blocked`, `skipped` or `not_applicable`. Re-recording
+  the same pair updates it instead of adding a duplicate row. Risk areas are a
+  closed vocabulary too (`authentication`, `session_management`,
+  `authorization`, `injection`, `cross_site_scripting`,
+  `cross_site_request_forgery`, `server_side_request_forgery`,
+  `xml_external_entity`, `deserialization`, `file_handling`, `business_logic`,
+  `cryptography`, `configuration`, `information_disclosure`, `client_side`,
+  `other`; common aliases such as `sqli`, `xss`, `authz`, `ssrf`, `xxe` are
+  accepted).
+- `list_test_coverage` reads the project's entries with optional surface, risk
+  area or outcome filters.
+
+Entries are persisted per project and always stamped **`provenance:
+agent_reported`**. They are the agent's claims, not proof that a class was
+exercised. A report includes the ledger as **Agent-Reported Test Coverage**,
+separate from the machine-derived **Surface Coverage** section, and prints a
+**machine-observed reconciliation** computed from stored state: completed
+non-bookkeeping tool executions, recorded findings, findings linked by an entry,
+findings no entry links to, and any linked vulnerability IDs absent from the
+report. Those counts are never narrated by the agent. With no entries the
+report document and Markdown are unchanged, so leaving the feature off produces
+exactly the earlier report shape.
+
 ## Why it matters
 
 - **A report cannot claim coverage it did not perform.** The denominator is the
@@ -97,5 +137,6 @@ targets first.
 The ledger is host-level. It does not claim endpoint-level coverage, and a host
 with one execution is labelled `tested` even if the run only fetched `/`. Read
 it as a floor on what was touched, not as a measure of depth: pair it with the
-run's assessment reasons and per-surface coverage ledger, which answer the depth
-question separately.
+run's assessment reasons and, when `test_coverage.enabled` is on, the
+agent-reported endpoint x risk-area ledger above, which answers the depth
+question with an explicit `agent_reported` label and machine reconciliation.

@@ -723,6 +723,18 @@ project:
   fact_summary_max_runes: 24000
   default_inject_deprecated: false
 # ============================================
+# Agent-reported test coverage ledger (opt-in)
+# ============================================
+# When enabled, the agent can call record_test_coverage / list_test_coverage to
+# log what it exercised per endpoint/component x risk area (tested_clean,
+# finding_recorded, blocked, skipped, not_applicable). Entries are persisted per
+# project and labelled agent_reported: they are the agent's claims, reconciled
+# in reports against machine-observed tool executions and recorded findings.
+# The host-level Surface Coverage ledger is derived independently from recorded
+# state and is never replaced by this ledger.
+test_coverage:
+  enabled: false
+# ============================================
 # Finding reliability (model-tier annotation)
 # ============================================
 # When models are mixed (e.g. a cheap sub-agent model), a finding that model

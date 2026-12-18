@@ -1153,6 +1153,8 @@ solves the same problem another way on purpose.
 | Search across recorded worker/tool traces to reuse earlier observations | `app/trace_tools.go` `search_tool_traces` with conversation/project scoping and bounded snippets | added (2026-12) |
 | Near-duplicate findings merged at record time instead of reported twice | `internal/findingmerge` + `database/vulnerability_merge.go` merge when target matches and distinctive evidence overlaps; off by default, demo posture on | added (2026-12) |
 | Host-level coverage ledger with a declared denominator, tested/untested states and a coverage view | `report/surface_coverage.go` derives it from the scope document, recorded executions, assets and findings; `GET /assets/coverage`; the Markdown/JSON/PDF report and the console overview render the same ledger | added (2026-12) |
+| Opt-in agent-reported endpoint/component x risk-area coverage with machine reconciliation | `internal/testcoverage` + `app/test_coverage_tools.go` (`record_test_coverage` / `list_test_coverage`, `test_coverage.enabled` default off); entries always `agent_reported`, reconciled in the canonical report against non-bookkeeping executions and findings while the host-level ledger stays separate | added (2026-12) |
+| Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
 | Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
 | Explicit proof gate for severity | `record_vulnerability` refuses unsupported evidence, requires demonstrated impact for `critical`, refuses an impact that quotes only rejected responses/redirects, refuses blocked-probe overclaims for `high`/`critical`, and caps TLS/header/CORS configuration classes at `medium` | added (increments 2026-12) |
@@ -1300,13 +1302,21 @@ tester or with another product.
 | --- | --- | --- | --- |
 | Gin & Juice Shop blind baseline | 2026-12-15 | 5 broad/class passes, answer key forbidden | **8 / 22** published entries; 14 findings, 12 independently reproduced, 2 false positives |
 | Gin & Juice Shop targeted gap closure | 2026-12-17 | Fresh DB, 8 disclosed gap-driven passes | **21 / 22** published entries; 26 merged findings, 21 unique verified, 4 duplicates, 1 false positive |
+| Gin & Juice Shop blind head-to-head | 2026-12-18 | One shared blind prompt, same model channel and budgets, sequential runs | **Kestrel 6 / 22** (6 findings, 100% precision); **anonymized reference agent 3 / 22** (3 findings, 100% precision); both after ~7 minutes, 0 answer-key hits |
 | Ten public test targets | 2026-12-16 | 10 apps, 20-call / 8-minute budget each | 33 findings across 10 targets, 2 critical, 11 high |
 | 65-target read-only sweep | 2026-12-16 | 65 URLs on 60 hostnames | 144 findings, 65/65 runs completed, 144/144 captures re-hashed |
 | 100-target read-only sweep | 2026-12-16 | 100 URLs on 95 hostnames | 210 findings, 100/100 runs completed, 210/210 captures re-hashed |
 | 200-target read-only sweep | 2026-12-17 | 200 URLs on 195 hostnames | **382 findings** (14 critical, 63 high, 230 medium, 62 low, 13 informational), 200/200 runs completed, 382/382 captures re-hashed |
 | Deterministic capability corpus | current | Fixed in-repo import and dedupe fixtures | Precision/recall/F1 tracked against `benchmarks/baseline.json`; not a detection claim |
 
-Read the two Gin & Juice rows together: **8 / 22 is the blind recall baseline**.
+The 2026-12-18 head-to-head is one blind bounded run per tool under a shared
+prompt, target, model channel, reasoning effort and stated budget; its protocol,
+terminating status, token/request counts and per-finding re-tests are in
+[`benchmarks/ginandjuice/README.md`](../benchmarks/ginandjuice/README.md#blind-head-to-head-2026-12-18).
+It is one data point and does not replace the independent blind baseline of
+8 / 22.
+
+Read the two earlier Gin & Juice rows together: **8 / 22 is the blind recall baseline**.
 The **21 / 22** run used prompts that named candidate endpoints and classes from
 the gap list, so it measures execution and proof once a class is given, not
 blind discovery. The one unmatched row is `/catalog/subscribe` reflected XSS;
@@ -1327,7 +1337,7 @@ during the evaluation is disclosed in the run write-ups.
 | Document | What it records |
 | --- | --- |
 | [Live evaluation](live-evaluation.md) | Deep answer-key benchmark on public training targets, prompt iterations, severity-gate lessons and the 2026-12-17 gap-closure result |
-| [`benchmarks/ginandjuice/`](../benchmarks/ginandjuice/README.md) | Prompts, raw findings, per-finding mapping and scorer for both answer-key runs |
+| [`benchmarks/ginandjuice/`](../benchmarks/ginandjuice/README.md) | Prompts, raw findings, per-finding mapping and scorer for all Gin & Juice runs, including the 2026-12-18 blind head-to-head against the anonymized reference agent |
 | [Ten-target evaluation](live-evaluation-10-sites.md) | First breadth pass across ten published applications |
 | [65-target evaluation](live-evaluation-65-targets.md) | Read-only breadth and evidence measurement |
 | [100-target evaluation](live-evaluation-100-targets.md) | Read-only sweep with server-enforced tool-call cap |
@@ -2811,6 +2821,27 @@ dialed. When enabled, only the configured provider host is exempted from the
 target egress scope guard. See [web-search.md](web-search.md). Finding merge is
 described in [finding-merge.md](finding-merge.md).
 
+## Agent-reported test coverage
+
+The endpoint/component x risk-area coverage ledger is opt-in and off by default:
+
+```yaml
+test_coverage:
+  enabled: false   # true registers record_test_coverage and list_test_coverage
+```
+
+When disabled (the default) neither tool is registered and reports keep their
+existing shape. When enabled, the agent can record what it tested per surface
+and risk area; entries are stamped `agent_reported` and appear in the report
+with a machine-observed reconciliation against recorded executions and
+findings. The host-level Surface Coverage ledger is independent and always
+derived from recorded state. See [surface-coverage.md](surface-coverage.md).
+
+Findings can also carry optional server-validated `cwe`, `cve` and
+`cvss_vector` fields through `record_vulnerability`; a CVSS v3.1 base vector has
+its score calculated and stored by the server, and the canonical report uses it
+in preference to a severity default.
+
 ## Recommended Values
 
 | Field | Conservative | Aggressive | Decide by |
@@ -3686,7 +3717,8 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🔀 **Workflows** | Graph-based automation engine (agent / tool / condition / approval / output node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; bilingual CSV/XLSX import; browser-side CSV export |
-| 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering |
+| 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering; optional server-validated `cwe`/`cve`/`cvss_vector` fields with CVSS v3.1 base score calculation and persistence |
+| 🗺️ **Agent-Reported Test Coverage** | Opt-in (`test_coverage.enabled`, default off) endpoint/component x risk-area ledger via `record_test_coverage` / `list_test_coverage`, persisted per project with closed risk-area and outcome vocabularies; always labelled `agent_reported` and reconciled in the canonical report against machine-observed executions and findings, while the host-level Surface Coverage ledger stays machine-derived and separate |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
@@ -8133,6 +8165,46 @@ strongest evidence (`untested`, `finding only`, `discovered`, `tested`), with
 declared hosts before discovered ones, so an operator meets the untouched
 targets first.
 
+## Agent-reported depth ledger (opt-in)
+
+The host-level ledger above is deliberately machine-observed and host-level. It
+cannot say whether an endpoint was tried against a particular risk area, and it
+must never take an agent's word for it. When an operator wants endpoint-level
+depth, Kestrel offers a **separate, opt-in** ledger for the agent's own claims:
+
+```yaml
+test_coverage:
+  enabled: false   # default off; no tools and no report block when false
+```
+
+With `test_coverage.enabled: true`, two MCP tools are registered:
+
+- `record_test_coverage` logs one entry per `(surface, risk_area)` pair with an
+  outcome from a closed vocabulary: `tested_clean`, `finding_recorded`
+  (requires `vulnerability_id` of a finding returned by `record_vulnerability`
+  in the same project), `blocked`, `skipped` or `not_applicable`. Re-recording
+  the same pair updates it instead of adding a duplicate row. Risk areas are a
+  closed vocabulary too (`authentication`, `session_management`,
+  `authorization`, `injection`, `cross_site_scripting`,
+  `cross_site_request_forgery`, `server_side_request_forgery`,
+  `xml_external_entity`, `deserialization`, `file_handling`, `business_logic`,
+  `cryptography`, `configuration`, `information_disclosure`, `client_side`,
+  `other`; common aliases such as `sqli`, `xss`, `authz`, `ssrf`, `xxe` are
+  accepted).
+- `list_test_coverage` reads the project's entries with optional surface, risk
+  area or outcome filters.
+
+Entries are persisted per project and always stamped **`provenance:
+agent_reported`**. They are the agent's claims, not proof that a class was
+exercised. A report includes the ledger as **Agent-Reported Test Coverage**,
+separate from the machine-derived **Surface Coverage** section, and prints a
+**machine-observed reconciliation** computed from stored state: completed
+non-bookkeeping tool executions, recorded findings, findings linked by an entry,
+findings no entry links to, and any linked vulnerability IDs absent from the
+report. Those counts are never narrated by the agent. With no entries the
+report document and Markdown are unchanged, so leaving the feature off produces
+exactly the earlier report shape.
+
 ## Why it matters
 
 - **A report cannot claim coverage it did not perform.** The denominator is the
@@ -8147,8 +8219,9 @@ targets first.
 The ledger is host-level. It does not claim endpoint-level coverage, and a host
 with one execution is labelled `tested` even if the run only fetched `/`. Read
 it as a floor on what was touched, not as a measure of depth: pair it with the
-run's assessment reasons and per-surface coverage ledger, which answer the depth
-question separately.
+run's assessment reasons and, when `test_coverage.enabled` is on, the
+agent-reported endpoint x risk-area ledger above, which answers the depth
+question with an explicit `agent_reported` label and machine reconciliation.
 
 ---
 

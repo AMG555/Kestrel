@@ -15,6 +15,7 @@ import (
 	"kestrel/internal/project"
 	"kestrel/internal/report"
 	"kestrel/internal/security"
+	"kestrel/internal/testcoverage"
 	"kestrel/internal/triage"
 	"time"
 
@@ -934,6 +935,11 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "failed to load test objects")
 		return
 	}
+	testCoverage, err := h.db.ListTestCoverageEntries(projectID, testcoverage.Filter{})
+	if err != nil {
+		c.String(http.StatusInternalServerError, "failed to load test coverage ledger")
+		return
+	}
 
 	go func() {
 		_ = h.db.IncrementReportShareViews(share.ID)
@@ -949,6 +955,7 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 			Coverage:       report.BuildCoverage(execs),
 			Decisions:      decisions,
 			TestObjects:    testObjects,
+			TestCoverage:   testCoverage,
 			Verdicts:       verdicts,
 			Reliability:    h.reliability,
 			Relevance:      h.relevance,
@@ -959,14 +966,20 @@ func (h *ProjectHandler) RenderPublicShare(c *gin.Context) {
 	}
 
 	if c.Query("format") == "json" || strings.Contains(c.GetHeader("Accept"), "application/json") {
-		c.JSON(http.StatusOK, gin.H{
+		payload := gin.H{
 			"project":         project,
 			"vulnerabilities": vulns,
 			"tool_executions": execs,
 			"test_objects":    testObjects,
 			"views":           share.Views + 1,
 			"expires_at":      share.ExpiresAt,
-		})
+		}
+		// The opt-in agent-reported coverage ledger is omitted while empty so a
+		// default share payload keeps its existing shape.
+		if len(testCoverage) > 0 {
+			payload["test_coverage"] = testCoverage
+		}
+		c.JSON(http.StatusOK, payload)
 		return
 	}
 

@@ -927,6 +927,22 @@ func (db *DB) initTables() error {
 		PRIMARY KEY (project_id, identity)
 	);`
 
+	createTestCoverageEntriesTable := `
+	CREATE TABLE IF NOT EXISTS test_coverage_entries (
+		id TEXT PRIMARY KEY,
+		project_id TEXT NOT NULL,
+		conversation_id TEXT NOT NULL DEFAULT '',
+		surface TEXT NOT NULL,
+		risk_area TEXT NOT NULL,
+		outcome TEXT NOT NULL,
+		note TEXT NOT NULL DEFAULT '',
+		vulnerability_id TEXT NOT NULL DEFAULT '',
+		provenance TEXT NOT NULL DEFAULT 'agent_reported',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(project_id, surface, risk_area)
+	);`
+
 	createAgentMessagesTable := `
 	CREATE TABLE IF NOT EXISTS agent_messages (
 		id TEXT PRIMARY KEY,
@@ -1097,6 +1113,7 @@ func (db *DB) initTables() error {
 	CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_package_imports_actor_key ON workflow_package_imports(actor_user_id, idempotency_key);
 	CREATE UNIQUE INDEX IF NOT EXISTS uq_workflow_package_imports_inspection_success ON workflow_package_imports(inspection_id) WHERE result IN ('created','overwritten','renamed','kept_existing','skipped_identical');
 	CREATE INDEX IF NOT EXISTS idx_threat_models_project ON threat_models(project_id);
+	CREATE INDEX IF NOT EXISTS idx_test_coverage_project ON test_coverage_entries(project_id, surface, risk_area);
 	CREATE INDEX IF NOT EXISTS idx_agent_messages_recipient ON agent_messages(conversation_id, to_agent, status, created_at);
 	CREATE INDEX IF NOT EXISTS idx_agent_graph_snapshots_project ON agent_graph_snapshots(project_id);
 	CREATE INDEX IF NOT EXISTS idx_steering_directives_conversation ON steering_directives(conversation_id, status, created_at);
@@ -1167,6 +1184,7 @@ func (db *DB) initTables() error {
 		{"revoked_tokens", createRevokedTokensTable},
 		{"auth_metadata", createAuthMetadataTable},
 		{"threat_models", createThreatModelsTable},
+		{"test_coverage_entries", createTestCoverageEntriesTable},
 		{"agent_messages", createAgentMessagesTable},
 		{"agent_graph_snapshots", createAgentGraphSnapshotsTable},
 		{"steering_directives", createSteeringDirectivesTable},

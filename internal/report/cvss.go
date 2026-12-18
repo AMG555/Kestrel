@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"strings"
+
+	"kestrel/internal/database"
 )
 
 // CVSSMetrics holds parsed CVSS v3.1 base metric values.
@@ -262,4 +264,87 @@ func DefaultCVSSForSeverity(severity string) CVSSResult {
 			AV: "N", AC: "L", PR: "N", UI: "N", S: "U", C: "N", I: "N", A: "N",
 		})
 	}
+}
+
+// ParseCVSSVectorStrict parses and validates a CVSS v3.0/v3.1 *base* vector.
+// Every required base metric must be present exactly once, each with a legal
+// value, and no unknown or temporal component is silently ignored. The result
+// is computed from the parsed base metrics and carries the canonical CVSS:3.1
+// vector, so callers can persist one validated vector/score pair.
+func ParseCVSSVectorStrict(vector string) (CVSSResult, error) {
+	var empty CVSSResult
+	raw := strings.TrimSpace(vector)
+	if raw == "" {
+		return empty, fmt.Errorf("CVSS vector is empty")
+	}
+	parts := strings.Split(raw, "/")
+	prefix := strings.ToUpper(strings.TrimSpace(parts[0]))
+	if prefix != "CVSS:3.1" && prefix != "CVSS:3.0" {
+		return empty, fmt.Errorf("unsupported CVSS version %q (expected CVSS:3.1 base vector)", parts[0])
+	}
+
+	allowed := map[string]map[string]bool{
+		"AV": {"N": true, "A": true, "L": true, "P": true},
+		"AC": {"L": true, "H": true},
+		"PR": {"N": true, "L": true, "H": true},
+		"UI": {"N": true, "R": true},
+		"S":  {"U": true, "C": true},
+		"C":  {"N": true, "L": true, "H": true},
+		"I":  {"N": true, "L": true, "H": true},
+		"A":  {"N": true, "L": true, "H": true},
+	}
+	values := make(map[string]string, len(allowed))
+	for _, p := range parts[1:] {
+		kv := strings.SplitN(strings.TrimSpace(p), ":", 2)
+		if len(kv) != 2 {
+			return empty, fmt.Errorf("malformed CVSS metric %q", p)
+		}
+		k := strings.ToUpper(strings.TrimSpace(kv[0]))
+		v := strings.ToUpper(strings.TrimSpace(kv[1]))
+		valid, known := allowed[k]
+		if !known {
+			return empty, fmt.Errorf("unsupported CVSS metric %q; supply the eight base metrics AV, AC, PR, UI, S, C, I, A", k)
+		}
+		if _, dup := values[k]; dup {
+			return empty, fmt.Errorf("duplicate CVSS metric %s", k)
+		}
+		if !valid[v] {
+			return empty, fmt.Errorf("invalid CVSS value %s:%s", k, v)
+		}
+		values[k] = v
+	}
+	for _, k := range []string{"AV", "AC", "PR", "UI", "S", "C", "I", "A"} {
+		if values[k] == "" {
+			return empty, fmt.Errorf("CVSS base vector is missing metric %s", k)
+		}
+	}
+	return CalculateCVSS(CVSSMetrics{
+		AV: values["AV"], AC: values["AC"], PR: values["PR"], UI: values["UI"],
+		S: values["S"], C: values["C"], I: values["I"], A: values["A"],
+	}), nil
+}
+
+// CVSSForVulnerability picks the CVSS result a finding should carry in the
+// canonical report: a valid stored vector and its computed score win, then a
+// stored numeric score, and only when neither exists does the severity default
+// apply. This keeps a stored vector from being replaced by a generic
+// severity-based score.
+func CVSSForVulnerability(v *database.Vulnerability) CVSSResult {
+	if v != nil {
+		if strings.TrimSpace(v.CVSSVector) != "" {
+			if res, err := ParseCVSSVectorStrict(v.CVSSVector); err == nil {
+				return res
+			}
+		}
+		if v.CVSSScore > 0 {
+			score := v.CVSSScore
+			return CVSSResult{
+				Score:    score,
+				Severity: SeverityFromScore(score),
+				Vector:   strings.TrimSpace(v.CVSSVector),
+			}
+		}
+		return DefaultCVSSForSeverity(v.Severity)
+	}
+	return DefaultCVSSForSeverity("")
 }
