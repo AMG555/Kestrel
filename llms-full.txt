@@ -109,7 +109,7 @@ project overview, see the [README](../README.md).
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -1164,6 +1164,7 @@ solves the same problem another way on purpose.
 | Budgets and iteration caps | `internal/budget`, `max_iterations`, scan-mode tiers | present |
 | Asset graph / exploration state | `internal/agentgraph`, `internal/database/asset.go` | present |
 | Live browser with operator hand-off | `browser_*` tools, shared browser, console control | present |
+| Multi-identity access comparison for broken-access-control leads | `internal/identitytest` (bounded read-only GET/HEAD comparison through fail-closed project scope + DNS-pinned transport, secret-free observations) + `app/identity_tools.go` (`compare_identity_access`, `identity_testing.enabled` default off) using `authsession` cookie sessions and `${VAR}`-expanded profile headers; descriptive observations, not a vulnerability verdict | added (2026-12) |
 | Optional live-browser network capture | `browser.network_capture` default-off bounded request metadata (`browser_network`, `GET /api/browser/:id/network`); redacted URLs, no headers/cookies/bodies, curl-able filters and cursor polling; observations only, not testing or replay | added (2026-12) |
 | Traffic replay | `replay` command over recorded tool executions | present |
 | Prompt-injection handling | Tool output treated as data; provenance gate checks claims against output; `internal/eval/safety.go` cases | different (no injected banner in every tool result) |
@@ -2100,6 +2101,8 @@ security:
 
 The placeholder is resolved by the tool executor at invocation time, not by a shell, so it works for a `security.Executor`-run CLI whose arguments never pass through `sh`. The shipped `http-framework-test` tool — the Python/`httpx` request tool the agent uses for direct HTTP — defaults its `cookies` parameter to `${KESTREL_AUTH_COOKIES}`, so it is authenticated out of the box once `auth_session_file` is set; a tool can opt in the same way (a fixed argument or a parameter default), and the `exec` command string is expanded too, so `curl -H "Cookie: ${KESTREL_AUTH_COOKIES}"` also carries it. The value is read from the session file on each call, so a `kestrel auth login` that refreshes the session after the server started takes effect on the next tool call; with no file configured — or an unreadable one — the placeholder resolves to the empty string and the tool runs unauthenticated rather than failing. Only cookies are ever exposed, never the login credential.
 
+**Comparing multiple identities.** Several saved sessions can be compared on the same read-only request through the opt-in `identity_testing` configuration (default off). Configure named profiles pointing at separate `kestrel auth login -auth-state` files (and/or bearer headers using `${ENV_VAR}` expansion), then let the agent call `compare_identity_access` with an in-scope URL and two to four identity names (including the reserved unauthenticated `anonymous`). The tool sends only `GET`/`HEAD`, enforces the project's fail-closed `scope_json` with a DNS-pinned transport, and returns status, metadata, body SHA-256 and a descriptive comparison observation without returning or logging credentials. See [Multi-Identity Access Comparison](identity-testing.md).
+
 ### 55. Confirmation Agent (`kestrel confirm` / `confirm_finding`)
 
 A finding is only as good as the case for it, and an agent that records its own conclusion is the least reliable judge of it. Kestrel ships a **confirmation/negotiation agent** (`internal/confirm`): one party, the *claimant*, states what a claim asserts and rests on; an adversarial *challenger* objects from the claim's recorded shape; and a **deterministic ruling** — the single arbiter — resolves the exchange into one of three verdicts:
@@ -2868,6 +2871,34 @@ targets unless `allow_private` is set. `list_surface_nodes` and
 `get_surface_graph` read the persisted project graph. Graph data is
 machine-observed discovery metadata, not proof of testing or exploitability. See
 [discovery.md](discovery.md).
+
+## Multi-identity access comparison
+
+The multi-identity access comparison tool is opt-in and off by default:
+
+```yaml
+identity_testing:
+  enabled: false             # true registers compare_identity_access
+  # max_body_bytes: 65536    # per response, min 1024, hard cap 512 KiB
+  # timeout_seconds: 10      # per identity request, hard cap 60
+  # allow_private: false     # local lab only; cloud metadata remains blocked
+  # profiles:
+  #   admin:
+  #     session_file: sessions/admin.json
+  #   api-client:
+  #     headers:
+  #       Authorization: "Bearer ${KESTREL_API_TOKEN}"
+```
+
+With `identity_testing.enabled: false` no tool exists and no request is made.
+When enabled, `compare_identity_access` requires a project-bound conversation,
+uses the project's `scope_json` as a fail-closed allowlist, refuses cloud
+metadata and (unless `allow_private` is set) loopback/private targets, accepts
+only `GET` or `HEAD`, and returns bounded response metadata plus a descriptive
+comparison. Profiles reference saved cookie sessions from `kestrel auth login`
+and/or headers with `${VAR}` environment expansion; credential values are never
+returned or logged. The result is a lead generator, not a vulnerability verdict.
+See [identity-testing.md](identity-testing.md).
 
 ## Live browser and network capture
 
@@ -3929,6 +3960,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path; test-object registry records stateful objects created on a target and their teardown status |
 | 📁 **Projects** | Scoped work items with facts, attack chains, stats, and linked vulnerabilities |
 | 📥 **Workspace Staging** | `kestrel stage` copies operator wordlists/specs into the session workspace with path-safety guards (workspace confinement, symlink refusal, credential-path denial, size cap) and records SHA-256 provenance; the `stage_workspace_file` MCP tool gives the agent the same guarded staging from inside a conversation |
+| 👥 **Multi-Identity Access Comparison** | Opt-in (`identity_testing.enabled`, default off) `compare_identity_access` MCP tool sends the same read-only `GET`/`HEAD` request under two to four configured identities (saved `kestrel auth login` cookie sessions, env-expanded headers, or reserved `anonymous`) through a fail-closed project-scope, DNS-pinned client (no proxies, redirects not followed); returns bounded response metadata, body SHA-256, text preview and a descriptive observation vocabulary (`success_differs`, `identical_success`, `different_success_responses`, `identical_failure`, `different_failure_responses`, `request_error`) with credentials never returned or logged — a lead generator for broken-access-control testing, not a vulnerability verdict |
 | 🔑 **Authenticated Testing** | `kestrel auth login` performs one real login (form or JSON, with credentials supplied from the environment) and saves the cookie session 0600 — cookies only, never credentials; `kestrel auth validate` / `-validate-auth` re-proves it against an authenticated URL before a run is spent; setting `security.auth_session_file` feeds the session to the agent's live web tooling through the `${KESTREL_AUTH_COOKIES}` template placeholder (the shipped `http-framework-test` tool carries it by default) |
 | 🔬 **PR Diff-Scope** | `kestrel diff-scope` turns a pull request's changed files (full git history) into the served target URLs a review scan should cover, and can write them as an enforced `scope.yaml` — no network, no datastore |
 | 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates, age-based edge freshness, `kestrel forge` drafts a template from an advisory with schema validation + human review, installed operator templates) |
@@ -4405,6 +4437,157 @@ If you configured a small audit model, start with **Approval** mode. Use **Revie
 - If the small-model reviewer fails, Kestrel rejects conservatively by default.
 - After changing `hitl.audit_model`, click **Test audit model** in the settings page.
 - For production, customer, or real business systems, keep a human as the final approver.
+
+---
+
+<!-- source: docs/identity-testing.md -->
+
+# Multi-identity access comparison
+
+Broken access control — IDOR, BOLA, missing function-level authorization — is
+hard to see from a single authenticated session. Kestrel can send the **same
+read-only request as two or more configured identities** and return bounded,
+machine-observed response metadata side by side, so an agent or operator gets a
+concrete lead instead of guessing.
+
+It is opt-in and off by default. With `identity_testing.enabled: false` the
+`compare_identity_access` tool is not registered and no request is made. Even
+when enabled, every comparison is scope-enforced and read-only (`GET`/`HEAD`).
+
+```yaml
+identity_testing:
+  enabled: true
+  max_body_bytes: 65536      # optional; default 64 KiB, hard cap 512 KiB
+  timeout_seconds: 10        # optional; default 10, hard cap 60
+  allow_private: false       # local lab only; cloud metadata stays blocked
+  profiles:
+    admin:
+      session_file: sessions/admin.json    # from `kestrel auth login -auth-state`
+    viewer:
+      session_file: sessions/viewer.json
+    api-client:
+      headers:
+        Authorization: "Bearer ${KESTREL_API_TOKEN}"  # env expanded at config load
+```
+
+Relative `session_file` paths resolve against the config file's directory, like
+other saved-session paths. Header values support `${VAR}` environment expansion
+at config load so tokens need not be written into `config.yaml`. A profile needs
+at least one of `session_file` or `headers`; cookie values are read from the
+session file on each call, so a refreshed login takes effect without a restart.
+The reserved name `anonymous` always sends no credentials and is not configured.
+
+## Tool
+
+| Tool | Permission | Purpose |
+| --- | --- | --- |
+| `compare_identity_access` | `project:write` | Send one `GET` (or `HEAD`) request per requested identity to an in-scope URL and compare bounded response metadata. |
+
+Every call requires the current conversation to be bound to a project. The
+project's `scope_json` is the destination allowlist (fail-closed: an empty or
+malformed scope refuses the call), `exclude` rules always win, cloud metadata
+endpoints are always blocked, and loopback/private targets are refused unless
+`identity_testing.allow_private: true`. The client uses no environment proxies,
+does not follow redirects, and pins the validated DNS answer at dial time.
+
+### Parameters
+
+- `url` — absolute `http`/`https` URL in project scope. Userinfo in the URL is
+  refused; configure an identity profile instead.
+- `method` — `GET` (default) or `HEAD`. Any other method is refused: the
+  comparison is read-only and never submits a form or changes state.
+- `identities` — two to four names: configured profile names and/or the reserved
+  `anonymous` identity. Names must be unique.
+
+### Observation vocabulary
+
+Each identity reports status code, content type, redirect `Location`, captured
+body byte count, body SHA-256, a truncation flag, an error string when the
+request failed, duration and a short text preview when the response is textual.
+The comparison is a closed vocabulary that **never calls a result a
+vulnerability**:
+
+| Observation | Meaning |
+| --- | --- |
+| `success_differs` | At least one identity received 2xx and at least one did not (across successful requests). |
+| `identical_success` | Every identity received 2xx with the same status and body digest. |
+| `different_success_responses` | Every identity received 2xx, but status or captured body digest differs. |
+| `identical_failure` | Every identity received a non-2xx with the same status and body digest. |
+| `different_failure_responses` | Every identity received a non-2xx, with differing status or body digest. |
+| `request_error` | At least one identity's request failed (network, timeout, scope, etc.). |
+
+## Safety and secret handling
+
+- **Credentials never leave configuration.** Tool arguments reference profile
+  names only. Request headers, cookies, credential values and credential hashes
+  are never returned in tool output or error text, and are not logged.
+- **No mutation.** Only `GET` and `HEAD` are allowed, no request body is sent,
+  redirects are not followed, and forms are never submitted. A `HEAD` result
+  has no body preview.
+- **Bounded capture.** Only the first `max_body_bytes` of each response body is
+  read and hashed, and body digests of truncated responses compare only the
+  captured prefix (reported in `notes` and `body_truncated`). Text previews are
+  capped at 512 bytes and stripped of binary/control content; non-textual
+  responses get no preview.
+- **URL redaction.** Returned URLs and redirect locations pass through Kestrel's
+  sensitive-query redaction; query secrets are not echoed in output.
+- **Honest scope.** The comparison is a lead generator, not a verdict. Differing
+  responses can be benign (personalization, caches, feature flags), and
+  identical responses do not prove authorization is correct. Confirm ownership
+  and the intended access policy before recording a finding, and use the normal
+  evidence and proof gates to record what was observed. It does not add entries
+  to the [surface coverage](surface-coverage.md) ledger and is not a substitute
+  for an operation-level access-control test of write paths.
+
+## Example
+
+```json
+// compare_identity_access
+{
+  "url": "https://app.example.test/api/invoices/42",
+  "identities": ["admin", "viewer", "anonymous"]
+}
+```
+
+A minimal response:
+
+```json
+{
+  "project_id": "proj-…",
+  "url": "https://app.example.test/api/invoices/42",
+  "method": "GET",
+  "identities": [
+    {"identity": "admin", "status_code": 200, "content_type": "application/json", "body_bytes": 84, "body_sha256": "…", "body_preview": "{\"id\":42,\"owner\":\"…\"}"},
+    {"identity": "viewer", "status_code": 403, "body_bytes": 9, "body_sha256": "…"},
+    {"identity": "anonymous", "status_code": 401, "body_bytes": 12, "body_sha256": "…"}
+  ],
+  "comparison": {
+    "observation": "success_differs",
+    "status_equal": false,
+    "body_sha256_equal": false,
+    "success_identities": ["admin"],
+    "non_success_identities": ["viewer", "anonymous"]
+  },
+  "notes": ["Machine-observed response comparison only: …"]
+}
+```
+
+## Configuration and verification
+
+See [Configuration Reference](configuration.md#multi-identity-access-comparison)
+and the commented `identity_testing:` block in `config.example.yaml`. Settings
+are read when the tool is registered, and the tool is re-registered when
+configuration is applied through the API.
+
+Tests cover disabled-by-default registration, configured header and saved
+cookie-session profiles, reserved `anonymous`, read-only method refusal,
+fail-closed scope/exclude/private/metadata refusals, body truncation, redirect
+non-following, HEAD handling, per-identity request errors, credential redaction
+in output and errors, environment expansion, relative session paths and RBAC:
+
+```bash
+go test ./internal/identitytest ./internal/config ./internal/app
+```
 
 ---
 

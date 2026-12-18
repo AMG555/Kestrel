@@ -757,6 +757,34 @@ discovery:
   # max_duration_seconds: 60   # whole crawl, hard cap 300
   # allow_private: false       # local lab only; metadata stays blocked
 # ============================================
+# Multi-identity access comparison (off by default)
+# ============================================
+# Registers the compare_identity_access MCP tool, which sends the same
+# read-only GET/HEAD request under two or more configured identities through a
+# fail-closed, DNS-pinned project-scope client and returns bounded response
+# metadata (status, content type, body SHA-256, size, short text preview) with
+# a machine-observed comparison. It is a lead generator for broken access
+# control / IDOR / BOLA testing, not a vulnerability verdict, and it never
+# replays or mutates state. Create each cookie session with `kestrel auth login
+# -auth-state <file>`; cookies are read fresh per call and never returned.
+# Header values support ${ENV_VAR} expansion (for example a bearer token) and
+# are never returned or logged. Leave enabled: false and the tool is not
+# registered.
+identity_testing:
+  enabled: false
+  # allow_private: false        # local lab only; cloud metadata stays blocked
+  # max_body_bytes: 65536       # per response, min 1024, hard cap 512 KiB
+  # timeout_seconds: 10         # per identity request, hard cap 60
+  # profiles:
+  #   admin:
+  #     session_file: sessions/admin.json
+  #   viewer:
+  #     session_file: sessions/viewer.json
+  #   api-client:
+  #     headers:
+  #       Authorization: "Bearer ${KESTREL_API_TOKEN}"
+
+# ============================================
 # Finding reliability (model-tier annotation)
 # ============================================
 # When models are mixed (e.g. a cheap sub-agent model), a finding that model

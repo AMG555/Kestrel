@@ -256,6 +256,34 @@ targets unless `allow_private` is set. `list_surface_nodes` and
 machine-observed discovery metadata, not proof of testing or exploitability. See
 [discovery.md](discovery.md).
 
+## Multi-identity access comparison
+
+The multi-identity access comparison tool is opt-in and off by default:
+
+```yaml
+identity_testing:
+  enabled: false             # true registers compare_identity_access
+  # max_body_bytes: 65536    # per response, min 1024, hard cap 512 KiB
+  # timeout_seconds: 10      # per identity request, hard cap 60
+  # allow_private: false     # local lab only; cloud metadata remains blocked
+  # profiles:
+  #   admin:
+  #     session_file: sessions/admin.json
+  #   api-client:
+  #     headers:
+  #       Authorization: "Bearer ${KESTREL_API_TOKEN}"
+```
+
+With `identity_testing.enabled: false` no tool exists and no request is made.
+When enabled, `compare_identity_access` requires a project-bound conversation,
+uses the project's `scope_json` as a fail-closed allowlist, refuses cloud
+metadata and (unless `allow_private` is set) loopback/private targets, accepts
+only `GET` or `HEAD`, and returns bounded response metadata plus a descriptive
+comparison. Profiles reference saved cookie sessions from `kestrel auth login`
+and/or headers with `${VAR}` environment expansion; credential values are never
+returned or logged. The result is a lead generator, not a vulnerability verdict.
+See [identity-testing.md](identity-testing.md).
+
 ## Live browser and network capture
 
 The operator-visible browser and its optional network capture are separate

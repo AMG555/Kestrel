@@ -62,7 +62,14 @@ type Config struct {
 	// request is made. The crawler enforces the project scope_json allowlist and
 	// blocks private/IMDS targets unless discovery.allow_private is explicitly set.
 	Discovery DiscoveryConfig `yaml:"discovery,omitempty" json:"discovery,omitempty"`
-	Vision    VisionConfig    `yaml:"vision,omitempty" json:"vision,omitempty"`
+	// IdentityTesting gates the opt-in multi-identity access comparison tool.
+	// Off by default: with enabled=false compare_identity_access is not
+	// registered and no request is made. Configured profiles point at cookie
+	// sessions from `kestrel auth login` or explicit headers; headers are never
+	// returned or logged. The tool enforces the project scope_json allowlist and
+	// blocks private/IMDS targets unless identity_testing.allow_private is set.
+	IdentityTesting IdentityTestingConfig `yaml:"identity_testing,omitempty" json:"identity_testing,omitempty"`
+	Vision          VisionConfig          `yaml:"vision,omitempty" json:"vision,omitempty"`
 	// AttackChain configures the operator chain-template registry: a directory
 	// of extra templates (most often ones forged from an advisory with
 	// `kestrel forge` and approved by a human) that the chain builder consults
@@ -423,6 +430,48 @@ func (c DiscoveryConfig) EffectiveTimeoutSeconds() int {
 // EffectiveMaxDurationSeconds returns the total crawl timeout.
 func (c DiscoveryConfig) EffectiveMaxDurationSeconds() int {
 	return boundedInt(c.MaxDurationSeconds, 60, 1, 300)
+}
+
+// IdentityTestingConfig configures the opt-in multi-identity access
+// comparison harness. Disabled by default.
+type IdentityTestingConfig struct {
+	// Enabled registers the compare_identity_access MCP tool.
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// AllowPrivate permits loopback and private addresses that are explicitly in
+	// the project scope (for a local lab). Cloud metadata endpoints stay blocked.
+	AllowPrivate bool `yaml:"allow_private,omitempty" json:"allow_private,omitempty"`
+	// MaxBodyBytes bounds how much of each response is read and hashed (default
+	// 64 KiB, hard cap 512 KiB).
+	MaxBodyBytes int `yaml:"max_body_bytes,omitempty" json:"max_body_bytes,omitempty"`
+	// TimeoutSeconds bounds one identity request (default 10, hard cap 60).
+	TimeoutSeconds int `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
+	// Profiles maps an operator-chosen identity name to its credentials. A
+	// profile uses a cookie session file from `kestrel auth login` and/or
+	// explicit headers (for bearer-token APIs). Header values may reference
+	// environment variables with ${VAR}; they are resolved at load time and are
+	// never returned or logged by the tool.
+	Profiles map[string]IdentityProfileConfig `yaml:"profiles,omitempty" json:"profiles,omitempty"`
+}
+
+// IdentityProfileConfig describes one identity used by compare_identity_access.
+type IdentityProfileConfig struct {
+	// SessionFile is a cookie session saved by `kestrel auth login`. A relative
+	// path resolves against the directory holding the config file.
+	SessionFile string `yaml:"session_file,omitempty" json:"session_file,omitempty"`
+	// Headers are added to requests made as this identity (for example
+	// Authorization: Bearer ...). Values support ${ENV_VAR} expansion at load
+	// time. Credentials are never returned in tool output.
+	Headers map[string]string `yaml:"headers,omitempty" json:"headers,omitempty"`
+}
+
+// EffectiveMaxBodyBytes returns the bounded per-response body budget.
+func (c IdentityTestingConfig) EffectiveMaxBodyBytes() int {
+	return boundedInt(c.MaxBodyBytes, 64*1024, 1024, 512*1024)
+}
+
+// EffectiveTimeoutSeconds returns the per-request timeout.
+func (c IdentityTestingConfig) EffectiveTimeoutSeconds() int {
+	return boundedInt(c.TimeoutSeconds, 10, 1, 60)
 }
 
 // boundedInt applies a default when v <= 0 and clamps positive values.
@@ -2321,6 +2370,23 @@ func Load(path string) (*Config, error) {
 	// Likewise for a saved out-of-band session used by the verification oracle.
 	if p := strings.TrimSpace(cfg.Security.OOBSessionFile); p != "" && !filepath.IsAbs(p) {
 		cfg.Security.OOBSessionFile = filepath.Join(filepath.Dir(path), p)
+	}
+
+	// Identity-testing profile files resolve against the config file's directory
+	// like the other saved-session paths, and header values may reference
+	// environment variables so tokens need not be written into config.yaml.
+	for name, profile := range cfg.IdentityTesting.Profiles {
+		if p := strings.TrimSpace(profile.SessionFile); p != "" && !filepath.IsAbs(p) {
+			profile.SessionFile = filepath.Join(filepath.Dir(path), p)
+		}
+		if len(profile.Headers) > 0 {
+			headers := make(map[string]string, len(profile.Headers))
+			for key, value := range profile.Headers {
+				headers[key] = expandEnvVar(value)
+			}
+			profile.Headers = headers
+		}
+		cfg.IdentityTesting.Profiles[name] = profile
 	}
 
 	// Operator chain templates resolve relative to the config file's directory

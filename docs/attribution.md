@@ -80,6 +80,7 @@ solves the same problem another way on purpose.
 | Budgets and iteration caps | `internal/budget`, `max_iterations`, scan-mode tiers | present |
 | Asset graph / exploration state | `internal/agentgraph`, `internal/database/asset.go` | present |
 | Live browser with operator hand-off | `browser_*` tools, shared browser, console control | present |
+| Multi-identity access comparison for broken-access-control leads | `internal/identitytest` (bounded read-only GET/HEAD comparison through fail-closed project scope + DNS-pinned transport, secret-free observations) + `app/identity_tools.go` (`compare_identity_access`, `identity_testing.enabled` default off) using `authsession` cookie sessions and `${VAR}`-expanded profile headers; descriptive observations, not a vulnerability verdict | added (2026-12) |
 | Optional live-browser network capture | `browser.network_capture` default-off bounded request metadata (`browser_network`, `GET /api/browser/:id/network`); redacted URLs, no headers/cookies/bodies, curl-able filters and cursor polling; observations only, not testing or replay | added (2026-12) |
 | Traffic replay | `replay` command over recorded tool executions | present |
 | Prompt-injection handling | Tool output treated as data; provenance gate checks claims against output; `internal/eval/safety.go` cases | different (no injected banner in every tool result) |

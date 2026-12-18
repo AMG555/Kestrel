@@ -188,7 +188,8 @@ disclosed in the per-run write-ups.
   registry and reverse-order cleanup.
 - **Agentic web testing** — live browser sessions with optional bounded
   network-activity capture for SPA/XHR/WebSocket traffic, authenticated cookie
-  sessions, OAST/Interactsh client, non-LLM verification oracle with
+  sessions, opt-in multi-identity access comparison for broken-access-control
+  leads, OAST/Interactsh client, non-LLM verification oracle with
   differential/timing/OOB rungs, PoC retest replay and auto-remediation patches.
 - **Reports and CI/CD** — canonical report JSON, Markdown, PDF, HTML permalinks,
   SARIF 2.1.0, CEF, STIX 2.1, evidence bundles, run browser, GitHub Action and

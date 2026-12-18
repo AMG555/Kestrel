@@ -33,6 +33,9 @@ const (
 	ToolListSurfaceNodes = "list_surface_nodes"
 	ToolGetSurfaceGraph  = "get_surface_graph"
 
+	// Multi-identity access comparison (opt-in)
+	ToolCompareIdentityAccess = "compare_identity_access"
+
 	// Structured decision log
 	ToolRecordDecision = "record_decision"
 
@@ -184,6 +187,7 @@ func IsBuiltinTool(toolName string) bool {
 		ToolCrawlSurface,
 		ToolListSurfaceNodes,
 		ToolGetSurfaceGraph,
+		ToolCompareIdentityAccess,
 		ToolListPlaybooks,
 		ToolGetPlaybook,
 		ToolInstallPlaybook,
@@ -280,6 +284,7 @@ func GetAllBuiltinTools() []string {
 		ToolCrawlSurface,
 		ToolListSurfaceNodes,
 		ToolGetSurfaceGraph,
+		ToolCompareIdentityAccess,
 		ToolListPlaybooks,
 		ToolGetPlaybook,
 		ToolInstallPlaybook,
