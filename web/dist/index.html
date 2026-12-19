@@ -14,6 +14,8 @@
     <meta property="og:locale" content="en_US" />
     <link rel="canonical" href="https://demo.kestrel.run.place/" />
     <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+    <link rel="alternate" type="text/plain" title="Kestrel llms.txt" href="https://demo.kestrel.run.place/llms.txt" />
+    <link rel="alternate" type="text/plain" title="Kestrel llms-full.txt" href="https://demo.kestrel.run.place/llms-full.txt" />
     <link rel="icon" type="image/svg+xml" href="/kestrel.svg" />
     <link rel="apple-touch-icon" href="/og-image.png" />
 
@@ -23,6 +25,7 @@
     <meta property="og:description" content="Open-source, self-hosted AI pentest workbench: run your tools, capture SHA-256 evidence, enforce scope and export audit-ready SARIF and reports." />
     <meta property="og:url" content="https://demo.kestrel.run.place/" />
     <meta property="og:image" content="https://demo.kestrel.run.place/og-image.png" />
+    <meta property="og:image:secure_url" content="https://demo.kestrel.run.place/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:type" content="image/png" />
@@ -43,6 +46,11 @@
         "description": "Open-source, self-hosted AI pentest workbench for small security teams with evidence-bound findings, fail-closed scope enforcement, an append-only audit trail and SARIF, Markdown, PDF, HTML and JSON reports.",
         "url": "https://demo.kestrel.run.place/",
         "sameAs": ["https://github.com/AMG555/Kestrel"],
+        "codeRepository": "https://github.com/AMG555/Kestrel",
+        "downloadUrl": "https://github.com/AMG555/Kestrel/releases",
+        "releaseNotes": "https://github.com/AMG555/Kestrel/blob/main/CHANGELOG.md",
+        "softwareVersion": "2.2.0",
+        "dateModified": "2026-12-19",
         "applicationCategory": "SecurityApplication",
         "applicationSubCategory": "Penetration Testing",
         "operatingSystem": "Linux, macOS, Windows, Docker",
@@ -52,6 +60,11 @@
         "screenshot": "https://demo.kestrel.run.place/og-image.png",
         "programmingLanguage": ["Go", "JavaScript"],
         "softwareRequirements": "Go 1.26+, Node 22+ or Docker",
+        "keywords": "AI pentest, autonomous penetration testing, self-hosted security tool, evidence-bound findings, SARIF, MCP tools, AppSec, DevSecOps",
+        "audience": {
+          "@type": "Audience",
+          "audienceType": "Small security teams, independent pentesters, AppSec and DevSecOps engineers"
+        },
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -63,12 +76,13 @@
           "url": "https://github.com/AMG555/Kestrel"
         },
         "featureList": [
-          "AI agent orchestration with single, plan-execute and supervisor modes",
-          "MCP tool federation and external scanner integration",
-          "SHA-256 content-addressed finding evidence and provenance gate",
+          "AI agent orchestration with single, plan-execute, deep and supervisor modes",
+          "MCP tool federation, external scanner integration and consumer skill packs",
+          "SHA-256 content-addressed finding evidence, provenance gate and non-LLM verification oracle",
           "Fail-closed egress guard for in-process HTTP transports, DNS pinning and cloud metadata blocking",
           "Append-only hash-chained audit log with optional Ed25519 provenance signatures",
           "OASIS SARIF 2.1.0, Markdown, PDF, HTML, JSON, CEF and STIX 2.1 exports",
+          "Live browser sessions, bounded network capture and multi-identity access comparison",
           "Human-in-the-loop approvals, RBAC and schema-validated configuration",
           "Docker or single Go binary with embedded React console and SQLite"
         ]
@@ -82,9 +96,14 @@
         "description": "Apache-2.0 self-hosted AI pentest workbench with evidence-bound findings, fail-closed scope enforcement, audit trail, SARIF reports and MCP tools.",
         "codeRepository": "https://github.com/AMG555/Kestrel",
         "url": "https://github.com/AMG555/Kestrel",
+        "downloadUrl": "https://github.com/AMG555/Kestrel/releases",
+        "releaseNotes": "https://github.com/AMG555/Kestrel/blob/main/CHANGELOG.md",
+        "softwareVersion": "2.2.0",
+        "dateModified": "2026-12-19",
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "programmingLanguage": ["Go", "JavaScript"],
         "applicationCategory": "SecurityApplication",
+        "keywords": "AI pentest, penetration testing, self-hosted, Go, React, SQLite, MCP, SARIF",
         "author": {
           "@type": "Organization",
           "name": "Kestrel Contributors",
@@ -92,23 +111,115 @@
         }
       }
     </script>
-    <script type="module" crossorigin src="/assets/index-6QbDoGfV.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-DDl8Bp2W.css">
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is Kestrel?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Kestrel is an open-source, self-hosted pentest workbench for small security teams. An AI agent drives authorized recon and web-testing tools, binds findings to captured SHA-256 evidence, records an append-only audit trail, enforces fail-closed scope and exports Markdown, PDF, HTML, JSON and OASIS SARIF 2.1.0 reports."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is Kestrel free and open source?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Kestrel is licensed under Apache-2.0 and is an independent clean-room project with its lineage and licensing boundary published in docs/attribution.md."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does Kestrel bundle vulnerability scanners?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Kestrel's core ships orchestration, management, evidence and reporting tools rather than a monolithic scanner suite. The agent runs tools you register through MCP or the shell, and can ingest Nmap, Nuclei and Burp results. Tool recipes, bundled wordlists and local vulnerable labs are included for onboarding."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does Kestrel prove a finding?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "record_vulnerability refuses evidence not found in the run's tool output and caps or blocks unsupported high and critical claims. Accepted findings bind the producing capture as a SHA-256 receipt that export re-hashes. kestrel verify adds a non-LLM differential, timing and out-of-band verification oracle where only an observed positive signal counts as verified."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What is the hosted demo and how is it different from self-hosting?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "The demo at demo.kestrel.run.place runs the real agent on a hosted model against one fixed published target so visitors can watch it plan, call tools and bind evidence. It is a bounded showcase with ephemeral storage, shared budgets, a read-only console and no model disclosure. Self-hosting unlocks any authorized target, long runs, your own models and tools, persistent projects, exports and retests."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can Kestrel test authenticated applications and integrate with CI/CD?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. kestrel auth login saves a cookie session without storing credentials and validates it before a run. CI gates use SARIF 2.1.0 with three exit outcomes (clean, gated findings, incomplete assessment), plus CEF, STIX 2.1, evidence bundles and a composite GitHub Action."
+            }
+          }
+        ]
+      }
+    </script>
+    <script type="module" crossorigin src="/assets/index-CcM7wsMu.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-0dsO53Dl.css">
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px;background:#0a0e17;color:#e8edf7;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;">
+        <div style="max-width:760px;width:100%;">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:26px;">
+            <img src="/kestrel.svg" alt="" width="36" height="36" style="border-radius:10px;" />
+            <strong style="font-size:18px;letter-spacing:-.01em;">Kestrel</strong>
+          </div>
+          <h1 style="font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.03em;margin:0 0 16px;">The pentest workbench that keeps the receipts.</h1>
+          <p style="font-size:16px;line-height:1.6;color:#a9b5cb;max-width:62ch;margin:0 0 22px;">
+            Open-source, self-hosted AI pentest workbench for small security teams: run your tools,
+            capture SHA-256 evidence for every finding, prove scope compliance and ship audit-ready
+            SARIF and reports.
+          </p>
+          <ul style="line-height:1.8;color:#c3cde0;padding-left:20px;margin:0 0 26px;">
+            <li>Evidence-bound findings with a provenance gate and non-LLM verification oracle</li>
+            <li>Fail-closed egress guard, DNS pinning and cloud metadata blocking</li>
+            <li>Append-only hash-chained audit trail with optional Ed25519 signatures</li>
+            <li>Single Go binary or Docker with embedded React console and SQLite</li>
+          </ul>
+          <p style="font-size:14px;color:#8b98b0;margin:0 0 18px;">Loading the interactive workbench…</p>
+          <nav aria-label="Kestrel links" style="display:flex;flex-wrap:wrap;gap:14px;font-size:14px;">
+            <a href="https://github.com/AMG555/Kestrel" style="color:#8aa2ff;">GitHub repository</a>
+            <a href="https://github.com/AMG555/Kestrel#readme" style="color:#8aa2ff;">Documentation</a>
+            <a href="https://github.com/AMG555/Kestrel/blob/main/docs/benchmarks.md" style="color:#8aa2ff;">Benchmarks</a>
+            <a href="https://github.com/AMG555/Kestrel/blob/main/docs/comparison.md" style="color:#8aa2ff;">Comparison</a>
+            <a href="/llms.txt" style="color:#8aa2ff;">llms.txt</a>
+          </nav>
+        </div>
+      </main>
+    </div>
     <noscript>
-      <main style="max-width: 760px; margin: 48px auto; padding: 0 20px; font-family: system-ui, sans-serif; line-height: 1.6; color: #e6edf3; background: #0b1220;">
+      <main style="max-width: 780px; margin: 48px auto; padding: 0 20px; font-family: system-ui, sans-serif; line-height: 1.6; color: #e6edf3; background: #0b1220;">
         <h1>Kestrel — Self-Hosted AI Pentest Workbench</h1>
         <p>Open-source, self-hosted AI penetration testing and security operations workbench for small security teams.</p>
         <p>Run your existing tools through MCP or the shell, capture SHA-256 content-addressed evidence for every finding, enforce fail-closed scope and export audit-ready SARIF, Markdown, PDF, HTML and JSON reports.</p>
         <ul>
-          <li>Evidence-bound findings with a provenance gate</li>
+          <li>Evidence-bound findings with a provenance gate and non-LLM verification oracle</li>
           <li>Fail-closed CIDR/domain egress guard for HTTP transports, DNS pinning and cloud metadata blocking</li>
           <li>Append-only hash-chained audit trail with optional Ed25519 signatures</li>
           <li>Single Go binary or Docker with embedded React console and SQLite</li>
         </ul>
-        <p>The interactive demo requires JavaScript. <a href="https://github.com/AMG555/Kestrel" style="color: #58a6ff;">View the source code and documentation on GitHub</a>.</p>
+        <p>The interactive demo requires JavaScript.</p>
+        <ul>
+          <li><a href="https://github.com/AMG555/Kestrel" style="color: #58a6ff;">Source code and documentation on GitHub</a></li>
+          <li><a href="https://github.com/AMG555/Kestrel/blob/main/docs/benchmarks.md" style="color: #58a6ff;">Benchmarks and live evaluation</a></li>
+          <li><a href="https://github.com/AMG555/Kestrel/blob/main/docs/comparison.md" style="color: #58a6ff;">How Kestrel compares</a></li>
+          <li><a href="https://github.com/AMG555/Kestrel/blob/main/docs/faq.md" style="color: #58a6ff;">Frequently asked questions</a></li>
+          <li><a href="/llms.txt" style="color: #58a6ff;">Machine-readable documentation index</a></li>
+        </ul>
       </main>
     </noscript>
   </body>

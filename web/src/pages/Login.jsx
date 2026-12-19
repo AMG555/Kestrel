@@ -2,6 +2,16 @@ import { useState, useContext } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { AuthCtx, HealthCtx } from '../App.jsx'
 
+const REPO = 'https://github.com/AMG555/Kestrel'
+const DOCS = {
+  home: `${REPO}#readme`,
+  benchmark: `${REPO}/blob/main/docs/benchmarks.md`,
+  compare: `${REPO}/blob/main/docs/comparison.md`,
+  demo: `${REPO}/blob/main/docs/demo.md`,
+  faq: `${REPO}/blob/main/docs/faq.md`,
+  llms: '/llms.txt',
+}
+
 function Point({ children }) {
   return (
     <div className="auth-point">
@@ -12,6 +22,19 @@ function Point({ children }) {
       </svg>
       <div>{children}</div>
     </div>
+  )
+}
+
+function PublicLinks({ compact = false }) {
+  return (
+    <nav className={compact ? 'auth-links auth-links-compact' : 'auth-links'} aria-label="Kestrel public links">
+      <a href={REPO} target="_blank" rel="noreferrer">GitHub</a>
+      <a href={DOCS.home} target="_blank" rel="noreferrer">Documentation</a>
+      <a href={DOCS.benchmark} target="_blank" rel="noreferrer">Benchmarks</a>
+      <a href={DOCS.compare} target="_blank" rel="noreferrer">How it compares</a>
+      <a href={DOCS.faq} target="_blank" rel="noreferrer">FAQ</a>
+      <a href={DOCS.llms} target="_blank" rel="noreferrer">llms.txt</a>
+    </nav>
   )
 }
 
@@ -49,6 +72,7 @@ export default function LoginPage() {
         <div className="brand-row">
           <img className="mark-img" src="/kestrel.svg" alt="" width="34" height="34" />
           <div className="name">Kestrel</div>
+          <span className="auth-license">Apache-2.0</span>
         </div>
 
         <div>
@@ -64,15 +88,31 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <p className="auth-legal">
-          Authorized use only. Sign in only to assess systems you own or are
-          explicitly permitted to test. All tool executions are written to an
-          append-only audit trail.
-        </p>
+        <div style={{ display: 'grid', gap: 12 }}>
+          <PublicLinks />
+          <p className="auth-legal">
+            Authorized use only. Sign in only to assess systems you own or are
+            explicitly permitted to test. All tool executions are written to an
+            append-only audit trail.
+          </p>
+        </div>
       </section>
 
       <section className="auth-panel">
         <div className="auth-card">
+          <div className="auth-mobile-head">
+            <div className="brand-row">
+              <img className="mark-img" src="/kestrel.svg" alt="" width="32" height="32" />
+              <div className="name">Kestrel</div>
+              <span className="auth-license">Apache-2.0</span>
+            </div>
+            <h1>The pentest workbench that keeps the receipts.</h1>
+            <p>
+              Open-source, self-hosted AI pentest workbench: evidence-bound findings,
+              fail-closed scope, audit trail and SARIF reports.
+            </p>
+          </div>
+
           <h2>{demo ? 'Try the live demo' : 'Sign in'}</h2>
           <p className="sub">
             {demo
@@ -131,6 +171,18 @@ export default function LoginPage() {
               {loading ? 'Signing in…' : 'Sign in'}
             </button>
           </form>)}
+
+          <div className="auth-secondary">
+            <a href={REPO} target="_blank" rel="noreferrer">Self-host from GitHub</a>
+            <span aria-hidden="true">·</span>
+            {demo && <a href={DOCS.demo} target="_blank" rel="noreferrer">What the demo allows</a>}
+            {demo && <span aria-hidden="true">·</span>}
+            <a href={DOCS.benchmark} target="_blank" rel="noreferrer">Benchmark results</a>
+          </div>
+
+          <div className="auth-mobile-links">
+            <PublicLinks compact />
+          </div>
         </div>
       </section>
     </div>

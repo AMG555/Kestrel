@@ -1,7 +1,5 @@
 User-agent: *
 Allow: /
 Disallow: /api/
-Disallow: /agent/
-Disallow: /settings/
 
 Sitemap: https://demo.kestrel.run.place/sitemap.xml

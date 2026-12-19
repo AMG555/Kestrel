@@ -125,7 +125,10 @@ and teaching authorized testing in local labs.
 ## What sets Kestrel apart
 
 - **Self-hosted single binary (or Docker)** — Go backend with embedded React SPA
-  and SQLite; no mandatory cloud dependency or external database.
+  and SQLite; no mandatory cloud dependency or external database. Kestrel is a
+  workbench that orchestrates your tools, not a bundled scanner suite — see
+  [How Kestrel compares](docs/comparison.md) for where other agentic tools are
+  ahead.
 - **Verbatim tool evidence** — raw tool outputs, arguments, target IPs and exit
   codes are preserved, and accepted findings are bound to captured proof.
 - **Fail-closed egress guard** — CIDR and domain scope enforced in Kestrel's Go

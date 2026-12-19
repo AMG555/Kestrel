@@ -104,6 +104,8 @@ export const api = {
   listVulns:      (q)     => request('GET',  `/vulnerabilities?${new URLSearchParams(q || {})}`),
   vulnFilterOptions: ()   => request('GET', '/vulnerabilities/filter-options'),
   evidence:       (id)    => request('GET',  `/vulnerabilities/${id}/evidence?include_content=true`),
+  verification:   (id)    => request('GET',  `/vulnerabilities/${id}/verification`),
+  verifyVuln:     (id, recipe) => request('POST', `/vulnerabilities/${id}/verify`, recipe || {}),
   createVuln:     (d)     => request('POST', '/vulnerabilities', d),
   updateVuln:     (id, d) => request('PATCH', `/vulnerabilities/${id}`, d),
   deleteVuln:     (id)    => request('DELETE', `/vulnerabilities/${id}`),

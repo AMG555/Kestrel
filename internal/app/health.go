@@ -28,6 +28,10 @@ func healthResponse(cfg *config.Config, toolNames []string, demo bool) gin.H {
 	if demo {
 		// The demo is a hosted model the visitor may try; which one is not their
 		// business, and naming it invites both fingerprinting and prompt games.
+		// The full tool inventory is also withheld: its size is enough for a
+		// health check, while the names describe the deployment's capability set.
+		delete(body, "tools")
+		body["tools_registered"] = len(toolNames)
 		body["demo"] = true
 		body["llm_provider"] = "hosted demo model"
 		return body

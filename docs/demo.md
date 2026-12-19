@@ -55,8 +55,9 @@ which model, which vendor or which endpoint:
   channel (the demo guard rewrites the request body).
 - `GET /api/config`, channel listing, provider settings, terminal, C2, WebShell,
   user management, MCP and OSINT administration are refused with `403`.
-- `GET /healthz` reports `"demo": true` and `"llm_provider": "hosted demo model"`
-  instead of the runtime model id.
+- `GET /healthz` reports `"demo": true`, `"llm_provider": "hosted demo model"`
+  and only a `tools_registered` count instead of the deployment's tool-name
+  inventory.
 - Every API response, including each SSE frame, passes through a scrubber that
   removes the model id, vendor names, well-known model family names and version
   tails (`claude-sonnet-4-2025-01-24` is removed as one token), the channel id

@@ -7,20 +7,42 @@ const MAX_SHOWN_CAPTURE = 4000
 // EvidencePanel shows what proves a finding: the content-addressed artifacts
 // the provenance gate bound to it, with each hash re-checked server-side. When
 // there are none it says so rather than letting an empty panel look clean.
-function EvidencePanel({ state, error, onRetry }) {
+function EvidencePanel({ state, error, onRetry, verification, verificationError }) {
+  const verdict = verification?.verdict || ''
+  const verificationBlock = verificationError ? (
+    <div className="verify-panel refuted">Could not read verification: {verificationError}</div>
+  ) : verification ? (
+    <div className={`verify-panel ${verdict}`}>
+      <span className={`badge badge-${verdict === 'verified' ? 'active' : verdict === 'refuted' ? 'critical' : 'high'}`}>
+        {verdict}
+      </span>
+      <span>
+        <strong>Non-LLM oracle:</strong> {verification.evidence || 'no evidence text recorded'}
+        {verification.method ? ` · method ${verification.method}` : ''}
+        {verification.observed_at ? ` · ${new Date(verification.observed_at).toLocaleString()}` : ''}
+      </span>
+    </div>
+  ) : (
+    <div className="verify-panel">
+      No oracle verification recorded yet. A captured receipt proves what was observed;
+      verification re-derives the signal independently without a language model.
+    </div>
+  )
   if (error) {
     return (
       <div className="evidence-panel">
+        {verificationBlock}
         <div className="evidence-empty">Could not read the evidence: {error}</div>
         <button className="btn" onClick={onRetry}>Retry</button>
       </div>
     )
   }
-  if (!state) return <div className="evidence-panel"><div className="evidence-empty">Reading the capture…</div></div>
+  if (!state) return <div className="evidence-panel">{verificationBlock}<div className="evidence-empty">Reading the capture…</div></div>
   const items = state.evidence || []
   if (items.length === 0) {
     return (
       <div className="evidence-panel">
+        {verificationBlock}
         <div className="evidence-empty">
           No capture is bound to this finding. It was recorded before receipts existed, or the
           provenance gate did not match a recorded execution, so its proof strength stays
@@ -31,6 +53,7 @@ function EvidencePanel({ state, error, onRetry }) {
   }
   return (
     <div className="evidence-panel">
+      {verificationBlock}
       <div className="evidence-head">
         <span className="evidence-label">Bound evidence</span>
         <span className="evidence-note">
@@ -91,12 +114,19 @@ export default function VulnsPage() {
   const [openId, setOpenId] = useState('')
   const [evidence, setEvidence] = useState({})
   const [evidenceError, setEvidenceError] = useState({})
+  const [verification, setVerification] = useState({})
+  const [verificationError, setVerificationError] = useState({})
+  const [verifyingId, setVerifyingId] = useState(null)
 
   const loadEvidence = (id) => {
     setEvidenceError(e => ({ ...e, [id]: '' }))
+    setVerificationError(e => ({ ...e, [id]: '' }))
     api.evidence(id)
       .then(d => setEvidence(e => ({ ...e, [id]: d })))
       .catch(err => setEvidenceError(e => ({ ...e, [id]: err.message })))
+    api.verification(id)
+      .then(d => setVerification(v => ({ ...v, [id]: d.verification })))
+      .catch(err => setVerificationError(e => ({ ...e, [id]: err.message })))
   }
 
   const toggleEvidence = (id) => {
@@ -105,7 +135,37 @@ export default function VulnsPage() {
       return
     }
     setOpenId(id)
-    if (!evidence[id]) loadEvidence(id)
+    if (!evidence[id] || !(id in verification)) loadEvidence(id)
+  }
+
+  const runVerification = async (id) => {
+    setVerifyingId(id)
+    setError('')
+    setOpenId(id)
+    if (!evidence[id]) {
+      setEvidenceError(e => ({ ...e, [id]: '' }))
+      api.evidence(id)
+        .then(d => setEvidence(e => ({ ...e, [id]: d })))
+        .catch(err => setEvidenceError(e => ({ ...e, [id]: err.message })))
+    }
+    try {
+      const res = await api.verifyVuln(id, {})
+      const result = res?.result || {}
+      setVerification(v => ({
+        ...v,
+        [id]: {
+          verdict: result.verdict,
+          method: result.method,
+          evidence: result.evidence,
+          observed_at: result.observed_at,
+        },
+      }))
+      setVerificationError(e => ({ ...e, [id]: '' }))
+    } catch (err) {
+      setVerificationError(e => ({ ...e, [id]: err.message }))
+    } finally {
+      setVerifyingId(null)
+    }
   }
 
   const loadTargets = () => {
@@ -303,7 +363,7 @@ export default function VulnsPage() {
         <div
           className="card mb-16"
           style={{
-            borderLeft: `4px solid ${retestResult.is_resolved ? '#10b981' : '#ef4444'}`,
+            borderLeft: `4px solid ${retestResult.is_resolved ? 'var(--success)' : 'var(--danger)'}`,
             padding: '10px 14px',
             display: 'flex',
             justifyContent: 'space-between',
@@ -311,8 +371,8 @@ export default function VulnsPage() {
           }}
         >
           <div>
-            <strong>Retest Result for {retestResult.title}:</strong>{' '}
-            <span style={{ color: retestResult.is_resolved ? '#10b981' : '#ef4444', fontWeight: 600 }}>
+            <strong>Retest result for {retestResult.title}:</strong>{' '}
+            <span style={{ color: retestResult.is_resolved ? 'var(--success)' : 'var(--danger)', fontWeight: 600 }}>
               {retestResult.is_resolved ? 'RESOLVED / FIXED' : 'STILL VULNERABLE'}
             </span>
             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>{retestResult.message}</div>
@@ -445,6 +505,15 @@ export default function VulnsPage() {
                     {!demo && (
                       <button
                         className="icon-button"
+                        onClick={() => runVerification(v.id)}
+                        disabled={verifyingId === v.id}
+                        title="Run the non-LLM verification oracle with the conservative default recipe"
+                        aria-label="Verify with the non-LLM oracle"
+                      >{verifyingId === v.id ? '…' : 'Verify'}</button>
+                    )}
+                    {!demo && (
+                      <button
+                        className="icon-button"
                         onClick={() => retest(v.id, v.title)}
                         disabled={retestingId === v.id}
                         title="Re-run the generated proof against the target"
@@ -481,6 +550,8 @@ export default function VulnsPage() {
                       state={evidence[v.id]}
                       error={evidenceError[v.id]}
                       onRetry={() => loadEvidence(v.id)}
+                      verification={verification[v.id]}
+                      verificationError={verificationError[v.id]}
                     />
                   </td>
                 </tr>

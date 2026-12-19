@@ -557,6 +557,7 @@ func setupRoutes(
 		protected.POST("/vulnerabilities/:id/suppress", vulnerabilityHandler.SuppressFinding)
 		protected.DELETE("/vulnerabilities/:id/suppress", vulnerabilityHandler.UnsuppressFinding)
 		protected.POST("/vulnerabilities/:id/verify", vulnerabilityHandler.VerifyFinding)
+		protected.GET("/vulnerabilities/:id/verification", vulnerabilityHandler.GetFindingVerification)
 		protected.GET("/vulnerabilities/:id/export/poc", vulnerabilityHandler.ExportPoC)
 		protected.GET("/vulnerabilities/:id/evidence", vulnerabilityHandler.ListFindingEvidence)
 		protected.GET("/vulnerabilities/:id/export/nuclei", vulnerabilityHandler.ExportNuclei)
@@ -752,11 +753,20 @@ func setupRoutes(
 			if cleanPath != "" {
 				if f, openErr := distFS.Open(cleanPath); openErr == nil {
 					_ = f.Close()
+					// Vite emits content-hashed files under /assets/, so those
+					// can be cached forever; public metadata files get a short
+					// cache; the SPA shell must revalidate so a deploy is seen.
+					if strings.HasPrefix(reqPath, "/assets/") {
+						c.Header("Cache-Control", "public, max-age=31536000, immutable")
+					} else {
+						c.Header("Cache-Control", "public, max-age=3600")
+					}
 					fileServer.ServeHTTP(c.Writer, c.Request)
 					return
 				}
 			}
 			if len(indexBytes) > 0 {
+				c.Header("Cache-Control", "no-cache")
 				c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
 				return
 			}
@@ -765,6 +775,7 @@ func setupRoutes(
 
 		router.GET("/", func(c *gin.Context) {
 			if len(indexBytes) > 0 {
+				c.Header("Cache-Control", "no-cache")
 				c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
 				return
 			}
@@ -1613,6 +1624,9 @@ func securityHeadersMiddleware(isHTTPS bool) gin.HandlerFunc {
 		c.Writer.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		c.Writer.Header().Set("X-XSS-Protection", "1; mode=block")
 		c.Writer.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
+			c.Writer.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		}
 		if isHTTPS {
 			c.Writer.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}

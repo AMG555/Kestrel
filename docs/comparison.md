@@ -14,7 +14,8 @@ affiliation or endorsement is implied.
 | Data and evidence | Stays on your machine; content-addressed SHA-256 captures, append-only hash-chained audit log, optional Ed25519 provenance signatures | Vendor-managed | Wherever scripts write it | Often local; audit and evidence depth varies |
 | Scope enforcement | Fail-closed egress guard in Kestrel's HTTP transports, DNS pinning, IMDS block, static command-scope checks, optional authorization receipts; external processes should be sandboxed for hard egress isolation | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
 | Tool model | MCP federation and shell; management/reporting tools built in, scanners supplied by you | Bundled scanner suite | Whatever you wire up | Often bundled or tightly coupled tool packs |
-| Verification | Non-LLM differential/timing/OAST oracle; provenance gate refuses unsupported evidence | Varies | Manual | Varies |
+| Verification | Non-LLM differential/timing/OAST oracle; provenance gate refuses unsupported evidence; latest verdict shown in the console | Varies | Manual | Varies |
+| Traffic capture | Opt-in in-process HTTP recorder (replay/HAR), optional browser network metadata, and Burp/browser extension integration; no MITM proxy or CA | Request logs and dashboards | Ad-hoc `curl -v` output | Some ship a MITM proxy, browser extension capture or both |
 | Reporting | One canonical document drives Markdown, PDF, HTML, JSON and OASIS SARIF 2.1.0; CEF and STIX 2.1 | Vendor templates | Rebuilt per script | Usually Markdown/JSON; SARIF support varies |
 | CI/CD | Three-way SARIF gate, GitHub Action, bundles and headless CLI | Platform integrations | Custom | Varies |
 | Cost | Infrastructure + your model/tool costs | Per-seat or per-scan subscription | Infrastructure + model/tool costs | Infrastructure + model/tool costs |
@@ -74,10 +75,15 @@ concepts involved.
 - **Single canonical report document:** SARIF, Markdown, PDF, HTML and JSON are
   renderers of one document, not parallel exporters.
 
-**Where Kestrel is not the best choice:** if you want a bundled exploit
-arsenal, automated exploitation frameworks or a managed cloud service, another
-tool may fit better. Kestrel is a workbench for authorized, evidence-driven
-testing with tools you control.
+**Where other agentic security tools can be ahead:** if you want a prebuilt
+scanning toolchain shipped in the box, a built-in interception proxy with its
+own CA for capturing arbitrary tool traffic, one-click installer assets, a
+managed cloud service or automatic source-code patching as the primary UX,
+another tool may fit better today. Kestrel records the platform's HTTP traffic
+and browser network metadata, ships declarative tool recipes and wordlists, and
+orchestrates scanners you install; it does not bundle a scanner suite or
+intercept sockets opened by external processes. Its focus is authorized,
+evidence-driven testing with tools and egress controls you own.
 
 ## What both share
 
