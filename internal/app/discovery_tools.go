@@ -89,14 +89,15 @@ func registerDiscoveryTools(mcpServer *mcp.Server, db *database.DB, cfg *config.
 			return textResult("error: "+err.Error(), true), nil
 		}
 		opts := discovery.Options{
-			ScopeJSON:      proj.ScopeJSON,
-			Seeds:          seeds,
-			AllowPrivate:   cfg.Discovery.AllowPrivate,
-			MaxPages:       cfg.Discovery.EffectiveMaxPages(),
-			MaxDepth:       cfg.Discovery.EffectiveMaxDepth(),
-			MaxBodyBytes:   cfg.Discovery.EffectiveMaxBodyBytes(),
-			RequestTimeout: time.Duration(cfg.Discovery.EffectiveTimeoutSeconds()) * time.Second,
-			MaxDuration:    time.Duration(cfg.Discovery.EffectiveMaxDurationSeconds()) * time.Second,
+			ScopeJSON:          proj.ScopeJSON,
+			Seeds:              seeds,
+			AllowPrivate:       cfg.Discovery.AllowPrivate,
+			MaxPages:           cfg.Discovery.EffectiveMaxPages(),
+			MaxDepth:           cfg.Discovery.EffectiveMaxDepth(),
+			MaxBodyBytes:       cfg.Discovery.EffectiveMaxBodyBytes(),
+			RequestTimeout:     time.Duration(cfg.Discovery.EffectiveTimeoutSeconds()) * time.Second,
+			MaxDuration:        time.Duration(cfg.Discovery.EffectiveMaxDurationSeconds()) * time.Second,
+			PassiveFingerprint: cfg.TechFingerprint.Enabled,
 		}
 		if v, ok := args["max_pages"]; ok && v != nil {
 			requested, convErr := optionalPositiveIntArg(v, "max_pages")
@@ -157,9 +158,14 @@ func registerDiscoveryTools(mcpServer *mcp.Server, db *database.DB, cfg *config.
 				"timeout_seconds":      run.TimeoutSeconds,
 				"max_duration_seconds": run.MaxDurationSeconds,
 				"allow_private":        run.AllowPrivate,
+				"tech_fingerprint":     cfg.TechFingerprint.Enabled,
 			},
+			"technologies":  summarizeDiscoveryTechnologies(result.Nodes),
 			"nodes_preview": discoveryNodePreview(result.Nodes, 100),
 			"note":          "Machine-observed discovery metadata only: discovered nodes and endpoints are untested surface references, not proof of testing or exploitability. Query list_surface_nodes or get_surface_graph for the persisted graph.",
+		}
+		if cfg.TechFingerprint.Enabled {
+			payload["fingerprint_note"] = "Passive technology detections are rule-based hints from observed response headers and textual bodies. Headers can be spoofed and a detection is not proof of software or a version and never a vulnerability finding; per-node evidence is stored under attributes.technologies."
 		}
 		return jsonResult(payload, false), nil
 	})

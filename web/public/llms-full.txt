@@ -109,7 +109,7 @@ project overview, see the [README](../README.md).
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -1479,6 +1479,7 @@ solves the same problem another way on purpose.
 | Host-level coverage ledger with a declared denominator, tested/untested states and a coverage view | `report/surface_coverage.go` derives it from the scope document, recorded executions, assets and findings; `GET /assets/coverage`; the Markdown/JSON/PDF report and the console overview render the same ledger | added (2026-12) |
 | Opt-in agent-reported endpoint/component x risk-area coverage with machine reconciliation | `internal/testcoverage` + `app/test_coverage_tools.go` (`record_test_coverage` / `list_test_coverage`, `test_coverage.enabled` default off); entries always `agent_reported`, reconciled in the canonical report against non-bookkeeping executions and findings while the host-level ledger stays separate | added (2026-12) |
 | Bounded scope-enforced surface crawler and persisted exploration graph | `internal/discovery` (fail-closed `scope_json` parser, bounded GET-only crawler, DNS-pinned transport, HTML/robots/sitemap/OpenAPI/script extraction) + `app/discovery_tools.go` (`crawl_surface` / `list_surface_nodes` / `get_surface_graph`, `discovery.enabled` default off) + `database/discovery.go` per-project runs/nodes/edges; graph records machine-observed surface metadata, not tested or exploitable findings | added (2026-12) |
+| Passive HTTP technology fingerprinting from response metadata | `internal/techfingerprint` deterministic rule engine (headers, `Set-Cookie` names only, bounded body/URL markers; no network; spoofable hints) + `app/tech_fingerprint_tools.go` (`analyze_http_fingerprint`, `tech_fingerprint.enabled` default off) and opt-in crawl enrichment under `attributes.technologies` / crawl `technologies` summary with no extra requests; detects are not proof, not findings and not version-to-CVE claims | added (2026-12) |
 | Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
 | Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
@@ -3234,6 +3235,28 @@ targets unless `allow_private` is set. `list_surface_nodes` and
 machine-observed discovery metadata, not proof of testing or exploitability. See
 [discovery.md](discovery.md).
 
+## Passive HTTP technology fingerprinting
+
+Passive, local-only HTTP technology fingerprinting is opt-in and off by default:
+
+```yaml
+tech_fingerprint:
+  enabled: false             # true registers analyze_http_fingerprint
+```
+
+With `tech_fingerprint.enabled: false` no analyzer tool exists and discovery
+crawls record no technology attributes. When enabled, `analyze_http_fingerprint`
+(`agent:execute`) deterministically inspects a supplied response capture
+(response headers, optional URL path and at most a 512 KiB body prefix) and sends
+**no network request**. It returns bounded evidence-bearing hints in a closed
+category/confidence vocabulary, parses `Set-Cookie` names only (never values),
+ignores URL query strings/fragments/credentials, and never creates findings.
+Detections are spoofable passive hints, not proof of software/version and not a
+vulnerability verdict. When `discovery.enabled` is also true, `crawl_surface`
+attaches the same passive detections to nodes it already fetched (no extra
+requests) under `attributes.technologies` and summarizes them in its response.
+See [tech-fingerprinting.md](tech-fingerprinting.md).
+
 ## Multi-identity access comparison
 
 The multi-identity access comparison tool is opt-in and off by default:
@@ -3959,6 +3982,15 @@ Those candidate paths are never fetched by the crawler.
 | `inline_script` | Page → endpoint candidate found in inline script text |
 | `script_endpoint` | Script → URL/path candidate found in script text |
 
+## Optional passive technology hints
+
+With `tech_fingerprint.enabled: true` (default off) the crawler also runs the
+local-only passive analyzer over each response it already fetched and stores
+detections under `attributes.technologies`; `crawl_surface` returns a deduplicated
+`technologies` summary. No extra request is made, cookie values are never
+returned, and detections are spoofable hints rather than proof. See
+[Passive HTTP technology fingerprinting](tech-fingerprinting.md).
+
 ## Safety model
 
 Discovery uses the project's stored `scope_json` and is **fail closed**:
@@ -4350,6 +4382,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🧭 **API Operation Inventory, Review & Test Planning** | Opt-in (`api_testing.enabled`, default off) `ingest_api_spec` parses an OpenAPI 3.x / Swagger 2.0 file from the confined project workspace (no network, no raw spec stored — metadata and SHA-256 only, bounded operations/params/tags/content types with disclosed truncation and unresolved refs), `list_api_operations` / `get_api_coverage` match declared operations to the agent-reported coverage ledger by exact canonical `METHOD /path` (untested declarations never count as tested), `record_api_operation_test` records verified-declared operation coverage with project-scoped finding links, `review_api_spec` returns deterministic declaration-level attention observations (never findings), and `plan_api_tests` derives a bounded operation-level test plan mapped to ledger risk areas and reconciles closed/open items |
 | 🖥️ **Live Browser & Network Capture** | Operator-visible shared Chromium session (`browser_*` tools, console frame stream, input lease with take-over/hand-back); optional `browser.network_capture` (default off) records bounded request metadata for SPA/XHR/fetch/WebSocket traffic through `browser_network` and `GET /api/browser/:id/network` — redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, cursor polling |
 | 🕸️ **Surface Discovery & Exploration Graph** | Opt-in (`discovery.enabled`, default off) bounded, `GET`-only, fail-closed-scope crawler (`crawl_surface`) plus persisted per-project graph (`list_surface_nodes`, `get_surface_graph`): pages, forms without submission, scripts, assets, robots/sitemaps and OpenAPI/Swagger declared endpoints; DNS-pinned transport, metadata/private-target refusal, hard page/depth/body/time limits; graph data is machine-observed discovery metadata, not proof of testing or exploitability |
+| 🔎 **Passive Technology Fingerprinting** | Opt-in (`tech_fingerprint.enabled`, default off) local-only `analyze_http_fingerprint` tool analyzes a supplied response capture (headers, URL path, bounded body prefix) into deterministic detections with category, optional version, confidence and bounded evidence; no network request, `Set-Cookie` names only (never values), URL query/fragment/credentials ignored, never creates findings; when `discovery.enabled` is also true, `crawl_surface` attaches the same passive hints to already-fetched nodes with no extra requests — spoofable hints, not proof |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
@@ -9037,6 +9070,187 @@ it as a floor on what was touched, not as a measure of depth: pair it with the
 run's assessment reasons and, when `test_coverage.enabled` is on, the
 agent-reported endpoint x risk-area ledger above, which answers the depth
 question with an explicit `agent_reported` label and machine reconciliation.
+
+---
+
+<!-- source: docs/tech-fingerprinting.md -->
+
+# Passive HTTP technology fingerprinting
+
+Passive HTTP technology fingerprinting turns captured response metadata into
+deterministic, evidence-bearing hints about the software that produced it —
+without sending an extra request. Kestrel can analyze a supplied response
+capture on its own or attach the same hints to the nodes an opt-in discovery
+crawl already fetched.
+
+It is opt-in and off by default. With `tech_fingerprint.enabled: false` the
+`analyze_http_fingerprint` tool is not registered and `crawl_surface` records no
+technology attributes. The analyzer is local only: it never opens a socket and
+never creates a finding.
+
+```yaml
+tech_fingerprint:
+  enabled: true
+```
+
+## What it looks at
+
+The analyzer accepts any combination of:
+
+- **Response headers** — case-insensitive header names mapped to a string or an
+  array of strings. Only the diagnostic headers used by the built-in rules are
+  read for evidence (`Server`, `X-Powered-By`, `X-Generator`, generator/framework
+  cache headers, CDN and platform request headers, `Link`, `Via`, `X-Cache`, etc.).
+  `Set-Cookie` is parsed for cookie **names** only.
+- **URL path** — the path component of an optional request URL. Query strings,
+  fragments and credentials are ignored and never appear in output.
+- **Response body prefix** — up to 512 KiB of text. Markers cover common CMS
+  assets, meta-framework payloads, front-end framework attributes, API
+  documentation bundles, popular libraries and analytics snippets.
+
+Evidence values are bounded and control characters are stripped. Cookie values
+are never returned. In a discovery crawl, only textual media types (or an
+HTML-like/script response without a content type) are passed to body marker
+matching; binary responses contribute headers only.
+
+## The tool
+
+When `tech_fingerprint.enabled: true` the MCP server registers one tool:
+
+| Tool | Permission | Purpose |
+| --- | --- | --- |
+| `analyze_http_fingerprint` | `agent:execute` | Deterministically analyze a caller-supplied HTTP response capture with no network request. |
+
+It does not require a project-bound conversation because it reads only the
+capture passed in the tool arguments. Arguments:
+
+| Argument | Type | Notes |
+| --- | --- | --- |
+| `url` | string, optional | Only the path is inspected. |
+| `headers` | object, optional | Header name → string or array of strings; at most 200 header names and 256 values. |
+| `body` | string, optional | At most 512 KiB; larger input is refused, and the analyzer scans at most the first 512 KiB. |
+
+At least one of `url`, `headers` or `body` is required. The response carries
+`provenance: "caller_supplied_capture"`, `machine_observed: false`,
+`network_request_made: false`, `detection_count`, `body_scanned_bytes`,
+`body_truncated`, `analyzer_truncated`, the detections, and the passive-hints
+caveat in `notes`.
+
+```json
+// analyze_http_fingerprint
+{
+  "url": "https://app.example.test/_next/static/app.js",
+  "headers": {
+    "Server": "nginx/1.25.3",
+    "X-Powered-By": "Express",
+    "Set-Cookie": "session=redacted; Path=/; HttpOnly"
+  },
+  "body": "<script>window.__NEXT_DATA__={}</script>"
+}
+```
+
+An example trimmed result:
+
+```json
+{
+  "provenance": "caller_supplied_capture",
+  "machine_observed": false,
+  "network_request_made": false,
+  "detection_count": 3,
+  "detections": [
+    {
+      "name": "Express",
+      "category": "framework",
+      "confidence": "high",
+      "evidence": [{"source": "header", "key": "x-powered-by", "value": "Express"}]
+    },
+    {
+      "name": "Next.js",
+      "category": "framework",
+      "confidence": "high",
+      "evidence": [{"source": "body", "key": "marker", "value": "__next_data__"}]
+    },
+    {
+      "name": "nginx",
+      "category": "server",
+      "version": "1.25.3",
+      "confidence": "high",
+      "evidence": [{"source": "header", "key": "server", "value": "nginx/1.25.3"}]
+    }
+  ]
+}
+```
+
+## Detections and confidence
+
+Detections use a closed category vocabulary: `server`, `framework`, `language`,
+`cms`, `cdn`, `platform`, `frontend`, `library` and `analytics`. A detection may
+include a version only when it was parsed from a bounded pattern in the observed
+header or body. Confidence is a closed vocabulary:
+
+| Confidence | Meaning |
+| --- | --- |
+| `high` | A dedicated response header or framework-generated marker directly names the technology (for example `Server: nginx/1.25.3`, `X-Powered-By: Express`, `X-Generator: Drupal 10`, an explicit `/_next/static/` or `__NEXT_DATA__` marker). |
+| `medium` | A strong asset/CMS marker, framework-specific header context, or associated cookie name that can also appear for other reasons. |
+| `low` | Weak contextual markers such as a generic cookie name. |
+
+Multiple matches for the same technology are merged into one detection with up
+to four bounded evidence items; the highest-confidence match wins. Detections
+are sorted deterministically by category and name.
+
+## Discovery crawl integration
+
+When both `discovery.enabled: true` and `tech_fingerprint.enabled: true`,
+`crawl_surface` runs the same analyzer over each response it already fetched and
+stores detections under the node attribute `attributes.technologies` in the
+project exploration graph. No additional request is made, and the crawl response
+adds a deduplicated `technologies` summary (name, category, version, confidence,
+node count and up to five sample URLs) plus a `fingerprint_note` caveat.
+`list_surface_nodes` and `get_surface_graph` return the per-node attributes.
+
+The same caveat applies: crawl fingerprints describe observed response metadata,
+not proven software inventory.
+
+## Honest limits
+
+- **Passive and spoofable.** A server or application controls its own headers,
+  cookies and body. Any value here can be forged, copied from a framework, or
+  removed by a proxy. Treat every detection as a hypothesis to confirm through
+  normal scoped testing.
+- **No version-to-vulnerability claims.** Kestrel does not map a detected
+  version to CVEs or advisories here. Use `web_search`, advisory research and
+  scoped verification for that.
+- **No active discovery.** The analyzer does not port-scan, request extra paths,
+  execute JavaScript, inspect TLS certificates, authenticate, or follow
+  redirects. For surface mapping use the bounded [discovery crawler](discovery.md);
+  for browser-rendered traffic use the [live browser](live-browser.md).
+- **Limited body context.** Only a 512 KiB prefix of textual responses is
+  inspected in a crawl; markers can be absent from minified or dynamically
+  rendered output, and markers in prose or custom code can produce false
+  positives.
+- **Not testing or a finding.** A detection does not count in surface coverage,
+  does not satisfy finding evidence or proof gates, and must never be recorded
+  as a vulnerability by itself.
+
+## Configuration reference
+
+The setting is read when MCP tools are registered and the tools are
+re-registered when configuration is applied through the API. See the
+`tech_fingerprint:` block in
+[Configuration Reference](configuration.md#passive-http-technology-fingerprinting)
+and the commented block in `config.example.yaml`.
+
+## Verification
+
+Tests cover header, cookie-name, body and URL rules; version extraction;
+case-insensitive and multi-value headers; cookie-value non-disclosure;
+evidence bounding and sanitization; body truncation; deterministic ordering;
+disabled-by-default registration; tool validation and RBAC; and crawl opt-in
+without extra requests or cookie leakage:
+
+```bash
+go test ./internal/techfingerprint ./internal/discovery ./internal/config ./internal/app
+```
 
 ---
 

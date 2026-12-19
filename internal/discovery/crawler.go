@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"kestrel/internal/techfingerprint"
 )
 
 const (
@@ -57,6 +59,11 @@ type Options struct {
 	MaxDuration time.Duration
 	// UserAgent overrides the default crawler User-Agent.
 	UserAgent string
+	// PassiveFingerprint attaches deterministic, local-only technology hints
+	// derived from each fetched response's headers and textual body to the
+	// node attributes. It sends no extra requests and stores no raw headers or
+	// cookies. Off by default.
+	PassiveFingerprint bool
 }
 
 type queueItem struct {
@@ -67,14 +74,15 @@ type queueItem struct {
 }
 
 type crawler struct {
-	ctx          context.Context
-	scope        *Scope
-	allowPrivate bool
-	maxPages     int
-	maxDepth     int
-	maxBodyBytes int
-	client       *http.Client
-	userAgent    string
+	ctx                context.Context
+	scope              *Scope
+	allowPrivate       bool
+	maxPages           int
+	maxDepth           int
+	maxBodyBytes       int
+	client             *http.Client
+	userAgent          string
+	passiveFingerprint bool
 
 	result    *Result
 	nodes     map[string]*Node
@@ -162,19 +170,20 @@ func Crawl(ctx context.Context, opts Options) (*Result, error) {
 		AllowPrivate:   opts.AllowPrivate,
 	}
 	c := &crawler{
-		ctx:          crawlCtx,
-		scope:        scope,
-		allowPrivate: opts.AllowPrivate,
-		maxPages:     maxPages,
-		maxDepth:     maxDepth,
-		maxBodyBytes: maxBodyBytes,
-		client:       client,
-		userAgent:    ua,
-		result:       result,
-		nodes:        make(map[string]*Node),
-		edges:        make(map[string]*Edge),
-		visited:      make(map[string]bool),
-		queued:       make(map[string]bool),
+		ctx:                crawlCtx,
+		scope:              scope,
+		allowPrivate:       opts.AllowPrivate,
+		maxPages:           maxPages,
+		maxDepth:           maxDepth,
+		maxBodyBytes:       maxBodyBytes,
+		client:             client,
+		userAgent:          ua,
+		passiveFingerprint: opts.PassiveFingerprint,
+		result:             result,
+		nodes:              make(map[string]*Node),
+		edges:              make(map[string]*Edge),
+		visited:            make(map[string]bool),
+		queued:             make(map[string]bool),
 	}
 
 	seedOrigins := make(map[string]bool)
@@ -311,6 +320,21 @@ func (c *crawler) runQueue() {
 
 		node.StatusCode = resp.StatusCode
 		node.ContentType = contentType
+
+		if c.passiveFingerprint {
+			var fpBody []byte
+			if shouldFingerprintBody(mediaType, item.kind, body) {
+				fpBody = body
+			}
+			fp := techfingerprint.Analyze(techfingerprint.Input{
+				URL:     reqURL.String(),
+				Headers: map[string][]string(resp.Header),
+				Body:    fpBody,
+			})
+			if len(fp.Detections) > 0 {
+				c.mergeAttributes(node, map[string]interface{}{"technologies": fp.Detections})
+			}
+		}
 
 		// A redirect is recorded as an edge and enqueued as a new URL at the
 		// same depth, so every hop is bounded and the redirect target passes
@@ -793,6 +817,22 @@ func readLimitedBody(r io.Reader, limit int) (body []byte, truncated bool, err e
 		return body[:limit], true, err
 	}
 	return body, false, err
+}
+
+func shouldFingerprintBody(mediaType, requestedKind string, body []byte) bool {
+	if strings.HasPrefix(mediaType, "text/") {
+		return true
+	}
+	switch mediaType {
+	case "application/xhtml+xml", "application/xml", "application/json",
+		"application/javascript", "application/x-javascript", "application/ecmascript",
+		"application/ld+json":
+		return true
+	}
+	if mediaType == "" && (looksLikeHTML(body) || requestedKind == KindScript) {
+		return true
+	}
+	return false
 }
 
 func classifyFetchedKind(requestedKind, rawPath, mediaType string, body []byte) string {

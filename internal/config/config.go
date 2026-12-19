@@ -63,6 +63,13 @@ type Config struct {
 	// request is made. The crawler enforces the project scope_json allowlist and
 	// blocks private/IMDS targets unless discovery.allow_private is explicitly set.
 	Discovery DiscoveryConfig `yaml:"discovery,omitempty" json:"discovery,omitempty"`
+	// TechFingerprint gates optional passive, local-only HTTP technology
+	// fingerprinting. Off by default: with enabled=false analyze_http_fingerprint
+	// is not registered and crawl_surface records no technology hints. No
+	// network request is made by the analyzer; when discovery is also enabled a
+	// crawl may attach passive detections to the response nodes it already
+	// fetched. Detections are spoofable hints, not proof or findings.
+	TechFingerprint TechFingerprintConfig `yaml:"tech_fingerprint,omitempty" json:"tech_fingerprint,omitempty"`
 	// IdentityTesting gates the opt-in multi-identity access comparison tool.
 	// Off by default: with enabled=false compare_identity_access is not
 	// registered and no request is made. Configured profiles point at cookie
@@ -438,6 +445,16 @@ func (c DiscoveryConfig) EffectiveTimeoutSeconds() int {
 // EffectiveMaxDurationSeconds returns the total crawl timeout.
 func (c DiscoveryConfig) EffectiveMaxDurationSeconds() int {
 	return boundedInt(c.MaxDurationSeconds, 60, 1, 300)
+}
+
+// TechFingerprintConfig configures optional deterministic passive HTTP
+// technology fingerprinting (see internal/techfingerprint). Disabled by
+// default. When enabled it registers the local-only analyze_http_fingerprint
+// tool; when discovery.enabled is also true, crawl_surface additionally
+// attaches passive detections to the nodes it already fetched. It performs no
+// extra network requests.
+type TechFingerprintConfig struct {
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 }
 
 // IdentityTestingConfig configures the opt-in multi-identity access

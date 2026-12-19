@@ -779,6 +779,20 @@ discovery:
   # max_duration_seconds: 60   # whole crawl, hard cap 300
   # allow_private: false       # local lab only; metadata stays blocked
 # ============================================
+# Passive HTTP technology fingerprinting (off by default)
+# ============================================
+# When enabled, registers the local-only analyze_http_fingerprint MCP tool,
+# which turns a supplied response capture (headers, optional URL path, optional
+# body prefix up to 512 KiB) into deterministic technology hints with bounded
+# evidence. It sends no network request, ignores URL query/fragment/credentials,
+# parses Set-Cookie names only (never values) and never creates findings.
+# When discovery is also enabled, crawl_surface attaches the same passive hints
+# to the nodes it already fetched (no extra requests) and summarizes them.
+# Detections are spoofable passive hints, not proof of software/version and
+# never vulnerability findings.
+tech_fingerprint:
+  enabled: false
+# ============================================
 # Multi-identity access comparison (off by default)
 # ============================================
 # Registers the compare_identity_access MCP tool, which sends the same

@@ -293,6 +293,28 @@ targets unless `allow_private` is set. `list_surface_nodes` and
 machine-observed discovery metadata, not proof of testing or exploitability. See
 [discovery.md](discovery.md).
 
+## Passive HTTP technology fingerprinting
+
+Passive, local-only HTTP technology fingerprinting is opt-in and off by default:
+
+```yaml
+tech_fingerprint:
+  enabled: false             # true registers analyze_http_fingerprint
+```
+
+With `tech_fingerprint.enabled: false` no analyzer tool exists and discovery
+crawls record no technology attributes. When enabled, `analyze_http_fingerprint`
+(`agent:execute`) deterministically inspects a supplied response capture
+(response headers, optional URL path and at most a 512 KiB body prefix) and sends
+**no network request**. It returns bounded evidence-bearing hints in a closed
+category/confidence vocabulary, parses `Set-Cookie` names only (never values),
+ignores URL query strings/fragments/credentials, and never creates findings.
+Detections are spoofable passive hints, not proof of software/version and not a
+vulnerability verdict. When `discovery.enabled` is also true, `crawl_surface`
+attaches the same passive detections to nodes it already fetched (no extra
+requests) under `attributes.technologies` and summarizes them in its response.
+See [tech-fingerprinting.md](tech-fingerprinting.md).
+
 ## Multi-identity access comparison
 
 The multi-identity access comparison tool is opt-in and off by default:

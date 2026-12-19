@@ -86,6 +86,15 @@ Those candidate paths are never fetched by the crawler.
 | `inline_script` | Page → endpoint candidate found in inline script text |
 | `script_endpoint` | Script → URL/path candidate found in script text |
 
+## Optional passive technology hints
+
+With `tech_fingerprint.enabled: true` (default off) the crawler also runs the
+local-only passive analyzer over each response it already fetched and stores
+detections under `attributes.technologies`; `crawl_surface` returns a deduplicated
+`technologies` summary. No extra request is made, cookie values are never
+returned, and detections are spoofable hints rather than proof. See
+[Passive HTTP technology fingerprinting](tech-fingerprinting.md).
+
 ## Safety model
 
 Discovery uses the project's stored `scope_json` and is **fail closed**:
