@@ -37,7 +37,8 @@ const (
 	ToolCompareIdentityAccess = "compare_identity_access"
 
 	// ToolTechFingerprint tools (opt-in)
-	ToolAnalyzeHTTPFingerprint = "analyze_http_fingerprint"
+	ToolAnalyzeHTTPFingerprint   = "analyze_http_fingerprint"
+	ToolAnalyzeJavaScriptCapture = "analyze_javascript_capture"
 
 	// Operation-level OpenAPI/Swagger inventory and test coverage (opt-in).
 	ToolIngestAPISpec          = "ingest_api_spec"
@@ -199,6 +200,7 @@ func IsBuiltinTool(toolName string) bool {
 		ToolListSurfaceNodes,
 		ToolGetSurfaceGraph,
 		ToolAnalyzeHTTPFingerprint,
+		ToolAnalyzeJavaScriptCapture,
 		ToolCompareIdentityAccess,
 		ToolIngestAPISpec,
 		ToolListAPIOperations,
@@ -303,6 +305,7 @@ func GetAllBuiltinTools() []string {
 		ToolListSurfaceNodes,
 		ToolGetSurfaceGraph,
 		ToolAnalyzeHTTPFingerprint,
+		ToolAnalyzeJavaScriptCapture,
 		ToolCompareIdentityAccess,
 		ToolIngestAPISpec,
 		ToolListAPIOperations,

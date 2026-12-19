@@ -109,7 +109,7 @@ project overview, see the [README](../README.md).
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -1480,6 +1480,7 @@ solves the same problem another way on purpose.
 | Opt-in agent-reported endpoint/component x risk-area coverage with machine reconciliation | `internal/testcoverage` + `app/test_coverage_tools.go` (`record_test_coverage` / `list_test_coverage`, `test_coverage.enabled` default off); entries always `agent_reported`, reconciled in the canonical report against non-bookkeeping executions and findings while the host-level ledger stays separate | added (2026-12) |
 | Bounded scope-enforced surface crawler and persisted exploration graph | `internal/discovery` (fail-closed `scope_json` parser, bounded GET-only crawler, DNS-pinned transport, HTML/robots/sitemap/OpenAPI/script extraction) + `app/discovery_tools.go` (`crawl_surface` / `list_surface_nodes` / `get_surface_graph`, `discovery.enabled` default off) + `database/discovery.go` per-project runs/nodes/edges; graph records machine-observed surface metadata, not tested or exploitable findings | added (2026-12) |
 | Passive HTTP technology fingerprinting from response metadata | `internal/techfingerprint` deterministic rule engine (headers, `Set-Cookie` names only, bounded body/URL markers; no network; spoofable hints) + `app/tech_fingerprint_tools.go` (`analyze_http_fingerprint`, `tech_fingerprint.enabled` default off) and opt-in crawl enrichment under `attributes.technologies` / crawl `technologies` summary with no extra requests; detects are not proof, not findings and not version-to-CVE claims | added (2026-12) |
+| Passive JavaScript capture analysis for endpoint and secret-candidate leads | `internal/jsanalyze` deterministic local-only text/regex scanner (no execution, no network, 1 MiB prefix cap; reported endpoints strip userinfo/query/fragment and exclude static assets; query parameter names only; source maps listed never fetched; secret candidates report pattern/confidence/location/length only — never matched values) + `app/js_analysis_tools.go` (`analyze_javascript_capture`, `js_analysis.enabled` default off) and opt-in crawl summaries under `attributes.javascript_analysis` / `attributes.inline_javascript_analysis` / crawl `javascript_analysis` with no extra requests; leads are not proof, findings or coverage | added (2026-12) |
 | Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
 | Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
@@ -3257,6 +3258,33 @@ attaches the same passive detections to nodes it already fetched (no extra
 requests) under `attributes.technologies` and summarizes them in its response.
 See [tech-fingerprinting.md](tech-fingerprinting.md).
 
+## Passive JavaScript capture analysis
+
+Passive, local-only static analysis of supplied JavaScript captures is opt-in
+and off by default:
+
+```yaml
+js_analysis:
+  enabled: false             # true registers analyze_javascript_capture
+```
+
+With `js_analysis.enabled: false` no analyzer tool exists and discovery crawls
+record no JavaScript analysis attributes. When enabled,
+`analyze_javascript_capture` (`agent:execute`) performs a bounded, non-executing
+text/regex scan of a caller-supplied script (at most 1 MiB) and sends **no
+network request**. It returns candidate endpoint references (with query
+strings, fragments and userinfo stripped, static assets excluded), query
+parameter names only, source-map references (never fetched) and redacted
+secret-candidate indicators (pattern, confidence, location and length — never
+the matched value). Results are leads, not proof that an endpoint exists or is
+in scope, that a candidate secret is valid or exposed, or that a vulnerability
+exists; the tool never creates findings. When `discovery.enabled` is also true,
+`crawl_surface` statically analyzes scripts it already fetched and inline
+scripts (no extra requests), storing bounded summaries under
+`attributes.javascript_analysis` / `attributes.inline_javascript_analysis` and
+returning a `javascript_analysis` summary with `javascript_note`. See
+[js-analysis.md](js-analysis.md).
+
 ## Multi-identity access comparison
 
 The multi-identity access comparison tool is opt-in and off by default:
@@ -3991,6 +4019,18 @@ detections under `attributes.technologies`; `crawl_surface` returns a deduplicat
 returned, and detections are spoofable hints rather than proof. See
 [Passive HTTP technology fingerprinting](tech-fingerprinting.md).
 
+## Optional passive JavaScript capture analysis
+
+With `js_analysis.enabled: true` (default off) the crawler also statically
+analyzes each fetched script node and page inline script it already has, with
+no extra requests: it stores a bounded, secret-value-free summary under
+`attributes.javascript_analysis` (scripts) or
+`attributes.inline_javascript_analysis` (page inline scripts) and the crawl
+response includes a merged `javascript_analysis` summary. Secret candidate
+values and query parameter values are never returned or stored in those
+summaries, source maps are never fetched, and analysis results are leads, not
+proof. See [Passive JavaScript capture analysis](js-analysis.md).
+
 ## Safety model
 
 Discovery uses the project's stored `scope_json` and is **fail closed**:
@@ -4383,6 +4423,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🖥️ **Live Browser & Network Capture** | Operator-visible shared Chromium session (`browser_*` tools, console frame stream, input lease with take-over/hand-back); optional `browser.network_capture` (default off) records bounded request metadata for SPA/XHR/fetch/WebSocket traffic through `browser_network` and `GET /api/browser/:id/network` — redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, cursor polling |
 | 🕸️ **Surface Discovery & Exploration Graph** | Opt-in (`discovery.enabled`, default off) bounded, `GET`-only, fail-closed-scope crawler (`crawl_surface`) plus persisted per-project graph (`list_surface_nodes`, `get_surface_graph`): pages, forms without submission, scripts, assets, robots/sitemaps and OpenAPI/Swagger declared endpoints; DNS-pinned transport, metadata/private-target refusal, hard page/depth/body/time limits; graph data is machine-observed discovery metadata, not proof of testing or exploitability |
 | 🔎 **Passive Technology Fingerprinting** | Opt-in (`tech_fingerprint.enabled`, default off) local-only `analyze_http_fingerprint` tool analyzes a supplied response capture (headers, URL path, bounded body prefix) into deterministic detections with category, optional version, confidence and bounded evidence; no network request, `Set-Cookie` names only (never values), URL query/fragment/credentials ignored, never creates findings; when `discovery.enabled` is also true, `crawl_surface` attaches the same passive hints to already-fetched nodes with no extra requests — spoofable hints, not proof |
+| 📜 **Passive JavaScript Capture Analysis** | Opt-in (`js_analysis.enabled`, default off) local-only `analyze_javascript_capture` tool statically scans a supplied JavaScript capture (max 1 MiB, no execution, no network) for candidate endpoint references (userinfo/query/fragment stripped, static assets excluded), query parameter names only, source-map references (never fetched) and redacted secret-candidate indicators (pattern/confidence/location/length only — never values); results are leads, never findings; when `discovery.enabled` is also true, `crawl_surface` scans already-fetched scripts and inline scripts with no extra requests and stores bounded summaries in node attributes plus a `javascript_analysis` crawl summary |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
@@ -4983,6 +5024,195 @@ in output and errors, environment expansion, relative session paths and RBAC:
 
 ```bash
 go test ./internal/identitytest ./internal/config ./internal/app
+```
+
+---
+
+<!-- source: docs/js-analysis.md -->
+
+# Passive JavaScript capture analysis
+
+Passive JavaScript capture analysis turns a JavaScript text capture into
+deterministic, redacted leads about endpoint references, query parameter names,
+source-map references and possible embedded secret patterns — without executing
+the script and without sending a network request. Kestrel can scan a supplied
+capture on its own or summarize scripts that an opt-in discovery crawl already
+fetched.
+
+It is opt-in and off by default. With `js_analysis.enabled: false` the
+`analyze_javascript_capture` tool is not registered and `crawl_surface` records
+no JavaScript analysis attributes. The analyzer is local only: it never opens a
+socket, never fetches a source map, never creates a finding and never counts in
+coverage.
+
+```yaml
+js_analysis:
+  enabled: true
+```
+
+## What it scans
+
+The analyzer is a bounded text/regex pass over the supplied JavaScript — it is
+deliberately **not** a JavaScript parser and never evaluates code. It reports:
+
+- **Endpoint candidates** — absolute `http`/`https` URLs, `ws`/`wss` URLs and
+  quoted root-relative paths such as `"/api/items"`. Reported endpoint values
+  have userinfo, query strings and fragments stripped, scheme casing is
+  normalized, and static asset extensions (`.js`, `.css`, images, fonts, media,
+  archives, documents, etc.) are excluded. Query parameter **names** from the
+  stripped query string are returned separately; parameter values are never
+  returned. Protocol-relative `//host/...` references and a bare `/` are
+  ignored.
+- **Source-map references** — `//# sourceMappingURL=...` and
+  `//@ sourceMappingURL=...` comments. Relative paths and absolute HTTP(S)
+  references are listed with query strings and fragments removed and userinfo
+  stripped; `data:` URIs are skipped. Source maps are **never fetched**.
+- **Redacted secret candidates** — pattern matches for private-key blocks, AWS
+  access key IDs, GitHub tokens, Slack tokens, Stripe live secret keys, Google
+  API keys, JWTs, bearer tokens and generic secret-like key/value assignments
+  (keys containing `secret`, `token`, `password`, `api_key`, `private_key`,
+  `credential`, and similar). Placeholder values such as environment-variable
+  expressions, `example`, `changeme`, `redacted`, repeated characters and URLs
+  are filtered. A candidate reports only its pattern name, confidence, line,
+  column and byte length — plus a bounded safe key name for generic assignments
+  — **never the matched value**. Overlapping matches keep the
+  higher-confidence rule.
+
+All scans are bounded: at most 1 MiB of script text is analyzed per capture,
+raw endpoint matches are capped and results truncate at 300 endpoints, 100 query
+parameter names, 50 source maps and 100 secret candidates, setting truncation
+flags. Results are sorted deterministically. Empty lists are always encoded as
+`[]`.
+
+## The tool
+
+When `js_analysis.enabled: true` the MCP server registers one tool:
+
+| Tool | Permission | Purpose |
+| --- | --- | --- |
+| `analyze_javascript_capture` | `agent:execute` | Statically scan a caller-supplied JavaScript capture with no execution and no network request. |
+
+It does not require a project-bound conversation because it reads only the
+capture passed in the tool arguments. Arguments:
+
+| Argument | Type | Notes |
+| --- | --- | --- |
+| `script` | string, required | JavaScript text to scan, at most 1,048,576 bytes (1 MiB). Empty/whitespace-only input and larger captures are refused; pass a prefix. |
+
+The response carries `provenance: "caller_supplied_script_capture"`,
+`machine_observed: false`, `network_request_made: false`,
+`script_executed: false`, the byte count and truncation flags, counts by
+category, the endpoints / query parameter names / source maps / redacted secret
+candidates, and caveats in `notes`.
+
+```json
+// analyze_javascript_capture
+{
+  "script": "const api = \"https://user:pass@api.example.test/v1/items?token=abc&page=2#frag\";\nfetch(\"/api/inline\");\nconst cfg = { password: \"s3cr3t-v4lue-98765\" };\n//# sourceMappingURL=app.js.map"
+}
+```
+
+Trimmed result shape:
+
+```json
+{
+  "provenance": "caller_supplied_script_capture",
+  "machine_observed": false,
+  "network_request_made": false,
+  "script_executed": false,
+  "counts": {
+    "endpoints": 2,
+    "query_parameters": 2,
+    "source_maps": 1,
+    "secret_candidates": 1
+  },
+  "endpoints": [
+    {"kind": "absolute_url", "value": "https://api.example.test/v1/items", "line": 1, "column": 14},
+    {"kind": "root_relative_path", "value": "/api/inline", "line": 2, "column": 8}
+  ],
+  "query_parameters": ["page", "token"],
+  "source_maps": [
+    {"value": "app.js.map", "line": 4, "column": 1}
+  ],
+  "secret_candidates": [
+    {"pattern": "generic_secret_assignment", "confidence": "low", "line": 3, "column": 15, "length": 18, "key": "password"}
+  ]
+}
+```
+
+## Confidence vocabulary for secret candidates
+
+| Confidence | Meaning | Patterns |
+| --- | --- | --- |
+| `high` | Well-known provider or key-format patterns that rarely match ordinary code, though hard-coded public keys and test fixtures still exist. | `private_key_block`, `aws_access_key_id`, `github_token`, `slack_token`, `stripe_live_secret_key`, `google_api_key` |
+| `medium` | Structured token shapes that are common in sessions and can be public or expired. | `jwt`, `bearer_token` |
+| `low` | Generic key/value assignment whose key name looks secret-like; high false-positive rate. | `generic_secret_assignment` |
+
+Confidence is a triage hint, not evidence that a candidate is valid, live or
+exposed. The matched value is discarded inside the analyzer and cannot be
+retrieved from the result or from persisted graph attributes.
+
+## Discovery crawl integration
+
+When both `discovery.enabled: true` and `js_analysis.enabled: true`,
+`crawl_surface` scans the responses it already fetched and never issues an
+extra request:
+
+- Each fetched `script` node gets a bounded, secret-value-free
+  `attributes.javascript_analysis` summary (counts, deduplicated query
+  parameter names, source-map references and secret-candidate pattern names).
+- Each page with inline scripts gets a merged
+  `attributes.inline_javascript_analysis` summary.
+- The crawl response includes a merged `javascript_analysis` summary,
+  `limits.javascript_analysis: true` and a `javascript_note` caveat.
+
+Counts are summed per analyzed block; list fields are deduplicated and bounded.
+Script bodies are scanned to the same 1 MiB prefix cap. Secret values and query
+parameter values are never returned or stored in these summaries; note that
+discovery's separate graph nodes record discovered endpoint URLs as before, so
+avoid placing secrets in URLs you crawl.
+
+## Honest limits
+
+- **Text scan, not a parser.** Dynamic string construction, concatenation,
+  minified indirection, encoded payloads and runtime configuration can hide
+  endpoints or secrets, and ordinary strings can look like paths. Treat every
+  item as a lead to verify in the context of the application.
+- **Endpoints are candidates.** A referenced path may be dead, third-party,
+  static, or out of scope. The analyzer performs no request and proves nothing
+  is reachable or vulnerable; discovered endpoints do not count as testing and
+  do not satisfy finding evidence or proof gates.
+- **Secret candidates are not confirmed exposures.** A match may be a public
+  key, fixture, placeholder, expired token or false positive. Kestrel does not
+  validate credentials, call providers, or record findings automatically; only
+  scoped testing and evidence binding can establish a finding.
+- **Source maps are only listed.** The analyzer never downloads referenced maps
+  or bundles, which may themselves be inaccessible or unrelated.
+- **Bounded analysis.** Only the first 1 MiB of a script is scanned, caps apply,
+  and truncation is reported explicitly. No deobfuscation or beautification is
+  attempted.
+- **No execution.** No script is executed and no network request is made by the
+  analyzer; for rendered traffic use the [live browser](live-browser.md).
+
+## Configuration reference
+
+The setting is read when MCP tools are registered and the tools are
+re-registered when configuration is applied through the API. See the
+`js_analysis:` block in
+[Configuration Reference](configuration.md#passive-javascript-capture-analysis)
+and the commented block in `config.example.yaml`.
+
+## Verification
+
+Tests cover endpoint extraction and normalization (including userinfo, query,
+fragment and static-asset stripping), source-map parsing without fetching,
+secret-candidate detection with value non-disclosure, placeholder filtering,
+empty-input JSON shape, deterministic ordering, byte-cap truncation, bounded
+summary merging, disabled-by-default registration, tool validation and RBAC,
+and crawl opt-in without extra requests or secret-value persistence:
+
+```bash
+go test ./internal/jsanalyze ./internal/discovery ./internal/config ./internal/app
 ```
 
 ---

@@ -98,6 +98,7 @@ func registerDiscoveryTools(mcpServer *mcp.Server, db *database.DB, cfg *config.
 			RequestTimeout:     time.Duration(cfg.Discovery.EffectiveTimeoutSeconds()) * time.Second,
 			MaxDuration:        time.Duration(cfg.Discovery.EffectiveMaxDurationSeconds()) * time.Second,
 			PassiveFingerprint: cfg.TechFingerprint.Enabled,
+			ScriptAnalysis:     cfg.JSAnalysis.Enabled,
 		}
 		if v, ok := args["max_pages"]; ok && v != nil {
 			requested, convErr := optionalPositiveIntArg(v, "max_pages")
@@ -159,6 +160,7 @@ func registerDiscoveryTools(mcpServer *mcp.Server, db *database.DB, cfg *config.
 				"max_duration_seconds": run.MaxDurationSeconds,
 				"allow_private":        run.AllowPrivate,
 				"tech_fingerprint":     cfg.TechFingerprint.Enabled,
+				"javascript_analysis":  cfg.JSAnalysis.Enabled,
 			},
 			"technologies":  summarizeDiscoveryTechnologies(result.Nodes),
 			"nodes_preview": discoveryNodePreview(result.Nodes, 100),
@@ -166,6 +168,10 @@ func registerDiscoveryTools(mcpServer *mcp.Server, db *database.DB, cfg *config.
 		}
 		if cfg.TechFingerprint.Enabled {
 			payload["fingerprint_note"] = "Passive technology detections are rule-based hints from observed response headers and textual bodies. Headers can be spoofed and a detection is not proof of software or a version and never a vulnerability finding; per-node evidence is stored under attributes.technologies."
+		}
+		if cfg.JSAnalysis.Enabled {
+			payload["javascript_analysis"] = summarizeDiscoveryJavaScript(result.Nodes)
+			payload["javascript_note"] = "JavaScript analysis is a static, non-executing text scan of fetched scripts and inline scripts only. Endpoint references and secret candidates are leads, not proof of existence, validity or exploitability; secret values are never returned or stored, and source maps are never fetched."
 		}
 		return jsonResult(payload, false), nil
 	})

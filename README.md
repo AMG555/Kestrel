@@ -183,7 +183,10 @@ disclosed in the per-run write-ups.
 - **Pentest workflow** — projects, assets, findings lifecycle, attack-chain DAGs,
   threat models, playbooks, workflows, batch tasks, an opt-in bounded surface
   crawler with a per-project exploration graph, opt-in passive HTTP technology
-  fingerprinting (local-only capture analysis plus optional crawl hints), an
+  fingerprinting (local-only capture analysis plus optional crawl hints),
+  opt-in passive JavaScript capture analysis (redacted endpoint/source-map/
+  secret-candidate leads from supplied or crawled scripts, no execution or
+  network), an
   opt-in operation-level OpenAPI/Swagger inventory tied to the agent-reported
   coverage ledger with declaration review and deterministic test planning, and
   bundled local labs.
@@ -763,7 +766,7 @@ posture).
 - [CLI Command Reference](docs/cli-reference.md) — all operator commands and flags
 - [Benchmarks and live evaluation](docs/benchmarks.md) — results, raw data and caveats
 - [Security Model](docs/security-model.md) · [Security Hardening](docs/security-hardening.md) · [Deployment](docs/deployment.md)
-- [Configuration](docs/configuration.md) · [API Reference](docs/api-reference.md) · [API Inventory, Review & Test Planning](docs/api-testing.md) · [Passive Technology Fingerprinting](docs/tech-fingerprinting.md) · [MCP Federation](docs/mcp-federation.md)
+- [Configuration](docs/configuration.md) · [API Reference](docs/api-reference.md) · [API Inventory, Review & Test Planning](docs/api-testing.md) · [Passive Technology Fingerprinting](docs/tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](docs/js-analysis.md) · [MCP Federation](docs/mcp-federation.md)
 - [Finding Evidence](docs/finding-evidence.md) · [Architecture](docs/architecture.md) · [Attribution & Licensing](docs/attribution.md)
 - Machine-readable docs: [`llms.txt`](llms.txt) and [`llms-full.txt`](llms-full.txt)
 

@@ -793,6 +793,22 @@ discovery:
 tech_fingerprint:
   enabled: false
 # ============================================
+# Passive JavaScript capture analysis (off by default)
+# ============================================
+# When enabled, registers the local-only analyze_javascript_capture MCP tool,
+# which statically scans a caller-supplied JavaScript capture (at most 1 MiB)
+# for candidate endpoint references, query parameter names, source-map
+# references and redacted secret-candidate indicators. It executes no script,
+# sends no network request, strips query/fragment/userinfo from reported
+# endpoints, never returns query values and never fetches source maps.
+# Secret candidates report pattern/location/length only (never the value) and
+# are leads, not proof of valid or exposed credentials or of a vulnerability.
+# When discovery is also enabled, crawl_surface statically scans scripts it
+# already fetched and inline scripts (no extra requests) and stores bounded
+# summaries in node attributes plus a crawl javascript_analysis summary.
+js_analysis:
+  enabled: false
+# ============================================
 # Multi-identity access comparison (off by default)
 # ============================================
 # Registers the compare_identity_access MCP tool, which sends the same

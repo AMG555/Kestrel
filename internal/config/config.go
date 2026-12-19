@@ -70,6 +70,13 @@ type Config struct {
 	// crawl may attach passive detections to the response nodes it already
 	// fetched. Detections are spoofable hints, not proof or findings.
 	TechFingerprint TechFingerprintConfig `yaml:"tech_fingerprint,omitempty" json:"tech_fingerprint,omitempty"`
+	// JSAnalysis gates optional passive, local-only static analysis of supplied
+	// JavaScript captures (candidate endpoints, query parameter names, source-map
+	// references and redacted secret-candidate indicators). Off by default: with
+	// enabled=false analyze_javascript_capture is not registered and
+	// crawl_surface records no JavaScript analysis attributes. No network
+	// request is made and source maps are never fetched.
+	JSAnalysis JSAnalysisConfig `yaml:"js_analysis,omitempty" json:"js_analysis,omitempty"`
 	// IdentityTesting gates the opt-in multi-identity access comparison tool.
 	// Off by default: with enabled=false compare_identity_access is not
 	// registered and no request is made. Configured profiles point at cookie
@@ -454,6 +461,16 @@ func (c DiscoveryConfig) EffectiveMaxDurationSeconds() int {
 // attaches passive detections to the nodes it already fetched. It performs no
 // extra network requests.
 type TechFingerprintConfig struct {
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+}
+
+// JSAnalysisConfig configures optional passive, local-only static analysis of
+// supplied JavaScript captures (see internal/jsanalyze). Disabled by default.
+// When enabled it registers analyze_javascript_capture; when discovery.enabled
+// is also true, crawl_surface additionally scans fetched script responses and
+// inline scripts without making extra requests. Secret candidate values are
+// never returned or stored, and detections are leads, not findings.
+type JSAnalysisConfig struct {
 	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 }
 

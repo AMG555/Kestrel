@@ -315,6 +315,33 @@ attaches the same passive detections to nodes it already fetched (no extra
 requests) under `attributes.technologies` and summarizes them in its response.
 See [tech-fingerprinting.md](tech-fingerprinting.md).
 
+## Passive JavaScript capture analysis
+
+Passive, local-only static analysis of supplied JavaScript captures is opt-in
+and off by default:
+
+```yaml
+js_analysis:
+  enabled: false             # true registers analyze_javascript_capture
+```
+
+With `js_analysis.enabled: false` no analyzer tool exists and discovery crawls
+record no JavaScript analysis attributes. When enabled,
+`analyze_javascript_capture` (`agent:execute`) performs a bounded, non-executing
+text/regex scan of a caller-supplied script (at most 1 MiB) and sends **no
+network request**. It returns candidate endpoint references (with query
+strings, fragments and userinfo stripped, static assets excluded), query
+parameter names only, source-map references (never fetched) and redacted
+secret-candidate indicators (pattern, confidence, location and length — never
+the matched value). Results are leads, not proof that an endpoint exists or is
+in scope, that a candidate secret is valid or exposed, or that a vulnerability
+exists; the tool never creates findings. When `discovery.enabled` is also true,
+`crawl_surface` statically analyzes scripts it already fetched and inline
+scripts (no extra requests), storing bounded summaries under
+`attributes.javascript_analysis` / `attributes.inline_javascript_analysis` and
+returning a `javascript_analysis` summary with `javascript_note`. See
+[js-analysis.md](js-analysis.md).
+
 ## Multi-identity access comparison
 
 The multi-identity access comparison tool is opt-in and off by default:

@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"kestrel/internal/jsanalyze"
 	"kestrel/internal/techfingerprint"
 )
 
@@ -64,6 +65,12 @@ type Options struct {
 	// node attributes. It sends no extra requests and stores no raw headers or
 	// cookies. Off by default.
 	PassiveFingerprint bool
+	// ScriptAnalysis attaches bounded, local-only JavaScript capture analysis
+	// summaries (candidate endpoint/parameter/source-map counts and redacted
+	// secret-candidate indicators, never secret values) to fetched script
+	// nodes and page inline-script attributes. It sends no extra requests and
+	// never executes the script. Off by default.
+	ScriptAnalysis bool
 }
 
 type queueItem struct {
@@ -83,6 +90,7 @@ type crawler struct {
 	client             *http.Client
 	userAgent          string
 	passiveFingerprint bool
+	scriptAnalysis     bool
 
 	result    *Result
 	nodes     map[string]*Node
@@ -179,6 +187,7 @@ func Crawl(ctx context.Context, opts Options) (*Result, error) {
 		client:             client,
 		userAgent:          ua,
 		passiveFingerprint: opts.PassiveFingerprint,
+		scriptAnalysis:     opts.ScriptAnalysis,
 		result:             result,
 		nodes:              make(map[string]*Node),
 		edges:              make(map[string]*Edge),
@@ -413,10 +422,32 @@ func (c *crawler) runQueue() {
 			for _, form := range ex.Forms {
 				c.addForm(node.NodeKey, docBase, form, item.depth+1)
 			}
+			var inlineAnalysis []jsanalyze.Summary
 			for _, script := range ex.InlineScripts {
 				c.addScriptRefs(node.NodeKey, docBase, script, EdgeInlineScript, "inline_script", item.depth+1)
+				if c.scriptAnalysis {
+					analysis := jsanalyze.Analyze(jsanalyze.Input{Body: []byte(script)})
+					if analysis.Truncated || analysis.ScriptTruncated {
+						c.result.Truncated = true
+					}
+					inlineAnalysis = append(inlineAnalysis, analysis.Summary())
+				}
+			}
+			if c.scriptAnalysis && len(inlineAnalysis) > 0 {
+				c.mergeAttributes(node, map[string]interface{}{
+					"inline_javascript_analysis": jsanalyze.MergeSummaries(inlineAnalysis...),
+				})
 			}
 		case KindScript:
+			if c.scriptAnalysis {
+				analysis := jsanalyze.Analyze(jsanalyze.Input{Body: body})
+				if analysis.Truncated || analysis.ScriptTruncated {
+					c.result.Truncated = true
+				}
+				c.mergeAttributes(node, map[string]interface{}{
+					"javascript_analysis": analysis.Summary(),
+				})
+			}
 			c.addScriptRefs(node.NodeKey, reqURL, string(body), EdgeScriptEndpoint, "script", item.depth+1)
 		case KindAPISpec:
 			info, err := extractAPISpec(body)
