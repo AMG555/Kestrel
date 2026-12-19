@@ -77,6 +77,12 @@ type Config struct {
 	// crawl_surface records no JavaScript analysis attributes. No network
 	// request is made and source maps are never fetched.
 	JSAnalysis JSAnalysisConfig `yaml:"js_analysis,omitempty" json:"js_analysis,omitempty"`
+	// JWTAnalysis gates optional passive, local-only inspection of a
+	// caller-supplied compact JWT/JWS capture. Off by default: with
+	// enabled=false analyze_jwt_capture is not registered. No signature is
+	// verified, no network request is made and tokens/signatures are never
+	// returned; results are leads, not findings or coverage.
+	JWTAnalysis JWTAnalysisConfig `yaml:"jwt_analysis,omitempty" json:"jwt_analysis,omitempty"`
 	// CodeReview gates optional deterministic, local-only review of a supplied
 	// unified diff. Off by default: with enabled=false review_code_diff is not
 	// registered. No code is executed and no repository or network is accessed;
@@ -476,6 +482,15 @@ type TechFingerprintConfig struct {
 // inline scripts without making extra requests. Secret candidate values are
 // never returned or stored, and detections are leads, not findings.
 type JSAnalysisConfig struct {
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+}
+
+// JWTAnalysisConfig configures optional passive, local-only inspection of a
+// caller-supplied compact JWT/JWS token (see internal/jwtanalyze). Disabled by
+// default. When enabled it registers analyze_jwt_capture. No signature is
+// verified, no network request is made and raw tokens/signatures are never
+// returned; leads are not findings.
+type JWTAnalysisConfig struct {
 	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 }
 

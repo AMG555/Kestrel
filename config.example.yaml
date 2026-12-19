@@ -809,6 +809,21 @@ tech_fingerprint:
 js_analysis:
   enabled: false
 # ============================================
+# Passive JWT capture analysis (off by default)
+# ============================================
+# When enabled, registers the local-only analyze_jwt_capture MCP tool, which
+# base64url-decodes a caller-supplied compact JWT/JWS token (at most 16 KiB) to
+# report algorithm family, safe header fields, sanitized standard claims and
+# timestamps, bounded scalar claims and deterministic review leads (alg
+# none/missing/unknown, empty signature, key references with no fetch,
+# duplicate top-level JSON keys, suspicious kid, sensitive claim names and
+# expiration/lifetime issues). It never verifies signatures, cracks secrets,
+# fetches key URLs or sends any network request; the raw token and signature
+# are never returned, sensitive-named claim values are omitted and results are
+# leads, not proof, findings or coverage.
+jwt_analysis:
+  enabled: false
+# ============================================
 # Passive code diff review (off by default)
 # ============================================
 # When enabled, registers the local-only review_code_diff MCP tool, which

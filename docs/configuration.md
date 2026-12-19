@@ -342,6 +342,30 @@ scripts (no extra requests), storing bounded summaries under
 returning a `javascript_analysis` summary with `javascript_note`. See
 [js-analysis.md](js-analysis.md).
 
+## Passive JWT capture analysis
+
+Passive, local-only inspection of supplied compact JWT/JWS tokens is opt-in and
+off by default:
+
+```yaml
+jwt_analysis:
+  enabled: false             # true registers analyze_jwt_capture
+```
+
+With `jwt_analysis.enabled: false` no analyzer tool exists. When enabled,
+`analyze_jwt_capture` (`agent:execute`) base64url-decodes a caller-supplied
+compact JWT/JWS token (at most 16 KiB, optional leading `Bearer `) and sends
+**no network request**. It never verifies a signature, cracks a secret or
+fetches `jku`/`x5u`/JWKS URLs, and it never returns the raw token or signature
+bytes. It reports the algorithm family, safe header fields, sorted parameter
+names, key-material/remote-key presence, sanitized registered claims and
+timestamps relative to an optional `reference_time`, and bounded scalar claims
+whose values are omitted when the claim name looks credential- or PII-shaped.
+It also reports deterministic review leads (unsigned/unknown algorithm,
+embedded or remote key references, `crit`, suspicious `kid`, duplicate
+top-level JSON keys, sensitive claim names, expiration/lifetime issues). Leads
+are not proof, findings or coverage. See [jwt-analysis.md](jwt-analysis.md).
+
 ## Passive code diff review
 
 Passive, local-only heuristic review of supplied unified diffs is opt-in and off
