@@ -2,14 +2,46 @@ package verify
 
 import (
 	"net/url"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
 
+// Family names the vulnerability class a derived recipe targets. A family
+// selects a conservative probe shape; it is not a claim that the finding is
+// proven, only that the oracle compares a class-appropriate signal against a
+// benign control.
+type Family string
+
+const (
+	FamilyReflection       Family = "reflection"
+	FamilyXSS              Family = "xss"
+	FamilySQLi             Family = "sqli"
+	FamilyPathTraversal    Family = "path_traversal"
+	FamilyCommandInjection Family = "command_injection"
+	FamilySSRF             Family = "ssrf"
+	FamilyXXE              Family = "xxe"
+)
+
+// Finding is the recorded finding context used to derive a verification recipe.
+// Only metadata and target are read; the oracle never follows instructions
+// embedded in them.
+type Finding struct {
+	ID          string
+	Target      string
+	Title       string
+	Description string
+	ReproSteps  string
+	Evidence    string
+	Type        string
+	CWE         string
+	CVE         string
+}
+
 // Recipe is an explicit, operator-supplied verification plan for a finding.
-// Kestrel does not guess exploit payloads for arbitrary targets; a recipe names
-// the injection point and the payloads, so the oracle verifies rather than
-// detects. Every field is optional and a missing field simply disables the
+// An empty class recipe stays verbatim; a default recipe may name a class-aware
+// probe, and every field is optional. A missing field simply disables the
 // corresponding rung.
 type Recipe struct {
 	// URL should contain the {PAYLOAD} placeholder at the injection point. When
@@ -17,9 +49,14 @@ type Recipe struct {
 	URL    string `json:"url"`
 	Method string `json:"method,omitempty"`
 
-	ExploitPayload   string `json:"exploit_payload,omitempty"`
-	BenignPayload    string `json:"benign_payload,omitempty"`
-	SuccessSignature string `json:"success_signature,omitempty"`
+	// Family names the class-aware recipe shape that produced this plan. It is
+	// advisory metadata for operators and reports, not a verdict.
+	Family Family `json:"family,omitempty"`
+
+	ExploitPayload    string   `json:"exploit_payload,omitempty"`
+	BenignPayload     string   `json:"benign_payload,omitempty"`
+	SuccessSignature  string   `json:"success_signature,omitempty"`
+	SuccessSignatures []string `json:"success_signatures,omitempty"`
 
 	DelayPayload string `json:"delay_payload,omitempty"`
 	MinDelayMS   int    `json:"min_delay_ms,omitempty"`
@@ -44,15 +81,16 @@ func (r Recipe) Candidate(id, fallbackURL string) Candidate {
 		target = strings.TrimSpace(fallbackURL)
 	}
 	c := Candidate{
-		ID:               id,
-		URL:              target,
-		Method:           strings.TrimSpace(r.Method),
-		ExploitPayload:   r.ExploitPayload,
-		BenignPayload:    r.BenignPayload,
-		SuccessSignature: r.SuccessSignature,
-		DelayPayload:     r.DelayPayload,
-		OOBPayload:       r.OOBPayload,
-		OOBToken:         r.OOBToken,
+		ID:                id,
+		URL:               target,
+		Method:            strings.TrimSpace(r.Method),
+		ExploitPayload:    r.ExploitPayload,
+		BenignPayload:     r.BenignPayload,
+		SuccessSignature:  r.SuccessSignature,
+		SuccessSignatures: append([]string(nil), r.SuccessSignatures...),
+		DelayPayload:      r.DelayPayload,
+		OOBPayload:        r.OOBPayload,
+		OOBToken:          r.OOBToken,
 	}
 	if r.MinDelayMS > 0 {
 		c.MinDelaySignal = msToDuration(r.MinDelayMS)
@@ -63,37 +101,283 @@ func (r Recipe) Candidate(id, fallbackURL string) Candidate {
 	return c
 }
 
-// DefaultRecipe derives a conservative, honest starting plan from a finding:
-// it treats the finding's target as a URL, appends a deterministic probe token,
-// and verifies differential reflection. It never invents an exploit-specific
-// payload, so rungs that need one (timing, OOB) stay disabled.
+// DefaultRecipe derives a conservative starting plan from just a finding id and
+// target. Use RecipeForFinding when the recorded class metadata is available.
 func DefaultRecipe(findingID, target string) Recipe {
+	return RecipeForFinding(Finding{ID: findingID, Target: target}, "")
+}
+
+// RecipeForFinding derives a class-aware but conservative verification plan
+// from the finding's recorded metadata. It never invents an exploit chain or a
+// payload outside the class's safe probe shape:
+//
+//   - XSS: a harmless custom HTML element; differential proves the raw element
+//     (not an escaped copy) was reflected only for the exploit probe.
+//   - SQL injection: a single quote; differential proves a database error
+//     signature appears only for the exploit probe.
+//   - Path traversal: a traversal path to a standard world-readable file; the
+//     differential signature is a passwd-style root entry.
+//   - Command injection: a bounded sleep substitution in the timing rung.
+//   - SSRF: an out-of-band callback URL when an OOB listener domain is supplied.
+//   - XXE: no derived probe, because entity expansion needs an XML body the
+//     finding metadata does not reliably identify; supply an explicit recipe.
+//   - Everything else: the legacy reflection differential.
+//
+// A target that is not an absolute http(s) URL yields an empty recipe rather
+// than guessing. The oracle remains asymmetric: no positive signal is always
+// inconclusive.
+func RecipeForFinding(f Finding, oobDomain string) Recipe {
+	target := normalizeFindingTarget(f)
 	if !looksLikeHTTPURL(target) {
 		return Recipe{}
 	}
-	token := "kestrelprobe" + shortToken(findingID)
-	return Recipe{
-		URL:              withProbePlaceholder(target),
-		ExploitPayload:   token,
-		BenignPayload:    "kestrelbenign" + shortToken(findingID),
-		SuccessSignature: token,
+	family := ClassifyFinding(f)
+	short := shortToken(f.ID)
+	benign := "kestrelbenign" + short
+	injected := injectableTargetURL(target, f)
+
+	switch family {
+	case FamilyXSS:
+		payload := `<kestrel-probe data-token="` + short + `">`
+		return Recipe{
+			URL:              injected,
+			Family:           FamilyXSS,
+			ExploitPayload:   payload,
+			BenignPayload:    benign,
+			SuccessSignature: payload,
+		}
+	case FamilySQLi:
+		errSigs := []string{
+			"You have an error in your SQL syntax",
+			"SQL syntax",
+			"syntax error at or near",
+			"unterminated quoted string",
+			"unrecognized token",
+			"Unclosed quotation mark",
+			"quoted string not properly terminated",
+			"ORA-00933",
+			"ORA-01756",
+			"SQLSTATE[",
+		}
+		return Recipe{
+			URL:               injected,
+			Family:            FamilySQLi,
+			ExploitPayload:    "'",
+			BenignPayload:     benign,
+			SuccessSignatures: errSigs,
+		}
+	case FamilyPathTraversal:
+		return Recipe{
+			URL:               injected,
+			Family:            FamilyPathTraversal,
+			ExploitPayload:    "../../../../../../etc/passwd",
+			BenignPayload:     benign,
+			SuccessSignatures: []string{"root:x:0:0:", "root:*:0:0:"},
+		}
+	case FamilyCommandInjection:
+		return Recipe{
+			URL:          injected,
+			Family:       FamilyCommandInjection,
+			DelayPayload: "$(sleep 5)",
+			MinDelayMS:   4000,
+		}
+	case FamilySSRF:
+		r := Recipe{URL: injected, Family: FamilySSRF}
+		domain := strings.TrimSpace(oobDomain)
+		if domain != "" {
+			domain = strings.TrimPrefix(strings.TrimPrefix(domain, "http://"), "https://")
+			domain = strings.TrimRight(domain, "/")
+			r.OOBPayload = "http://" + domain + "/" + short
+			// The first DNS label is the session's correlation label, so it
+			// matches both DNS-only interactions and the HTTP Host/request line.
+			r.OOBToken = strings.SplitN(domain, ".", 2)[0]
+		}
+		return r
+	case FamilyXXE:
+		// XXE needs an XML body or an XML-valued parameter that the finding
+		// metadata does not reliably identify; leave it to an explicit recipe
+		// rather than pretending a reflection probe proves entity expansion.
+		return Recipe{URL: injected, Family: FamilyXXE}
+	default:
+		token := "kestrelprobe" + short
+		return Recipe{
+			URL:              injected,
+			Family:           FamilyReflection,
+			ExploitPayload:   token,
+			BenignPayload:    benign,
+			SuccessSignature: token,
+		}
 	}
 }
 
-// withProbePlaceholder ensures the target carries an injection placeholder so
-// the exploitable parameter is exactly the appended probe parameter.
-func withProbePlaceholder(target string) string {
+var (
+	cwe79Pattern  = regexp.MustCompile(`(?i)\bCWE-79\b`)
+	cwe89Pattern  = regexp.MustCompile(`(?i)\bCWE-89\b`)
+	cwe22Pattern  = regexp.MustCompile(`(?i)\bCWE-(?:22|23)\b`)
+	cwe78Pattern  = regexp.MustCompile(`(?i)\bCWE-(?:77|78)\b`)
+	cwe918Pattern = regexp.MustCompile(`(?i)\bCWE-918\b`)
+	cwe611Pattern = regexp.MustCompile(`(?i)\bCWE-611\b`)
+
+	// Acronyms allow an underscore/slug boundary too (reflected_xss), since an
+	// underscore is a word character and \b would not match inside it.
+	xssPattern   = regexp.MustCompile(`(?i)(cross[-_ ]?site scripting|(?:^|[^a-z0-9])xss(?:[^a-z0-9]|$))`)
+	sqliPattern  = regexp.MustCompile(`(?i)(sql[-_ ]+injection|(?:^|[^a-z0-9])sqli(?:[^a-z0-9]|$)|sql[-_ ]+inject)`)
+	pathPattern  = regexp.MustCompile(`(?i)(path[-_ ]+traversal|directory[-_ ]+traversal|local[-_ ]+file[-_ ]+inclusion|(?:^|[^a-z0-9])lfi(?:[^a-z0-9]|$))`)
+	cmdPattern   = regexp.MustCompile(`(?i)(command[-_ ]+injection|shell[-_ ]+injection|os[-_ ]+command|remote[-_ ]+code[-_ ]+execution|(?:^|[^a-z0-9])rce(?:[^a-z0-9]|$))`)
+	ssrfPattern  = regexp.MustCompile(`(?i)(server[-_ ]?side[-_ ]+request[-_ ]+forgery|(?:^|[^a-z0-9])ssrf(?:[^a-z0-9]|$))`)
+	xxePattern   = regexp.MustCompile(`(?i)(xml[-_ ]+external[-_ ]+entit|(?:^|[^a-z0-9])xxe(?:[^a-z0-9]|$))`)
+	httpURLRegex = regexp.MustCompile(`(?i)https?://[^\s"'<>]+`)
+)
+
+// ClassifyFinding maps recorded weakness metadata and finding prose onto one
+// class family. An explicit CWE takes precedence; prose is only a fallback and
+// ambiguous prose falls back to generic reflection rather than guessing.
+func ClassifyFinding(f Finding) Family {
+	// An explicit weakness id wins, with the dedicated CWE field ahead of a
+	// free-form type so a conflicting type cannot silently override it.
+	for _, cweText := range []string{f.CWE, f.Type} {
+		if family := familyFromCWE(cweText); family != "" {
+			return family
+		}
+	}
+
+	text := strings.Join([]string{f.Title, f.Description, f.Type, f.Evidence, f.ReproSteps}, " ")
+	matches := make([]Family, 0, 3)
+	add := func(family Family, ok bool) {
+		if !ok {
+			return
+		}
+		for _, existing := range matches {
+			if existing == family {
+				return
+			}
+		}
+		matches = append(matches, family)
+	}
+	add(FamilySQLi, sqliPattern.MatchString(text))
+	add(FamilyXSS, xssPattern.MatchString(text))
+	add(FamilyPathTraversal, pathPattern.MatchString(text))
+	add(FamilyCommandInjection, cmdPattern.MatchString(text))
+	add(FamilySSRF, ssrfPattern.MatchString(text))
+	add(FamilyXXE, xxePattern.MatchString(text))
+	if len(matches) == 1 {
+		return matches[0]
+	}
+	return FamilyReflection
+}
+
+func familyFromCWE(cweText string) Family {
+	switch {
+	case cwe89Pattern.MatchString(cweText):
+		return FamilySQLi
+	case cwe79Pattern.MatchString(cweText):
+		return FamilyXSS
+	case cwe22Pattern.MatchString(cweText):
+		return FamilyPathTraversal
+	case cwe78Pattern.MatchString(cweText):
+		return FamilyCommandInjection
+	case cwe918Pattern.MatchString(cweText):
+		return FamilySSRF
+	case cwe611Pattern.MatchString(cweText):
+		return FamilyXXE
+	}
+	return ""
+}
+
+// normalizeFindingTarget keeps the finding's scope: when the recorded target is
+// not itself a URL, only URLs in the prose whose host matches the recorded
+// target (or is a subdomain of it) are considered. An unrelated URL mentioned
+// in evidence is never adopted as a verification target.
+func normalizeFindingTarget(f Finding) string {
+	target := strings.TrimSpace(f.Target)
+	if looksLikeHTTPURL(target) {
+		return strings.SplitN(target, "#", 2)[0]
+	}
+	for _, text := range []string{f.Evidence, f.ReproSteps, f.Description} {
+		for _, raw := range httpURLRegex.FindAllString(text, -1) {
+			candidate := strings.TrimRight(raw, ").,;")
+			if looksLikeHTTPURL(candidate) && urlMatchesTarget(candidate, target) {
+				return strings.SplitN(candidate, "#", 2)[0]
+			}
+		}
+	}
+	return target
+}
+
+func urlMatchesTarget(candidate, target string) bool {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return false
+	}
+	if !strings.Contains(target, "://") {
+		target = "http://" + target
+	}
+	tu, err := url.Parse(target)
+	if err != nil || tu.Hostname() == "" {
+		return false
+	}
+	cu, err := url.Parse(candidate)
+	if err != nil || cu.Hostname() == "" {
+		return false
+	}
+	targetHost := strings.ToLower(strings.TrimSuffix(tu.Hostname(), "."))
+	candidateHost := strings.ToLower(strings.TrimSuffix(cu.Hostname(), "."))
+	return candidateHost == targetHost || strings.HasSuffix(candidateHost, "."+targetHost)
+}
+
+// injectableTargetURL keeps a URL usable as the oracle's placeholder target.
+// If the target already carries query parameters it reuses a parameter named by
+// the finding prose (or the sole/first non-pagination parameter), replacing its
+// value with {PAYLOAD}; otherwise it appends kestrel_probe.
+func injectableTargetURL(target string, f Finding) string {
 	if strings.Contains(target, payloadPlaceholder) {
 		return target
 	}
 	u, err := url.Parse(target)
-	if err != nil {
+	if err != nil || u.Host == "" {
 		return target
 	}
 	q := u.Query()
+	if len(q) > 0 {
+		key := chooseInjectionParam(q, f)
+		q.Set(key, payloadPlaceholder)
+		u.RawQuery = encodeQueryPreservingPlaceholder(q)
+		return u.String()
+	}
 	q.Set(probeParam, payloadPlaceholder)
-	u.RawQuery = q.Encode()
+	u.RawQuery = encodeQueryPreservingPlaceholder(q)
 	return u.String()
+}
+
+func chooseInjectionParam(q url.Values, f Finding) string {
+	keys := make([]string, 0, len(q))
+	for k := range q {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if len(keys) == 1 {
+		return keys[0]
+	}
+	text := strings.Join([]string{f.Title, f.Description, f.Evidence, f.ReproSteps}, " ")
+	for _, k := range keys {
+		re := regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])` + regexp.QuoteMeta(k) + `(?:[^a-z0-9_]|$)`)
+		if re.MatchString(text) {
+			return k
+		}
+	}
+	common := map[string]bool{"page": true, "limit": true, "offset": true, "sort": true, "order": true}
+	for _, k := range keys {
+		if !common[strings.ToLower(k)] {
+			return k
+		}
+	}
+	return keys[0]
+}
+
+func encodeQueryPreservingPlaceholder(q url.Values) string {
+	// url.Values.Encode escapes braces; restore the literal placeholder so the
+	// oracle's single-pass payload injection sees it.
+	return strings.ReplaceAll(q.Encode(), "%7BPAYLOAD%7D", payloadPlaceholder)
 }
 
 // looksLikeHTTPURL reports whether s is an absolute http(s) URL.

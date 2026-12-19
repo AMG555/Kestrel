@@ -1,6 +1,8 @@
 import { useState, useEffect, useContext, useCallback } from 'react'
 import { api } from '../api'
 import { HealthCtx } from '../App.jsx'
+import { categoryLabel, filterTools, toolCommandLine } from '../lib/tools.js'
+import { useDialogFocus } from '../lib/useDialogFocus.js'
 
 const CATEGORIES = [
   { id: '', label: 'All Categories' },
@@ -14,10 +16,6 @@ const CATEGORIES = [
   { id: 'general_security', label: 'General Utilities' },
 ]
 
-function categoryLabel(cat) {
-  return cat ? cat.replace(/_/g, ' ') : 'general'
-}
-
 export default function Tools() {
   const health = useContext(HealthCtx) || {}
   const demo = !!health.demo
@@ -30,6 +28,8 @@ export default function Tools() {
   const [executing, setExecuting] = useState(false)
   const [execResult, setExecResult] = useState(null)
   const [execArgs, setExecArgs] = useState({})
+  const closeDetail = useCallback(() => setSelectedTool(null), [])
+  const dialogRef = useDialogFocus(!!selectedTool, closeDetail)
 
   const loadTools = useCallback(async () => {
     setLoading(true)
@@ -57,26 +57,7 @@ export default function Tools() {
 
   useEffect(() => { loadTools() }, [loadTools])
 
-  useEffect(() => {
-    if (!selectedTool) return
-    const onKey = (e) => { if (e.key === 'Escape') setSelectedTool(null) }
-    window.addEventListener('keydown', onKey)
-    const previous = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      document.body.style.overflow = previous
-    }
-  }, [selectedTool])
-
-  const filtered = tools.filter(t => {
-    if (!search) return true
-    const s = search.toLowerCase()
-    return t.name.toLowerCase().includes(s) ||
-      (t.command && t.command.toLowerCase().includes(s)) ||
-      (t.short_description && t.short_description.toLowerCase().includes(s)) ||
-      (t.description && t.description.toLowerCase().includes(s))
-  })
+  const filtered = filterTools(tools, search)
 
   function openDetail(tool) {
     setSelectedTool(tool)
@@ -103,8 +84,6 @@ export default function Tools() {
       setExecuting(false)
     }
   }
-
-  const commandLine = (tool) => `${tool.command || ''} ${tool.args ? tool.args.join(' ') : ''}`.trim()
 
   return (
     <div>
@@ -180,7 +159,7 @@ export default function Tools() {
                   <h2 className="tool-name">{tool.name}</h2>
                   <span className="badge badge-info tool-cat">{categoryLabel(tool.category)}</span>
                 </div>
-                <code className="tool-command">{commandLine(tool) || tool.name}</code>
+                <code className="tool-command">{toolCommandLine(tool) || tool.name}</code>
                 <p className="tool-desc">{tool.short_description || 'No description provided.'}</p>
               </div>
               <div className="tool-card-foot">
@@ -195,9 +174,9 @@ export default function Tools() {
       {selectedTool && (
         <div
           className="modal-backdrop"
-          onClick={e => { if (e.target === e.currentTarget) setSelectedTool(null) }}
+          onClick={e => { if (e.target === e.currentTarget) closeDetail() }}
         >
-          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="tool-modal-title">
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="tool-modal-title" tabIndex={-1} ref={dialogRef}>
             <div className="modal-head">
               <div>
                 <h2 className="modal-title" id="tool-modal-title">Recipe: {selectedTool.name}</h2>
@@ -205,13 +184,13 @@ export default function Tools() {
                   {categoryLabel(selectedTool.category)}
                 </span>
               </div>
-              <button className="modal-close" onClick={() => setSelectedTool(null)} aria-label="Close recipe details">✕</button>
+              <button className="modal-close" onClick={closeDetail} aria-label="Close recipe details">✕</button>
             </div>
 
             <div className="modal-body">
               <div>
                 <div className="field-label">Command template</div>
-                <code className="code-banner">{commandLine(selectedTool) || selectedTool.name}</code>
+                <code className="code-banner">{toolCommandLine(selectedTool) || selectedTool.name}</code>
               </div>
 
               <div>
@@ -303,7 +282,7 @@ export default function Tools() {
             </div>
 
             <div className="modal-foot">
-              <button className="btn" onClick={() => setSelectedTool(null)}>Close</button>
+              <button className="btn" onClick={closeDetail}>Close</button>
             </div>
           </div>
         </div>

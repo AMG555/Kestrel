@@ -3661,7 +3661,30 @@ func runVerifyVuln(cfg *config.Config, vulnID, targetOverride, recipeFile, oobSt
 		fallbackURL = strings.TrimSpace(vuln.Target)
 	}
 
-	recipe := verify.DefaultRecipe(vuln.ID, fallbackURL)
+	var oobSess *oob.Session
+	if p := strings.TrimSpace(oobStateFile); p != "" {
+		sess, oobErr := oob.Load(p)
+		if oobErr != nil {
+			return fmt.Errorf("load OOB session %s: %w", p, oobErr)
+		}
+		oobSess = sess
+	}
+	oobDomain := ""
+	if oobSess != nil {
+		oobDomain = oobSess.PayloadDomain
+	}
+
+	recipe := verify.RecipeForFinding(verify.Finding{
+		ID:          vuln.ID,
+		Target:      vuln.Target,
+		Title:       vuln.Title,
+		Description: vuln.Description,
+		ReproSteps:  vuln.ReproSteps,
+		Evidence:    vuln.Evidence,
+		Type:        vuln.Type,
+		CWE:         vuln.CWE,
+		CVE:         vuln.CVE,
+	}, oobDomain)
 	if strings.TrimSpace(recipeFile) != "" {
 		data, readErr := os.ReadFile(recipeFile)
 		if readErr != nil {
@@ -3691,14 +3714,10 @@ func runVerifyVuln(cfg *config.Config, vulnID, targetOverride, recipeFile, oobSt
 	// An out-of-band callback is the strongest rung: it proves the target
 	// reached a host that only this run controls. It runs only when a saved
 	// session is supplied, since it needs a live interaction server.
-	if p := strings.TrimSpace(oobStateFile); p != "" {
-		sess, oobErr := oob.Load(p)
-		if oobErr != nil {
-			return fmt.Errorf("load OOB session %s: %w", p, oobErr)
-		}
+	if oobSess != nil {
 		checks = append(checks, &verify.OOBCheck{
 			Prober:  prober,
-			Sink:    &oob.Sink{Client: &oob.Client{Server: sess.Server}, Session: sess},
+			Sink:    &oob.Sink{Client: &oob.Client{Server: oobSess.Server}, Session: oobSess},
 			Timeout: 30 * time.Second,
 		})
 	}

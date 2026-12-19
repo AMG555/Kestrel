@@ -1975,7 +1975,7 @@ Verdicts persist and surface as a SARIF result `verification` property, a line i
 GET /api/vulnerabilities/export/sarif      # results carry "verification"
 GET /badge/<project_id>?metric=verified    # SVG coverage badge
 ```
-A recipe names the injection point and payloads (`url` with a `{PAYLOAD}` placeholder, `exploit_payload`, `benign_payload`, `success_signature`, `delay_payload`, `oob_payload`, `oob_token`); without one, Kestrel derives a conservative differential-reflection plan from the finding's URL and never invents exploit-specific payloads.
+A recipe names the injection point and payloads (`url` with a `{PAYLOAD}` placeholder, `exploit_payload`, `benign_payload`, `success_signature` or `success_signatures`, `delay_payload`, `oob_payload`, `oob_token`). Without an explicit recipe, Kestrel derives a conservative, class-aware plan from the finding's stored metadata (`cwe`, `type`, title/description/evidence) and target URL: XSS reflects a harmless custom element, SQL injection sends a single quote and matches error signatures, path traversal requests a standard world-readable file's passwd-style signature, command injection uses a bounded sleep in the timing rung, and SSRF embeds an out-of-band callback only when an OOB listener session is configured. XXE stays on an explicit recipe; ambiguous or unclassified findings fall back to a generic reflection differential. A target must be an absolute `http(s)` URL (or a URL in the finding prose matching the recorded scope host); the oracle never guesses an unrelated host and never invents exploit chains beyond these bounded probe shapes.
 
 **Out-of-band, bundled.** The strongest rung is a callback: a blind SSRF, RCE or SQLi is *proven* when the target reaches a host that only this run controls, and nothing the model says can substitute for it. Kestrel ships a native Go Interactsh client (`internal/oob`) instead of leaving the rung to an embedder-supplied sink, so a blind finding can be proven end to end from the CLI:
 ```bash
@@ -3837,6 +3837,10 @@ which model, which vendor or which endpoint:
   channel (the demo guard rewrites the request body).
 - `GET /api/config`, channel listing, provider settings, terminal, C2, WebShell,
   user management, MCP and OSINT administration are refused with `403`.
+- `GET /api/monitor/status` returns a reduced demo-safe document — health,
+  uptime and the registered tool-recipe count — with runtime internals, storage
+  counts, provider diagnostics and run-budget state trimmed on the server.
+  Self-hosted deployments return the full operator telemetry.
 - `GET /healthz` reports `"demo": true`, `"llm_provider": "hosted demo model"`
   and only a `tools_registered` count instead of the deployment's tool-name
   inventory.
@@ -3974,6 +3978,27 @@ chat_uploads/
 Back these up before upgrades.
 
 ## Startup Modes
+
+Prebuilt release binaries and container image:
+
+```bash
+# Download a release archive and verify it against the published SHA256SUMS
+# (filenames: kestrel-<tag>-<os>-<arch>.tar.gz for linux/darwin amd64/arm64)
+sha256sum -c SHA256SUMS --ignore-missing
+tar -xzf kestrel-v2.3.0-linux-amd64.tar.gz
+cp config.example.yaml config.yaml
+./kestrel-server --config config.yaml
+
+# Or pull the container image published for the release tag
+docker pull ghcr.io/amg555/kestrel:v2.3.0
+```
+
+Each archive contains `kestrel-server`, the stdio MCP binary `kestrel-mcp`,
+`config.example.yaml`, `README.md`, `LICENSE`, `NOTICE` and the bundled
+runtime resources (`agents/`, `roles/`, `skills/`, `tools/`,
+`knowledge_base/`, `mcp-servers/`, `plugins/` and `requirements.txt`).
+Release archives and images are produced by the tag-triggered release
+workflow; see [release-process.md](release-process.md).
 
 Local quick start:
 
@@ -8435,12 +8460,42 @@ SQLite migrations must be:
 - mindful of large indexes and locks;
 - documented with backup instructions.
 
+## Release Automation
+
+`.github/workflows/release.yml` runs on `v*` tag pushes (and on manual dispatch
+for an existing tag, after CI is green). It:
+
+1. Builds the CGO server and static stdio MCP binaries natively for Linux and
+   macOS on `amd64` and `arm64`, archives each with `config.example.yaml`,
+   `README.md`, `LICENSE`, `NOTICE` and the bundled runtime resources
+   (`agents/`, `roles/`, `skills/`, `tools/`, `knowledge_base/`,
+   `mcp-servers/`, `plugins/`, `requirements.txt`), and emits per-archive
+   `.sha256` files plus a consolidated `SHA256SUMS` manifest.
+2. Creates or updates the GitHub Release and uploads those assets (the job has
+   `contents: write` through the workflow's `GITHUB_TOKEN`).
+3. Builds the multi-stage `Dockerfile` and pushes
+   `ghcr.io/amg555/kestrel:<version>`, `:<major>.<minor>` and `:latest` tags
+   (the job has `packages: write`).
+
+Keep version references aligned before tagging: `config.example.yaml`,
+`CITATION.cff`, `web/package.json` and `web/package-lock.json`. Do not tag until
+the CI quality gate is green. The workflow does not sign binaries or images; if
+a deployment needs provenance beyond SHA-256 checksums, add signing as a
+separate step.
+
+Manual republish of an existing tag:
+
+```bash
+gh workflow run release.yml -f tag=v2.3.0
+```
+
 ## Build and Test
 
 ```bash
 go test ./internal/...
 go test ./cmd/...
 go build -o kestrel ./cmd/server
+cd web && npm test && npm run build
 ```
 
 Manual smoke:

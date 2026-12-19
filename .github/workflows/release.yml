@@ -1,0 +1,178 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to publish (for example v2.3.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.goos }}-${{ matrix.goarch }}
+    runs-on: ${{ matrix.os }}
+    env:
+      CGO_ENABLED: '1'
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+          - os: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+          - os: macos-15
+            goos: darwin
+            goarch: arm64
+          - os: macos-15-intel
+            goos: darwin
+            goarch: amd64
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          cache: true
+
+      - name: Build native binaries and archive
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist/pkg
+          go build -trimpath -ldflags="-s -w" -o dist/pkg/kestrel-server ./cmd/server
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/pkg/kestrel-mcp ./cmd/mcp-stdio
+          cp -R agents roles skills tools knowledge_base mcp-servers plugins dist/pkg/
+          cp requirements.txt config.example.yaml README.md LICENSE NOTICE dist/pkg/
+          asset="kestrel-${RELEASE_TAG}-${GOOS}-${GOARCH}.tar.gz"
+          tar -C dist/pkg -czf "dist/${asset}" .
+          if command -v sha256sum >/dev/null 2>&1; then
+            (cd dist && sha256sum "$asset" > "${asset}.sha256")
+          else
+            (cd dist && shasum -a 256 "$asset" > "${asset}.sha256")
+          fi
+          rm -rf dist/pkg
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kestrel-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create consolidated checksum manifest
+        run: |
+          set -euo pipefail
+          cd artifacts
+          cat *.tar.gz.sha256 | sort -k2 > SHA256SUMS
+          ls -lh
+
+      - name: Publish release assets
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9] ]]; then
+            echo "RELEASE_TAG must start with v<major> (got: $RELEASE_TAG)" >&2
+            exit 1
+          fi
+          assets=(artifacts/*.tar.gz artifacts/*.sha256 artifacts/SHA256SUMS)
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$RELEASE_TAG" "${assets[@]}" --generate-notes --verify-tag
+          fi
+
+  container:
+    name: Publish container image (GHCR)
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      IMAGE: ghcr.io/amg555/kestrel
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image version tags
+        id: tags
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9] ]]; then
+            echo "RELEASE_TAG must start with v<major> (got: $RELEASE_TAG)" >&2
+            exit 1
+          fi
+          version="${RELEASE_TAG#v}"
+          minor="${version%.*}"
+          {
+            echo "version=${version}"
+            echo "minor=${minor}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.tags.outputs.version }}
+            ${{ env.IMAGE }}:${{ steps.tags.outputs.minor }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/AMG555/Kestrel
+            org.opencontainers.image.version=${{ env.RELEASE_TAG }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

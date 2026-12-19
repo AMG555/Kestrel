@@ -10,6 +10,7 @@ package verify
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -59,9 +60,10 @@ type Candidate struct {
 	Header map[string]string
 
 	// Differential check inputs.
-	BenignPayload    string
-	ExploitPayload   string
-	SuccessSignature string
+	BenignPayload     string
+	ExploitPayload    string
+	SuccessSignature  string
+	SuccessSignatures []string
 
 	// Timing check inputs.
 	DelayPayload   string
@@ -145,6 +147,16 @@ func (o *Oracle) Verify(ctx context.Context, c Candidate) Result {
 			res.Method = chk.Name()
 			res.Evidence = evidence
 			return res
+		}
+	}
+	// No decisive signal: keep the most recent rung's explanation so callers
+	// can say why the oracle stayed inconclusive rather than leaving a blank.
+	if res.Evidence == "" {
+		for i := len(res.Steps) - 1; i >= 0; i-- {
+			if strings.TrimSpace(res.Steps[i].Evidence) != "" {
+				res.Evidence = res.Steps[i].Evidence
+				break
+			}
 		}
 	}
 	return res

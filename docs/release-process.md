@@ -47,12 +47,42 @@ SQLite migrations must be:
 - mindful of large indexes and locks;
 - documented with backup instructions.
 
+## Release Automation
+
+`.github/workflows/release.yml` runs on `v*` tag pushes (and on manual dispatch
+for an existing tag, after CI is green). It:
+
+1. Builds the CGO server and static stdio MCP binaries natively for Linux and
+   macOS on `amd64` and `arm64`, archives each with `config.example.yaml`,
+   `README.md`, `LICENSE`, `NOTICE` and the bundled runtime resources
+   (`agents/`, `roles/`, `skills/`, `tools/`, `knowledge_base/`,
+   `mcp-servers/`, `plugins/`, `requirements.txt`), and emits per-archive
+   `.sha256` files plus a consolidated `SHA256SUMS` manifest.
+2. Creates or updates the GitHub Release and uploads those assets (the job has
+   `contents: write` through the workflow's `GITHUB_TOKEN`).
+3. Builds the multi-stage `Dockerfile` and pushes
+   `ghcr.io/amg555/kestrel:<version>`, `:<major>.<minor>` and `:latest` tags
+   (the job has `packages: write`).
+
+Keep version references aligned before tagging: `config.example.yaml`,
+`CITATION.cff`, `web/package.json` and `web/package-lock.json`. Do not tag until
+the CI quality gate is green. The workflow does not sign binaries or images; if
+a deployment needs provenance beyond SHA-256 checksums, add signing as a
+separate step.
+
+Manual republish of an existing tag:
+
+```bash
+gh workflow run release.yml -f tag=v2.3.0
+```
+
 ## Build and Test
 
 ```bash
 go test ./internal/...
 go test ./cmd/...
 go build -o kestrel ./cmd/server
+cd web && npm test && npm run build
 ```
 
 Manual smoke:

@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useContext } from 'react'
 import { api } from '../api'
+import { HealthCtx } from '../App.jsx'
 
 function formatUptime(seconds) {
   if (!seconds) return '0s'
@@ -20,7 +21,7 @@ function Metric({ label, value, hint, tone }) {
     <div className="metric">
       <div className={`metric-value${tone ? ` ${tone}` : ''}`}>{value}</div>
       <div className="metric-label">{label}</div>
-      {hint && <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>{hint}</div>}
+      {hint && <div className="metric-hint">{hint}</div>}
     </div>
   )
 }
@@ -29,12 +30,13 @@ function Row({ k, v, mono, tone }) {
   return (
     <tr>
       <td className="row-key">{k}</td>
-      <td style={{ textAlign: 'right', fontWeight: 550, fontFamily: mono ? 'var(--mono)' : undefined, color: tone }}>{v ?? '—'}</td>
+      <td className={`monitor-value${mono ? ' mono' : ''}`} style={tone ? { color: tone } : undefined}>{v ?? '—'}</td>
     </tr>
   )
 }
 
 export default function Monitor() {
+  const health = useContext(HealthCtx) || {}
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [autoRefresh, setAutoRefresh] = useState(true)
@@ -63,6 +65,7 @@ export default function Monitor() {
     return () => clearInterval(timer)
   }, [autoRefresh, fetchStatus])
 
+  const demo = !!(data?.demo || health.demo)
   const status = (data?.status || 'unknown').toLowerCase()
   const healthy = status === 'healthy' || status === 'ok'
 
@@ -72,7 +75,9 @@ export default function Monitor() {
         <div>
           <h1 className="page-title">Telemetry &amp; Health</h1>
           <p className="page-sub">
-            Live runtime, database and process health for this Kestrel server.
+            {demo
+              ? 'Reduced public-demo health: status, uptime and registered tool recipes.'
+              : 'Live runtime, database and process health for this Kestrel server.'}
           </p>
         </div>
         <div className="head-actions telemetry-meta">
@@ -108,67 +113,95 @@ export default function Monitor() {
           value={formatUptime(data?.system?.uptime_secs)}
           hint="Continuous server execution"
         />
-        <Metric
-          label="Active goroutines"
-          value={data?.system?.goroutines ?? '—'}
-          hint="Concurrent runtime workers"
-        />
+        {!demo && (
+          <Metric
+            label="Active goroutines"
+            value={data?.system?.goroutines ?? '—'}
+            hint="Concurrent runtime workers"
+          />
+        )}
         <Metric
           label="Tool recipes"
           value={data?.tools?.registered_count ?? '—'}
           hint="Executors registered"
           tone="ok"
         />
+        {demo && (
+          <Metric
+            label="Telemetry scope"
+            value="Reduced"
+            hint="Operator details stay on self-hosted instances"
+          />
+        )}
       </div>
 
-      <div className="two-col">
-        <div className="card">
-          <div className="section-title">Go runtime</div>
-          <table>
-            <tbody>
-              <Row k="Operating system" v={data?.system ? `${data.system.os} (${data.system.arch})` : undefined} />
-              <Row k="Go toolchain" v={data?.system?.go_version} mono />
-              <Row k="CPU cores" v={data?.system?.num_cpu != null ? `${data.system.num_cpu} logical` : undefined} />
-              <Row
-                k="Heap memory allocated"
-                v={data?.system?.memory_alloc_mb != null ? `${data.system.memory_alloc_mb.toFixed(2)} MB` : undefined}
-                tone="var(--accent)"
-              />
-              <Row
-                k="System memory reserved"
-                v={data?.system?.memory_sys_mb != null ? `${data.system.memory_sys_mb.toFixed(2)} MB` : undefined}
-              />
-            </tbody>
-          </table>
+      {demo ? (
+        <div className="card telemetry-demo-card">
+          <div className="section-title">Public demo telemetry</div>
+          <p className="page-sub">
+            The hosted demo returns only health, uptime and registered tool count. Runtime
+            internals, storage counts, provider diagnostics and run budgets are omitted on
+            the server, not merely hidden in the console. Self-host Kestrel for full
+            telemetry and the complete tool.
+          </p>
+          <div className="start-actions telemetry-demo-actions">
+            <a className="btn" href="https://github.com/AMG555/Kestrel" target="_blank" rel="noreferrer">
+              Self-host Kestrel
+            </a>
+          </div>
         </div>
+      ) : (
+        <div className="two-col">
+          <div className="card">
+            <div className="section-title">Go runtime</div>
+            <table>
+              <tbody>
+                <Row k="Operating system" v={data?.system ? `${data.system.os} (${data.system.arch})` : undefined} />
+                <Row k="Go toolchain" v={data?.system?.go_version} mono />
+                <Row k="CPU cores" v={data?.system?.num_cpu != null ? `${data.system.num_cpu} logical` : undefined} />
+                <Row
+                  k="Heap memory allocated"
+                  v={data?.system?.memory_alloc_mb != null ? `${data.system.memory_alloc_mb.toFixed(2)} MB` : undefined}
+                  tone="var(--accent)"
+                />
+                <Row
+                  k="System memory reserved"
+                  v={data?.system?.memory_sys_mb != null ? `${data.system.memory_sys_mb.toFixed(2)} MB` : undefined}
+                />
+              </tbody>
+            </table>
+          </div>
 
-        <div className="card">
-          <div className="section-title">Storage &amp; entity inventory</div>
-          <table>
-            <tbody>
-              <Row
-                k="SQLite database file"
-                v={data?.database?.size_mb != null
-                  ? `${data.database.size_mb.toFixed(2)} MB (${(data.database.size_bytes || 0).toLocaleString()} bytes)`
-                  : undefined}
-                tone="var(--warn)"
-              />
-              <Row k="Users" v={data?.database?.users} />
-              <Row k="Projects" v={data?.database?.projects} />
-              <Row k="Assets tracked" v={data?.database?.assets} />
-              <Row k="Vulnerabilities" v={data?.database?.vulnerabilities} tone="var(--critical)" />
-              <Row k="Agent sessions" v={data?.database?.sessions} />
-              <Row k="Tool executions" v={data?.database?.tool_executions} />
-              <Row k="Audit log entries" v={data?.database?.audit_logs} />
-            </tbody>
-          </table>
+          <div className="card">
+            <div className="section-title">Storage &amp; entity inventory</div>
+            <table>
+              <tbody>
+                <Row
+                  k="SQLite database file"
+                  v={data?.database?.size_mb != null
+                    ? `${data.database.size_mb.toFixed(2)} MB (${(data.database.size_bytes || 0).toLocaleString()} bytes)`
+                    : undefined}
+                  tone="var(--warn)"
+                />
+                <Row k="Users" v={data?.database?.users} />
+                <Row k="Projects" v={data?.database?.projects} />
+                <Row k="Assets tracked" v={data?.database?.assets} />
+                <Row k="Vulnerabilities" v={data?.database?.vulnerabilities} tone="var(--critical)" />
+                <Row k="Agent sessions" v={data?.database?.sessions} />
+                <Row k="Tool executions" v={data?.database?.tool_executions} />
+                <Row k="Audit log entries" v={data?.database?.audit_logs} />
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="foot-note telemetry-foot">
         {loading && !data
           ? 'Loading telemetry…'
-          : 'Counts come from the server’s own database and runtime; the public demo is read-only outside a bounded run.'}
+          : demo
+            ? 'Public demo: health, uptime and registered tool count only. Counts come from the server’s own runtime.'
+            : 'Counts come from the server’s own database and runtime.'}
       </div>
     </div>
   )

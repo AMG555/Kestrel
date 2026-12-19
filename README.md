@@ -203,7 +203,8 @@ disclosed in the per-run write-ups.
   network-activity capture for SPA/XHR/WebSocket traffic, authenticated cookie
   sessions, opt-in multi-identity access comparison for broken-access-control
   leads, OAST/Interactsh client, non-LLM verification oracle with
-  differential/timing/OOB rungs, PoC retest replay and auto-remediation patches.
+  class-aware differential/timing/OOB recipes, PoC retest replay and
+  auto-remediation patches.
 - **Reports and CI/CD** — canonical report JSON, Markdown, PDF, HTML permalinks,
   SARIF 2.1.0, CEF, STIX 2.1, evidence bundles, run browser, GitHub Action and
   GitLab CI.
@@ -255,6 +256,38 @@ The terminal prints:
 - **Live Status Badge**: `http://localhost:8080/badge/proj-demo-juiceshop?token=...`
 - **Read-Only Report Share**: `http://localhost:8080/r/...`
 - **Pre-seeded Target**: `http://localhost:3000` (OWASP Juice Shop)
+
+### Prebuilt binaries and container image
+
+Tagged releases publish native archives for Linux and macOS on `amd64` and
+`arm64`, with SHA-256 checksums:
+
+```bash
+# Example: Linux amd64 (replace v2.3.0 with the current release tag)
+curl -fLO https://github.com/AMG555/Kestrel/releases/download/v2.3.0/kestrel-v2.3.0-linux-amd64.tar.gz
+curl -fLO https://github.com/AMG555/Kestrel/releases/download/v2.3.0/SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing
+tar -xzf kestrel-v2.3.0-linux-amd64.tar.gz
+cp config.example.yaml config.yaml
+./kestrel-server --config config.yaml
+```
+
+The archive contains `kestrel-server`, `kestrel-mcp`, `config.example.yaml`,
+`README.md`, `LICENSE`, `NOTICE` and the bundled runtime resources
+(`agents/`, `roles/`, `skills/`, `tools/`, `knowledge_base/`, `mcp-servers/`
+and `plugins/`). Container images are published to GitHub Container Registry
+for the same release tags:
+
+```bash
+docker run --rm -p 8080:8080 \
+  -v "$PWD/config.example.yaml:/opt/kestrel/config.yaml:ro" \
+  -v "$PWD/data:/opt/kestrel/data" \
+  ghcr.io/amg555/kestrel:latest
+```
+
+Releases are built by `.github/workflows/release.yml` on tag pushes (or a
+manual dispatch for an existing tag); verify the checksum and read the release
+notes before upgrading. See [docs/release-process.md](docs/release-process.md).
 
 ### Standard installation
 

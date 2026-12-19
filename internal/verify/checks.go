@@ -22,7 +22,8 @@ func (d *DifferentialCheck) Run(ctx context.Context, c Candidate) (Verdict, stri
 	if d.Prober == nil {
 		return VerdictInconclusive, "no prober configured", nil
 	}
-	if strings.TrimSpace(c.SuccessSignature) == "" || strings.TrimSpace(c.ExploitPayload) == "" {
+	signatures := c.successSignatures()
+	if len(signatures) == 0 || strings.TrimSpace(c.ExploitPayload) == "" {
 		return VerdictInconclusive, "missing success signature or exploit payload", nil
 	}
 
@@ -35,16 +36,16 @@ func (d *DifferentialCheck) Run(ctx context.Context, c Candidate) (Verdict, stri
 		return VerdictInconclusive, fmt.Sprintf("benign control probe failed: %v", err), err
 	}
 
-	exploitHit := strings.Contains(exploitResp.Body, c.SuccessSignature)
-	benignHit := strings.Contains(benignResp.Body, c.SuccessSignature)
+	exploitHit, exploitSig := matchSignature(exploitResp.Body, signatures)
+	benignHit, _ := matchSignature(benignResp.Body, signatures)
 
 	switch {
 	case exploitHit && !benignHit:
-		return VerdictVerified, fmt.Sprintf("marker %q present only in the exploit response (benign control clean)", c.SuccessSignature), nil
+		return VerdictVerified, fmt.Sprintf("signature %q present only in the exploit response (benign control clean)", exploitSig), nil
 	case exploitHit && benignHit:
-		return VerdictRefuted, fmt.Sprintf("marker %q appears in the benign control too; not specific to the exploit", c.SuccessSignature), nil
+		return VerdictRefuted, fmt.Sprintf("signature %q appears in the benign control too; not specific to the exploit", exploitSig), nil
 	default:
-		return VerdictInconclusive, fmt.Sprintf("marker %q absent from both responses", c.SuccessSignature), nil
+		return VerdictInconclusive, fmt.Sprintf("signature %q absent from both responses", signatures[0]), nil
 	}
 }
 
@@ -138,4 +139,36 @@ func (o *OOBCheck) Run(ctx context.Context, c Candidate) (Verdict, string, error
 			}
 		}
 	}
+}
+
+// successSignatures merges the single legacy signature with the class-aware
+// signature list, preserving order and dropping blanks/duplicates.
+func (c Candidate) successSignatures() []string {
+	out := make([]string, 0, len(c.SuccessSignatures)+1)
+	seen := make(map[string]bool, len(c.SuccessSignatures)+1)
+	add := func(sig string) {
+		sig = strings.TrimSpace(sig)
+		if sig == "" || seen[sig] {
+			return
+		}
+		seen[sig] = true
+		out = append(out, sig)
+	}
+	add(c.SuccessSignature)
+	for _, sig := range c.SuccessSignatures {
+		add(sig)
+	}
+	return out
+}
+
+// matchSignature reports whether body contains any signature (case-insensitive)
+// and returns the first matching signature.
+func matchSignature(body string, signatures []string) (matched bool, signature string) {
+	lower := strings.ToLower(body)
+	for _, sig := range signatures {
+		if strings.Contains(lower, strings.ToLower(sig)) {
+			return true, sig
+		}
+	}
+	return false, ""
 }

@@ -866,6 +866,48 @@ textarea#intent { width: 100%; resize: vertical; min-height: 84px; line-height: 
 .metric-value.warn { color: var(--warn); }
 .telemetry-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
 .telemetry-foot { margin-top: 16px; }
+.metric-hint { font-size: 11px; color: var(--faint); margin-top: 3px; line-height: 1.4; }
+.monitor-value { text-align: right; font-weight: 550; }
+.monitor-value.mono { font-family: var(--mono); }
+.telemetry-demo-card { border-left: 3px solid var(--signal); }
+.telemetry-demo-actions { margin-top: 14px; }
+
+/* ── Tool execution history ─────────────────────────────────────────────── */
+.exec-filters {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px;
+  padding: 14px 16px; margin-bottom: 16px;
+}
+.exec-filter { flex: 1 1 190px; min-width: 150px; }
+.exec-filter select { width: 100%; }
+.exec-card { padding: 0; overflow: hidden; }
+.exec-table td { vertical-align: middle; }
+.exec-time { color: var(--muted); white-space: nowrap; }
+.exec-session { font-family: var(--mono); font-size: 11px; }
+.exec-empty { padding: 34px 18px; text-align: center; color: var(--muted); font-size: 13px; }
+.exec-detail-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 16px;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--surface2); font-size: 12.5px;
+}
+.exec-detail-grid span { color: var(--muted); }
+.exec-pre { max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 0; }
+
+/* ── Projects ───────────────────────────────────────────────────────────── */
+.project-form { margin-bottom: 18px; display: grid; gap: 12px; }
+.project-form .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.project-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.project-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.project-card {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 14px 16px;
+}
+.project-main { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.project-name { font-weight: 650; font-size: 14px; margin-bottom: 2px; }
+.project-desc { color: var(--muted); font-size: 12.5px; margin-bottom: 4px; }
+.project-scope { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+.project-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.project-actions .btn { padding: 4px 10px; font-size: 12px; }
+.project-empty { text-align: center; color: var(--muted); padding: 28px 16px; }
 
 /* ── Tool catalog ────────────────────────────────────────────────────────── */
 .tool-toolbar { padding: 14px 16px; margin-bottom: 16px; }

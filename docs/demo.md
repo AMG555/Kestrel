@@ -55,6 +55,10 @@ which model, which vendor or which endpoint:
   channel (the demo guard rewrites the request body).
 - `GET /api/config`, channel listing, provider settings, terminal, C2, WebShell,
   user management, MCP and OSINT administration are refused with `403`.
+- `GET /api/monitor/status` returns a reduced demo-safe document — health,
+  uptime and the registered tool-recipe count — with runtime internals, storage
+  counts, provider diagnostics and run-budget state trimmed on the server.
+  Self-hosted deployments return the full operator telemetry.
 - `GET /healthz` reports `"demo": true`, `"llm_provider": "hosted demo model"`
   and only a `tools_registered` count instead of the deployment's tool-name
   inventory.

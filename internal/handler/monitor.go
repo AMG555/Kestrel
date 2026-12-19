@@ -17,6 +17,7 @@ import (
 	"kestrel/internal/audit"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/demoguard"
 	"kestrel/internal/mcp"
 	"kestrel/internal/monitor"
 	"kestrel/internal/multiagent"
@@ -1052,15 +1053,34 @@ var processStartTime = time.Now()
 // GetSystemStatus serves GET /api/monitor/status and /api/system/info for real-time telemetry.
 func (h *MonitorHandler) GetSystemStatus(c *gin.Context) {
 	uptimeSecs := int64(time.Since(processStartTime).Seconds())
-	var mem runtime.MemStats
-	runtime.ReadMemStats(&mem)
-	memAllocMB := float64(mem.Alloc) / (1024 * 1024)
-	memSysMB := float64(mem.Sys) / (1024 * 1024)
 
 	toolCount := 0
 	if h.mcpServer != nil {
 		toolCount = len(h.mcpServer.GetAllTools())
 	}
+
+	// The public demo gets a reduced document: health, uptime and how many
+	// recipes exist are enough to show liveness, while runtime details, storage
+	// counts, provider-failure diagnostics and budget state stay on self-hosted
+	// deployments. Trimmed here rather than only hidden in the browser.
+	if g := demoguard.Global(); g.Enabled() {
+		c.JSON(http.StatusOK, gin.H{
+			"status": "healthy",
+			"demo":   true,
+			"system": gin.H{
+				"uptime_secs": uptimeSecs,
+			},
+			"tools": gin.H{
+				"registered_count": toolCount,
+			},
+		})
+		return
+	}
+
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	memAllocMB := float64(mem.Alloc) / (1024 * 1024)
+	memSysMB := float64(mem.Sys) / (1024 * 1024)
 
 	var pageCount, pageSize int64
 	var dbSizeMB float64
