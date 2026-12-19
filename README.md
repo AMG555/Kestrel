@@ -210,6 +210,11 @@ disclosed in the per-run write-ups.
 - **Built to be operated** — TUI launcher, preflight checks, doctor, scan modes
   (`quick` / `standard` / `deep` / `diff`), MCP client wiring, SIEM exports,
   webhooks, email alerts and robot integrations.
+- **Token-efficient agent runs** — Anthropic prompt-prefix caching, on-demand
+  tool search, tool-output reduction/spill, context summarization and soft
+  budgets, plus opt-in lossless tool-output optimization (ANSI stripping, JSON
+  compaction, exact-duplicate collapse without changing stored evidence). See
+  [lossless tool-output token optimization](docs/token-optimization.md).
 
 The complete capability table — including knowledge base, C2 emulation, WebShell
 management, wordlists, web search, trace search and every CLI operator tool —
@@ -769,7 +774,7 @@ posture).
 - [CLI Command Reference](docs/cli-reference.md) — all operator commands and flags
 - [Benchmarks and live evaluation](docs/benchmarks.md) — results, raw data and caveats
 - [Security Model](docs/security-model.md) · [Security Hardening](docs/security-hardening.md) · [Deployment](docs/deployment.md)
-- [Configuration](docs/configuration.md) · [API Reference](docs/api-reference.md) · [API Inventory, Review & Test Planning](docs/api-testing.md) · [Passive Technology Fingerprinting](docs/tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](docs/js-analysis.md) · [Passive JWT Capture Analysis](docs/jwt-analysis.md) · [Passive Code Diff Review](docs/code-review.md) · [MCP Federation](docs/mcp-federation.md)
+- [Configuration](docs/configuration.md) · [API Reference](docs/api-reference.md) · [API Inventory, Review & Test Planning](docs/api-testing.md) · [Passive Technology Fingerprinting](docs/tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](docs/js-analysis.md) · [Passive JWT Capture Analysis](docs/jwt-analysis.md) · [Passive Code Diff Review](docs/code-review.md) · [Lossless Tool-Output Token Optimization](docs/token-optimization.md) · [MCP Federation](docs/mcp-federation.md)
 - [Finding Evidence](docs/finding-evidence.md) · [Architecture](docs/architecture.md) · [Attribution & Licensing](docs/attribution.md)
 - Machine-readable docs: [`llms.txt`](llms.txt) and [`llms-full.txt`](llms-full.txt)
 

@@ -24,8 +24,10 @@ import (
 //  8. final tool-call/result reconciliation
 //  9. orphan tool prune (defense in depth)
 //  10. malformed tool_search history repair
-//  11. telemetry
-//  12. model-facing trace snapshot
+//  11. optional lossless tool-output token optimization
+//  12. untrusted-output boundary framing
+//  13. run budget + telemetry
+//  14. model-facing trace snapshot
 type einoChatModelTailConfig struct {
 	logger               *zap.Logger
 	phase                string
@@ -65,6 +67,9 @@ func appendEinoChatModelTailMiddlewares(handlers []adk.ChatModelAgentMiddleware,
 		handlers = append(handlers, newOrphanToolPrunerMiddleware(cfg.logger, cfg.phase))
 	}
 	handlers = append(handlers, newToolSearchResultSanitizerMiddleware(cfg.logger, cfg.phase))
+	if opt := newToolOutputOptimizerMiddleware(cfg.logger, cfg.phase, cfg.middlewareConfig); opt != nil {
+		handlers = append(handlers, opt)
+	}
 	if b := newUntrustedBoundaryMiddleware(cfg.logger, cfg.phase, cfg.conversationID, untrustedBoundaryEnabled(cfg)); b != nil {
 		handlers = append(handlers, b)
 	}

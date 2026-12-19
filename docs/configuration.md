@@ -366,6 +366,29 @@ embedded or remote key references, `crit`, suspicious `kid`, duplicate
 top-level JSON keys, sensitive claim names, expiration/lifetime issues). Leads
 are not proof, findings or coverage. See [jwt-analysis.md](jwt-analysis.md).
 
+## Lossless tool-output token optimization
+
+The Eino tail pipelines can shrink the model-facing copy of tool results before
+each model call without changing stored tool executions or evidence. It is
+opt-in and off by default:
+
+```yaml
+multi_agent:
+  eino_middleware:
+    token_optimize_enable: false        # true installs the optimizer on both classic and agentic paths
+    token_optimize_min_dedup_bytes: 256 # min normalized result size eligible for duplicate collapse (floor 64)
+```
+
+With `token_optimize_enable: false` model input is unchanged. When enabled, the
+optimizer deterministically strips well-formed ANSI CSI/OSC escape sequences,
+compacts valid JSON object/array results (preserving strings, key order and
+number literals), and replaces earlier exact duplicates of long results with a
+short hash-tagged marker while keeping the latest occurrence verbatim.
+`tool_search` results are skipped, existing untrusted-output frames are preserved
+around the rewritten payload, and the pass is idempotent and stable for prompt
+caching. It makes no network request, executes nothing, and logs byte/count
+statistics only. See [token-optimization.md](token-optimization.md).
+
 ## Passive code diff review
 
 Passive, local-only heuristic review of supplied unified diffs is opt-in and off

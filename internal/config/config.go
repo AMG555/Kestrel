@@ -790,6 +790,14 @@ type MultiAgentEinoMiddlewareConfig struct {
 	ReductionMaxTokensForClear int      `yaml:"reduction_max_tokens_for_clear,omitempty" json:"reduction_max_tokens_for_clear,omitempty"` // default 50000
 	ReductionClearExclude      []string `yaml:"reduction_clear_exclude,omitempty" json:"reduction_clear_exclude,omitempty"`
 	ReductionSubAgents         bool     `yaml:"reduction_sub_agents,omitempty" json:"reduction_sub_agents,omitempty"` // also attach to sub-agents
+	// TokenOptimizeEnable applies lossless token-saving normalization to the
+	// model-facing copy of tool results: strip ANSI escape sequences, compact
+	// valid JSON containers, and replace exact duplicate long results with a
+	// short reference to the latest identical result. Off by default.
+	TokenOptimizeEnable bool `yaml:"token_optimize_enable,omitempty" json:"token_optimize_enable,omitempty"`
+	// TokenOptimizeMinDedupBytes is the minimum optimized tool-result size
+	// eligible for duplicate collapse (default 256; values below 64 clamp to 64).
+	TokenOptimizeMinDedupBytes int `yaml:"token_optimize_min_dedup_bytes,omitempty" json:"token_optimize_min_dedup_bytes,omitempty"`
 	// SummarizationTriggerRatio controls summarization trigger threshold as max_total_tokens * ratio (default 0.8).
 	SummarizationTriggerRatio float64 `yaml:"summarization_trigger_ratio,omitempty" json:"summarization_trigger_ratio,omitempty"`
 	// SummarizationOutputReserveTokens reserves completion headroom for the summarization model call (default 40960).
@@ -976,6 +984,18 @@ func (c MultiAgentEinoMiddlewareConfig) ReductionMaxTokensForClearEffective() in
 		return c.ReductionMaxTokensForClear
 	}
 	return 50000
+}
+
+// TokenOptimizeMinDedupBytesEffective returns the duplicate-collapse threshold:
+// 0 uses 256 bytes and anything below 64 clamps to 64.
+func (c MultiAgentEinoMiddlewareConfig) TokenOptimizeMinDedupBytesEffective() int {
+	if c.TokenOptimizeMinDedupBytes <= 0 {
+		return 256
+	}
+	if c.TokenOptimizeMinDedupBytes < 64 {
+		return 64
+	}
+	return c.TokenOptimizeMinDedupBytes
 }
 
 // MultiAgentEinoSkillsConfig toggles Eino official skill progressive disclosure and host filesystem tools.

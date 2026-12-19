@@ -27,6 +27,9 @@ func appendEinoAgenticChatModelTailMiddlewares(
 	if !cfg.skipOrphanPruner {
 		handlers = append(handlers, newAgenticOrphanToolPrunerMiddleware(cfg.logger, cfg.phase))
 	}
+	if opt := newAgenticToolOutputOptimizerMiddleware(cfg.logger, cfg.phase, cfg.middlewareConfig); opt != nil {
+		handlers = append(handlers, opt)
+	}
 	if b := newAgenticUntrustedBoundaryMiddleware(cfg.logger, cfg.phase, cfg.conversationID, untrustedBoundaryEnabled(cfg)); b != nil {
 		handlers = append(handlers, b)
 	}

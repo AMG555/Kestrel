@@ -45,6 +45,7 @@ Front matter controls name, id, description, tools, bound role, max iterations, 
 Important Eino middleware:
 
 - tool search: exposes a small visible tool set and unlocks others on demand;
+- optional lossless tool-output optimizer (`token_optimize_enable`, default off): strips well-formed ANSI escapes, compacts valid JSON tool results and collapses earlier exact duplicates to the latest occurrence before framing and telemetry — see [token-optimization.md](token-optimization.md);
 - patch tool calls: repairs interrupted histories;
 - plan task: structured task board;
 - reduction: truncates or persists large tool outputs;
@@ -109,7 +110,7 @@ project overview, see the [README](../README.md).
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Code Diff Review](code-review.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Code Diff Review](code-review.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -1483,6 +1484,7 @@ solves the same problem another way on purpose.
 | Passive JavaScript capture analysis for endpoint and secret-candidate leads | `internal/jsanalyze` deterministic local-only text/regex scanner (no execution, no network, 1 MiB prefix cap; reported endpoints strip userinfo/query/fragment and exclude static assets; query parameter names only; source maps listed never fetched; secret candidates report pattern/confidence/location/length only — never matched values) + `app/js_analysis_tools.go` (`analyze_javascript_capture`, `js_analysis.enabled` default off) and opt-in crawl summaries under `attributes.javascript_analysis` / `attributes.inline_javascript_analysis` / crawl `javascript_analysis` with no extra requests; leads are not proof, findings or coverage | added (2026-12) |
 | Passive code diff review for risky added lines | `internal/codereview` deterministic local-only unified-diff parser and regex rule catalog over added lines (no execution, no repository access, no network, 1 MiB prefix cap; secrets-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted; deterministic sorting and lead/file/line caps) + `app/code_review_tools.go` (`review_code_diff`, `code_review.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
 | Passive JWT capture inspection for header/claim structure and lifetime/key-reference leads | `internal/jwtanalyze` deterministic local-only compact JWS decoder (base64url header/payload JSON only; no network, no signature verification, no cracking, no key-URL fetch; 16 KiB cap; raw token/signature never returned; sensitive-named claim values omitted; URL-like values strip userinfo/query/fragment; top-level duplicate-key detection; bounded deterministic leads) + `app/jwt_analysis_tools.go` (`analyze_jwt_capture`, `jwt_analysis.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
+| Lossless model-facing tool-output token optimization | `internal/multiagent/tool_output_optimizer_middleware.go` deterministic middleware on both classic and agentic Eino tail pipelines (opt-in `multi_agent.eino_middleware.token_optimize_enable`, default off): strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results, collapses earlier exact duplicates at/above configured threshold to a hash marker while retaining the latest occurrence; skips `tool_search`, preserves untrusted-output frames, idempotent for prompt cache stability, byte/count logs only; stored output/evidence untouched | added (2026-12) |
 | Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
 | Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
@@ -3488,6 +3490,29 @@ embedded or remote key references, `crit`, suspicious `kid`, duplicate
 top-level JSON keys, sensitive claim names, expiration/lifetime issues). Leads
 are not proof, findings or coverage. See [jwt-analysis.md](jwt-analysis.md).
 
+## Lossless tool-output token optimization
+
+The Eino tail pipelines can shrink the model-facing copy of tool results before
+each model call without changing stored tool executions or evidence. It is
+opt-in and off by default:
+
+```yaml
+multi_agent:
+  eino_middleware:
+    token_optimize_enable: false        # true installs the optimizer on both classic and agentic paths
+    token_optimize_min_dedup_bytes: 256 # min normalized result size eligible for duplicate collapse (floor 64)
+```
+
+With `token_optimize_enable: false` model input is unchanged. When enabled, the
+optimizer deterministically strips well-formed ANSI CSI/OSC escape sequences,
+compacts valid JSON object/array results (preserving strings, key order and
+number literals), and replaces earlier exact duplicates of long results with a
+short hash-tagged marker while keeping the latest occurrence verbatim.
+`tool_search` results are skipped, existing untrusted-output frames are preserved
+around the rewritten payload, and the pass is idempotent and stable for prompt
+caching. It makes no network request, executes nothing, and logs byte/count
+statistics only. See [token-optimization.md](token-optimization.md).
+
 ## Passive code diff review
 
 Passive, local-only heuristic review of supplied unified diffs is opt-in and off
@@ -4649,6 +4674,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 📜 **Passive JavaScript Capture Analysis** | Opt-in (`js_analysis.enabled`, default off) local-only `analyze_javascript_capture` tool statically scans a supplied JavaScript capture (max 1 MiB, no execution, no network) for candidate endpoint references (userinfo/query/fragment stripped, static assets excluded), query parameter names only, source-map references (never fetched) and redacted secret-candidate indicators (pattern/confidence/location/length only — never values); results are leads, never findings; when `discovery.enabled` is also true, `crawl_surface` scans already-fetched scripts and inline scripts with no extra requests and stores bounded summaries in node attributes plus a `javascript_analysis` crawl summary |
 | 🔑 **Passive JWT Capture Analysis** | Opt-in (`jwt_analysis.enabled`, default off) local-only `analyze_jwt_capture` tool base64url-decodes a supplied compact JWT/JWS token (max 16 KiB, optional `Bearer ` prefix, never signature-verifies, cracks, fetches keys or makes network requests) to report algorithm family, safe header fields, sanitized registered claims/timestamps, bounded scalar claims with sensitive-named values omitted, top-level duplicate-key detection and deterministic leads (alg none/missing/unknown, empty signature, embedded/remote key references, crit, suspicious kid, expiration/lifetime issues); raw token and signature never returned; leads are not findings or coverage |
 | 🧾 **Passive Code Diff Review** | Opt-in (`code_review.enabled`, default off) local-only `review_code_diff` tool deterministically reviews added lines in a caller-supplied unified diff (max 1 MiB, no code execution, no repository read, no network request) against a closed rule catalog (secrets, injection, XSS, weak crypto, unsafe deserialization, SSRF-prone dynamic requests, dynamic file paths, risky configuration); secret-rule excerpts are omitted, other excerpts are bounded and credential-redacted; results are regex-based review leads, never findings or coverage |
+| 🪶 **Lossless Tool-Output Token Optimization** | Opt-in (`multi_agent.eino_middleware.token_optimize_enable`, default off) deterministic middleware on both classic and agentic Eino tail pipelines rewrites only the model-facing tool-result copy: strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results (preserving strings/key order/numbers), and collapses earlier exact duplicates at/above `token_optimize_min_dedup_bytes` (default 256, floor 64) to a short hash marker while keeping the latest occurrence verbatim; skips `tool_search`, preserves untrusted frames, idempotent and prompt-cache stable, logs byte/count stats only, no network/execution, stored tool output and evidence untouched |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
@@ -10048,6 +10074,145 @@ Existing tests live across:
 - `internal/security/*_test.go`
 - `internal/mcp/*_test.go`
 - `internal/c2/*_test.go`
+
+---
+
+<!-- source: docs/token-optimization.md -->
+
+# Lossless tool-output token optimization
+
+Long agent runs repeatedly send earlier tool results back to the model. The
+optional tool-output optimizer shrinks that **model-facing** copy without
+changing what tools returned, what was stored, or which tool calls ran. It is
+opt-in and off by default.
+
+```yaml
+multi_agent:
+  eino_middleware:
+    token_optimize_enable: true
+    token_optimize_min_dedup_bytes: 256
+```
+
+With `token_optimize_enable: false` (the default) no optimizer middleware is
+installed on either the classic or agentic Eino tail pipeline, and model input is
+byte-for-byte unchanged. Enabling it does **not** grant new tools, send network
+requests, execute commands, or call a tokenizer; it only rewrites tool-result
+text already present in the model input state.
+
+## What it rewrites
+
+The optimizer runs on every non-`tool_search` text tool result in the
+model-facing message state and applies three deterministic, idempotent rules in
+order:
+
+1. **Strip well-formed ANSI escape sequences** — CSI sequences (`ESC [` followed
+   by parameter/intermediate bytes and a final byte) and OSC sequences
+   terminated by BEL or `ESC \`. Unrecognized or unterminated escape sequences
+   are left intact, so binary or malformed output is never truncated. Because
+   stripping is textual, a literal terminal escape sequence inside a JSON string
+   is also removed.
+2. **Compact valid JSON object/array results** — if the whole result is valid
+   JSON starting with `{` or `[`, insignificant whitespace is removed with Go's
+   `json.Compact`. String contents, key order and number literals are preserved;
+   scalar JSON, invalid JSON and non-JSON output are untouched.
+3. **Collapse exact duplicate long results** — after the first two steps, any
+   result whose normalized text is at least `token_optimize_min_dedup_bytes`
+   (default 256, minimum 64) and occurs more than once in the same model input
+   has its earlier occurrences replaced by a short marker:
+
+   ```text
+   [duplicate tool output omitted: identical to a later tool result in this context (bytes=..., sha256=...)]
+   ```
+
+   The **latest** occurrence is always kept in full, so dropping older rounds
+   later can never leave a marker pointing at content that is gone. Duplicate
+   matching uses the full SHA-256 of the normalized text; the shortened hash in
+   the marker is only a stable reference hint. A result is never replaced when
+   the marker would not be shorter than the result itself.
+
+Framework-parsed `tool_search` results are skipped so dynamic tool loading keeps
+working. Existing duplicate markers are left untouched, and an existing
+untrusted-output boundary frame is preserved byte-for-byte around the rewritten
+payload.
+
+## Ordering and prompt-cache stability
+
+The optimizer is appended to both Eino chat-model tail pipelines **after**
+summarization, soft model-input budgeting, tool-call/result reconciliation,
+orphan pruning and `tool_search` repair, and **before** untrusted-output
+framing, the run-spend guard, input-composition telemetry and the model-facing
+trace snapshot. Telemetry therefore reports the optimized composition, and the
+untrusted-output boundary still frames the final text sent to the model.
+
+The transform is deterministic and idempotent: running it again on already
+optimized messages changes nothing, so resumed runs and repeated model calls
+keep a byte-stable history. Markers reference content by hash and retained size,
+never by message or call ordinal, so dropping old rounds does not churn earlier
+markers in the prompt prefix. This keeps the history friendly to Anthropic
+prompt caching, which marks the stable system-plus-tools prefix (`prompt_cache`).
+
+## What is logged
+
+When the pass changes anything, one info-level entry is emitted with counters
+only — never tool content:
+
+- `phase`
+- `tool_results`, `bytes_before`, `bytes_after`, `saved_bytes`
+- `ansi_sequences_stripped`
+- `json_results_minified`
+- `duplicate_results_collapsed`
+
+These are byte counts, not provider token counts. They indicate direction and
+magnitude, not an exact tokenizer or billing delta; provider usage remains the
+authoritative measure in the token-usage API and cost estimate.
+
+## Relationship to other token controls
+
+The optimizer is one layer among several complementary controls:
+
+- **Prompt caching** (`openai.prompt_cache`) marks the stable Anthropic
+  system-plus-tools prefix with cache breakpoints so repeated turns pay the
+  cached rate.
+- **Tool search** (`tool_search_enable`) and `tool_description_mode` keep the
+  tool list small until a tool is needed.
+- **Reduction** (`reduction_enable`) truncates or spills oversized tool output
+  to files under `tmp/reduction` (the original stays retrievable).
+- **Summarization** and **model-input soft budgets** compact older context when
+  the window is under pressure.
+
+Unlike reduction and summarization, the optimizer neither drops nor summarizes
+content semantically; it removes formatting noise and exact repetition. It does
+not replace those mechanisms and does not change findings, evidence, coverage,
+audit records or tool-execution storage. It creates no findings and counts in no
+coverage ledger.
+
+## Limits and caveats
+
+- Only tool-result text in the model input state is rewritten. System prompts,
+  user/assistant messages, tool arguments and `tool_search` results are left
+  unchanged.
+- Byte savings do not map exactly to token savings across tokenizers, and
+  provider prompt-cache accounting is independent of this pass.
+- The ciphertext-free marker keeps triage usable, but an agent that needs the
+  exact earlier bytes can re-run the tool or read the recorded tool execution;
+  stored output is not modified.
+- If several long tool results are identical, only the latest occurrence is
+  guaranteed to remain verbatim in the prompt.
+- Malformed ANSI escapes, invalid JSON and whitespace inside string values are
+  preserved rather than guessed at.
+
+## Verification
+
+Tests cover disabled-by-default wiring in both tail pipelines, ANSI
+CSI/OSC stripping and malformed-escape preservation, JSON compaction without
+value/key-order changes, duplicate collapse to the latest occurrence with
+marker-size guard, the configured threshold and clamping, untrusted-frame
+preservation and cross-pass idempotence, `tool_search` exclusion, original
+message non-mutation, and config default-off/opt-in loading:
+
+```bash
+go test ./internal/multiagent ./internal/config
+```
 
 ---
 

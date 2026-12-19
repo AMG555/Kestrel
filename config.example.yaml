@@ -370,6 +370,13 @@ multi_agent:
     reduction_root_dir: "" # non-empty: root path for truncated/cleared content on disk; empty: tmp/reduction under project directory (isolated by session/project)
     reduction_clear_exclude: [] # additional tool names excluded from the "cleanup phase" (merged with built-in exclusions like task/transfer/exit); use YAML list syntax when needed
     reduction_sub_agents: true # true: sub-agents also attach reduction; false: only the orchestration primary agent uses reduction
+    # Lossless model-facing tool-output token optimization (off by default): strips well-formed
+    # ANSI escape sequences, compacts valid JSON object/array results (preserving values/key order),
+    # and replaces earlier exact duplicates of long results with a short marker pointing to the
+    # latest identical result in the same model input. Stored tool executions and evidence stay
+    # untouched; tool_search results are skipped; no network or tool execution occurs.
+    token_optimize_enable: false # true: enable the lossless tool-output optimizer
+    token_optimize_min_dedup_bytes: 256 # minimum optimized tool-result size eligible for duplicate collapse (min 64)
     summarization_trigger_ratio: 0.8 # summarization trigger ratio (max_total_tokens * ratio); recommended 0.75~0.85
     summarization_output_reserve_tokens: 40960 # reserved tokens for summary model output; summary input budget = trigger threshold - this value
     summarization_emit_internal_events: true # true: emit summarization internal events (useful for diagnostics)

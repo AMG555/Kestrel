@@ -36,6 +36,7 @@ Front matter controls name, id, description, tools, bound role, max iterations, 
 Important Eino middleware:
 
 - tool search: exposes a small visible tool set and unlocks others on demand;
+- optional lossless tool-output optimizer (`token_optimize_enable`, default off): strips well-formed ANSI escapes, compacts valid JSON tool results and collapses earlier exact duplicates to the latest occurrence before framing and telemetry — see [token-optimization.md](token-optimization.md);
 - patch tool calls: repairs interrupted histories;
 - plan task: structured task board;
 - reduction: truncates or persists large tool outputs;
