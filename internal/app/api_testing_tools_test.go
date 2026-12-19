@@ -139,6 +139,7 @@ func TestAPITestingToolsDisabledByDefault(t *testing.T) {
 	for _, name := range []string{
 		builtin.ToolIngestAPISpec, builtin.ToolListAPIOperations,
 		builtin.ToolRecordAPIOperationTest, builtin.ToolGetAPICoverage,
+		builtin.ToolReviewAPISpec, builtin.ToolPlanAPITests,
 	} {
 		if server.ToolExists(name) {
 			t.Fatalf("%s must not register when api_testing.enabled is false", name)
@@ -156,6 +157,7 @@ func TestAPITestingIngestListRecordAndCoverage(t *testing.T) {
 	for _, name := range []string{
 		builtin.ToolIngestAPISpec, builtin.ToolListAPIOperations,
 		builtin.ToolRecordAPIOperationTest, builtin.ToolGetAPICoverage,
+		builtin.ToolReviewAPISpec, builtin.ToolPlanAPITests,
 	} {
 		if !server.ToolExists(name) {
 			t.Fatalf("%s not registered when enabled", name)
@@ -464,6 +466,7 @@ func TestAPITestingValidationPathGuardsAndUnboundConversation(t *testing.T) {
 	for _, name := range []string{
 		builtin.ToolIngestAPISpec, builtin.ToolListAPIOperations,
 		builtin.ToolRecordAPIOperationTest, builtin.ToolGetAPICoverage,
+		builtin.ToolReviewAPISpec, builtin.ToolPlanAPITests,
 	} {
 		expectToolError(t, server, context.Background(), name, map[string]interface{}{"path": "api.yaml"}, "")
 		expectToolError(t, server, unboundCtx, name, map[string]interface{}{"path": "api.yaml"}, "not bound to a project")
@@ -490,6 +493,12 @@ func TestAPITestingAuthorizationRequiresProjectPermissions(t *testing.T) {
 	if err := authorize(readCtx, builtin.ToolGetAPICoverage, nil); err != nil {
 		t.Fatalf("project:read should authorize get_api_coverage: %v", err)
 	}
+	if err := authorize(readCtx, builtin.ToolReviewAPISpec, nil); err != nil {
+		t.Fatalf("project:read should authorize review_api_spec: %v", err)
+	}
+	if err := authorize(readCtx, builtin.ToolPlanAPITests, nil); err != nil {
+		t.Fatalf("project:read should authorize plan_api_tests: %v", err)
+	}
 	if err := authorize(readCtx, builtin.ToolIngestAPISpec, nil); err == nil {
 		t.Fatal("ingest_api_spec was allowed without project:write")
 	}
@@ -511,6 +520,12 @@ func TestAPITestingAuthorizationRequiresProjectPermissions(t *testing.T) {
 	if err := authorize(writeCtx, builtin.ToolGetAPICoverage, nil); err == nil {
 		t.Fatal("get_api_coverage was allowed without project:read")
 	}
+	if err := authorize(writeCtx, builtin.ToolReviewAPISpec, nil); err == nil {
+		t.Fatal("review_api_spec was allowed without project:read")
+	}
+	if err := authorize(writeCtx, builtin.ToolPlanAPITests, nil); err == nil {
+		t.Fatal("plan_api_tests was allowed without project:read")
+	}
 
 	unbound, err := db.CreateConversation("unbound", database.ConversationCreateMeta{})
 	if err != nil {
@@ -520,9 +535,216 @@ func TestAPITestingAuthorizationRequiresProjectPermissions(t *testing.T) {
 	for _, name := range []string{
 		builtin.ToolIngestAPISpec, builtin.ToolListAPIOperations,
 		builtin.ToolRecordAPIOperationTest, builtin.ToolGetAPICoverage,
+		builtin.ToolReviewAPISpec, builtin.ToolPlanAPITests,
 	} {
 		if err := authorize(unboundCtx, name, nil); err == nil {
 			t.Fatalf("unbound conversation was allowed to call %s", name)
 		}
+	}
+}
+
+const apiReviewSpec = `
+openapi: 3.0.3
+info:
+  title: Review API
+  version: "1.0"
+servers:
+  - url: http://api.example.test
+paths:
+  /submit:
+    post:
+      operationId: submitForm
+      parameters:
+        - name: apiKey
+          in: query
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/xml:
+            schema:
+              type: object
+`
+
+func TestAPITestingReviewAndPlanTools(t *testing.T) {
+	server, ctx, db, proj, conv, cfg := newAPITestingEnv(t, true, nil)
+	writeAPITestWorkspaceFile(t, cfg, proj.ID, conv.ID, "specs/openapi.yaml", apiTestSpec)
+	ingested := callJSONTool(t, server, ctx, builtin.ToolIngestAPISpec, map[string]interface{}{"path": "specs/openapi.yaml"})
+	inventoryID, _ := ingested["inventory_id"].(string)
+	if inventoryID == "" {
+		t.Fatalf("missing inventory_id: %+v", ingested)
+	}
+
+	// Declaration review: only GET /admin is anonymous in the primary spec, so
+	// auth_not_required is a medium-priority review observation.
+	review := callJSONTool(t, server, ctx, builtin.ToolReviewAPISpec, map[string]interface{}{})
+	if review["provenance"] != "declaration_review" || review["machine_observed"] != false {
+		t.Fatalf("review provenance = %+v", review)
+	}
+	if !strings.Contains(fmt.Sprint(review["notes"]), "vulnerability finding") {
+		t.Fatalf("review notes missing honesty caveat: %v", review["notes"])
+	}
+	reviewSummary := review["summary"].(map[string]interface{})
+	if reviewSummary["matched_observations"].(float64) != 1 {
+		t.Fatalf("primary spec review observations = %+v, want only auth_not_required for GET /admin", reviewSummary)
+	}
+	reviewObs := review["observations"].([]interface{})
+	firstObs := reviewObs[0].(map[string]interface{})
+	if firstObs["rule"] != "auth_not_required" || firstObs["priority"] != "medium" || firstObs["operation"] != "GET /admin" {
+		t.Fatalf("primary spec review observation = %+v", firstObs)
+	}
+	if firstObs["inventory_id"] != inventoryID {
+		t.Fatalf("review observation missing inventory id: %+v", firstObs)
+	}
+	highReview := callJSONTool(t, server, ctx, builtin.ToolReviewAPISpec, map[string]interface{}{"priority": "high"})
+	if highReview["summary"].(map[string]interface{})["matched_observations"].(float64) != 0 {
+		t.Fatalf("unexpected high-priority review observation: %+v", highReview)
+	}
+
+	// Test plan: every open risk area gets an item, prioritized and tied to the
+	// declared operation and risk area.
+	plan := callJSONTool(t, server, ctx, builtin.ToolPlanAPITests, map[string]interface{}{"method": "POST"})
+	if plan["provenance"] != "declaration_derived_plan" || plan["machine_observed"] != false {
+		t.Fatalf("plan provenance = %+v", plan)
+	}
+	if !strings.Contains(fmt.Sprint(plan["notes"]), "not proof") {
+		t.Fatalf("plan notes missing honesty caveat: %v", plan["notes"])
+	}
+	planSummary := plan["summary"].(map[string]interface{})
+	generated := int(planSummary["generated_tests"].(float64))
+	if generated != 4 || int(planSummary["open_tests"].(float64)) != generated || planSummary["matched_tests"].(float64) != float64(generated) {
+		t.Fatalf("initial plan summary = %+v, want 4 open and matched POST /pets tests", planSummary)
+	}
+	tests := plan["tests"].([]interface{})
+	byKey := make(map[string]map[string]interface{})
+	for _, raw := range tests {
+		item := raw.(map[string]interface{})
+		key := fmt.Sprintf("%s|%s", item["operation"], item["risk_area"])
+		byKey[key] = item
+		if item["coverage_state"] != "untested" {
+			t.Fatalf("initial plan item coverage = %+v, want untested", item)
+		}
+		if item["test_id"] == "" || item["objective"] == "" || item["trigger"] == "" {
+			t.Fatalf("plan item missing fields: %+v", item)
+		}
+	}
+	for _, key := range []string{
+		"POST /pets|authentication", "POST /pets|authorization", "POST /pets|injection",
+		"POST /pets|business_logic",
+	} {
+		if _, ok := byKey[key]; !ok {
+			t.Fatalf("plan missing %s; got %v", key, byKey)
+		}
+	}
+	if byKey["POST /pets|authorization"]["priority"] != "high" {
+		t.Fatalf("authorization plan priority = %v, want high", byKey["POST /pets|authorization"]["priority"])
+	}
+	adminPlan := callJSONTool(t, server, ctx, builtin.ToolPlanAPITests, map[string]interface{}{"path": "/admin"})
+	adminTests := adminPlan["tests"].([]interface{})
+	if len(adminTests) != 1 || adminTests[0].(map[string]interface{})["risk_area"] != "information_disclosure" {
+		t.Fatalf("anonymous GET /admin plan = %+v, want only information_disclosure", adminTests)
+	}
+
+	// Filters and validation.
+	authzDelete := callJSONTool(t, server, ctx, builtin.ToolPlanAPITests, map[string]interface{}{
+		"risk_area": "access_control", "method": "delete",
+	})
+	if authzDelete["summary"].(map[string]interface{})["matched_tests"].(float64) != 1 {
+		t.Fatalf("filtered plan = %+v, want one DELETE authorization item", authzDelete)
+	}
+	deleteItem := authzDelete["tests"].([]interface{})[0].(map[string]interface{})
+	if deleteItem["operation"] != "DELETE /pets/{id}" || deleteItem["risk_area"] != "authorization" {
+		t.Fatalf("filtered plan item = %+v", deleteItem)
+	}
+	expectToolError(t, server, ctx, builtin.ToolPlanAPITests, map[string]interface{}{"risk_area": "not-a-class"}, "invalid risk_area")
+	expectToolError(t, server, ctx, builtin.ToolPlanAPITests, map[string]interface{}{"priority": "critical"}, "invalid priority")
+	expectToolError(t, server, ctx, builtin.ToolPlanAPITests, map[string]interface{}{"include_closed": "yes"}, "must be a boolean")
+	expectToolError(t, server, ctx, builtin.ToolPlanAPITests, map[string]interface{}{"inventory_id": "missing"}, "not found")
+	expectToolError(t, server, ctx, builtin.ToolReviewAPISpec, map[string]interface{}{"priority": "critical"}, "invalid priority")
+	expectToolError(t, server, ctx, builtin.ToolReviewAPISpec, map[string]interface{}{"inventory_id": "missing"}, "not found")
+	expectToolError(t, server, ctx, builtin.ToolReviewAPISpec, map[string]interface{}{"limit": 0}, "positive integer")
+
+	// Record coverage: tested_clean closes a risk area, blocked stays open, and
+	// finding_recorded closes with the finding link.
+	callJSONTool(t, server, ctx, builtin.ToolRecordAPIOperationTest, map[string]interface{}{
+		"method": "POST", "path": "/pets", "risk_area": "authorization", "outcome": "tested_clean",
+	})
+	callJSONTool(t, server, ctx, builtin.ToolRecordAPIOperationTest, map[string]interface{}{
+		"method": "DELETE", "path": "/pets/{id}", "risk_area": "authorization", "outcome": "blocked", "note": "403 for all identities",
+	})
+	vuln, err := db.CreateVulnerability(&database.Vulnerability{ProjectID: proj.ID, Title: "Admin data exposed", Severity: "high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callJSONTool(t, server, ctx, builtin.ToolRecordAPIOperationTest, map[string]interface{}{
+		"method": "GET", "path": "/admin", "risk_area": "information_disclosure", "outcome": "finding_recorded", "vulnerability_id": vuln.ID,
+	})
+
+	openPlan := callJSONTool(t, server, ctx, builtin.ToolPlanAPITests, map[string]interface{}{"risk_area": "authorization"})
+	openByKey := make(map[string]map[string]interface{})
+	for _, raw := range openPlan["tests"].([]interface{}) {
+		item := raw.(map[string]interface{})
+		openByKey[fmt.Sprintf("%s|%s", item["operation"], item["risk_area"])] = item
+	}
+	if _, ok := openByKey["POST /pets|authorization"]; ok {
+		t.Fatal("tested_clean authorization item was still open")
+	}
+	if _, ok := openByKey["GET /admin|information_disclosure"]; ok {
+		t.Fatal("finding_recorded item was still open")
+	}
+	blockedItem, ok := openByKey["DELETE /pets/{id}|authorization"]
+	if !ok {
+		t.Fatal("blocked authorization item should remain open")
+	}
+	if blockedItem["coverage_state"] != "blocked" {
+		t.Fatalf("blocked item coverage_state = %v, want blocked", blockedItem["coverage_state"])
+	}
+
+	closedPlan := callJSONTool(t, server, ctx, builtin.ToolPlanAPITests, map[string]interface{}{
+		"method": "GET", "path": "/admin", "include_closed": true,
+	})
+	closedTests := closedPlan["tests"].([]interface{})
+	if len(closedTests) == 0 {
+		t.Fatalf("include_closed plan returned no items: %+v", closedPlan)
+	}
+	closedItem := closedTests[0].(map[string]interface{})
+	if closedItem["coverage_state"] != "finding_recorded" || closedItem["vulnerability_id"] != vuln.ID {
+		t.Fatalf("closed finding item = %+v, want finding_recorded with finding id", closedItem)
+	}
+
+	// A second inventory exercises high-priority declaration review findings.
+	writeAPITestWorkspaceFile(t, cfg, proj.ID, conv.ID, "specs/review.yaml", apiReviewSpec)
+	reviewIngest := callJSONTool(t, server, ctx, builtin.ToolIngestAPISpec, map[string]interface{}{"path": "specs/review.yaml"})
+	reviewInventoryID, _ := reviewIngest["inventory_id"].(string)
+	highAll := callJSONTool(t, server, ctx, builtin.ToolReviewAPISpec, map[string]interface{}{"priority": "high"})
+	highObs := highAll["observations"].([]interface{})
+	if len(highObs) != 1 {
+		t.Fatalf("high-priority observations = %+v, want only anonymous POST /submit", highObs)
+	}
+	highItem := highObs[0].(map[string]interface{})
+	if highItem["rule"] != "auth_not_required" || highItem["operation"] != "POST /submit" || highItem["inventory_id"] != reviewInventoryID {
+		t.Fatalf("high-priority observation = %+v", highItem)
+	}
+	insecure := callJSONTool(t, server, ctx, builtin.ToolReviewAPISpec, map[string]interface{}{"rule": "insecure_base_url"})
+	insecureObs := insecure["observations"].([]interface{})
+	if len(insecureObs) != 1 || insecureObs[0].(map[string]interface{})["priority"] != "medium" {
+		t.Fatalf("insecure_base_url observations = %+v", insecure)
+	}
+	limitedReview := callJSONTool(t, server, ctx, builtin.ToolReviewAPISpec, map[string]interface{}{"limit": 1})
+	if limitedReview["truncated"] != true || len(limitedReview["observations"].([]interface{})) != 1 {
+		t.Fatalf("limited review = %+v", limitedReview)
+	}
+	reviewPlan := callJSONTool(t, server, ctx, builtin.ToolPlanAPITests, map[string]interface{}{"inventory_id": reviewInventoryID})
+	reviewTestKeys := make(map[string]bool)
+	for _, raw := range reviewPlan["tests"].([]interface{}) {
+		item := raw.(map[string]interface{})
+		reviewTestKeys[fmt.Sprintf("%s|%s", item["operation"], item["risk_area"])] = true
+	}
+	if !reviewTestKeys["POST /submit|xml_external_entity"] || !reviewTestKeys["POST /submit|authorization"] {
+		t.Fatalf("second inventory plan missing expected items: %v", reviewTestKeys)
+	}
+	limitedPlan := callJSONTool(t, server, ctx, builtin.ToolPlanAPITests, map[string]interface{}{"limit": 1})
+	if limitedPlan["truncated"] != true || len(limitedPlan["tests"].([]interface{})) != 1 {
+		t.Fatalf("limited plan = %+v", limitedPlan)
 	}
 }

@@ -231,14 +231,14 @@ Findings can also carry optional server-validated `cwe`, `cve` and
 its score calculated and stored by the server, and the canonical report uses it
 in preference to a severity default.
 
-## Operation-level API inventory and coverage
+## Operation-level API inventory, review and test planning
 
-The operation-level OpenAPI/Swagger inventory and coverage tools are opt-in and
-off by default:
+The operation-level OpenAPI/Swagger inventory, declaration-review and test-planning
+tools are opt-in and off by default:
 
 ```yaml
 api_testing:
-  enabled: false             # true registers ingest_api_spec, list_api_operations, record_api_operation_test, get_api_coverage
+  enabled: false             # true registers ingest_api_spec, list_api_operations, record_api_operation_test, get_api_coverage, review_api_spec, plan_api_tests
   # max_spec_bytes: 1048576  # workspace file cap, min 1024, hard cap 4 MiB
   # max_operations: 500      # per inventory, hard cap 1000; hitting it sets truncated
 ```
@@ -254,9 +254,19 @@ ledger by exact canonical `METHOD /path`, so a concrete instance path never
 covers a templated operation and untested declarations are reported as
 `untested`. `record_api_operation_test` verifies the operation is declared and
 writes the same `agent_reported` ledger entry as `record_test_coverage`.
-Declarations are specification metadata, not proof an endpoint exists or was
-tested, and this inventory does not replace the host-level machine-observed
-Surface Coverage ledger. See [api-testing.md](api-testing.md).
+`review_api_spec` applies deterministic declaration-review rules to the persisted
+metadata (base-URL and parsing caveats, anonymous or deprecated operations,
+request-body and path-parameter declarations, credential-like query parameters,
+unrestricted or XML content types) and returns attention observations with
+non-severity priorities. `plan_api_tests` derives bounded operation-level test
+hypotheses mapped to the coverage ledger's risk areas and reconciles them by
+exact `METHOD /path` plus risk area, leaving blocked items open and omitting
+closed ones unless `include_closed` is set. Both tools are local only, emit
+`machine_observed: false`, and never create findings or send traffic.
+Declarations and plan items are specification metadata and test hypotheses, not
+proof an endpoint exists, was tested or is vulnerable, and this inventory does
+not replace the host-level machine-observed Surface Coverage ledger. See
+[api-testing.md](api-testing.md).
 
 ## Bounded surface discovery
 

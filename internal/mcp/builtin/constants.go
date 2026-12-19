@@ -41,6 +41,8 @@ const (
 	ToolListAPIOperations      = "list_api_operations"
 	ToolRecordAPIOperationTest = "record_api_operation_test"
 	ToolGetAPICoverage         = "get_api_coverage"
+	ToolReviewAPISpec          = "review_api_spec"
+	ToolPlanAPITests           = "plan_api_tests"
 
 	// Structured decision log
 	ToolRecordDecision = "record_decision"
@@ -198,6 +200,8 @@ func IsBuiltinTool(toolName string) bool {
 		ToolListAPIOperations,
 		ToolRecordAPIOperationTest,
 		ToolGetAPICoverage,
+		ToolReviewAPISpec,
+		ToolPlanAPITests,
 		ToolListPlaybooks,
 		ToolGetPlaybook,
 		ToolInstallPlaybook,
@@ -299,6 +303,8 @@ func GetAllBuiltinTools() []string {
 		ToolListAPIOperations,
 		ToolRecordAPIOperationTest,
 		ToolGetAPICoverage,
+		ToolReviewAPISpec,
+		ToolPlanAPITests,
 		ToolListPlaybooks,
 		ToolGetPlaybook,
 		ToolInstallPlaybook,

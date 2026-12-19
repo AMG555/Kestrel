@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -522,6 +523,385 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 		}
 		return jsonResult(payload, false), nil
 	})
+
+	reviewTool := mcp.Tool{
+		Name: builtin.ToolReviewAPISpec,
+		Description: "Review the project's ingested OpenAPI/Swagger inventories for declaration-level attention points: insecure or missing base URLs, unresolved references, truncated parsing, operations that declare no required authentication, missing request bodies, undeclared or optional path parameters, credential-like query parameters, unrestricted request content types, XML request content and deprecated operations. " +
+			"Deterministic and local only: no network request is made, raw specification bytes are not read and no vulnerability is claimed. Observations describe what the specification declares; a target can differ from its specification and every observation needs normal testing, evidence and verification before becoming a finding. Requires a project-bound conversation and project:read.",
+		ShortDescription: "Review ingested API specifications for declaration-level attention points",
+		InputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"inventory_id": map[string]interface{}{"type": "string", "description": "Optional inventory id; omit to review all current inventories in the project."},
+				"priority": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional exact review priority filter: high | medium | low | info. Priorities are specification-review attention levels, not vulnerability severities.",
+					"enum":        apispec.ReviewPriorities,
+				},
+				"rule": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional exact review rule filter (for example auth_not_required, path_parameter_undeclared, credential_query_parameter, insecure_base_url).",
+				},
+				"limit": map[string]interface{}{"type": "integer", "description": "Maximum observations to return (default 100, max 500)."},
+			},
+		},
+	}
+	mcpServer.RegisterTool(reviewTool, func(ctx context.Context, args map[string]interface{}) (*mcp.ToolResult, error) {
+		projectID, _, err := testCoverageProject(db, ctx)
+		if err != nil {
+			return textResult("error: "+err.Error(), true), nil
+		}
+		priority := strings.ToLower(strings.TrimSpace(strArg(args, "priority")))
+		if priority != "" && !apispec.IsReviewPriority(priority) {
+			return textResult(fmt.Sprintf("error: invalid priority %q; allowed values: %s",
+				priority, strings.Join(apispec.ReviewPriorities, ", ")), true), nil
+		}
+		rule := strings.TrimSpace(strArg(args, "rule"))
+		limit := apiOperationListDefaultLimit
+		if v, ok := args["limit"]; ok && v != nil {
+			requested, convErr := optionalPositiveIntArg(v, "limit")
+			if convErr != nil {
+				return textResult("error: "+convErr.Error(), true), nil
+			}
+			if requested > 0 {
+				limit = requested
+			}
+		}
+		if limit > apiOperationListMaxLimit {
+			limit = apiOperationListMaxLimit
+		}
+		inventoryID := strings.TrimSpace(strArg(args, "inventory_id"))
+		inventories, err := loadProjectAPIInventories(db, projectID, inventoryID)
+		if err != nil {
+			return textResult("error: "+err.Error(), true), nil
+		}
+		generated := 0
+		matched := make([]apispec.ReviewObservation, 0)
+		byPriority := make(map[string]int)
+		byRule := make(map[string]int)
+		for _, inv := range inventories {
+			observations := apispec.ReviewInventory(inv)
+			generated += len(observations)
+			for _, obs := range observations {
+				if priority != "" && obs.Priority != priority {
+					continue
+				}
+				if rule != "" && obs.Rule != rule {
+					continue
+				}
+				matched = append(matched, obs)
+				byPriority[obs.Priority]++
+				byRule[obs.Rule]++
+			}
+		}
+		apispec.SortReviewObservations(matched)
+		returned := matched
+		if len(returned) > limit {
+			returned = returned[:limit]
+		}
+		payload := map[string]interface{}{
+			"project_id":       projectID,
+			"provenance":       "declaration_review",
+			"machine_observed": false,
+			"inventory_count":  len(inventories),
+			"summary": map[string]interface{}{
+				"generated_observations": generated,
+				"matched_observations":   len(matched),
+				"returned_observations":  len(returned),
+				"by_priority":            byPriority,
+				"by_rule":                byRule,
+			},
+			"truncated":    len(matched) > len(returned),
+			"observations": returned,
+			"filters": map[string]interface{}{
+				"inventory_id": inventoryID,
+				"priority":     priority,
+				"rule":         rule,
+				"limit":        limit,
+			},
+			"notes": []string{
+				"Declaration-level review only: each observation describes what the OpenAPI/Swagger document says, not what the running target does. No observation is a vulnerability finding and no network request was made.",
+				"Review priorities (high, medium, low, info) are attention levels for specification review, not vulnerability severities.",
+				"Use plan_api_tests to derive operation-level test hypotheses and record_api_operation_test to record agent-reported coverage after testing.",
+			},
+		}
+		if len(inventories) == 0 {
+			payload["note"] = "No API specification inventory has been ingested for this project yet. Stage a specification into the workspace and call ingest_api_spec first."
+		} else if len(matched) == 0 {
+			payload["note"] = "No declaration-level review observations matched the filters."
+		}
+		return compactJSONResult(payload, false), nil
+	})
+
+	planTool := mcp.Tool{
+		Name: builtin.ToolPlanAPITests,
+		Description: "Generate a deterministic, bounded operation-level test plan from the project's ingested OpenAPI/Swagger inventories. " +
+			"Each planned item maps declared metadata (authentication requirements, resource identifiers, state-changing methods, parameters, request content types) to a risk area from the coverage ledger, with priority, objective, trigger, checks and evidence to capture. " +
+			"Local only: no network request is made and nothing is executed. " +
+			"Items are matched by exact canonical `METHOD /path` and per-risk-area agent-reported coverage; by default tested_clean, finding_recorded, skipped and not_applicable items are omitted while untested and blocked items remain open. Plan items are hypotheses to consider, not proof that an endpoint exists or is vulnerable. Requires a project-bound conversation and project:read.",
+		ShortDescription: "Generate a declaration-derived API operation test plan tied to coverage",
+		InputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"inventory_id": map[string]interface{}{"type": "string", "description": "Optional inventory id; omit to plan across all current inventories in the project."},
+				"method":       map[string]interface{}{"type": "string", "description": "Optional exact HTTP method filter (e.g. GET, POST)."},
+				"path":         map[string]interface{}{"type": "string", "description": "Optional case-insensitive substring match over the declared path."},
+				"tag":          map[string]interface{}{"type": "string", "description": "Optional exact tag filter."},
+				"risk_area": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional risk area filter (same vocabulary and aliases as record_test_coverage, e.g. authorization, injection, sqli, xss).",
+				},
+				"priority": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional exact plan priority filter: high | medium | low.",
+					"enum":        []string{apispec.PlanPriorityHigh, apispec.PlanPriorityMedium, apispec.PlanPriorityLow},
+				},
+				"include_closed": map[string]interface{}{
+					"type":        "boolean",
+					"description": "Include items already closed in the agent-reported ledger (tested_clean, finding_recorded, skipped, not_applicable). Default false; untested and blocked items are always included.",
+				},
+				"limit": map[string]interface{}{"type": "integer", "description": "Maximum plan items to return (default 100, max 500)."},
+			},
+		},
+	}
+	mcpServer.RegisterTool(planTool, func(ctx context.Context, args map[string]interface{}) (*mcp.ToolResult, error) {
+		projectID, _, err := testCoverageProject(db, ctx)
+		if err != nil {
+			return textResult("error: "+err.Error(), true), nil
+		}
+		filter := apispec.OperationFilter{
+			Method: strings.ToUpper(strings.TrimSpace(strArg(args, "method"))),
+			Path:   strings.TrimSpace(strArg(args, "path")),
+			Tag:    strings.TrimSpace(strArg(args, "tag")),
+		}
+		riskArea := strings.TrimSpace(strArg(args, "risk_area"))
+		if riskArea != "" {
+			normalized, normErr := testcoverage.NormalizeRiskArea(riskArea)
+			if normErr != nil {
+				return textResult("error: "+normErr.Error(), true), nil
+			}
+			riskArea = normalized
+		}
+		priority := strings.ToLower(strings.TrimSpace(strArg(args, "priority")))
+		if priority != "" && !apispec.IsPlanPriority(priority) {
+			return textResult(fmt.Sprintf("error: invalid priority %q; allowed values: %s, %s, %s",
+				priority, apispec.PlanPriorityHigh, apispec.PlanPriorityMedium, apispec.PlanPriorityLow), true), nil
+		}
+		includeClosedPtr, err := optionalBoolArg(args, "include_closed")
+		if err != nil {
+			return textResult("error: "+err.Error(), true), nil
+		}
+		includeClosed := includeClosedPtr != nil && *includeClosedPtr
+		limit := apiOperationListDefaultLimit
+		if v, ok := args["limit"]; ok && v != nil {
+			requested, convErr := optionalPositiveIntArg(v, "limit")
+			if convErr != nil {
+				return textResult("error: "+convErr.Error(), true), nil
+			}
+			if requested > 0 {
+				limit = requested
+			}
+		}
+		if limit > apiOperationListMaxLimit {
+			limit = apiOperationListMaxLimit
+		}
+		inventoryID := strings.TrimSpace(strArg(args, "inventory_id"))
+		inventories, err := loadProjectAPIInventories(db, projectID, inventoryID)
+		if err != nil {
+			return textResult("error: "+err.Error(), true), nil
+		}
+		entries, err := db.ListTestCoverageEntries(projectID, testcoverage.Filter{})
+		if err != nil {
+			return textResult("error: "+err.Error(), true), nil
+		}
+		index := buildAPICoverageIndex(entries)
+		operationsScanned := 0
+		generatedTests := 0
+		openTests := 0
+		matched := make([]apiPlannedTestView, 0)
+		byRiskArea := make(map[string]int)
+		byPriority := make(map[string]int)
+		byCoverageState := make(map[string]int)
+		for _, inv := range inventories {
+			for _, op := range inv.Operations {
+				operationsScanned++
+				if !matchesAPIOperationFilter(op, filter) {
+					continue
+				}
+				opEntries := index[op.Key()]
+				plannedTests := apispec.PlanOperationTests(op)
+				for _, planned := range plannedTests {
+					planned.InventoryID = inv.ID
+					planned.Source = inv.Source
+					if inv.ID != "" {
+						planned.TestID = inv.ID + ":" + planned.TestID
+					}
+					state, vulnID := apiCoverageForRiskArea(opEntries, planned.RiskArea)
+					generatedTests++
+					if state == apiCoverageStateUntested || state == apiCoverageStateBlocked {
+						openTests++
+					}
+					if riskArea != "" && planned.RiskArea != riskArea {
+						continue
+					}
+					if priority != "" && planned.Priority != priority {
+						continue
+					}
+					if !includeClosed && isClosedAPICoverageState(state) {
+						continue
+					}
+					view := apiPlannedTestView{
+						PlannedTest:     planned,
+						CoverageState:   state,
+						VulnerabilityID: vulnID,
+					}
+					matched = append(matched, view)
+					byRiskArea[planned.RiskArea]++
+					byPriority[planned.Priority]++
+					byCoverageState[state]++
+				}
+			}
+		}
+		sortAPIPlannedTestViews(matched)
+		returned := matched
+		if len(returned) > limit {
+			returned = returned[:limit]
+		}
+		payload := map[string]interface{}{
+			"project_id":       projectID,
+			"provenance":       "declaration_derived_plan",
+			"machine_observed": false,
+			"inventory_count":  len(inventories),
+			"summary": map[string]interface{}{
+				"operations_scanned": operationsScanned,
+				"generated_tests":    generatedTests,
+				"open_tests":         openTests,
+				"matched_tests":      len(matched),
+				"returned_tests":     len(returned),
+				"by_risk_area":       byRiskArea,
+				"by_priority":        byPriority,
+				"by_coverage_state":  byCoverageState,
+			},
+			"truncated": len(matched) > len(returned),
+			"tests":     returned,
+			"filters": map[string]interface{}{
+				"inventory_id":   inventoryID,
+				"method":         filter.Method,
+				"path":           filter.Path,
+				"tag":            filter.Tag,
+				"risk_area":      riskArea,
+				"priority":       priority,
+				"include_closed": includeClosed,
+				"limit":          limit,
+			},
+			"coverage_provenance": testcoverage.ProvenanceAgentReported,
+			"notes": []string{
+				"This is a deterministic test plan derived only from declared OpenAPI/Swagger metadata; it lists hypotheses to consider, not proof that an endpoint exists or is vulnerable, and it performs no network request.",
+				"Coverage states are exact canonical `METHOD /path` matches to the agent-reported ledger for that risk area. tested_clean, finding_recorded, skipped and not_applicable items are closed and omitted unless include_closed is true; blocked items remain open.",
+				"Recording an outcome with record_api_operation_test records a claim, not proof; confirmed findings still require the normal evidence, verification and calibration gates.",
+			},
+		}
+		if len(inventories) == 0 {
+			payload["note"] = "No API specification inventory has been ingested for this project yet. Stage a specification into the workspace and call ingest_api_spec first."
+		} else if len(matched) == 0 {
+			payload["note"] = "No planned tests matched the filters, or every matching risk area is already closed in the agent-reported ledger. Set include_closed=true to list closed items."
+		}
+		return compactJSONResult(payload, false), nil
+	})
+}
+
+type apiPlannedTestView struct {
+	apispec.PlannedTest
+	CoverageState   string `json:"coverage_state"`
+	VulnerabilityID string `json:"vulnerability_id,omitempty"`
+}
+
+func sortAPIPlannedTestViews(views []apiPlannedTestView) {
+	rank := func(priority string) int {
+		switch priority {
+		case apispec.PlanPriorityHigh:
+			return 0
+		case apispec.PlanPriorityMedium:
+			return 1
+		case apispec.PlanPriorityLow:
+			return 2
+		default:
+			return 3
+		}
+	}
+	sort.SliceStable(views, func(i, j int) bool {
+		a, b := views[i], views[j]
+		if ra, rb := rank(a.Priority), rank(b.Priority); ra != rb {
+			return ra < rb
+		}
+		if a.Operation != b.Operation {
+			return a.Operation < b.Operation
+		}
+		if a.RiskArea != b.RiskArea {
+			return a.RiskArea < b.RiskArea
+		}
+		if a.InventoryID != b.InventoryID {
+			return a.InventoryID < b.InventoryID
+		}
+		return a.Source < b.Source
+	})
+}
+
+func apiCoverageForRiskArea(entries []*testcoverage.Entry, riskArea string) (state, linkedVulnerabilityID string) {
+	found := false
+	finding := false
+	testedClean := false
+	blocked := false
+	skipped := false
+	notApplicable := false
+	for _, entry := range entries {
+		if entry == nil || entry.RiskArea != riskArea {
+			continue
+		}
+		found = true
+		switch entry.Outcome {
+		case testcoverage.OutcomeFindingRecorded:
+			finding = true
+			if linkedVulnerabilityID == "" {
+				linkedVulnerabilityID = entry.VulnerabilityID
+			}
+		case testcoverage.OutcomeTestedClean:
+			testedClean = true
+		case testcoverage.OutcomeBlocked:
+			blocked = true
+		case testcoverage.OutcomeSkipped:
+			skipped = true
+		case testcoverage.OutcomeNotApplicable:
+			notApplicable = true
+		}
+	}
+	if !found {
+		return apiCoverageStateUntested, ""
+	}
+	switch {
+	case finding:
+		return testcoverage.OutcomeFindingRecorded, linkedVulnerabilityID
+	case testedClean:
+		return testcoverage.OutcomeTestedClean, ""
+	case blocked:
+		return apiCoverageStateBlocked, ""
+	case skipped:
+		return apiCoverageStateSkipped, ""
+	case notApplicable:
+		return apiCoverageStateNotApplicable, ""
+	default:
+		return apiCoverageStateUntested, ""
+	}
+}
+
+func isClosedAPICoverageState(state string) bool {
+	switch state {
+	case testcoverage.OutcomeTestedClean, testcoverage.OutcomeFindingRecorded,
+		apiCoverageStateSkipped, apiCoverageStateNotApplicable:
+		return true
+	default:
+		return false
+	}
 }
 
 func validAPICoverageState(state string) bool {
@@ -700,4 +1080,12 @@ func apiCoverageForOperation(op apispec.Operation, index map[string][]*testcover
 		coverage.State = apiCoverageStateNotApplicable
 	}
 	return coverage
+}
+
+func compactJSONResult(payload map[string]interface{}, isErr bool) *mcp.ToolResult {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return textResult("encode result: "+err.Error(), true)
+	}
+	return textResult(string(raw), isErr)
 }

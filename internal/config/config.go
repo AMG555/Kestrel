@@ -486,7 +486,8 @@ func (c IdentityTestingConfig) EffectiveTimeoutSeconds() int {
 // coverage tools. Disabled by default.
 type APITestingConfig struct {
 	// Enabled registers ingest_api_spec, list_api_operations,
-	// record_api_operation_test and get_api_coverage.
+	// record_api_operation_test, get_api_coverage, review_api_spec and
+	// plan_api_tests.
 	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 	// MaxSpecBytes bounds the OpenAPI/Swagger file read from the workspace
 	// (default 1 MiB, hard cap 4 MiB).

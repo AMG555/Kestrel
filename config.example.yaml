@@ -736,18 +736,22 @@ test_coverage:
   enabled: false
 
 # ============================================
-# Operation-level OpenAPI/Swagger inventory and coverage (opt-in)
+# Operation-level OpenAPI/Swagger inventory, review and test planning (opt-in)
 # ============================================
 # When enabled, the agent can ingest an OpenAPI 3.x or Swagger 2.0 document
 # from the project's session workspace into a persisted operation inventory
 # (ingest_api_spec), list declared operations (list_api_operations), record
 # exact-match agent-reported coverage for a declared operation
-# (record_api_operation_test) and summarize declared-versus-tested operations
-# (get_api_coverage). Raw specification bytes are not stored: only declared
-# metadata and the source SHA-256. Declared operations are specification
-# metadata, not proof an endpoint exists or was tested; coverage states come
-# from the agent-reported ledger matched by exact canonical `METHOD /path`, so
-# untested declarations are reported as untested, never counted as tested.
+# (record_api_operation_test), summarize declared-versus-tested operations
+# (get_api_coverage), review declarations for attention points
+# (review_api_spec) and derive a deterministic operation-level test plan tied
+# to the coverage ledger (plan_api_tests). Raw specification bytes are not
+# stored: only declared metadata and the source SHA-256. Review observations
+# and plan items are derived from declarations only (no network, no traffic);
+# declared operations are specification metadata, not proof an endpoint exists
+# or was tested; coverage states come from the agent-reported ledger matched by
+# exact canonical `METHOD /path`, so untested declarations are reported as
+# untested, never counted as tested.
 api_testing:
   enabled: false
   # max_spec_bytes: 1048576   # workspace file cap, min 1024, hard cap 4 MiB
