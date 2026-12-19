@@ -877,6 +877,35 @@ When an operator configures a provider (`web_search.enabled: true`, `provider: b
 
 A long run compacts its context, and an observation from twenty turns ago (a header, status line, hidden parameter, token, error path) can fall out of the transcript while the execution record remains. `search_tool_traces` searches recorded executions by text across arguments, output, error and tool name, with `tool_name` / `status` filters and bounded snippets; an execution id can be passed to `get_tool_execution`. Conversation-scoped by default; `project_wide` reads sibling conversations in the same project (requires project read) so workers can reuse each other's observations, never crossing a project boundary. See `docs/trace-search.md`.
 
+### 73. Passive Source Scan (`kestrel sast`)
+
+The deterministic source scanner behind the opt-in `scan_source` MCP tool also
+runs locally from the CLI with no server, datastore, config file or network:
+
+```bash
+./kestrel sast ./src                                   # text report of review leads
+./kestrel sast ./src -sast-json                        # machine-readable result
+cat app.py | ./kestrel sast - -sast-name app.py -sast-json
+./kestrel sast ./src -sast-max-findings 50             # 1-500, default 200
+```
+
+A positional path (or `-sast-path`) names a file or directory; `-` or
+`-sast-stdin` reads one source file from stdin, which requires `-sast-name` so
+the language can be selected and is capped at 1 MiB. Directory scans skip
+symlinks, binary/unsupported/oversize files, credential/vendor/build
+directories and files beyond bounds; paths are reported relative to the scanned
+directory. Symlinked paths, the filesystem root, missing paths, an unsupported
+`-sast-name`, conflicting path/stdin input and out-of-range max findings are
+usage errors (exit 2).
+
+The output carries provenance flags (`network_request_made: false`,
+`code_executed: false`, `filesystem_written: false`, plus whether the
+repository was accessed), summary counts, files, leads, the matched rule
+catalog, skipped files and caveats. No code is executed and no file is written;
+secret-rule excerpts are omitted and other excerpts are bounded and
+credential-redacted. Results are review leads — not findings, not proof and
+never coverage. See `docs/sast.md` and the `sast:` block in `config.example.yaml`.
+
 ## See also
 
 - [API Reference](api-reference.md) and [API Recipes](api-recipes.md)

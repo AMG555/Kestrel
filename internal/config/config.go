@@ -88,6 +88,11 @@ type Config struct {
 	// registered. No code is executed and no repository or network is accessed;
 	// results are regex-based leads, not findings or coverage.
 	CodeReview CodeReviewConfig `yaml:"code_review,omitempty" json:"code_review,omitempty"`
+	// SAST gates optional deterministic, local-only source scanning beneath a
+	// configured repository root. Off by default: with enabled=false
+	// scan_source is not registered. No code is executed and no network request
+	// is made; results are review leads, not findings or coverage.
+	SAST SASTConfig `yaml:"sast,omitempty" json:"sast,omitempty"`
 	// IdentityTesting gates the opt-in multi-identity access comparison tool.
 	// Off by default: with enabled=false compare_identity_access is not
 	// registered and no request is made. Configured profiles point at cookie
@@ -501,6 +506,27 @@ type JWTAnalysisConfig struct {
 // are omitted and results are leads, not findings.
 type CodeReviewConfig struct {
 	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+}
+
+// SASTConfig configures optional deterministic, local-only source-tree
+// analysis (see internal/sast). Disabled by default. When enabled it registers
+// scan_source against a configured non-root directory. Scans are confined
+// beneath root, reject absolute/traversal/symlink paths and skip credential,
+// vendor and build directories. Secret-rule excerpts are omitted and results
+// are review leads, not proof, findings or coverage. Hosted demo mode never
+// registers this tool regardless of configuration.
+type SASTConfig struct {
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// Root is the directory scan_source may analyze. Relative paths resolve
+	// against the directory holding the config file.
+	Root string `yaml:"root,omitempty" json:"root,omitempty"`
+	// MaxFindings bounds returned leads (default 200, hard cap 500).
+	MaxFindings int `yaml:"max_findings,omitempty" json:"max_findings,omitempty"`
+}
+
+// EffectiveMaxFindings returns the bounded lead budget for scan_source.
+func (c SASTConfig) EffectiveMaxFindings() int {
+	return boundedInt(c.MaxFindings, 200, 1, 500)
 }
 
 // IdentityTestingConfig configures the opt-in multi-identity access
@@ -2481,6 +2507,12 @@ func Load(path string) (*Config, error) {
 	// directory so a relative `auth_session_file` behaves like `tools_dir`.
 	if p := strings.TrimSpace(cfg.Security.AuthSessionFile); p != "" && !filepath.IsAbs(p) {
 		cfg.Security.AuthSessionFile = filepath.Join(filepath.Dir(path), p)
+	}
+
+	// The source-scan root resolves against the config file's directory like
+	// other configured directories.
+	if p := strings.TrimSpace(cfg.SAST.Root); p != "" && !filepath.IsAbs(p) {
+		cfg.SAST.Root = filepath.Join(filepath.Dir(path), p)
 	}
 
 	// Likewise for a saved out-of-band session used by the verification oracle.

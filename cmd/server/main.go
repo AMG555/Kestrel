@@ -89,6 +89,7 @@ func main() {
 	var stageArgFiles []string
 	isDiffSubcommand := false
 	isDiffScopeSubcommand := false
+	isSASTSubcommand := false
 	isFindingStatusSubcommand := false
 	isVerifySubcommand := false
 	isMCPSubcommand := false
@@ -149,6 +150,7 @@ func main() {
 	var exportFPShareArgOut string
 	var diffArgBase string
 	var diffArgTarget string
+	var sastArgPath string
 	var findingArgID string
 	var findingArgStatus string
 	var confirmArgVulnID string
@@ -385,6 +387,14 @@ func main() {
 		case "diff-scope":
 			isDiffScopeSubcommand = true
 			os.Args = append(os.Args[:1], os.Args[2:]...)
+		case "sast":
+			isSASTSubcommand = true
+			if len(os.Args) > 2 && (os.Args[2] == "-" || !strings.HasPrefix(os.Args[2], "-")) {
+				sastArgPath = os.Args[2]
+				os.Args = append(os.Args[:1], os.Args[3:]...)
+			} else {
+				os.Args = append(os.Args[:1], os.Args[2:]...)
+			}
 		case "verify":
 			isVerifySubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
@@ -638,6 +648,11 @@ func main() {
 	var diffScopeOut = flag.String("diff-scope-scope-out", "", "Also write the resolved targets as a scope file (usable as -scope-file) at this path (with `diff-scope`)")
 	var diffScopeTargetName = flag.String("diff-scope-target-name", "", "Target name recorded in the written scope file (with `diff-scope`)")
 	var diffScopeJSON = flag.Bool("diff-scope-json", false, "Emit the diff-scope result as JSON instead of a URL list (with `diff-scope`)")
+	var sastPath = flag.String("sast-path", "", "File or directory to scan (alternative to the positional path; '-' reads stdin; with `sast`)")
+	var sastStdin = flag.Bool("sast-stdin", false, "Scan one source file read from stdin (requires -sast-name; with `sast`)")
+	var sastName = flag.String("sast-name", "", "File name used for language selection when scanning stdin, e.g. app.py (with `sast`)")
+	var sastMaxFindings = flag.Int("sast-max-findings", 200, "Maximum review leads to return, 1-500 (with `sast`)")
+	var sastJSON = flag.Bool("sast-json", false, "Emit the sast result as JSON instead of a text report (with `sast`)")
 	var demoFlag = flag.Bool("demo", false, "Run in one-command demo mode seeded with OWASP Juice Shop project, admin login, and findings")
 	var evalFlag = flag.Bool("eval", false, "Run the fixture self-test (simulated; no target, no network) and exit")
 	var evalSuiteFlag = flag.String("eval-suite", "fixtures", "Eval suite to run: fixtures, safety, or all")
@@ -1434,6 +1449,34 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Diff scope")
+		}
+		return
+	}
+
+	// `sast`: deterministic, local-only static scan of a file, directory or
+	// stdin. Touches no network and no datastore; results are review leads,
+	// never findings or coverage.
+	if isSASTSubcommand {
+		pathValue := strings.TrimSpace(sastArgPath)
+		if pathValue == "" {
+			pathValue = strings.TrimSpace(*sastPath)
+		} else if strings.TrimSpace(*sastPath) != "" && strings.TrimSpace(*sastPath) != pathValue {
+			fail(errors.New("specify the scan path either positionally or with -sast-path, not both"), clierr.CodeUsage, 2, "SAST")
+		}
+		opts := sastCommandOptions{
+			Path:        pathValue,
+			Stdin:       *sastStdin,
+			Name:        *sastName,
+			MaxFindings: *sastMaxFindings,
+			JSON:        *sastJSON,
+		}
+		if err := runSASTCommand(os.Stdout, os.Stdin, opts); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "SAST")
 		}
 		return
 	}

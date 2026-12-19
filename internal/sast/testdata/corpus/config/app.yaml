@@ -1,0 +1,6 @@
+debug: true
+cors:
+  allow_origins:
+    - "*"
+database:
+  verify: false

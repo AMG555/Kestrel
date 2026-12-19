@@ -843,6 +843,22 @@ jwt_analysis:
 code_review:
   enabled: false
 # ============================================
+# Passive source tree analysis (off by default)
+# ============================================
+# When enabled, registers the local-only scan_source MCP tool. sast.root must
+# be an existing non-root directory (relative paths resolve against this
+# file's directory); the tool scans only beneath it, rejects absolute,
+# traversal and symlink paths, skips credential/vendor/build directories and
+# caps files, bytes and leads. The deterministic rule catalog plus a same-file
+# taint-lite pass returns bounded, credential-redacted review leads: no code is
+# executed, no network request is made, secret excerpts are omitted, and
+# results are not proof, findings or coverage. Hosted demo mode never registers
+# or enables this tool.
+sast:
+  enabled: false
+  root: ""
+  # max_findings: 200     # default 200, hard cap 500
+# ============================================
 # Multi-identity access comparison (off by default)
 # ============================================
 # Registers the compare_identity_access MCP tool, which sends the same

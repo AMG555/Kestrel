@@ -409,6 +409,31 @@ omitted entirely, other excerpts are bounded and credential-redacted, and
 results are regex-based review leads, not proof, findings or coverage. See
 [code-review.md](code-review.md).
 
+## Passive source scanning
+
+Deterministic, local-only heuristic scanning of a configured source tree is
+opt-in and off by default:
+
+```yaml
+sast:
+  enabled: false             # true registers scan_source
+  root: ""                   # existing non-root directory; relative paths resolve against this config file
+  # max_findings: 200        # default 200, hard cap 500
+```
+
+With `sast.enabled: false` no tool exists. When enabled on a self-hosted
+deployment, `scan_source` (`agent:execute`) scans regular files beneath
+`sast.root` against a closed rule catalog across common languages, Dockerfile,
+YAML, Terraform and configuration files, plus a conservative same-file
+taint-lite pass from request sources to command/SQL/HTML/file/HTTP sinks. It
+walks without following symlinks, refuses absolute/traversal/symlink requests
+and excluded credential/vendor/build directories, executes no code and sends
+**no network request**. Secret-rule excerpts are omitted; other excerpts and
+taint-source snippets are bounded, control-stripped and credential-redacted.
+Results are review leads, not findings or coverage. Hosted demo mode never
+registers the tool. The local `kestrel sast` CLI command runs the same scanner
+without a server or config. See [sast.md](sast.md).
+
 ## Multi-identity access comparison
 
 The multi-identity access comparison tool is opt-in and off by default:

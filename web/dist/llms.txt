@@ -54,6 +54,7 @@ page below is concatenated in `llms-full.txt`.
 - [Release Process](docs/release-process.md): Use this guide for maintainers and operators preparing upgrades or releases.
 - [Kestrel Robot / Chatbot Guide](docs/robot.md): This guide covers Personal WeChat, WeCom, DingTalk, Lark, Telegram, Slack, Discord, and QQ Bot, including platform connectivity, RBAC identity binding, service-account allowlists, commands, verification, and troubleshooting.
 - [Runbooks](docs/runbooks.md): Runbooks are task-oriented procedures you can follow during real operations.
+- [Passive source scanning](docs/sast.md): Passive source scanning turns a configured source tree — or one file supplied by the local CLI — into deterministic, credential-redacted review leads about risky patterns. It is a triage aid for self-hosted repositories and pull requests:…
 - [Security Hardening](docs/security-hardening.md): This checklist covers pre-production and continuous hardening for Kestrel.
 - [Security Model](docs/security-model.md): Kestrel is not a generic chatbot. It is a high-privilege security automation system with command execution, MCP tools, WebShell management, optional C2, batch tasks, and multi-agent orchestration.
 - [Skills Guide](docs/skills-guide.md): Skills provide reusable procedures, checklists, templates, and references that Agents can load when needed. A Skill should be an executable procedure, not an encyclopedia page.

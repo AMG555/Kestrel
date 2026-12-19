@@ -234,6 +234,7 @@ func applyConstraints(root *ValueSchema) {
 	setRange(root, "pricing.warn_fraction", 0, 1)
 	setRange(root, "pricing.reserve_fraction", 0, 1)
 	setMin(root, "web_search.timeout_seconds", 0)
+	setRange(root, "sast.max_findings", 0, 500)
 	setRange(root, "dedupe.evidence_containment", 0, 1)
 	setRange(root, "dedupe.evidence_jaccard", 0, 1)
 }

@@ -110,7 +110,7 @@ project overview, see the [README](../README.md).
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Code Diff Review](code-review.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -1483,6 +1483,7 @@ solves the same problem another way on purpose.
 | Passive HTTP technology fingerprinting from response metadata | `internal/techfingerprint` deterministic rule engine (headers, `Set-Cookie` names only, bounded body/URL markers; no network; spoofable hints) + `app/tech_fingerprint_tools.go` (`analyze_http_fingerprint`, `tech_fingerprint.enabled` default off) and opt-in crawl enrichment under `attributes.technologies` / crawl `technologies` summary with no extra requests; detects are not proof, not findings and not version-to-CVE claims | added (2026-12) |
 | Passive JavaScript capture analysis for endpoint and secret-candidate leads | `internal/jsanalyze` deterministic local-only text/regex scanner (no execution, no network, 1 MiB prefix cap; reported endpoints strip userinfo/query/fragment and exclude static assets; query parameter names only; source maps listed never fetched; secret candidates report pattern/confidence/location/length only — never matched values) + `app/js_analysis_tools.go` (`analyze_javascript_capture`, `js_analysis.enabled` default off) and opt-in crawl summaries under `attributes.javascript_analysis` / `attributes.inline_javascript_analysis` / crawl `javascript_analysis` with no extra requests; leads are not proof, findings or coverage | added (2026-12) |
 | Passive code diff review for risky added lines | `internal/codereview` deterministic local-only unified-diff parser and regex rule catalog over added lines (no execution, no repository access, no network, 1 MiB prefix cap; secrets-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted; deterministic sorting and lead/file/line caps) + `app/code_review_tools.go` (`review_code_diff`, `code_review.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
+| Passive source-tree scanning with bounded rules and same-file taint-lite | `internal/sast` deterministic local-only scanner (regular files only, no symlink following, credential/vendor/build directory exclusions, root-confined `ScanUnder`, closed rule catalog across 11 language families plus Dockerfile/YAML/Terraform/config, conservative same-file request-source-to-sink assignments, secret-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted, file/byte/finding/line caps) + `app/sast_tools.go` (`scan_source`, `sast.enabled` default off, demo-mode refused) and `kestrel sast` CLI; leads are not proof, findings or coverage | added (2026-12) |
 | Passive JWT capture inspection for header/claim structure and lifetime/key-reference leads | `internal/jwtanalyze` deterministic local-only compact JWS decoder (base64url header/payload JSON only; no network, no signature verification, no cracking, no key-URL fetch; 16 KiB cap; raw token/signature never returned; sensitive-named claim values omitted; URL-like values strip userinfo/query/fragment; top-level duplicate-key detection; bounded deterministic leads) + `app/jwt_analysis_tools.go` (`analyze_jwt_capture`, `jwt_analysis.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
 | Lossless model-facing tool-output token optimization | `internal/multiagent/tool_output_optimizer_middleware.go` deterministic middleware on both classic and agentic Eino tail pipelines (opt-in `multi_agent.eino_middleware.token_optimize_enable`, default off): strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results, collapses earlier exact duplicates at/above configured threshold to a hash marker while retaining the latest occurrence; skips `tool_search`, preserves untrusted-output frames, idempotent for prompt cache stability, byte/count logs only; stored output/evidence untouched | added (2026-12) |
 | Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
@@ -2678,6 +2679,35 @@ When an operator configures a provider (`web_search.enabled: true`, `provider: b
 
 A long run compacts its context, and an observation from twenty turns ago (a header, status line, hidden parameter, token, error path) can fall out of the transcript while the execution record remains. `search_tool_traces` searches recorded executions by text across arguments, output, error and tool name, with `tool_name` / `status` filters and bounded snippets; an execution id can be passed to `get_tool_execution`. Conversation-scoped by default; `project_wide` reads sibling conversations in the same project (requires project read) so workers can reuse each other's observations, never crossing a project boundary. See `docs/trace-search.md`.
 
+### 73. Passive Source Scan (`kestrel sast`)
+
+The deterministic source scanner behind the opt-in `scan_source` MCP tool also
+runs locally from the CLI with no server, datastore, config file or network:
+
+```bash
+./kestrel sast ./src                                   # text report of review leads
+./kestrel sast ./src -sast-json                        # machine-readable result
+cat app.py | ./kestrel sast - -sast-name app.py -sast-json
+./kestrel sast ./src -sast-max-findings 50             # 1-500, default 200
+```
+
+A positional path (or `-sast-path`) names a file or directory; `-` or
+`-sast-stdin` reads one source file from stdin, which requires `-sast-name` so
+the language can be selected and is capped at 1 MiB. Directory scans skip
+symlinks, binary/unsupported/oversize files, credential/vendor/build
+directories and files beyond bounds; paths are reported relative to the scanned
+directory. Symlinked paths, the filesystem root, missing paths, an unsupported
+`-sast-name`, conflicting path/stdin input and out-of-range max findings are
+usage errors (exit 2).
+
+The output carries provenance flags (`network_request_made: false`,
+`code_executed: false`, `filesystem_written: false`, plus whether the
+repository was accessed), summary counts, files, leads, the matched rule
+catalog, skipped files and caveats. No code is executed and no file is written;
+secret-rule excerpts are omitted and other excerpts are bounded and
+credential-redacted. Results are review leads — not findings, not proof and
+never coverage. See `docs/sast.md` and the `sast:` block in `config.example.yaml`.
+
 ## See also
 
 - [API Reference](api-reference.md) and [API Recipes](api-recipes.md)
@@ -3538,6 +3568,31 @@ reads no repository and sends **no network request**; secret-rule excerpts are
 omitted entirely, other excerpts are bounded and credential-redacted, and
 results are regex-based review leads, not proof, findings or coverage. See
 [code-review.md](code-review.md).
+
+## Passive source scanning
+
+Deterministic, local-only heuristic scanning of a configured source tree is
+opt-in and off by default:
+
+```yaml
+sast:
+  enabled: false             # true registers scan_source
+  root: ""                   # existing non-root directory; relative paths resolve against this config file
+  # max_findings: 200        # default 200, hard cap 500
+```
+
+With `sast.enabled: false` no tool exists. When enabled on a self-hosted
+deployment, `scan_source` (`agent:execute`) scans regular files beneath
+`sast.root` against a closed rule catalog across common languages, Dockerfile,
+YAML, Terraform and configuration files, plus a conservative same-file
+taint-lite pass from request sources to command/SQL/HTML/file/HTTP sinks. It
+walks without following symlinks, refuses absolute/traversal/symlink requests
+and excluded credential/vendor/build directories, executes no code and sends
+**no network request**. Secret-rule excerpts are omitted; other excerpts and
+taint-source snippets are bounded, control-stripped and credential-redacted.
+Results are review leads, not findings or coverage. Hosted demo mode never
+registers the tool. The local `kestrel sast` CLI command runs the same scanner
+without a server or config. See [sast.md](sast.md).
 
 ## Multi-identity access comparison
 
@@ -4706,6 +4761,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 📜 **Passive JavaScript Capture Analysis** | Opt-in (`js_analysis.enabled`, default off) local-only `analyze_javascript_capture` tool statically scans a supplied JavaScript capture (max 1 MiB, no execution, no network) for candidate endpoint references (userinfo/query/fragment stripped, static assets excluded), query parameter names only, source-map references (never fetched) and redacted secret-candidate indicators (pattern/confidence/location/length only — never values); results are leads, never findings; when `discovery.enabled` is also true, `crawl_surface` scans already-fetched scripts and inline scripts with no extra requests and stores bounded summaries in node attributes plus a `javascript_analysis` crawl summary |
 | 🔑 **Passive JWT Capture Analysis** | Opt-in (`jwt_analysis.enabled`, default off) local-only `analyze_jwt_capture` tool base64url-decodes a supplied compact JWT/JWS token (max 16 KiB, optional `Bearer ` prefix, never signature-verifies, cracks, fetches keys or makes network requests) to report algorithm family, safe header fields, sanitized registered claims/timestamps, bounded scalar claims with sensitive-named values omitted, top-level duplicate-key detection and deterministic leads (alg none/missing/unknown, empty signature, embedded/remote key references, crit, suspicious kid, expiration/lifetime issues); raw token and signature never returned; leads are not findings or coverage |
 | 🧾 **Passive Code Diff Review** | Opt-in (`code_review.enabled`, default off) local-only `review_code_diff` tool deterministically reviews added lines in a caller-supplied unified diff (max 1 MiB, no code execution, no repository read, no network request) against a closed rule catalog (secrets, injection, XSS, weak crypto, unsafe deserialization, SSRF-prone dynamic requests, dynamic file paths, risky configuration); secret-rule excerpts are omitted, other excerpts are bounded and credential-redacted; results are regex-based review leads, never findings or coverage |
+| 🔍 **Passive Source Scan** | Opt-in (`sast.enabled`, default off) deterministic local-only `scan_source` MCP tool and `kestrel sast` CLI scan a configured non-root source tree (or a local file/stdin) without executing code or sending network requests: regular files only, symlinks not followed, credential/vendor/build directories excluded, closed rule catalog across common languages, Dockerfile, YAML, Terraform and config files plus a same-file request-source-to-sink taint-lite pass; secret excerpts omitted, other excerpts redacted; bounded files/bytes/leads; results are review leads, never findings or coverage; hosted demo never registers it |
 | 🪶 **Lossless Tool-Output Token Optimization** | Opt-in (`multi_agent.eino_middleware.token_optimize_enable`, default off) deterministic middleware on both classic and agentic Eino tail pipelines rewrites only the model-facing tool-result copy: strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results (preserving strings/key order/numbers), and collapses earlier exact duplicates at/above `token_optimize_min_dedup_bytes` (default 256, floor 64) to a short hash marker while keeping the latest occurrence verbatim; skips `tool_search`, preserves untrusted frames, idempotent and prompt-cache stable, logs byte/count stats only, no network/execution, stored tool output and evidence untouched |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
@@ -9272,6 +9328,252 @@ Fix:
 - add to `tool_search_always_visible_tools`;
 - prompt when to use it;
 - inspect process details and monitor records.
+
+---
+
+<!-- source: docs/sast.md -->
+
+# Passive source scanning
+
+Passive source scanning turns a configured source tree — or one file supplied
+by the local CLI — into deterministic, credential-redacted **review leads**
+about risky patterns. It is a triage aid for self-hosted repositories and pull
+requests: not a full SAST engine, not proof of exploitability and not a
+substitute for dynamic testing.
+
+It is opt-in and off by default. The MCP tool `scan_source` exists only when
+`sast.enabled: true`, and it is never registered in hosted demo mode. The CLI
+command `kestrel sast` is local and explicit. Both are local only: they never
+execute code, never write files, never open a socket and never create a
+finding or influence coverage.
+
+```yaml
+sast:
+  enabled: true
+  root: /srv/repos/app     # relative paths resolve against the config file's directory
+  max_findings: 200        # default 200, hard cap 500
+```
+
+`root` must be an existing directory, not a symlink and not the filesystem
+root. With the setting omitted or `enabled: false`, no tool is registered.
+
+## What it scans
+
+Supported source types (`internal/sast`):
+
+| Language | Recognized names |
+| --- | --- |
+| `python` | `.py`, `.pyw` |
+| `javascript` | `.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`, `.cjs` |
+| `go` | `.go` |
+| `java` | `.java`, `.kt`, `.kts` |
+| `csharp` | `.cs` |
+| `php` | `.php` |
+| `ruby` | `.rb` |
+| `shell` | `.sh`, `.bash`, `.zsh`, `.ksh` |
+| `yaml` | `.yaml`, `.yml` |
+| `terraform` | `.tf`, `.tfvars`, `.hcl` |
+| `dockerfile` | `Dockerfile`, `*.dockerfile`, `Dockerfile.*` |
+| `config` | `.toml`, `.ini`, `.conf`, `.cfg`, `.properties`, `.env`, `.json`, `.env`, `.env.*`, `requirements.txt` |
+
+Directory walks analyze regular files only and skip symlinks. Generated,
+dependency, vendor, test-fixture and operator-credential directories are
+excluded: `.git`, `.hg`, `.svn`, `.idea`, `.vscode`, `node_modules`, `vendor`,
+`third_party`, `dist`, `build`, `target`, `coverage`, `testdata`, `__pycache__`,
+`.venv`, `venv`, `bin`, `obj`, `.next`, `.nuxt`, `.cache`, `.ssh`, `.aws`,
+`.gnupg`, `.kube`, `.azure` and `.docker`. The `scan_source` tool also refuses
+a root-relative request that names or traverses an excluded directory, so an
+explicit path cannot bypass the exclusion.
+
+## Rule catalog
+
+Rules are a closed, deterministic set. Every lead carries a `rule_id`,
+`category`, `confidence`, relative `path` and `line`, plus a bounded excerpt
+(except secret rules). The response includes the matched rule catalog with
+recommendations.
+
+| Category | Rules |
+| --- | --- |
+| `secrets` | `private_key_block`, `aws_access_key_id`, `github_token`, `slack_token`, `google_api_key`, `stripe_secret_key`, `credential_url`, `hardcoded_secret_assignment` |
+| `injection` | `sql_string_interpolation`, `shell_command_execution`, `dynamic_code_execution`, `template_dynamic_parse`, `dom_xss_sink`, `nosql_query_injection`, `ldap_injection`, and taint-only `tainted_command_execution`, `tainted_sql_query` |
+| `xss` | `dom_xss_sink`, `template_unescaped_output`, and taint-only `tainted_html_sink` |
+| `crypto` | `weak_hash_algorithm`, `weak_tls_protocol`, `insecure_cipher_or_mode` |
+| `deserialization` | `unsafe_deserialization` |
+| `ssrf` | `dynamic_url_fetch`, and taint-only `tainted_http_request` |
+| `file_access` | `dynamic_file_path`, and taint-only `tainted_file_path` |
+| `misconfiguration` | `csrf_protection_disabled`, `unsafe_redirect`, `tls_verification_disabled`, `jwt_verification_disabled`, `cors_wildcard`, `debug_mode_enabled`, `k8s_privileged_container`, `container_runs_as_root`, `docker_add_remote_url`, `public_ingress_rule`, `public_storage_acl`, `k8s_host_path_mount`, `remote_script_pipe` |
+
+Direct rules match a single line shape. Generic secret-like assignments filter
+out obvious placeholders (environment expressions, `example`, `changeme`,
+`redacted`, repeated characters, URLs and similar).
+
+### Same-file taint-lite
+
+A conservative second pass links request-data sources to dangerous sinks on the
+same file through simple variable assignments:
+
+- **Sources** include Python `request.args`/`form`/`json`/... and `input()`,
+  JavaScript `req.query`/`body`/`params`/... and `location`/`URLSearchParams`,
+  Go `r.URL.Query()`/`r.FormValue`/`c.Query`/... and `os.Args`, Java
+  `request.getParameter`/..., C# `Request.Query`/..., PHP `$_GET`/`$_POST`/...,
+  and Ruby `params[...]`/`request.query_parameters`/....
+- **Sinks** include command execution, SQL/query execution, HTML sinks,
+  file-open APIs and outbound HTTP request APIs.
+- Taint propagates through simple assignment and stops when a recognizable
+  sanitizer or type conversion (`int`, `strconv.Atoi`, `escape`, `basename`,
+  `html.Escape`, `filepath.Base`, ...) appears on the right-hand side.
+- The variable map is capped at 128 entries per file. When a direct rule
+  already covers the sink's category on the same line, the taint-only rule is
+  not duplicated; the direct lead may carry `source` metadata instead.
+
+This is not dataflow analysis: there is no interprocedural tracking, no
+framework routing model, no alias or object-field analysis and no
+configuration awareness. Treat `source` metadata as a hint that the same file
+mentions a request-derived value earlier, not as a proof that the value reaches
+the sink unchanged.
+
+## Excerpts and redaction
+
+Secret-category rules never return an excerpt. Other excerpts and taint-source
+snippets are trimmed, control characters are removed, whitespace is collapsed
+and the text is capped at 160 runes. Common credential shapes are masked before
+return (credential URLs, Bearer/Basic/Token authorization values, known token
+shapes, JWT shapes and key/value assignments with secret-like keys). Matched
+files are never modified and their contents never leave the response except as
+bounded excerpts.
+
+## Confidence vocabulary
+
+| Confidence | Meaning |
+| --- | --- |
+| `high` | Structural or provider-specific shapes that are rarely ordinary code; still may be test fixtures or public material. |
+| `medium` | Common risky API patterns whose exploitability depends on input source and sanitization. |
+| `low` | Broad heuristic shapes with a high false-positive rate that need context review. |
+
+Confidence is a triage hint, not evidence of exploitability. Validate each lead
+in context and, for security claims, through scoped testing with evidence.
+
+## Bounds and determinism
+
+| Bound | Value |
+| --- | --- |
+| Per-file size | 1 MiB (larger files skipped, `truncated: true`) |
+| Aggregate bytes read | 32 MiB (walk stops, `truncated: true`) |
+| Files analyzed | 2,000 (`files_truncated: true`) |
+| Leads returned | 500 package hard cap; tool default 200 via `EffectiveMaxFindings` |
+| Matched line prefix | 4,096 bytes |
+| Excerpt | 160 runes |
+| Taint-lite variables per file | 128 |
+| Listed skipped files | 100 (aggregate counts still cover all skips) |
+
+Unsupported files, binary files, oversize files, unreadable files, symlinks,
+excluded directories and cap hits are counted in `summary.skip_reasons` and
+listed up to the skipped-file cap. Files, leads, rule catalog and skipped files
+are sorted deterministically; empty lists are always encoded as `[]`.
+
+## The MCP tool
+
+When `sast.enabled: true` (and demo mode is off) the MCP server registers one
+tool:
+
+| Tool | Permission | Purpose |
+| --- | --- | --- |
+| `scan_source` | `agent:execute` | Deterministically scan a file or directory beneath the configured `sast.root`. |
+
+Arguments:
+
+| Argument | Type | Notes |
+| --- | --- | --- |
+| `path` | string, optional | Path relative to `sast.root` (file or directory). Omit to scan the whole root. Absolute paths, `..` escapes, symlinks, control characters, paths over 1,024 bytes, and excluded directories are refused. |
+
+The tool reads only beneath the configured root and returns paths relative to
+that root, never absolute host paths. Errors are sanitized to replace the root
+with `<scan_root>`. The response carries:
+
+- `provenance: "configured_local_source_tree"`, `machine_observed: true`,
+  `repository_accessed: true`, `code_executed: false`,
+  `filesystem_written: false`, `network_request_made: false`,
+  `scan_scope: "configured_root_only"`;
+- `requested_path`, `summary`, `files`, `leads`, `rule_catalog`,
+  `skipped_files`, `truncated`, `files_truncated` and `notes`.
+
+Results are review leads: they never create a vulnerability finding, never
+satisfy evidence gates and never count toward coverage.
+
+## CLI
+
+The same scanner is available locally without a server, datastore or config
+file:
+
+```bash
+# Scan a file or directory
+kestrel sast ./src
+
+# JSON output for tooling
+kestrel sast ./src -sast-json
+
+# Scan one source file from stdin (the name selects the language)
+cat app.py | kestrel sast - -sast-name app.py -sast-json
+
+# Bound returned leads (1-500, default 200)
+kestrel sast ./src -sast-max-findings 50
+```
+
+`-sast-path <path>` is accepted as an alternative to the positional path;
+`-sast-stdin` is equivalent to a `-` path. Reading stdin requires
+`-sast-name` (a plain file name such as `app.py` or `main.go`) and is capped at
+1 MiB. Symlinked paths, the filesystem root and missing paths are usage errors
+(exit 2). A scan never executes code, writes files or makes network requests.
+
+JSON output has the same result fields plus `provenance`
+(`local_filesystem_scan` or `stdin_single_file`), the same boolean flags and
+`input` (`path` or `stdin`). Single-file filesystem scans report the base file
+name as the path; directory scans report paths relative to the scanned
+directory.
+
+## Hosted demo boundary
+
+The hosted demo is a bounded showcase and never enables source scanning:
+`scan_source` is not registered even if a configuration file sets
+`sast.enabled: true`, and the CLI command is self-hosted/local only.
+
+## Honest limits
+
+- **Heuristics, not full SAST.** There is no parser, AST, type system,
+  interprocedural dataflow or semantic analysis. Encoded, split or
+  framework-specific patterns can be missed, and safe code that resembles a
+  risky pattern can match.
+- **Taint-lite is same-file and assignment-based.** Function calls, return
+  values, object fields, framework bindings and cross-file propagation are not
+  modeled; a sanitizer-shaped call clears taint even if it does not actually
+  sanitize the value in that context.
+- **Leads are not findings.** Results never create vulnerability records, never
+  satisfy severity evidence gates and never count in coverage or surface
+  coverage. Record a finding only after scoped validation with captured
+  evidence.
+- **Secret matches are not confirmed credentials.** Kestrel does not validate a
+  candidate secret or contact any provider, and secret-rule excerpts are never
+  included. Rotate anything that looks real rather than assuming it is inert.
+- **Bounded coverage.** Excluded directories, unsupported extensions, binary
+  files, symlinks and files beyond the caps are not analyzed; a clean result
+  means only that the closed rule catalog did not match within the scanned
+  bounds, not that the code is secure.
+
+## Verification
+
+Tests cover the fixture corpus, every rule category, same-file taint
+propagation/sanitization, excerpt and secret redaction, caps and skip reporting,
+root confinement and symlink/excluded-directory refusal, in-memory JSON shape,
+fuzz invariants, config defaults, tool registration/validation/RBAC/demo
+refusal and CLI path/stdin/JSON/usage behavior:
+
+```bash
+go test ./internal/sast ./internal/config ./internal/app ./cmd/server
+```
+
+Configuration reference: see the `sast:` block in
+[Configuration Reference](configuration.md#passive-source-scanning) and
+`config.example.yaml`.
 
 ---
 
