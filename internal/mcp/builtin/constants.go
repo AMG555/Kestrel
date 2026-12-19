@@ -36,6 +36,12 @@ const (
 	// Multi-identity access comparison (opt-in)
 	ToolCompareIdentityAccess = "compare_identity_access"
 
+	// Operation-level OpenAPI/Swagger inventory and test coverage (opt-in).
+	ToolIngestAPISpec          = "ingest_api_spec"
+	ToolListAPIOperations      = "list_api_operations"
+	ToolRecordAPIOperationTest = "record_api_operation_test"
+	ToolGetAPICoverage         = "get_api_coverage"
+
 	// Structured decision log
 	ToolRecordDecision = "record_decision"
 
@@ -188,6 +194,10 @@ func IsBuiltinTool(toolName string) bool {
 		ToolListSurfaceNodes,
 		ToolGetSurfaceGraph,
 		ToolCompareIdentityAccess,
+		ToolIngestAPISpec,
+		ToolListAPIOperations,
+		ToolRecordAPIOperationTest,
+		ToolGetAPICoverage,
 		ToolListPlaybooks,
 		ToolGetPlaybook,
 		ToolInstallPlaybook,
@@ -285,6 +295,10 @@ func GetAllBuiltinTools() []string {
 		ToolListSurfaceNodes,
 		ToolGetSurfaceGraph,
 		ToolCompareIdentityAccess,
+		ToolIngestAPISpec,
+		ToolListAPIOperations,
+		ToolRecordAPIOperationTest,
+		ToolGetAPICoverage,
 		ToolListPlaybooks,
 		ToolGetPlaybook,
 		ToolInstallPlaybook,

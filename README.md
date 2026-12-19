@@ -182,7 +182,9 @@ disclosed in the per-run write-ups.
   skill packs.
 - **Pentest workflow** — projects, assets, findings lifecycle, attack-chain DAGs,
   threat models, playbooks, workflows, batch tasks, an opt-in bounded surface
-  crawler with a per-project exploration graph, and bundled local labs.
+  crawler with a per-project exploration graph, an opt-in operation-level
+  OpenAPI/Swagger inventory tied to the agent-reported coverage ledger, and
+  bundled local labs.
 - **Evidence and audit** — SHA-256 finding evidence receipts, append-only
   audit log, external checkpoints, Ed25519 provenance signatures, test-object
   registry and reverse-order cleanup.
@@ -492,7 +494,7 @@ Kestrel/
 │   ├── agent/              ReAct loop — LLM-driven or rule-based fallback
 │   ├── agentfinalizer/     Post-run cleanup and summary emission
 │   ├── agentgraph/         Persisted run team + per-agent status (crash-resumable)
-│   ├── apispec/            OpenAPI 3.x / Swagger 2.0 declared-surface ingestion
+│   ├── apispec/            OpenAPI 3.x / Swagger 2.0 declared base-URL and operation inventory parsing
 │   ├── app/                Gin router, TLS, system role seeding
 │   ├── attackchain/        DAG builder — nodes, edges, risk scoring, SVG render, class templates + validated operator template registry
 │   ├── audit/              Append-only audit service, failure throttle, sanitization
@@ -759,7 +761,7 @@ posture).
 - [CLI Command Reference](docs/cli-reference.md) — all operator commands and flags
 - [Benchmarks and live evaluation](docs/benchmarks.md) — results, raw data and caveats
 - [Security Model](docs/security-model.md) · [Security Hardening](docs/security-hardening.md) · [Deployment](docs/deployment.md)
-- [Configuration](docs/configuration.md) · [API Reference](docs/api-reference.md) · [MCP Federation](docs/mcp-federation.md)
+- [Configuration](docs/configuration.md) · [API Reference](docs/api-reference.md) · [API Operation Inventory](docs/api-testing.md) · [MCP Federation](docs/mcp-federation.md)
 - [Finding Evidence](docs/finding-evidence.md) · [Architecture](docs/architecture.md) · [Attribution & Licensing](docs/attribution.md)
 - Machine-readable docs: [`llms.txt`](llms.txt) and [`llms-full.txt`](llms-full.txt)
 

@@ -231,6 +231,33 @@ Findings can also carry optional server-validated `cwe`, `cve` and
 its score calculated and stored by the server, and the canonical report uses it
 in preference to a severity default.
 
+## Operation-level API inventory and coverage
+
+The operation-level OpenAPI/Swagger inventory and coverage tools are opt-in and
+off by default:
+
+```yaml
+api_testing:
+  enabled: false             # true registers ingest_api_spec, list_api_operations, record_api_operation_test, get_api_coverage
+  # max_spec_bytes: 1048576  # workspace file cap, min 1024, hard cap 4 MiB
+  # max_operations: 500      # per inventory, hard cap 1000; hitting it sets truncated
+```
+
+With `api_testing.enabled: false` none of the tools exist, no workspace file is
+read and no inventory table is written. When enabled, `ingest_api_spec` parses
+an OpenAPI 3.x or Swagger 2.0 document from the project's session workspace
+with the same path-confinement, symlink, credential-path and size guards as
+staging; it persists declared operation metadata plus the source SHA-256 (never
+raw specification bytes) and makes no network request. `list_api_operations`
+and `get_api_coverage` match declared operations to the agent-reported coverage
+ledger by exact canonical `METHOD /path`, so a concrete instance path never
+covers a templated operation and untested declarations are reported as
+`untested`. `record_api_operation_test` verifies the operation is declared and
+writes the same `agent_reported` ledger entry as `record_test_coverage`.
+Declarations are specification metadata, not proof an endpoint exists or was
+tested, and this inventory does not replace the host-level machine-observed
+Surface Coverage ledger. See [api-testing.md](api-testing.md).
+
 ## Bounded surface discovery
 
 The bounded surface crawler and exploration graph are opt-in and off by default:

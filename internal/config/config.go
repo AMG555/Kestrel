@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"kestrel/internal/apispec"
 	"kestrel/internal/budget"
 	"kestrel/internal/pathguard"
 	"kestrel/internal/termout"
@@ -69,7 +70,14 @@ type Config struct {
 	// returned or logged. The tool enforces the project scope_json allowlist and
 	// blocks private/IMDS targets unless identity_testing.allow_private is set.
 	IdentityTesting IdentityTestingConfig `yaml:"identity_testing,omitempty" json:"identity_testing,omitempty"`
-	Vision          VisionConfig          `yaml:"vision,omitempty" json:"vision,omitempty"`
+	// APITesting gates the opt-in operation-level OpenAPI/Swagger inventory and
+	// coverage tools. Off by default: with enabled=false no API inventory tool
+	// is registered. Ingestion reads a confined workspace file, persists only
+	// declared metadata plus its SHA-256 (never the raw specification), and
+	// ties declared operations to agent-reported coverage by exact canonical
+	// key; declarations are not counted as tested until the agent records them.
+	APITesting APITestingConfig `yaml:"api_testing,omitempty" json:"api_testing,omitempty"`
+	Vision     VisionConfig     `yaml:"vision,omitempty" json:"vision,omitempty"`
 	// AttackChain configures the operator chain-template registry: a directory
 	// of extra templates (most often ones forged from an advisory with
 	// `kestrel forge` and approved by a human) that the chain builder consults
@@ -472,6 +480,30 @@ func (c IdentityTestingConfig) EffectiveMaxBodyBytes() int {
 // EffectiveTimeoutSeconds returns the per-request timeout.
 func (c IdentityTestingConfig) EffectiveTimeoutSeconds() int {
 	return boundedInt(c.TimeoutSeconds, 10, 1, 60)
+}
+
+// APITestingConfig configures the opt-in operation-level API inventory and
+// coverage tools. Disabled by default.
+type APITestingConfig struct {
+	// Enabled registers ingest_api_spec, list_api_operations,
+	// record_api_operation_test and get_api_coverage.
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// MaxSpecBytes bounds the OpenAPI/Swagger file read from the workspace
+	// (default 1 MiB, hard cap 4 MiB).
+	MaxSpecBytes int `yaml:"max_spec_bytes,omitempty" json:"max_spec_bytes,omitempty"`
+	// MaxOperations bounds the declared operations kept per inventory (default
+	// 500, hard cap 1000). Hitting the limit sets truncated on the inventory.
+	MaxOperations int `yaml:"max_operations,omitempty" json:"max_operations,omitempty"`
+}
+
+// EffectiveMaxSpecBytes returns the bounded specification file size cap.
+func (c APITestingConfig) EffectiveMaxSpecBytes() int {
+	return boundedInt(c.MaxSpecBytes, 1<<20, 1024, 4<<20)
+}
+
+// EffectiveMaxOperations returns the bounded per-inventory operation cap.
+func (c APITestingConfig) EffectiveMaxOperations() int {
+	return boundedInt(c.MaxOperations, 500, 1, apispec.MaxOperationsHardCap)
 }
 
 // boundedInt applies a default when v <= 0 and clamps positive values.

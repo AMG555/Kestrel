@@ -1009,6 +1009,47 @@ func (db *DB) initTables() error {
 		FOREIGN KEY (to_node_id) REFERENCES discovery_nodes(id) ON DELETE CASCADE
 	);`
 
+	createAPISpecInventoriesTable := `
+	CREATE TABLE IF NOT EXISTS api_spec_inventories (
+		id TEXT PRIMARY KEY,
+		project_id TEXT NOT NULL,
+		conversation_id TEXT NOT NULL DEFAULT '',
+		source_kind TEXT NOT NULL,
+		source TEXT NOT NULL,
+		spec_sha256 TEXT NOT NULL,
+		title TEXT NOT NULL DEFAULT '',
+		version TEXT NOT NULL DEFAULT '',
+		base_urls_json TEXT NOT NULL DEFAULT '[]',
+		unresolved_json TEXT NOT NULL DEFAULT '[]',
+		operation_count INTEGER NOT NULL DEFAULT 0,
+		truncated INTEGER NOT NULL DEFAULT 0,
+		unresolved_refs INTEGER NOT NULL DEFAULT 0,
+		ingested_at DATETIME NOT NULL,
+		UNIQUE(project_id, source),
+		FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+	);`
+
+	createAPISpecOperationsTable := `
+	CREATE TABLE IF NOT EXISTS api_spec_operations (
+		id TEXT PRIMARY KEY,
+		inventory_id TEXT NOT NULL,
+		project_id TEXT NOT NULL,
+		method TEXT NOT NULL,
+		path TEXT NOT NULL,
+		operation_id TEXT NOT NULL DEFAULT '',
+		summary TEXT NOT NULL DEFAULT '',
+		tags_json TEXT NOT NULL DEFAULT '[]',
+		deprecated INTEGER NOT NULL DEFAULT 0,
+		parameters_json TEXT NOT NULL DEFAULT '[]',
+		request_content_types_json TEXT NOT NULL DEFAULT '[]',
+		security_schemes_json TEXT NOT NULL DEFAULT '[]',
+		auth_required INTEGER NOT NULL DEFAULT 0,
+		ordinal INTEGER NOT NULL DEFAULT 0,
+		UNIQUE(inventory_id, method, path),
+		FOREIGN KEY (inventory_id) REFERENCES api_spec_inventories(id) ON DELETE CASCADE,
+		FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+	);`
+
 	createAgentMessagesTable := `
 	CREATE TABLE IF NOT EXISTS agent_messages (
 		id TEXT PRIMARY KEY,
@@ -1168,6 +1209,9 @@ func (db *DB) initTables() error {
 	CREATE UNIQUE INDEX IF NOT EXISTS uq_audit_logs_prev_hash ON audit_logs(prev_hash) WHERE prev_hash != '';
 	CREATE INDEX IF NOT EXISTS idx_workflow_definitions_updated_at ON workflow_definitions(updated_at);
 	CREATE INDEX IF NOT EXISTS idx_workflow_definitions_enabled ON workflow_definitions(enabled);
+	CREATE INDEX IF NOT EXISTS idx_api_spec_inventories_project ON api_spec_inventories(project_id);
+	CREATE INDEX IF NOT EXISTS idx_api_spec_operations_project ON api_spec_operations(project_id);
+	CREATE INDEX IF NOT EXISTS idx_api_spec_operations_inventory ON api_spec_operations(inventory_id, ordinal);
 	CREATE INDEX IF NOT EXISTS idx_report_shares_project ON report_shares(project_id);
 	CREATE INDEX IF NOT EXISTS idx_report_shares_token_hash ON report_shares(token_hash);
 	CREATE INDEX IF NOT EXISTS idx_revoked_tokens_exp ON revoked_tokens(expires_at);
@@ -1258,6 +1302,8 @@ func (db *DB) initTables() error {
 		{"discovery_runs", createDiscoveryRunsTable},
 		{"discovery_nodes", createDiscoveryNodesTable},
 		{"discovery_edges", createDiscoveryEdgesTable},
+		{"api_spec_inventories", createAPISpecInventoriesTable},
+		{"api_spec_operations", createAPISpecOperationsTable},
 		{"agent_messages", createAgentMessagesTable},
 		{"agent_graph_snapshots", createAgentGraphSnapshotsTable},
 		{"steering_directives", createSteeringDirectivesTable},

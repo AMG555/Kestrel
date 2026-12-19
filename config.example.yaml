@@ -736,6 +736,24 @@ test_coverage:
   enabled: false
 
 # ============================================
+# Operation-level OpenAPI/Swagger inventory and coverage (opt-in)
+# ============================================
+# When enabled, the agent can ingest an OpenAPI 3.x or Swagger 2.0 document
+# from the project's session workspace into a persisted operation inventory
+# (ingest_api_spec), list declared operations (list_api_operations), record
+# exact-match agent-reported coverage for a declared operation
+# (record_api_operation_test) and summarize declared-versus-tested operations
+# (get_api_coverage). Raw specification bytes are not stored: only declared
+# metadata and the source SHA-256. Declared operations are specification
+# metadata, not proof an endpoint exists or was tested; coverage states come
+# from the agent-reported ledger matched by exact canonical `METHOD /path`, so
+# untested declarations are reported as untested, never counted as tested.
+api_testing:
+  enabled: false
+  # max_spec_bytes: 1048576   # workspace file cap, min 1024, hard cap 4 MiB
+  # max_operations: 500       # per inventory, hard cap 1000; hitting it sets truncated
+
+# ============================================
 # Bounded surface crawler and exploration graph (opt-in)
 # ============================================
 # When enabled, the agent can call crawl_surface to map a project target into

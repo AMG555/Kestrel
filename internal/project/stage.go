@@ -160,6 +160,110 @@ func StageFile(src, workspaceRoot string, opts StageOptions) (StagedFile, error)
 	return staged, nil
 }
 
+// WorkspaceReadOptions controls a bounded, confined read from a session
+// workspace.
+type WorkspaceReadOptions struct {
+	// MaxBytes caps the file size. Values <= 0 use DefaultMaxWorkspaceReadBytes.
+	MaxBytes int64
+	// DeniedPaths is the credential deny list (pathguard patterns) checked
+	// against the resolved path. nil uses pathguard.DefaultDeniedPaths; a
+	// non-nil empty slice disables the check.
+	DeniedPaths []string
+}
+
+// WorkspaceInput is a file read from a session workspace under the same
+// confinement and symlink guards as staging.
+type WorkspaceInput struct {
+	Relative    string
+	Destination string
+	Size        int64
+	SHA256      string
+	Data        []byte
+}
+
+// DefaultMaxWorkspaceReadBytes caps a bounded workspace input read. Callers
+// with a feature-specific cap should pass a smaller MaxBytes.
+const DefaultMaxWorkspaceReadBytes int64 = 4 << 20 // 4 MiB
+
+// ReadWorkspaceFile reads a regular file from workspaceRoot using a relative
+// name. It refuses absolute paths, `..` escapes, symlinked path components,
+// credential paths matched by the deny list, and files over MaxBytes. It is
+// the read-side counterpart of StageFile for tools that parse operator-supplied
+// inputs such as an API specification.
+func ReadWorkspaceFile(workspaceRoot, name string, opts WorkspaceReadOptions) (WorkspaceInput, error) {
+	root := strings.TrimSpace(workspaceRoot)
+	if root == "" {
+		return WorkspaceInput{}, fmt.Errorf("workspace: empty workspace root")
+	}
+	rootAbs, err := EnsureWorkspace(root)
+	if err != nil {
+		return WorkspaceInput{}, err
+	}
+	destAbs, rel, err := resolveStagedDestination(rootAbs, name)
+	if err != nil {
+		return WorkspaceInput{}, err
+	}
+	if err := ensureNoSymlinkComponent(rootAbs, destAbs); err != nil {
+		return WorkspaceInput{}, err
+	}
+	policy, err := stageDenyPolicy(opts.DeniedPaths)
+	if err != nil {
+		return WorkspaceInput{}, err
+	}
+	if rule, denied := policy.Denied(destAbs); denied {
+		return WorkspaceInput{}, fmt.Errorf("workspace: path %q matches denied credential path %q", filepath.ToSlash(rel), rule)
+	}
+
+	maxBytes := opts.MaxBytes
+	if maxBytes <= 0 {
+		maxBytes = DefaultMaxWorkspaceReadBytes
+	}
+	linfo, err := os.Lstat(destAbs)
+	if err != nil {
+		return WorkspaceInput{}, fmt.Errorf("workspace: stat %q: %w", filepath.ToSlash(rel), err)
+	}
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		return WorkspaceInput{}, fmt.Errorf("workspace: %q is a symlink; refusing to follow it", filepath.ToSlash(rel))
+	}
+	if !linfo.Mode().IsRegular() {
+		return WorkspaceInput{}, fmt.Errorf("workspace: %q is not a regular file", filepath.ToSlash(rel))
+	}
+	if linfo.Size() > maxBytes {
+		return WorkspaceInput{}, fmt.Errorf("workspace: %q is %d bytes, over the %d-byte read cap", filepath.ToSlash(rel), linfo.Size(), maxBytes)
+	}
+
+	f, err := os.Open(destAbs)
+	if err != nil {
+		return WorkspaceInput{}, fmt.Errorf("workspace: open %q: %w", filepath.ToSlash(rel), err)
+	}
+	defer f.Close()
+	finfo, err := f.Stat()
+	if err != nil {
+		return WorkspaceInput{}, fmt.Errorf("workspace: fstat %q: %w", filepath.ToSlash(rel), err)
+	}
+	if !finfo.Mode().IsRegular() || !os.SameFile(linfo, finfo) {
+		return WorkspaceInput{}, fmt.Errorf("workspace: %q changed while being read", filepath.ToSlash(rel))
+	}
+	if finfo.Size() > maxBytes {
+		return WorkspaceInput{}, fmt.Errorf("workspace: %q is %d bytes, over the %d-byte read cap", filepath.ToSlash(rel), finfo.Size(), maxBytes)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return WorkspaceInput{}, fmt.Errorf("workspace: read %q: %w", filepath.ToSlash(rel), err)
+	}
+	if int64(len(data)) > maxBytes {
+		return WorkspaceInput{}, fmt.Errorf("workspace: %q exceeds the %d-byte read cap", filepath.ToSlash(rel), maxBytes)
+	}
+	sum := sha256.Sum256(data)
+	return WorkspaceInput{
+		Relative:    filepath.ToSlash(rel),
+		Destination: destAbs,
+		Size:        int64(len(data)),
+		SHA256:      hex.EncodeToString(sum[:]),
+		Data:        data,
+	}, nil
+}
+
 // resolveStagedDestination confines name under root, rejecting absolute paths
 // and any `..` escape. It returns the absolute destination and its path
 // relative to the root.

@@ -123,6 +123,12 @@ report. Those counts are never narrated by the agent. With no entries the
 report document and Markdown are unchanged, so leaving the feature off produces
 exactly the earlier report shape.
 
+For API-focused runs, the opt-in [operation-level API inventory](api-testing.md)
+can map declared OpenAPI/Swagger operations onto the same ledger by exact
+canonical `METHOD /path` key. That is a declared-versus-claimed view: an
+operation with no entry stays `untested`, and the ledger's `agent_reported`
+provenance and report reconciliation still apply.
+
 ## Why it matters
 
 - **A report cannot claim coverage it did not perform.** The denominator is the
