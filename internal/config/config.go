@@ -77,6 +77,11 @@ type Config struct {
 	// crawl_surface records no JavaScript analysis attributes. No network
 	// request is made and source maps are never fetched.
 	JSAnalysis JSAnalysisConfig `yaml:"js_analysis,omitempty" json:"js_analysis,omitempty"`
+	// CodeReview gates optional deterministic, local-only review of a supplied
+	// unified diff. Off by default: with enabled=false review_code_diff is not
+	// registered. No code is executed and no repository or network is accessed;
+	// results are regex-based leads, not findings or coverage.
+	CodeReview CodeReviewConfig `yaml:"code_review,omitempty" json:"code_review,omitempty"`
 	// IdentityTesting gates the opt-in multi-identity access comparison tool.
 	// Off by default: with enabled=false compare_identity_access is not
 	// registered and no request is made. Configured profiles point at cookie
@@ -471,6 +476,15 @@ type TechFingerprintConfig struct {
 // inline scripts without making extra requests. Secret candidate values are
 // never returned or stored, and detections are leads, not findings.
 type JSAnalysisConfig struct {
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+}
+
+// CodeReviewConfig configures optional deterministic, local-only heuristic
+// review of a caller-supplied unified diff (see internal/codereview). Disabled
+// by default. When enabled it registers review_code_diff. No code is executed,
+// no repository is read and no network request is made; secret-rule excerpts
+// are omitted and results are leads, not findings.
+type CodeReviewConfig struct {
 	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 }
 

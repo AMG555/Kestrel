@@ -109,7 +109,7 @@ project overview, see the [README](../README.md).
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive Code Diff Review](code-review.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -1481,6 +1481,7 @@ solves the same problem another way on purpose.
 | Bounded scope-enforced surface crawler and persisted exploration graph | `internal/discovery` (fail-closed `scope_json` parser, bounded GET-only crawler, DNS-pinned transport, HTML/robots/sitemap/OpenAPI/script extraction) + `app/discovery_tools.go` (`crawl_surface` / `list_surface_nodes` / `get_surface_graph`, `discovery.enabled` default off) + `database/discovery.go` per-project runs/nodes/edges; graph records machine-observed surface metadata, not tested or exploitable findings | added (2026-12) |
 | Passive HTTP technology fingerprinting from response metadata | `internal/techfingerprint` deterministic rule engine (headers, `Set-Cookie` names only, bounded body/URL markers; no network; spoofable hints) + `app/tech_fingerprint_tools.go` (`analyze_http_fingerprint`, `tech_fingerprint.enabled` default off) and opt-in crawl enrichment under `attributes.technologies` / crawl `technologies` summary with no extra requests; detects are not proof, not findings and not version-to-CVE claims | added (2026-12) |
 | Passive JavaScript capture analysis for endpoint and secret-candidate leads | `internal/jsanalyze` deterministic local-only text/regex scanner (no execution, no network, 1 MiB prefix cap; reported endpoints strip userinfo/query/fragment and exclude static assets; query parameter names only; source maps listed never fetched; secret candidates report pattern/confidence/location/length only — never matched values) + `app/js_analysis_tools.go` (`analyze_javascript_capture`, `js_analysis.enabled` default off) and opt-in crawl summaries under `attributes.javascript_analysis` / `attributes.inline_javascript_analysis` / crawl `javascript_analysis` with no extra requests; leads are not proof, findings or coverage | added (2026-12) |
+| Passive code diff review for risky added lines | `internal/codereview` deterministic local-only unified-diff parser and regex rule catalog over added lines (no execution, no repository access, no network, 1 MiB prefix cap; secrets-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted; deterministic sorting and lead/file/line caps) + `app/code_review_tools.go` (`review_code_diff`, `code_review.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
 | Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
 | Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
@@ -2683,6 +2684,183 @@ A long run compacts its context, and an observation from twenty turns ago (a hea
 
 ---
 
+<!-- source: docs/code-review.md -->
+
+# Passive code diff review
+
+Passive code diff review turns a caller-supplied unified diff into deterministic,
+redacted review leads about risky added lines — without executing the code,
+reading a repository or sending a network request. It is a triage aid for pull
+requests and review queues, not a semantic analyzer and not a substitute for
+dynamic testing.
+
+It is opt-in and off by default. With `code_review.enabled: false` the
+`review_code_diff` tool is not registered. The analyzer is local only: it never
+opens a socket, never reads files, never creates a finding and never counts in
+coverage.
+
+```yaml
+code_review:
+  enabled: true
+```
+
+## What it reviews
+
+The analyzer parses unified diff headers (`diff --git`, `---`/`+++`, `Binary
+files`) and `@@ -old,count +new,count @@` hunks. It reviews **added lines only**;
+removed lines, context lines and files outside hunks are counted but never
+matched, and line numbers are new-file line numbers. Each added line is matched
+against a closed rule catalog:
+
+| Category | Rules | Example signals |
+| --- | --- | --- |
+| `secrets` | `private_key_block`, `aws_access_key_id`, `github_token`, `credential_url`, `hardcoded_secret_assignment` | Private key headers, provider key shapes, credentials embedded in URLs, quoted assignments to keys named `password`, `secret`, `token`, `api_key`, `private_key` and similar |
+| `injection` | `sql_string_interpolation`, `shell_command_execution`, `dynamic_code_execution` | SQL queries built by concatenation/interpolation, shell invocation with untrusted strings, `eval`/`exec`/`new Function` and string timers |
+| `xss` | `dom_xss_sink`, `template_unescaped_output` | `innerHTML`/`dangerouslySetInnerHTML`/`document.write`, unescaped template markers |
+| `crypto` | `weak_hash_algorithm`, `insecure_cipher_or_mode` | MD5/SHA-1 hashing, DES/RC4/ECB modes |
+| `deserialization` | `unsafe_deserialization` | Native object deserialization calls (with a safe-loader exclusion for YAML) |
+| `ssrf` | `dynamic_url_fetch` | Outbound HTTP calls whose URL is built from variables, templates or interpolation |
+| `file_access` | `dynamic_file_path` | File open/read calls using request data, path concatenation or traversal segments |
+| `misconfiguration` | `tls_verification_disabled`, `cors_wildcard`, `debug_mode_enabled` | Disabled certificate verification, wildcard CORS origins, debug mode flags |
+
+Generic secret-like assignments filter out obvious placeholders (environment
+expressions, `example`, `changeme`, `redacted`, repeated characters, URLs and
+similar). All other rules are regex shapes over a single line; they do not track
+dataflow, sanitization, configuration or reachability, so false positives and
+false negatives are expected.
+
+Excerpts are bounded to 160 runes and control characters are stripped. Excerpts
+for `secrets` rules are **omitted entirely**; other excerpts are redacted for
+common credential shapes (credential URLs, known token formats, JWT shapes and
+key/value assignments with secret-like keys). The secret value itself is never
+returned.
+
+## Confidence vocabulary
+
+| Confidence | Meaning |
+| --- | --- |
+| `high` | Structural or provider-specific shapes that are rarely ordinary code; still may be test fixtures or public material. |
+| `medium` | Common risky API patterns whose exploitability depends on input source and sanitization. |
+| `low` | Broad heuristic shapes with a high false-positive rate that need context review. |
+
+Confidence is a triage hint, not evidence of exploitability. Every lead must be
+validated in context and, for security claims, through scoped testing with
+evidence.
+
+## Bounds and determinism
+
+The supplied diff is capped at 1 MiB (prefix analyzed, `diff_truncated`
+reported). Scanning is further bounded to 20,000 added lines, 200 files and 200
+leads, with `truncated` reported when a cap is hit; lines longer than 4,096
+bytes are truncated before matching. Files, leads and the matched rule catalog
+are sorted deterministically, and empty lists are always encoded as `[]`.
+
+## The tool
+
+When `code_review.enabled: true` the MCP server registers one tool:
+
+| Tool | Permission | Purpose |
+| --- | --- | --- |
+| `review_code_diff` | `agent:execute` | Deterministically review added lines in a caller-supplied unified diff. |
+
+It does not require a project-bound conversation because it reads only the diff
+passed in the tool arguments. Arguments:
+
+| Argument | Type | Notes |
+| --- | --- | --- |
+| `diff` | string, required | Unified diff text, at most 1,048,576 bytes (1 MiB). Empty/whitespace-only input and larger diffs are refused; pass a prefix. Input that contains no diff headers or hunks is refused. |
+
+The response carries `provenance: "caller_supplied_unified_diff"`,
+`machine_observed: false`, `network_request_made: false`,
+`repository_accessed: false`, `code_executed: false`, byte/hunk/line counts,
+per-category and per-confidence counts, file summaries, review leads, the matched
+rule catalog with recommendations, and caveats in `notes`.
+
+```json
+// review_code_diff
+{
+  "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1,2 +1,4 @@\n def login(request):\n-    old()\n+    cursor.execute(\"SELECT * FROM users WHERE id = \" + request.args[\"id\"])\n+    password = \"s3cr3t-value-987654\"\n+    return cursor\n"
+}
+```
+
+Trimmed result shape:
+
+```json
+{
+  "provenance": "caller_supplied_unified_diff",
+  "machine_observed": false,
+  "network_request_made": false,
+  "repository_accessed": false,
+  "code_executed": false,
+  "diff_scanned_bytes": 236,
+  "hunks_parsed": 1,
+  "counts": {
+    "files": 1,
+    "added_lines": 3,
+    "removed_lines": 1,
+    "leads": 2,
+    "by_category": {"injection": 1, "secrets": 1},
+    "by_confidence": {"medium": 2}
+  },
+  "files": [
+    {"path": "app.py", "added_lines": 3, "removed_lines": 1, "leads": 2}
+  ],
+  "leads": [
+    {"rule_id": "sql_string_interpolation", "category": "injection", "confidence": "medium", "path": "app.py", "line": 2, "excerpt": "cursor.execute(\"SELECT * FROM users WHERE id = \" + request.args[\"id\"])"},
+    {"rule_id": "hardcoded_secret_assignment", "category": "secrets", "confidence": "medium", "path": "app.py", "line": 3}
+  ],
+  "rule_catalog": [
+    {"id": "hardcoded_secret_assignment", "title": "Hard-coded secret-like assignment", "category": "secrets", "confidence": "medium", "recommendation": "Move secrets out of source code, rotate exposed values and add secret scanning to CI."},
+    {"id": "sql_string_interpolation", "title": "SQL query built with string interpolation", "category": "injection", "confidence": "medium", "recommendation": "Use parameterized queries or an ORM binding instead of concatenating values into SQL."}
+  ]
+}
+```
+
+Exact excerpts reflect whitespace normalization of the matched added line; the
+secret-rule lead has no `excerpt` field at all.
+
+## Honest limits
+
+- **Regex heuristics, not SAST.** There is no parser, dataflow, taint tracking or
+  type analysis. Encoded, split or framework-specific patterns can be missed, and
+  safe code that resembles a risky pattern can match.
+- **Added lines only.** The analyzer does not load surrounding files or the
+  repository, so it cannot tell whether a variable is attacker-controlled, a
+  helper sanitizes it, or a dependency is vulnerable. Review the lead in the full
+  diff and codebase.
+- **Leads are not findings.** Results never create vulnerability records, never
+  satisfy severity evidence gates and never count in coverage or surface
+  coverage. Record a finding only after scoped validation with captured
+  evidence.
+- **Secret matches are not confirmed credentials.** Kestrel does not validate a
+  candidate secret or contact any provider, and secret-rule excerpts are never
+  included. Rotate anything that looks real rather than assuming it is inert.
+- **Bounded input.** Only the first 1 MiB of a diff is scanned; later lines are
+  ignored and `diff_truncated` is reported. Binary files have no line content to
+  review.
+
+## Configuration reference
+
+The setting is read when MCP tools are registered and the tools are
+re-registered when configuration is applied through the API. See the
+`code_review:` block in
+[Configuration Reference](configuration.md#passive-code-diff-review) and the
+commented block in `config.example.yaml`.
+
+## Verification
+
+Tests cover added-line-only matching with new-file line numbers, the rule
+catalog and safe-loader exclusions, placeholder filtering, secret-excerpt
+omission and excerpt redaction, multiple/binary files and `a/`/`b/` path
+handling, empty-input JSON shape, deterministic output, byte/line/lead caps,
+malformed input, disabled-by-default registration, tool validation and RBAC:
+
+```bash
+go test ./internal/codereview ./internal/config ./internal/app
+```
+
+---
+
 <!-- source: docs/comparison.md -->
 
 # How Kestrel compares
@@ -3284,6 +3462,26 @@ scripts (no extra requests), storing bounded summaries under
 `attributes.javascript_analysis` / `attributes.inline_javascript_analysis` and
 returning a `javascript_analysis` summary with `javascript_note`. See
 [js-analysis.md](js-analysis.md).
+
+## Passive code diff review
+
+Passive, local-only heuristic review of supplied unified diffs is opt-in and off
+by default:
+
+```yaml
+code_review:
+  enabled: false             # true registers review_code_diff
+```
+
+With `code_review.enabled: false` no review tool exists. When enabled,
+`review_code_diff` (`agent:execute`) deterministically scans added lines in a
+caller-supplied unified diff (at most 1 MiB) against a closed rule catalog for
+secrets, injection, XSS, weak crypto, unsafe deserialization, SSRF-prone dynamic
+requests, dynamic file paths and risky configuration. It executes no code,
+reads no repository and sends **no network request**; secret-rule excerpts are
+omitted entirely, other excerpts are bounded and credential-redacted, and
+results are regex-based review leads, not proof, findings or coverage. See
+[code-review.md](code-review.md).
 
 ## Multi-identity access comparison
 
@@ -4424,6 +4622,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🕸️ **Surface Discovery & Exploration Graph** | Opt-in (`discovery.enabled`, default off) bounded, `GET`-only, fail-closed-scope crawler (`crawl_surface`) plus persisted per-project graph (`list_surface_nodes`, `get_surface_graph`): pages, forms without submission, scripts, assets, robots/sitemaps and OpenAPI/Swagger declared endpoints; DNS-pinned transport, metadata/private-target refusal, hard page/depth/body/time limits; graph data is machine-observed discovery metadata, not proof of testing or exploitability |
 | 🔎 **Passive Technology Fingerprinting** | Opt-in (`tech_fingerprint.enabled`, default off) local-only `analyze_http_fingerprint` tool analyzes a supplied response capture (headers, URL path, bounded body prefix) into deterministic detections with category, optional version, confidence and bounded evidence; no network request, `Set-Cookie` names only (never values), URL query/fragment/credentials ignored, never creates findings; when `discovery.enabled` is also true, `crawl_surface` attaches the same passive hints to already-fetched nodes with no extra requests — spoofable hints, not proof |
 | 📜 **Passive JavaScript Capture Analysis** | Opt-in (`js_analysis.enabled`, default off) local-only `analyze_javascript_capture` tool statically scans a supplied JavaScript capture (max 1 MiB, no execution, no network) for candidate endpoint references (userinfo/query/fragment stripped, static assets excluded), query parameter names only, source-map references (never fetched) and redacted secret-candidate indicators (pattern/confidence/location/length only — never values); results are leads, never findings; when `discovery.enabled` is also true, `crawl_surface` scans already-fetched scripts and inline scripts with no extra requests and stores bounded summaries in node attributes plus a `javascript_analysis` crawl summary |
+| 🧾 **Passive Code Diff Review** | Opt-in (`code_review.enabled`, default off) local-only `review_code_diff` tool deterministically reviews added lines in a caller-supplied unified diff (max 1 MiB, no code execution, no repository read, no network request) against a closed rule catalog (secrets, injection, XSS, weak crypto, unsafe deserialization, SSRF-prone dynamic requests, dynamic file paths, risky configuration); secret-rule excerpts are omitted, other excerpts are bounded and credential-redacted; results are regex-based review leads, never findings or coverage |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |

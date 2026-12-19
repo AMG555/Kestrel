@@ -809,6 +809,18 @@ tech_fingerprint:
 js_analysis:
   enabled: false
 # ============================================
+# Passive code diff review (off by default)
+# ============================================
+# When enabled, registers the local-only review_code_diff MCP tool, which
+# heuristically reviews added lines in a caller-supplied unified diff (at most
+# 1 MiB) against a closed rule catalog for secrets, injection, XSS, crypto,
+# deserialization, SSRF, file-access and misconfiguration anti-patterns. It
+# executes no code, reads no repository and sends no network request; secret
+# excerpts are omitted, other excerpts are bounded and redacted, and results
+# are review leads, not proof, findings or coverage.
+code_review:
+  enabled: false
+# ============================================
 # Multi-identity access comparison (off by default)
 # ============================================
 # Registers the compare_identity_access MCP tool, which sends the same

@@ -342,6 +342,26 @@ scripts (no extra requests), storing bounded summaries under
 returning a `javascript_analysis` summary with `javascript_note`. See
 [js-analysis.md](js-analysis.md).
 
+## Passive code diff review
+
+Passive, local-only heuristic review of supplied unified diffs is opt-in and off
+by default:
+
+```yaml
+code_review:
+  enabled: false             # true registers review_code_diff
+```
+
+With `code_review.enabled: false` no review tool exists. When enabled,
+`review_code_diff` (`agent:execute`) deterministically scans added lines in a
+caller-supplied unified diff (at most 1 MiB) against a closed rule catalog for
+secrets, injection, XSS, weak crypto, unsafe deserialization, SSRF-prone dynamic
+requests, dynamic file paths and risky configuration. It executes no code,
+reads no repository and sends **no network request**; secret-rule excerpts are
+omitted entirely, other excerpts are bounded and credential-redacted, and
+results are regex-based review leads, not proof, findings or coverage. See
+[code-review.md](code-review.md).
+
 ## Multi-identity access comparison
 
 The multi-identity access comparison tool is opt-in and off by default:
