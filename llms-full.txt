@@ -1135,7 +1135,7 @@ This explains why a failure may live in auth, config, model, MCP, HITL, DB, SSE,
 - Tool search controls what tools the model can currently see.
 - Every report renderer (Markdown, SARIF, HTML share, printable PDF, evidence bundle) reads one canonical document (`internal/report/document.go`), so a severity count or verdict cannot differ between formats.
 - Findings are read and written through one store interface (`internal/findingstore`). The durable SQLite store is the source of truth; `findings.cache: true` puts an in-process hot backend in front of it for repeated reads, but every write goes to SQLite first and drops the hot backend, and any read whose answer a finding write would not invalidate (a scoped or task-scoped read) is left to the durable store.
-- Each run's tools are given an ephemeral working directory and, on Linux, a read-only filesystem confinement (`internal/toolsandbox`). The per-run `ProcessScope` applies it at the shell choke point by re-executing the server binary as a hidden helper (`__kestrel_tool_sandbox`) that applies a Landlock path-beneath ruleset and `exec`s the real tool in place, so the confinement covers the whole process subtree and the process id is unchanged. Off by default (`security.sandbox.mode`).
+- Each run's tools are given an ephemeral working directory and, on Linux, a read-only filesystem confinement (`internal/toolsandbox`). The per-run `ProcessScope` applies it at the shell choke point by re-executing the server binary as a hidden helper (`__kestrel_tool_sandbox`) that applies a Landlock path-beneath ruleset and `exec`s the real tool in place, so the confinement covers the whole process subtree and the process id is unchanged. Off by default (`security.sandbox.mode`). An optional container backend (`security.sandbox.backend: container`) instead runs each command in a throwaway Docker/Podman container with `--network none`, a read-only root, all capabilities dropped, no-new-privileges, resource limits and a scrubbed environment; `required` mode fails closed at start-up when the runtime is unavailable, while `auto` degrades honestly to the host-process sandbox.
 
 These are not just pages; they affect many runtime paths.
 
@@ -1484,6 +1484,7 @@ solves the same problem another way on purpose.
 | Passive JavaScript capture analysis for endpoint and secret-candidate leads | `internal/jsanalyze` deterministic local-only text/regex scanner (no execution, no network, 1 MiB prefix cap; reported endpoints strip userinfo/query/fragment and exclude static assets; query parameter names only; source maps listed never fetched; secret candidates report pattern/confidence/location/length only — never matched values) + `app/js_analysis_tools.go` (`analyze_javascript_capture`, `js_analysis.enabled` default off) and opt-in crawl summaries under `attributes.javascript_analysis` / `attributes.inline_javascript_analysis` / crawl `javascript_analysis` with no extra requests; leads are not proof, findings or coverage | added (2026-12) |
 | Passive code diff review for risky added lines | `internal/codereview` deterministic local-only unified-diff parser and regex rule catalog over added lines (no execution, no repository access, no network, 1 MiB prefix cap; secrets-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted; deterministic sorting and lead/file/line caps) + `app/code_review_tools.go` (`review_code_diff`, `code_review.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
 | Passive source-tree scanning with bounded rules and same-file taint-lite | `internal/sast` deterministic local-only scanner (regular files only, no symlink following, credential/vendor/build directory exclusions, root-confined `ScanUnder`, closed rule catalog across 11 language families plus Dockerfile/YAML/Terraform/config, conservative same-file request-source-to-sink assignments, secret-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted, file/byte/finding/line caps) + `app/sast_tools.go` (`scan_source`, `sast.enabled` default off, demo-mode refused) and `kestrel sast` CLI; leads are not proof, findings or coverage | added (2026-12) |
+| Optional per-run container tool sandbox | `toolsandbox.ContainerPolicy` and `internal/toolsandbox/container.go` add a Docker/Podman CLI container backend behind `security.sandbox.backend: container` (off by default): `--pull=never`, `--network none`, `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges:true`, `--memory`/`--cpus`/`--pids-limit`, bounded `/tmp` tmpfs, ephemeral `/work` bind mount, read-only outside workdir, scrubbed allowlisted container env and runtime CLI env, explicit `--entrypoint`, and `rm -f` + ephemeral dir cleanup; `required` fails closed when the runtime is absent, `auto` degrades to the host-process backend and reports the actual level; doctor/config/schema updated with tests using a scriptable fake runtime and an opt-in real-runtime integration test | added (2026-12) |
 | Propose-only auto-fix patching with disposable copy and allowlisted verification | `internal/autofix` strict unified-diff parser/applicator (relative paths only; absolute/traversal/backslash/drive/symlink/excluded/deletion/rename/binary/combined refusal; bounded files/hunks/lines/bytes; copy into disposable `toolsandbox` or private temp dir; never writes source root) + credential redaction and scrubbed-env process-group-bounded allowlisted test runner + `database/fix_proposals.go` (`fix_proposals` pending/approved/rejected records, pending-only decision) + `app/autofix_tools.go` (`propose_fix`, `autofix.enabled` default off, demo-mode refused) + `handler/autofix.go` (`/api/fix-proposals` review endpoints with audit and `fix_proposal:read`/`write` RBAC); proposal-only, never auto-applied, committed, pushed or merged; verification reports only commands actually run | added (2026-12) |
 | Passive JWT capture inspection for header/claim structure and lifetime/key-reference leads | `internal/jwtanalyze` deterministic local-only compact JWS decoder (base64url header/payload JSON only; no network, no signature verification, no cracking, no key-URL fetch; 16 KiB cap; raw token/signature never returned; sensitive-named claim values omitted; URL-like values strip userinfo/query/fragment; top-level duplicate-key detection; bounded deterministic leads) + `app/jwt_analysis_tools.go` (`analyze_jwt_capture`, `jwt_analysis.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
 | Lossless model-facing tool-output token optimization | `internal/multiagent/tool_output_optimizer_middleware.go` deterministic middleware on both classic and agentic Eino tail pipelines (opt-in `multi_agent.eino_middleware.token_optimize_enable`, default off): strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results, collapses earlier exact duplicates at/above configured threshold to a hash marker while retaining the latest occurrence; skips `tool_search`, preserves untrusted-output frames, idempotent for prompt cache stability, byte/count logs only; stored output/evidence untouched | added (2026-12) |
@@ -3887,6 +3888,65 @@ approve/reject endpoints record decisions and audit entries only, guarded by
 `fix_proposal:read` / `fix_proposal:write`. Hosted demo mode never registers the
 tool and refuses the endpoints. See [autofix.md](autofix.md).
 
+## Container tool sandbox
+
+The per-run tool sandbox has two backends. The default `process` backend gives
+each run an ephemeral working directory plus host Landlock read-only
+confinement and optional uid/gid remap (configured under `security.sandbox`).
+The optional `container` backend runs each command in a throwaway container
+through a local Docker or Podman runtime. It is off unless `security.sandbox.mode`
+is `auto` or `required`:
+
+```yaml
+security:
+  sandbox:
+    mode: required
+    backend: container
+    root: ""                    # parent for per-run ephemeral dirs; default <tmp>/kestrel-tool-sandbox
+    writable_dirs: []           # extra host dirs bind-mounted read-write at the same path
+    container:
+      runtime: auto             # auto (docker then podman) | docker | podman
+      image: kestrel-sandbox:latest
+      memory_mb: 512            # 16..1048576
+      cpus: 1                   # 0..256
+      pids_limit: 256           # 1..65535
+      user: "65534:65534"       # numeric uid or uid:gid inside the container
+```
+
+Every container is launched with `--pull=never`, `--network none`, a read-only
+root filesystem (`--read-only`), `--cap-drop ALL`,
+`--security-opt no-new-privileges:true`, the configured `--memory`, `--cpus`
+and `--pids-limit` limits, a size-bounded writable tmpfs at `/tmp`, and the
+run's ephemeral directory bind-mounted read-write at `/work`. The command runs
+under an explicit `--entrypoint` override so an image entrypoint does not
+interfere with the requested tool. An explicit working directory inside the
+ephemeral sandbox is translated to `/work/...`; an explicit working directory
+outside it is mounted read-only rather than hidden. Any configured
+`writable_dirs` are also bind-mounted read-write at the same path; mount paths
+containing `:`, `,` or control characters are rejected.
+
+Only a small allowlisted environment is passed into the container (`PATH`,
+`HOME=/tmp`, `TMPDIR`/`TMP`/`TEMP=/tmp`, and `LANG`, `LC_ALL`, `TZ`, `TERM` when
+present). Host and caller environment variables are not forwarded, and the
+runtime client process itself runs with a scrubbed environment containing only
+what it needs to find its socket/socket directory (`PATH`, `HOME`,
+`XDG_RUNTIME_DIR`, `DOCKER_HOST`, `CONTAINER_HOST`, and a sandbox `TMPDIR`).
+On completion the runtime is asked to force-remove every container the run
+created (`rm -f`, alongside `--rm`) and the ephemeral directory is deleted.
+
+`required` mode fails start-up when the configured runtime executable is
+unavailable; `auto` degrades to the host-process sandbox and reports that
+honestly in the run's sandbox level and the `Tool Sandbox` doctor check. The
+image must already exist locally (pull is disabled) and must contain the tools
+the agent is expected to execute. Container isolation is self-hosted only: the
+hosted demo does not expose arbitrary local tool execution. The process-only
+`read_only`, `uid` and `gid` fields are ignored by the container backend, which
+always uses a read-only root. Container state is not a substitute for the
+separate process guard: the runtime client is still contained by the per-task
+process guard, while the container has no network, a read-only root, dropped
+capabilities and resource limits. See `security.sandbox` in
+`config.example.yaml` and the [security model](security-model.md).
+
 ## Multi-identity access comparison
 
 The multi-identity access comparison tool is opt-in and off by default:
@@ -5062,6 +5122,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🩹 **Propose-Only Auto-Fix** | Opt-in (`autofix.enabled`, default off) `propose_fix` MCP tool and `/api/fix-proposals` review API parse a supplied unified diff strictly and apply it only to a disposable bounded copy of the configured non-root source tree (tool sandbox when enabled): relative paths only, traversal/symlink/exclusion/deletion/rename/binary rejection, 5 files/256 KiB diff default caps (20 files/1 MiB hard cap), optional operator-allowlisted test commands run in the copy through a shell with scrubbed env, timeout, process-group kill and bounded credential-redacted output; source tree never mutated, nothing auto-applied/committed/pushed/merged, proposals persisted pending human approve/reject with audit and RBAC (`fix_proposal:read`/`write`), honest `verification_status` (`passed`/`failed`/`not_configured`), hosted demo never registers or enables it |
 | 🪶 **Lossless Tool-Output Token Optimization** | Opt-in (`multi_agent.eino_middleware.token_optimize_enable`, default off) deterministic middleware on both classic and agentic Eino tail pipelines rewrites only the model-facing tool-result copy: strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results (preserving strings/key order/numbers), and collapses earlier exact duplicates at/above `token_optimize_min_dedup_bytes` (default 256, floor 64) to a short hash marker while keeping the latest occurrence verbatim; skips `tool_search`, preserves untrusted frames, idempotent and prompt-cache stable, logs byte/count stats only, no network/execution, stored tool output and evidence untouched |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
+| 🧱 **Container Tool Sandbox** | Opt-in (`security.sandbox.mode` + `security.sandbox.backend: container`, off by default) per-run tool execution in a throwaway Docker/Podman container: `--network none`, read-only root filesystem, `--cap-drop ALL`, `no-new-privileges`, memory/CPU/pid limits, bounded `/tmp` tmpfs, ephemeral `/work` bind mount, read-only extra workdir, scrubbed allowlisted env, pull disabled and post-run `rm -f` + directory cleanup; `required` fails start-up when the runtime is unavailable, `auto` degrades honestly to the host-process sandbox, `doctor` reports actual availability, and hosted demo never exposes arbitrary local execution |
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
@@ -10121,6 +10182,32 @@ tools, its streaming shell (matched against literal deny prefixes, so quoting or
 every sub-agent inherits it. It only covers operator-secret locations, so an
 engagement's own staged key material is untouched; `security.denied_paths`
 replaces the list and `security.path_guard: false` disables it.
+
+## Tool Sandbox Backends
+
+Tool execution is not confined by default. When the operator opts in
+(`security.sandbox.mode: auto` or `required`), the per-run `ProcessScope`
+applies the configured backend at the shell choke point:
+
+- **process** (default backend) — a throwaway working directory, Landlock
+  read-only confinement outside it on Linux, and optional uid/gid remap. Tools
+  can still read the host.
+- **container** (`security.sandbox.backend: container`) — each command runs in
+  a throwaway Docker/Podman container with `--network none`, a read-only root
+  filesystem, all capabilities dropped, `no-new-privileges`, memory/CPU/pid
+  limits, a bounded `/tmp` tmpfs and only an allowlisted environment. Only the
+  ephemeral `/work` directory, configured `writable_dirs` and any explicit
+  command working directory (read-only) are bind-mounted from the host; host
+  credentials are not forwarded, images must already be local (`--pull=never`),
+  and the runtime is asked to force-remove containers at task cleanup. The
+  operator must still trust the container image and runtime daemon; the image
+  must contain any tools the command expects. `required` fails start-up when
+  the runtime is unavailable; `auto` degrades to the host-process backend and
+  the `Tool Sandbox` doctor check reports the actual posture. Hosted demo mode
+  does not expose arbitrary local command execution.
+
+Neither backend makes an external CLI or MCP server scope-compliant on its own;
+combine the sandbox with scoped, authorized containers or network policy.
 
 ## Engagement Authorization
 

@@ -2550,11 +2550,20 @@ func configureToolSandbox(cfg *config.Config) error {
 	sandbox := cfg.Security.Sandbox
 	return toolsandbox.Configure(toolsandbox.Policy{
 		Mode:         sandbox.Mode,
+		Backend:      sandbox.Backend,
 		Root:         sandbox.Root,
 		WritableDirs: sandbox.WritableDirs,
 		ReadOnly:     sandbox.ReadOnly,
 		UID:          sandbox.UID,
 		GID:          sandbox.GID,
+		Container: toolsandbox.ContainerPolicy{
+			Runtime:   sandbox.Container.Runtime,
+			Image:     sandbox.Container.Image,
+			MemoryMB:  sandbox.Container.MemoryMB,
+			CPUs:      sandbox.Container.CPUs,
+			PidsLimit: sandbox.Container.PidsLimit,
+			User:      sandbox.Container.User,
+		},
 	})
 }
 

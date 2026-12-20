@@ -239,3 +239,34 @@ func TestValidateWebSearchAndDedupeConstraints(t *testing.T) {
 		t.Fatalf("valid values produced violations: %v", v)
 	}
 }
+
+func TestValidateCatchesContainerSandboxMistakes(t *testing.T) {
+	t.Parallel()
+	doc := []byte(`
+security:
+  sandbox:
+    mode: required
+    backend: vm
+    container:
+      runtime: lxc
+      memory_mb: 9999999
+      cpus: 300
+      pids_limit: 999999
+`)
+	got := mustValidate(t, doc)
+	want := map[string]bool{
+		"security.sandbox.backend":              true,
+		"security.sandbox.container.runtime":    true,
+		"security.sandbox.container.memory_mb":  true,
+		"security.sandbox.container.cpus":       true,
+		"security.sandbox.container.pids_limit": true,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("violations = %v, want %d", got, len(want))
+	}
+	for _, v := range got {
+		if !want[v.Path] {
+			t.Fatalf("unexpected violation %q (all: %v)", v.Path, got)
+		}
+	}
+}

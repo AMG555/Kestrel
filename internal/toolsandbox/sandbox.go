@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 )
 
@@ -39,6 +41,12 @@ type Sandbox struct {
 	dir      string
 	readOnly bool
 	remap    bool
+
+	mu             sync.Mutex
+	closed         bool
+	container      *containerRuntime
+	containerSeq   int
+	containerNames []string
 }
 
 // counters are process-wide, read-only diagnostics: how many sandboxes have been
@@ -71,6 +79,21 @@ func newWithPolicy(policy Policy, runID string) (*Sandbox, error) {
 	sb := &Sandbox{policy: p, id: sanitize(runID)}
 	if !p.enabled() {
 		return sb, nil
+	}
+	if p.Backend == "container" {
+		runtime, resolveErr := resolveForSandbox(p)
+		if resolveErr == nil {
+			if err := newContainerSandbox(p, sb, runtime); err != nil {
+				return nil, sb.abort(err)
+			}
+			built.Add(1)
+			return sb, nil
+		}
+		if p.required() {
+			return nil, sb.abort(resolveErr)
+		}
+		// auto degrades to the host-process backend with the ephemeral
+		// directory and whatever confinement the host supports.
 	}
 	dir := filepath.Join(p.Root, sb.id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -142,6 +165,8 @@ func (s *Sandbox) Level() Level {
 		return LevelNone
 	}
 	switch {
+	case s.container != nil:
+		return LevelContainer
 	case s.readOnly && s.remap:
 		return LevelFull
 	case s.readOnly:
@@ -161,6 +186,9 @@ func (s *Sandbox) Level() Level {
 func (s *Sandbox) Prepare(cmd *exec.Cmd) error {
 	if s == nil || s.dir == "" || cmd == nil {
 		return nil
+	}
+	if s.container != nil {
+		return s.prepareContainer(cmd)
 	}
 	if cmd.Dir == "" {
 		cmd.Dir = s.dir
@@ -214,9 +242,16 @@ func (s *Sandbox) Close() error {
 	if s == nil || s.dir == "" {
 		return nil
 	}
+	s.mu.Lock()
+	s.closed = true
+	runtime := s.container
+	names := append([]string(nil), s.containerNames...)
+	s.containerNames = nil
 	dir := s.dir
 	s.dir = ""
+	s.mu.Unlock()
 	closed.Add(1)
+	s.removeContainers(runtime, names)
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("tool sandbox: remove %s: %w", dir, err)
 	}
@@ -230,6 +265,15 @@ func (s *Sandbox) Describe() string {
 		return "off"
 	}
 	switch s.Level() {
+	case LevelContainer:
+		runtimeName := ""
+		if s.container != nil {
+			runtimeName = s.container.name
+		}
+		return fmt.Sprintf("container via %s image %s (network none, read-only root, cap-drop ALL, %d MiB, %s CPUs, pids %d, user %s) in %s",
+			runtimeName, s.policy.Container.Image, s.policy.Container.MemoryMB,
+			strconv.FormatFloat(s.policy.Container.CPUs, 'f', -1, 64), s.policy.Container.PidsLimit,
+			s.policy.Container.User, s.dir)
 	case LevelFull:
 		return fmt.Sprintf("read-only confinement + uid/gid remap (%d:%d) in %s", s.policy.UID, s.policy.GID, s.dir)
 	case LevelReadOnly:

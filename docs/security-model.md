@@ -83,6 +83,32 @@ every sub-agent inherits it. It only covers operator-secret locations, so an
 engagement's own staged key material is untouched; `security.denied_paths`
 replaces the list and `security.path_guard: false` disables it.
 
+## Tool Sandbox Backends
+
+Tool execution is not confined by default. When the operator opts in
+(`security.sandbox.mode: auto` or `required`), the per-run `ProcessScope`
+applies the configured backend at the shell choke point:
+
+- **process** (default backend) — a throwaway working directory, Landlock
+  read-only confinement outside it on Linux, and optional uid/gid remap. Tools
+  can still read the host.
+- **container** (`security.sandbox.backend: container`) — each command runs in
+  a throwaway Docker/Podman container with `--network none`, a read-only root
+  filesystem, all capabilities dropped, `no-new-privileges`, memory/CPU/pid
+  limits, a bounded `/tmp` tmpfs and only an allowlisted environment. Only the
+  ephemeral `/work` directory, configured `writable_dirs` and any explicit
+  command working directory (read-only) are bind-mounted from the host; host
+  credentials are not forwarded, images must already be local (`--pull=never`),
+  and the runtime is asked to force-remove containers at task cleanup. The
+  operator must still trust the container image and runtime daemon; the image
+  must contain any tools the command expects. `required` fails start-up when
+  the runtime is unavailable; `auto` degrades to the host-process backend and
+  the `Tool Sandbox` doctor check reports the actual posture. Hosted demo mode
+  does not expose arbitrary local command execution.
+
+Neither backend makes an external CLI or MCP server scope-compliant on its own;
+combine the sandbox with scoped, authorized containers or network policy.
+
 ## Engagement Authorization
 
 Scope is enforced in Kestrel's Go HTTP transports (with DNS pinning and

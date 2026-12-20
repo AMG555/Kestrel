@@ -267,9 +267,31 @@ func checkToolSandbox(cfg *config.Config) CheckResult {
 		}
 	}
 	sb := cfg.Security.Sandbox
+	mode := strings.ToLower(strings.TrimSpace(sb.Mode))
+	if strings.ToLower(strings.TrimSpace(sb.Backend)) == "container" {
+		details := fmt.Sprintf("mode %s; backend container; image %q", mode, sb.Container.Image)
+		unmet := false
+		if runtimeName, _, err := toolsandbox.ResolveContainerRuntime(sb.Container.Runtime); err != nil {
+			details += "; container runtime unavailable"
+			unmet = true
+			if mode == "required" {
+				details += " (required mode fails start-up)"
+			} else {
+				details += " (auto degrades to the host-process sandbox)"
+			}
+		} else {
+			details += fmt.Sprintf("; runtime %s available", runtimeName)
+		}
+		details += "; enforces --network none, read-only root, cap-drop ALL, no-new-privileges, resource limits and scrubbed env"
+		status := StatusOK
+		if unmet {
+			status = StatusWarn
+		}
+		return CheckResult{Name: name, Status: status, Description: "Per-run container tool sandbox", Details: details}
+	}
 	readOnly := sb.ReadOnly == nil || *sb.ReadOnly
 	remap := sb.UID > 0 || sb.GID > 0
-	details := fmt.Sprintf("mode %s", strings.ToLower(strings.TrimSpace(sb.Mode)))
+	details := fmt.Sprintf("mode %s", mode)
 	unmet := false
 	if readOnly {
 		if toolsandbox.Supported() {

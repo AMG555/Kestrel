@@ -1777,19 +1777,48 @@ type SandboxConfig struct {
 	// Mode is off (default), auto or required. required fails start-up when the
 	// host cannot apply the requested confinement.
 	Mode string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	// Backend is "process" (default: ephemeral directory, Landlock confinement
+	// and optional uid/gid remap) or "container" (each command runs in a
+	// throwaway network-less container through the configured OCI runtime).
+	Backend string `yaml:"backend,omitempty" json:"backend,omitempty"`
 	// Root is the parent directory the per-run ephemeral directories live under;
 	// empty defaults to a `kestrel-tool-sandbox` directory in the OS temp dir.
 	Root string `yaml:"root,omitempty" json:"root,omitempty"`
 	// WritableDirs are extra directories a tool may write to, besides its
 	// ephemeral working directory.
 	WritableDirs []string `yaml:"writable_dirs,omitempty" json:"writable_dirs,omitempty"`
-	// ReadOnly enables the read-only filesystem confinement; defaults to true
-	// whenever the sandbox is on.
+	// ReadOnly enables the read-only filesystem confinement for the process
+	// backend; defaults to true whenever the sandbox is on. The container
+	// backend always uses a read-only root filesystem.
 	ReadOnly *bool `yaml:"read_only,omitempty" json:"read_only,omitempty"`
 	// UID/GID, when both non-zero, drop a tool to that unprivileged identity
-	// (needs privilege).
+	// for the process backend (needs privilege).
 	UID int `yaml:"uid,omitempty" json:"uid,omitempty"`
 	GID int `yaml:"gid,omitempty" json:"gid,omitempty"`
+	// Container configures the container backend. It is ignored unless Backend
+	// is "container".
+	Container SandboxContainerConfig `yaml:"container,omitempty" json:"container,omitempty"`
+}
+
+// SandboxContainerConfig configures the optional container sandbox backend.
+// Containers always run with network none, a read-only root filesystem, all
+// capabilities dropped, no-new-privileges, resource limits, a small allowlisted
+// environment and a bind-mounted ephemeral /work directory. The image must
+// already be present locally; the runtime is invoked with pull disabled.
+type SandboxContainerConfig struct {
+	// Runtime is auto (default; docker then podman), docker or podman.
+	Runtime string `yaml:"runtime,omitempty" json:"runtime,omitempty"`
+	// Image is the local OCI image used for each command.
+	Image string `yaml:"image,omitempty" json:"image,omitempty"`
+	// MemoryMB is the per-container memory limit (default 512).
+	MemoryMB int `yaml:"memory_mb,omitempty" json:"memory_mb,omitempty"`
+	// CPUs is the per-container CPU quota (default 1).
+	CPUs float64 `yaml:"cpus,omitempty" json:"cpus,omitempty"`
+	// PidsLimit bounds processes inside the container (default 256).
+	PidsLimit int `yaml:"pids_limit,omitempty" json:"pids_limit,omitempty"`
+	// User is the numeric uid or uid:gid inside the container (default
+	// 65534:65534; set it to match a writable directory's owner if needed).
+	User string `yaml:"user,omitempty" json:"user,omitempty"`
 }
 
 type SecurityConfig struct {

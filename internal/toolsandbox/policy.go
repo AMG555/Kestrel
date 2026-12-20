@@ -29,8 +29,10 @@ package toolsandbox
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -68,6 +70,10 @@ const (
 	// LevelFull means the read-only confinement is in force and the tool runs as
 	// a remapped, unprivileged identity.
 	LevelFull Level = "full"
+	// LevelContainer means the tool runs in a per-command container created by
+	// the configured OCI runtime with no network, a read-only root filesystem,
+	// dropped capabilities and resource limits.
+	LevelContainer Level = "container"
 )
 
 // Policy is the operator-facing configuration for the sandbox. Its zero value
@@ -75,6 +81,14 @@ const (
 type Policy struct {
 	// Mode is off, auto or required.
 	Mode string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	// Backend selects what applies the sandbox: "process" (default: ephemeral
+	// directory, Landlock read-only confinement and optional uid/gid remap) or
+	// "container" (each command runs in a throwaway container through the
+	// configured OCI runtime).
+	Backend string `yaml:"backend,omitempty" json:"backend,omitempty"`
+	// Container configures the container backend. It is ignored unless Backend
+	// is "container".
+	Container ContainerPolicy `yaml:"container,omitempty" json:"container,omitempty"`
 	// Root is the parent directory the per-run ephemeral directories are created
 	// under. Empty defaults to a `kestrel-tool-sandbox` directory in the OS temp
 	// directory.
@@ -93,6 +107,30 @@ type Policy struct {
 	// without it leaves the remap unenforced (or fails, in required mode).
 	UID int `yaml:"uid,omitempty" json:"uid,omitempty"`
 	GID int `yaml:"gid,omitempty" json:"gid,omitempty"`
+}
+
+// ContainerPolicy configures the optional container execution backend. Every
+// container runs with --network none, a read-only root filesystem, all Linux
+// capabilities dropped, no-new-privileges, a writable tmpfs at /tmp, a bind
+// mounted ephemeral /work directory, explicit resource limits and only a small
+// allowlist of environment variables. An image must already be present locally:
+// the runtime is invoked with --pull=never.
+type ContainerPolicy struct {
+	// Runtime is auto (default; tries docker then podman), docker or podman.
+	Runtime string `yaml:"runtime,omitempty" json:"runtime,omitempty"`
+	// Image is the local container image used for each command. Required when
+	// the container backend is enabled.
+	Image string `yaml:"image,omitempty" json:"image,omitempty"`
+	// MemoryMB is the per-container memory limit; default 512, maximum 1048576.
+	MemoryMB int `yaml:"memory_mb,omitempty" json:"memory_mb,omitempty"`
+	// CPUs is the per-container CPU quota; default 1, maximum 256.
+	CPUs float64 `yaml:"cpus,omitempty" json:"cpus,omitempty"`
+	// PidsLimit bounds processes inside the container; default 256, maximum 65535.
+	PidsLimit int `yaml:"pids_limit,omitempty" json:"pids_limit,omitempty"`
+	// User is the numeric uid or uid:gid the command runs as inside the
+	// container; default 65534:65534. Set it to match the owner of a writable
+	// directory, or 0:0 for images that require root inside the container.
+	User string `yaml:"user,omitempty" json:"user,omitempty"`
 }
 
 // readOnly reports whether the read-only confinement is requested, defaulting on
@@ -140,11 +178,122 @@ func normalize(p Policy) (Policy, error) {
 	if (p.UID > 0) != (p.GID > 0) {
 		return p, fmt.Errorf("tool sandbox needs both uid and gid to remap identity, not one")
 	}
+	switch strings.ToLower(strings.TrimSpace(p.Backend)) {
+	case "", "process":
+		p.Backend = "process"
+	case "container":
+		p.Backend = "container"
+	default:
+		return p, fmt.Errorf("invalid tool sandbox backend %q (want process or container)", p.Backend)
+	}
 	if p.Root == "" && p.enabled() {
 		p.Root = filepath.Join(os.TempDir(), "kestrel-tool-sandbox")
 	}
 	p.WritableDirs = cleanDirs(p.WritableDirs)
+	if p.enabled() && p.Backend == "container" {
+		if err := normalizeContainerPolicy(&p); err != nil {
+			return p, err
+		}
+	}
 	return p, nil
+}
+
+// normalizeContainerPolicy validates the container backend fields and fills in
+// defaults. It also rejects mount sources that contain characters the runtime's
+// -v parser treats specially, so a configured path cannot inject extra mount
+// options.
+func normalizeContainerPolicy(p *Policy) error {
+	switch strings.ToLower(strings.TrimSpace(p.Container.Runtime)) {
+	case "", "auto":
+		p.Container.Runtime = "auto"
+	case "docker", "podman":
+		p.Container.Runtime = strings.ToLower(strings.TrimSpace(p.Container.Runtime))
+	default:
+		return fmt.Errorf("invalid container sandbox runtime %q (want auto, docker or podman)", p.Container.Runtime)
+	}
+	image := strings.TrimSpace(p.Container.Image)
+	if image == "" {
+		return fmt.Errorf("container sandbox needs container.image")
+	}
+	if len(image) > 255 || image[0] == '-' {
+		return fmt.Errorf("invalid container image reference")
+	}
+	for _, r := range image {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
+			r == '.', r == '_', r == '-', r == '/', r == ':', r == '@':
+		default:
+			return fmt.Errorf("invalid character in container image reference")
+		}
+	}
+	p.Container.Image = image
+	if p.Container.MemoryMB == 0 {
+		p.Container.MemoryMB = 512
+	}
+	if p.Container.MemoryMB < 16 || p.Container.MemoryMB > 1048576 {
+		return fmt.Errorf("container sandbox memory_mb must be between 16 and 1048576")
+	}
+	if p.Container.CPUs == 0 {
+		p.Container.CPUs = 1
+	}
+	if math.IsNaN(p.Container.CPUs) || math.IsInf(p.Container.CPUs, 0) || p.Container.CPUs < 0 || p.Container.CPUs > 256 {
+		return fmt.Errorf("container sandbox cpus must be between 0 and 256")
+	}
+	if p.Container.PidsLimit == 0 {
+		p.Container.PidsLimit = 256
+	}
+	if p.Container.PidsLimit < 1 || p.Container.PidsLimit > 65535 {
+		return fmt.Errorf("container sandbox pids_limit must be between 1 and 65535")
+	}
+	user := strings.TrimSpace(p.Container.User)
+	if user == "" {
+		user = "65534:65534"
+	}
+	if !validContainerUser(user) {
+		return fmt.Errorf("container sandbox user must be a numeric uid or uid:gid")
+	}
+	p.Container.User = user
+	absRoot, err := filepath.Abs(p.Root)
+	if err != nil {
+		return fmt.Errorf("container sandbox root: %w", err)
+	}
+	p.Root = absRoot
+	if err := validateMountSource(p.Root); err != nil {
+		return fmt.Errorf("container sandbox root: %w", err)
+	}
+	for _, d := range p.WritableDirs {
+		if err := validateMountSource(d); err != nil {
+			return fmt.Errorf("container sandbox writable_dirs: %w", err)
+		}
+	}
+	return nil
+}
+
+func validContainerUser(user string) bool {
+	parts := strings.Split(user, ":")
+	if len(parts) < 1 || len(parts) > 2 {
+		return false
+	}
+	for _, part := range parts {
+		if part == "" {
+			return false
+		}
+		v, err := strconv.ParseUint(part, 10, 32)
+		if err != nil || v > 4294967294 {
+			return false
+		}
+	}
+	return true
+}
+
+func validateMountSource(p string) error {
+	if p == "" || !filepath.IsAbs(p) {
+		return fmt.Errorf("path %q must be absolute", p)
+	}
+	if strings.ContainsAny(p, ":,\x00\r\n") {
+		return fmt.Errorf("path %q contains characters not allowed in a bind mount", p)
+	}
+	return nil
 }
 
 // cleanDirs drops empty entries from a directory list, resolves each to an
@@ -186,11 +335,17 @@ func Configure(p Policy) error {
 		return err
 	}
 	if p.required() {
-		if p.readOnly() && !landlockSupported() {
-			return fmt.Errorf("tool sandbox: mode required but read-only confinement (landlock) is unavailable on this host")
-		}
-		if p.remap() && !credentialPermitted() {
-			return fmt.Errorf("tool sandbox: mode required but uid/gid remap needs privilege this process does not have")
+		if p.enabled() && p.Backend == "container" {
+			if _, _, err := ResolveContainerRuntime(p.Container.Runtime); err != nil {
+				return fmt.Errorf("tool sandbox: mode required but %w", err)
+			}
+		} else {
+			if p.readOnly() && !landlockSupported() {
+				return fmt.Errorf("tool sandbox: mode required but read-only confinement (landlock) is unavailable on this host")
+			}
+			if p.remap() && !credentialPermitted() {
+				return fmt.Errorf("tool sandbox: mode required but uid/gid remap needs privilege this process does not have")
+			}
 		}
 	}
 	configured.Lock()

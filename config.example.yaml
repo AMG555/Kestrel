@@ -446,11 +446,28 @@ security:
   # fail start-up when the requested confinement is unavailable.
   # sandbox:
   #   mode: auto # off (default) | auto | required
+  #   backend: process # process (default: ephemeral dir + Landlock + optional uid/gid remap) | container
   #   root: "" # parent for the per-run ephemeral dirs; default <tmp>/kestrel-tool-sandbox
-  #   read_only: true # read-only confinement outside the ephemeral dir; default true
+  #   read_only: true # read-only confinement outside the ephemeral dir; default true (process backend)
   #   writable_dirs: [] # extra directories a tool may write to
-  #   uid: 0 # both uid and gid drop the tool to an unprivileged identity (needs privilege)
+  #   uid: 0 # both uid and gid drop the tool to an unprivileged identity (needs privilege; process backend)
   #   gid: 0
+  #   # Optional container backend (backend: container). Each command runs in a
+  #   # throwaway container with --network none, a read-only root filesystem,
+  #   # --cap-drop ALL, no-new-privileges, resource limits, a writable /tmp tmpfs,
+  #   # the run's ephemeral directory bind-mounted at /work, an allowlisted
+  #   # environment (host credentials are not forwarded) and pull disabled, so
+  #   # the image must already exist locally. required mode fails start-up when
+  #   # the runtime is missing; auto degrades to the host-process sandbox. The
+  #   # hosted demo never exposes arbitrary local execution. The image must
+  #   # contain the tools the agent is expected to run.
+  #   container:
+  #     runtime: auto # auto (docker then podman) | docker | podman
+  #     image: kestrel-sandbox:latest
+  #     memory_mb: 512
+  #     cpus: 1
+  #     pids_limit: 256
+  #     user: "65534:65534" # numeric uid or uid:gid inside the container
   tools_dir: tools # Tool configuration directory (relative to config file location)
   # Tool description mode: source of description exposed to AI/API when loading tools
   #   short - prefer short_description (concise, saves tokens); falls back to description if empty

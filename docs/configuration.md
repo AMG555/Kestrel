@@ -466,6 +466,65 @@ approve/reject endpoints record decisions and audit entries only, guarded by
 `fix_proposal:read` / `fix_proposal:write`. Hosted demo mode never registers the
 tool and refuses the endpoints. See [autofix.md](autofix.md).
 
+## Container tool sandbox
+
+The per-run tool sandbox has two backends. The default `process` backend gives
+each run an ephemeral working directory plus host Landlock read-only
+confinement and optional uid/gid remap (configured under `security.sandbox`).
+The optional `container` backend runs each command in a throwaway container
+through a local Docker or Podman runtime. It is off unless `security.sandbox.mode`
+is `auto` or `required`:
+
+```yaml
+security:
+  sandbox:
+    mode: required
+    backend: container
+    root: ""                    # parent for per-run ephemeral dirs; default <tmp>/kestrel-tool-sandbox
+    writable_dirs: []           # extra host dirs bind-mounted read-write at the same path
+    container:
+      runtime: auto             # auto (docker then podman) | docker | podman
+      image: kestrel-sandbox:latest
+      memory_mb: 512            # 16..1048576
+      cpus: 1                   # 0..256
+      pids_limit: 256           # 1..65535
+      user: "65534:65534"       # numeric uid or uid:gid inside the container
+```
+
+Every container is launched with `--pull=never`, `--network none`, a read-only
+root filesystem (`--read-only`), `--cap-drop ALL`,
+`--security-opt no-new-privileges:true`, the configured `--memory`, `--cpus`
+and `--pids-limit` limits, a size-bounded writable tmpfs at `/tmp`, and the
+run's ephemeral directory bind-mounted read-write at `/work`. The command runs
+under an explicit `--entrypoint` override so an image entrypoint does not
+interfere with the requested tool. An explicit working directory inside the
+ephemeral sandbox is translated to `/work/...`; an explicit working directory
+outside it is mounted read-only rather than hidden. Any configured
+`writable_dirs` are also bind-mounted read-write at the same path; mount paths
+containing `:`, `,` or control characters are rejected.
+
+Only a small allowlisted environment is passed into the container (`PATH`,
+`HOME=/tmp`, `TMPDIR`/`TMP`/`TEMP=/tmp`, and `LANG`, `LC_ALL`, `TZ`, `TERM` when
+present). Host and caller environment variables are not forwarded, and the
+runtime client process itself runs with a scrubbed environment containing only
+what it needs to find its socket/socket directory (`PATH`, `HOME`,
+`XDG_RUNTIME_DIR`, `DOCKER_HOST`, `CONTAINER_HOST`, and a sandbox `TMPDIR`).
+On completion the runtime is asked to force-remove every container the run
+created (`rm -f`, alongside `--rm`) and the ephemeral directory is deleted.
+
+`required` mode fails start-up when the configured runtime executable is
+unavailable; `auto` degrades to the host-process sandbox and reports that
+honestly in the run's sandbox level and the `Tool Sandbox` doctor check. The
+image must already exist locally (pull is disabled) and must contain the tools
+the agent is expected to execute. Container isolation is self-hosted only: the
+hosted demo does not expose arbitrary local tool execution. The process-only
+`read_only`, `uid` and `gid` fields are ignored by the container backend, which
+always uses a read-only root. Container state is not a substitute for the
+separate process guard: the runtime client is still contained by the per-task
+process guard, while the container has no network, a read-only root, dropped
+capabilities and resource limits. See `security.sandbox` in
+`config.example.yaml` and the [security model](security-model.md).
+
 ## Multi-identity access comparison
 
 The multi-identity access comparison tool is opt-in and off by default:

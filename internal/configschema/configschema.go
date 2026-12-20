@@ -225,6 +225,8 @@ func applyConstraints(root *ValueSchema) {
 	setEnum(root, "scan.mode", "quick", "standard", "deep", "diff")
 	setEnum(root, "pricing.on_exceeded", "stop", "pause")
 	setEnum(root, "web_search.provider", "brave", "tavily")
+	setEnum(root, "security.sandbox.backend", "process", "container")
+	setEnum(root, "security.sandbox.container.runtime", "auto", "docker", "podman")
 
 	setMin(root, "agent.max_iterations", 1)
 	setMin(root, "agent.max_tool_calls", 0)
@@ -238,6 +240,9 @@ func applyConstraints(root *ValueSchema) {
 	setRange(root, "autofix.command_timeout_seconds", 0, 300)
 	setRange(root, "autofix.max_files", 0, 20)
 	setRange(root, "autofix.max_patch_bytes", 0, 1048576)
+	setRange(root, "security.sandbox.container.memory_mb", 0, 1048576)
+	setRange(root, "security.sandbox.container.cpus", 0, 256)
+	setRange(root, "security.sandbox.container.pids_limit", 0, 65535)
 	setRange(root, "dedupe.evidence_containment", 0, 1)
 	setRange(root, "dedupe.evidence_jaccard", 0, 1)
 }

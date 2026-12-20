@@ -200,8 +200,11 @@ disclosed in the per-run write-ups.
   coverage ledger with declaration review and deterministic test planning,
   opt-in propose-only auto-fix (unified diff applied only to a disposable
   sandboxed copy with optional allowlisted tests; never mutates the source
-  tree or auto-applies/commits/pushes/merges; pending human review), and
-  bundled local labs.
+  tree or auto-applies/commits/pushes/merges; pending human review),
+  optional container-backed per-run tool sandbox (`security.sandbox.backend:
+  container`: `--network none`, read-only root, dropped capabilities,
+  resource limits, scrubbed env; `required` fails closed, `auto` degrades
+  honestly), and bundled local labs.
 - **Evidence and audit** — SHA-256 finding evidence receipts, append-only
   audit log, external checkpoints, Ed25519 provenance signatures, test-object
   registry and reverse-order cleanup.
