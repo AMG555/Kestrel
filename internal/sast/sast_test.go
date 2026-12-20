@@ -194,6 +194,9 @@ func countRule(r Result, path, ruleID string) int {
 }
 
 func TestRuleCatalogCoversNewAndKnownRules(t *testing.T) {
+	// Build provider-shaped fake keys at runtime so secret scanners do not
+	// treat the test fixture as a committed credential.
+	googleKey := "AIza" + strings.Repeat("A1b2C", 7)
 	cases := []struct {
 		name     string
 		path     string
@@ -228,7 +231,7 @@ func TestRuleCatalogCoversNewAndKnownRules(t *testing.T) {
 		{"credential url", "db.py", `dsn = "postgres://admin:topsecret99@db.example.test/app"`, "credential_url", false, ""},
 		{"aws key", "deploy.py", `key = "AKIA` + `IOSFODNN7EXAMPLE"`, "aws_access_key_id", false, ""},
 		{"slack token", "bot.js", `const token = "xoxb-` + `1234567890-abcdefghij";`, "slack_token", false, ""},
-		{"google key", "maps.js", `const key = "AIza` + `SyA1234567890abcdefghijklmnopqrstuv";`, "google_api_key", false, ""},
+		{"google key", "maps.js", `const key = "` + googleKey + `";`, "google_api_key", false, ""},
 		{"stripe key", "pay.py", `stripe_key = "sk_live_` + `1234567890abcdefghij"`, "stripe_secret_key", false, ""},
 		{"private key", "key.py", `-----BEGIN RSA ` + `PRIVATE KEY-----`, "private_key_block", false, ""},
 		{"unquoted env secret", ".env", `DB_PASSWORD=supersecretvalue`, "hardcoded_secret_assignment", false, ""},
