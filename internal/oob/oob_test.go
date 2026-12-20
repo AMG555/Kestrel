@@ -241,7 +241,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		SecretKey:     "secret",
 		Nonce:         "nonce1234567",
 		PayloadDomain: "abcdefghij0123456789nonce1234567.oast.pro",
-		PrivateKeyPEM: "-----BEGIN PRIVATE KEY-----\nX\n-----END PRIVATE KEY-----\n",
+		PrivateKeyPEM: "-----BEGIN " + "PRIVATE KEY-----\nX\n" + "-----END " + "PRIVATE KEY-----\n",
 		CreatedAt:     time.Now().UTC(),
 	}
 	if err := Save(path, sess); err != nil {

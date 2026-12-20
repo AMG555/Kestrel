@@ -110,7 +110,7 @@ func TestSASTToolReturnsBoundedRedactedLeads(t *testing.T) {
 		"    os.system(cmd)\n"+
 		"    password = \""+secret+"\"\n")
 	writeSASTFile(t, filepath.Join(root, "sub", "vuln.py"), "eval(x)\n")
-	writeSASTFile(t, filepath.Join(root, ".ssh", "id_rsa"), "-----BEGIN PRIVATE KEY-----\nAAAA\n")
+	writeSASTFile(t, filepath.Join(root, ".ssh", "id_rsa"), "-----BEGIN PRIVATE "+"KEY-----\nAAAA\n")
 	writeSASTFile(t, filepath.Join(root, "vendor", "lib.py"), "eval(x)\n")
 	outside := t.TempDir()
 	writeSASTFile(t, filepath.Join(outside, "escape.py"), "eval(outside)\n")

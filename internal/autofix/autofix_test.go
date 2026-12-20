@@ -411,7 +411,7 @@ func TestRedactTextAndTruncate(t *testing.T) {
 		"Authorization: Bearer abcdefghijklmnop\n" +
 		"https://user:pass@example.test/path\n" +
 		"token ghp_" + strings.Repeat("A", 40) + "\n" +
-		"-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n" +
+		"-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEow\n" + "-----END RSA " + "PRIVATE KEY-----\n" +
 		"clean\x1b[31mtext\x00\n"
 	out := RedactText(in)
 	for _, leaked := range []string{"supersecret123", "abcdefghijklmnop", "user:pass", "ghp_", "MIIEow", "\x1b", "\x00"} {

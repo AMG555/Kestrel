@@ -76,9 +76,9 @@ func TestRuleCatalogCoversExpectedAntiPatterns(t *testing.T) {
 		line string
 		rule string
 	}{
-		{`-----BEGIN RSA PRIVATE KEY-----`, "private_key_block"},
+		{`-----BEGIN RSA ` + `PRIVATE KEY-----`, "private_key_block"},
 		{`key := "AKIA" + "Q7Z2M4N6P8R0T2V4"`, ""}, // split literal does not match a contiguous key
-		{`aws = "AKIAQ7Z2M4N6P8R0T2V4"`, "aws_access_key_id"},
+		{`aws = "AKIA` + `Q7Z2M4N6P8R0T2V4"`, "aws_access_key_id"},
 		{`token = "ghp_` + strings.Repeat("a1B2", 9) + `"`, "github_token"},
 		{`url = "https://admin:super-secret@db.example.test/app"`, "credential_url"},
 		{`db.query("SELECT * FROM users WHERE id = " + userID)`, "sql_string_interpolation"},

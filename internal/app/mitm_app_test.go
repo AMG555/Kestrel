@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"kestrel/internal/config"
 	"kestrel/internal/demoguard"
@@ -97,10 +98,22 @@ func TestAppStartsAndStopsEnabledMITMProxy(t *testing.T) {
 		app.Shutdown()
 		t.Fatalf("proxied response = %d %q", resp.StatusCode, body)
 	}
-	stored, err := app.trafficStore.List(context.Background(), traffic.Filter{Source: "mitm"})
-	if err != nil || len(stored) != 1 {
+	var stored []*traffic.Exchange
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		stored, err = app.trafficStore.List(context.Background(), traffic.Filter{Source: "mitm"})
+		if err != nil {
+			app.Shutdown()
+			t.Fatalf("list mitm traffic: %v", err)
+		}
+		if len(stored) == 1 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(stored) != 1 {
 		app.Shutdown()
-		t.Fatalf("stored mitm traffic = %d, err=%v", len(stored), err)
+		t.Fatalf("stored mitm traffic = %d, want 1", len(stored))
 	}
 	if stored[0].Source != "mitm" || strings.Contains(stored[0].URL, "app-secret") {
 		app.Shutdown()
