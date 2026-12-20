@@ -859,6 +859,28 @@ sast:
   root: ""
   # max_findings: 200     # default 200, hard cap 500
 # ============================================
+# Propose-only auto-fix patching (off by default)
+# ============================================
+# When enabled, registers the local propose_fix MCP tool and exposes the
+# /api/fix-proposals review endpoints. autofix.root must be an existing non-root
+# directory (relative paths resolve against this file's directory). A supplied
+# unified diff is parsed strictly (relative paths only, no traversal/symlinks/
+# excluded credential or vendor paths, no deletion or binary patches) and
+# applied only to a disposable sandboxed copy of the bounded source tree.
+# Operator-allowlisted test_commands may run in that copy through a shell with a
+# scrubbed environment, bounded timeout and bounded, credential-redacted output;
+# no command runs when test_commands is empty and verification is reported
+# honestly. The source tree is never mutated, and nothing is applied, committed,
+# pushed or merged automatically: proposals are stored pending human review.
+# Hosted demo mode never registers or enables this tool.
+autofix:
+  enabled: false
+  root: ""
+  test_commands: []
+  # command_timeout_seconds: 60   # default 60, hard cap 300
+  # max_files: 5                  # default 5, hard cap 20
+  # max_patch_bytes: 262144       # default 256 KiB, hard cap 1 MiB
+# ============================================
 # Multi-identity access comparison (off by default)
 # ============================================
 # Registers the compare_identity_access MCP tool, which sends the same

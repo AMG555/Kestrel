@@ -83,6 +83,7 @@ type App struct {
 	auditSvc           *audit.Service
 	trafficStore       *database.TrafficStore  // recorded outbound HTTP exchanges
 	trafficHandler     *handler.TrafficHandler // traffic log API
+	autofixHandler     *handler.AutofixHandler // propose-only fix proposal review API
 	browserManager     *livebrowser.Manager    // operator-visible live browser sessions
 	browserHandler     *handler.BrowserHandler // live browser API and frame stream
 }
@@ -321,6 +322,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	registerJWTAnalysisTools(mcpServer, cfg, log.Logger)
 	registerCodeReviewTools(mcpServer, cfg, log.Logger)
 	registerSASTTools(mcpServer, cfg, log.Logger)
+	registerAutofixTools(mcpServer, cfg, db, log.Logger)
 	registerWebSearchTools(mcpServer, cfg, log.Logger)
 	registerSteeringTools(mcpServer, db, log.Logger)
 	registerPlaybookTools(mcpServer, db, log.Logger)
@@ -710,6 +712,8 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	})
 	openAPIHandler := handler.NewOpenAPIHandler(db, log.Logger, conversationHandler, agentHandler)
 	trafficHandler := handler.NewTrafficHandler(trafficStore, cfg.Traffic.Enabled, log.Logger)
+	autofixHandler := handler.NewAutofixHandler(db, cfg, log.Logger)
+	autofixHandler.SetAudit(auditSvc)
 	browserHandler := handler.NewBrowserHandler(browserManager, log.Logger)
 
 	// create App instance (some fields populated later)
@@ -738,6 +742,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		auditSvc:           auditSvc,
 		trafficStore:       trafficStore,
 		trafficHandler:     trafficHandler,
+		autofixHandler:     autofixHandler,
 		browserManager:     browserManager,
 		browserHandler:     browserHandler,
 	}
@@ -770,6 +775,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		registerJWTAnalysisTools(mcpServer, cfg, log.Logger)
 		registerCodeReviewTools(mcpServer, cfg, log.Logger)
 		registerSASTTools(mcpServer, cfg, log.Logger)
+		registerAutofixTools(mcpServer, cfg, db, log.Logger)
 		registerWebSearchTools(mcpServer, cfg, log.Logger)
 		registerSteeringTools(mcpServer, db, log.Logger)
 		registerPlaybookTools(mcpServer, db, log.Logger)

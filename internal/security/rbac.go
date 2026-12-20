@@ -22,6 +22,8 @@ var PermissionCatalog = map[string]string{
 	"agent:local-execute":  "Use local filesystem, shell, and configured command tools from an agent",
 	"hitl:read":            "View HITL queues and logs",
 	"hitl:write":           "Approve, dismiss, and configure HITL",
+	"fix_proposal:read":    "View propose-only auto-fix proposals",
+	"fix_proposal:write":   "Record review decisions on auto-fix proposals",
 	"tasks:read":           "View task queues",
 	"tasks:write":          "Create and run task queues",
 	"tasks:delete":         "Delete task queues",

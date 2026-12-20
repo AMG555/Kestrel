@@ -110,7 +110,7 @@ project overview, see the [README](../README.md).
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -1484,6 +1484,7 @@ solves the same problem another way on purpose.
 | Passive JavaScript capture analysis for endpoint and secret-candidate leads | `internal/jsanalyze` deterministic local-only text/regex scanner (no execution, no network, 1 MiB prefix cap; reported endpoints strip userinfo/query/fragment and exclude static assets; query parameter names only; source maps listed never fetched; secret candidates report pattern/confidence/location/length only — never matched values) + `app/js_analysis_tools.go` (`analyze_javascript_capture`, `js_analysis.enabled` default off) and opt-in crawl summaries under `attributes.javascript_analysis` / `attributes.inline_javascript_analysis` / crawl `javascript_analysis` with no extra requests; leads are not proof, findings or coverage | added (2026-12) |
 | Passive code diff review for risky added lines | `internal/codereview` deterministic local-only unified-diff parser and regex rule catalog over added lines (no execution, no repository access, no network, 1 MiB prefix cap; secrets-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted; deterministic sorting and lead/file/line caps) + `app/code_review_tools.go` (`review_code_diff`, `code_review.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
 | Passive source-tree scanning with bounded rules and same-file taint-lite | `internal/sast` deterministic local-only scanner (regular files only, no symlink following, credential/vendor/build directory exclusions, root-confined `ScanUnder`, closed rule catalog across 11 language families plus Dockerfile/YAML/Terraform/config, conservative same-file request-source-to-sink assignments, secret-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted, file/byte/finding/line caps) + `app/sast_tools.go` (`scan_source`, `sast.enabled` default off, demo-mode refused) and `kestrel sast` CLI; leads are not proof, findings or coverage | added (2026-12) |
+| Propose-only auto-fix patching with disposable copy and allowlisted verification | `internal/autofix` strict unified-diff parser/applicator (relative paths only; absolute/traversal/backslash/drive/symlink/excluded/deletion/rename/binary/combined refusal; bounded files/hunks/lines/bytes; copy into disposable `toolsandbox` or private temp dir; never writes source root) + credential redaction and scrubbed-env process-group-bounded allowlisted test runner + `database/fix_proposals.go` (`fix_proposals` pending/approved/rejected records, pending-only decision) + `app/autofix_tools.go` (`propose_fix`, `autofix.enabled` default off, demo-mode refused) + `handler/autofix.go` (`/api/fix-proposals` review endpoints with audit and `fix_proposal:read`/`write` RBAC); proposal-only, never auto-applied, committed, pushed or merged; verification reports only commands actually run | added (2026-12) |
 | Passive JWT capture inspection for header/claim structure and lifetime/key-reference leads | `internal/jwtanalyze` deterministic local-only compact JWS decoder (base64url header/payload JSON only; no network, no signature verification, no cracking, no key-URL fetch; 16 KiB cap; raw token/signature never returned; sensitive-named claim values omitted; URL-like values strip userinfo/query/fragment; top-level duplicate-key detection; bounded deterministic leads) + `app/jwt_analysis_tools.go` (`analyze_jwt_capture`, `jwt_analysis.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
 | Lossless model-facing tool-output token optimization | `internal/multiagent/tool_output_optimizer_middleware.go` deterministic middleware on both classic and agentic Eino tail pipelines (opt-in `multi_agent.eino_middleware.token_optimize_enable`, default off): strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results, collapses earlier exact duplicates at/above configured threshold to a hash marker while retaining the latest occurrence; skips `tool_search`, preserves untrusted-output frames, idempotent for prompt cache stability, byte/count logs only; stored output/evidence untouched | added (2026-12) |
 | Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
@@ -1608,6 +1609,266 @@ After engagement:
 - Monitor: `internal/monitor/reconcile.go`
 - Monitor handler: `internal/handler/monitor.go`
 - HITL logs: `internal/handler/hitl_logs.go`
+
+---
+
+<!-- source: docs/autofix.md -->
+
+# Propose-only auto-fix
+
+Propose-only auto-fix turns a caller-supplied unified diff into a reviewable
+patch proposal without ever touching the operator's configured source tree.
+It is a self-hosted, opt-in workflow: the diff is applied only to a disposable
+copy, optional operator-allowlisted test commands may run in that copy, and the
+result is stored as a **pending proposal** for a person to approve or reject.
+
+It is not an autonomous fixer. It never edits the source root, never applies a
+patch, never commits, pushes or merges, and a reviewer's approve/reject decision
+only records a decision and an audit row. It is also not a guarantee that a
+patch is correct or secure: verification reflects only the configured commands
+that were actually run.
+
+## Configuration
+
+Off by default. With `enabled: false` (or omitted) `propose_fix` is not
+registered and the proposal API refuses requests.
+
+```yaml
+autofix:
+  enabled: true
+  root: /srv/repos/app          # existing, non-symlink, non-root directory; relative paths resolve against the config file's directory
+  test_commands:                # operator allowlist; empty means no test runs
+    - go test ./...
+    - go vet ./...
+  command_timeout_seconds: 60   # default 60, hard cap 300
+  max_files: 5                  # default 5, hard cap 20
+  max_patch_bytes: 262144       # default 256 KiB, hard cap 1 MiB
+```
+
+| Key | Default | Bounds / notes |
+| --- | --- | --- |
+| `enabled` | `false` | Must be explicitly true to register the MCP tool or enable the API. |
+| `root` | empty | Required when enabled. Rejected if missing, a file, a symlink, the filesystem root, or `"."` resolving to root. Relative paths resolve against the config file directory. |
+| `test_commands` | `[]` | At most 10 single-line command lines, each at most 512 bytes, no NUL/CR/LF. Deduplicated and trimmed at load. |
+| `command_timeout_seconds` | `60` | Effective range 1-300; values above the cap clamp, negative values are rejected at load. |
+| `max_files` | `5` | Effective range 1-20; values above the cap clamp, negative values are rejected at load. |
+| `max_patch_bytes` | `262144` | Effective range 1024-1048576 (positive values below 1024 are raised to 1024); negative values are rejected at load. |
+
+`autofix.root` must be an existing directory that is not a symlink and not a
+filesystem root. Source trees with more than 5,000 regular files, more than
+64 MiB of copied content, or any single file over 4 MiB are refused rather than
+partially copied.
+
+## What a proposal does
+
+1. **Parse the diff strictly.** Only unified diffs with `---`/`+++` headers,
+   `@@ -old,count +new,count @@` hunks and ` ` / `-` / `+` hunk lines are
+   accepted. Line counts must match the hunk headers and hunks must be ordered
+   and non-overlapping.
+2. **Confine every path.** Paths must be canonical relative slash paths beneath
+   `autofix.root`: absolute paths, `~` paths, drive letters, backslashes, `..`
+   traversal, empty/dot segments, control characters, paths over 512 bytes and
+   non-UTF-8 paths are rejected. File deletion (`+++ /dev/null`), renames
+   (`---` and `+++` differ), binary diffs, combined diffs and mode-only git
+   metadata are rejected. Creating a new file through `--- /dev/null` is
+   allowed only when the target does not already exist.
+3. **Exclude sensitive and generated trees.** Copying skips symlinks (never
+   followed) and excludes `.git`, `.hg`, `.svn`, `.idea`, `.vscode`,
+   `node_modules`, `vendor`, `third_party`, `dist`, `build`, `target`,
+   `coverage`, `bin`, `obj`, `.venv`, `venv`, `__pycache__`, `.next`, `.nuxt`,
+   `.cache`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `.azure` and `.docker`, plus
+   credential-shaped file names (`.env`, `.env.*`, `id_rsa`, `id_dsa`,
+   `id_ecdsa`, `id_ed25519`, `.npmrc`, `.netrc`, `.pypirc`,
+   `.git-credentials`, `*.pem`, `*.key`, `*.p12`, `*.pfx`). A patch targeting an
+   excluded or symlinked path is refused.
+4. **Copy to a disposable directory.** When the tool sandbox is enabled the
+   copy runs inside a fresh `toolsandbox` directory; otherwise it uses a private
+   temporary directory. The copy is removed before the tool returns, including
+   on error.
+5. **Apply only in the copy.** Existing files must be regular, non-symlink,
+   non-binary files within the size bound; context and removal lines must match
+   the copy exactly. File hashes, actions and line counts are recorded from the
+   patched copy. The configured source root is only read, never written.
+6. **Optionally run allowlisted tests** in the disposable copy, then discard
+   the copy and return the proposal metadata. Any failure or cleanup path leaves
+   the configured source root untouched.
+
+Limits per proposal: 20 files hard cap (default 5), 100 hunks per file, 2,000
+changed lines, 2,000 hunk lines per hunk, 1 MiB diff hard cap (default 256 KiB),
+4 MiB per file, 64 MiB copied tree, 5,000 copied files.
+
+## Verification is bounded and honest
+
+Configured `test_commands` are an operator allowlist, not a sandbox policy for
+arbitrary commands. The caller may select a subset via the tool's `tests`
+argument; any command not exactly in the configured allowlist is rejected.
+When `test_commands` is empty, or the selection is empty because none are
+configured, no test command runs and verification is reported as
+`not_configured` with `ran: false`.
+
+Each selected command runs through the system shell (`sh -c` on Unix,
+`cmd.exe /C` on Windows) with:
+
+- working directory set to the disposable patched copy;
+- a scrubbed environment inherited only for `PATH`, `LANG`, `LC_ALL`, `TZ` and
+  `TERM`, plus `HOME`, `TMPDIR`, `TMP` and `TEMP` pointed at a disposable scratch
+  directory (ambient credentials and configuration variables are dropped);
+- a fresh process group on Unix, killed as a group on timeout or context
+  cancellation;
+- the configured per-command timeout (default 60 s, hard cap 300 s);
+- stdout and stderr drained into one capped buffer (16 KiB), reporting
+  `output_truncated` when anything was dropped;
+- output, command text and errors credential-redacted before returning or
+  storing; disposable paths are replaced with placeholders.
+
+`verification.status` is `passed` only when every command that actually ran
+exited 0, `failed` when any ran command exited non-zero or timed out, and
+`not_configured` when no command was configured. `ran` and `commands_run` report
+what happened; `sandbox_level` reports the tool sandbox level in force (`none`,
+`dir`, `read-only` or `full`). A passing result means only that the configured
+commands passed in the disposable copy; it is never a claim that the patch is
+complete, correct or secure.
+
+## Redaction and persistence
+
+Stored and returned diffs, titles, summaries, review comments, test commands and
+captured test output are redacted for common credential shapes: private-key
+blocks, URL userinfo, Bearer/Basic/Token authorization values, known cloud/GitHub/
+JWT token shapes and secret-like `key=value` assignments. Control characters
+(apart from newline/tab) are stripped. The configured absolute source root and
+disposable temporary paths are replaced with placeholders in tool output and
+errors; no absolute host root path is stored in a proposal.
+
+Proposals are persisted in the `fix_proposals` SQLite table with:
+
+- `id`, `title`, `summary`, redacted `diff`;
+- `files_json` (`path`, `action` `modify`/`create`, old/new SHA-256, line counts);
+- `verification_json` and `verification_status`;
+- `status` (`pending` initially; then `approved` or `rejected` once decided);
+- `created_by`, `created_by_user_id`, `reviewer`, `review_comment`,
+  `created_at`, `reviewed_at`.
+
+A decision is allowed only while the proposal is `pending`:
+
+```sql
+UPDATE fix_proposals SET status = ?, reviewer = ?, review_comment = ?, reviewed_at = ?
+WHERE id = ? AND status = 'pending';
+```
+
+A second decision returns a conflict. Approving or rejecting never invokes a
+patch tool, writes a source file, commits, pushes or merges.
+
+## MCP tool
+
+When `autofix.enabled: true` and hosted demo mode is off, the MCP server
+registers one tool:
+
+| Tool | Permission | Purpose |
+| --- | --- | --- |
+| `propose_fix` | `agent:execute` | Parse and apply a supplied unified diff only to a disposable copy, optionally run allowlisted tests there, and persist a pending proposal. |
+
+Arguments:
+
+| Argument | Type | Notes |
+| --- | --- | --- |
+| `diff` | string, required | Unified diff with relative paths. Bounded by the effective `max_patch_bytes`. |
+| `title` | string, optional | Bounded to 200 bytes; control characters rejected. |
+| `summary` | string, optional | Bounded to 4,000 bytes; control characters rejected. |
+| `tests` | array of strings, optional | Subset of `autofix.test_commands` to run; omit/empty runs all configured commands; non-allowlisted entries are rejected. |
+
+The sanitized JSON response includes `proposal_id`, `status: "pending"`,
+`proposal_only: true`, `applied: false`, `auto_applied: false`,
+`committed: false`, `pushed: false`, `merged: false`,
+`source_tree_mutated: false`, `network_request_made_by_tool: false`,
+`tests_executed_in_disposable_copy`, the redacted `diff` and `diff_truncated`,
+`files`, `stats`, `verification`, `verification_status`, and explanatory notes.
+If the database is unavailable or a save fails, the tool returns an error and
+does not claim a proposal was saved.
+
+The tool itself makes no network request. It reads the configured tree and runs
+local allowlisted commands; those commands are not network-isolated by the
+process sandbox unless the host provides separate confinement, so configure only
+commands you trust accordingly.
+
+## Review API and RBAC
+
+When enabled, authenticated self-hosted deployments expose:
+
+| Method & path | Permission | Behavior |
+| --- | --- | --- |
+| `GET /api/fix-proposals?status=&page=&page_size=` | `fix_proposal:read` | List proposals newest first (`page_size` 1-100, default 20); invalid status is a 400. |
+| `GET /api/fix-proposals/:id` | `fix_proposal:read` | Read one proposal. |
+| `POST /api/fix-proposals/:id/approve` | `fix_proposal:write` | Record an approval decision for a pending proposal; optional JSON `{"comment": "..."}`. |
+| `POST /api/fix-proposals/:id/reject` | `fix_proposal:write` | Record a rejection decision for a pending proposal; optional JSON `{"comment": "..."}`. |
+
+The authenticated session username is recorded as the reviewer. A decision
+returns `{"proposal": ..., "proposal_only": true, "applied": false,
+"source_tree_mutated": false}`; a second decision returns `409`; an unknown id
+returns `404`. Each decision writes an audit row with category `fix_proposal`,
+action `approve` or `reject`, resource type `fix_proposal`, and detail fields
+`status`, `verification_status`, `applied: false`, `source_tree_mutated: false`.
+The API refuses with `403` when autofix is not enabled or when hosted demo mode
+is active, and returns `503` if the store is unavailable.
+
+Both permissions are in the permission catalog. System-role seeding grants
+`fix_proposal:read` to admin, operator, auditor and viewer via the `*:read`
+rule, and `fix_proposal:write` to admin and operator.
+
+## Hosted demo boundary
+
+The hosted demo is a bounded showcase and never exposes auto-fix: the
+`propose_fix` tool is not registered in demo mode even if a configuration file
+sets `autofix.enabled: true`, `/fix-proposals` is a denied path in the demo
+read-only policy, and the handler itself refuses with `403` when demo mode is
+active. Arbitrary local source-tree access and command execution are
+self-hosted operator capabilities, not demo features.
+
+## Honest limits
+
+- **Propose-only, human-decided.** No patch is applied, committed, pushed or
+  merged automatically. An approval is a review record, not execution.
+- **No semantic patch safety.** The parser checks unified-diff structure and
+  exact context against the disposable copy; it does not prove the resulting
+  code compiles, is secure, preserves behavior or is free of conflicts.
+- **Tests are only what you configure.** Verification is limited to the
+  allowlisted commands run in the disposable copy. No tests configured means
+  `not_configured`, never a pass. Timeouts, missing tools and environment
+  assumptions can make a command fail independently of the patch.
+- **Not a sandbox for arbitrary commands.** Test commands are operator-authored
+  shell lines. Environment scrubbing, timeout/output bounds, process-group kill
+  and the disposable copy reduce accidental impact, but only configure commands
+  you would run yourself. When `toolsandbox` is off, the copy is a private
+  temporary directory; when on, the reported `sandbox_level` describes the
+  confinement actually applied.
+- **Bounded copy.** The entire eligible tree is copied up to the file/byte caps.
+  Excluded directories and symlinks are not copied, which may make commands that
+  rely on VCS metadata, vendored dependencies or generated build output fail.
+- **Redaction is pattern-based.** Common credential shapes are masked, but
+  arbitrary secret formats in a diff, title, comment or test output could slip
+  through. Review stored proposals and audit logs as you would any other
+  sensitive review artifact.
+- **No persistence of rejected proposal diffs at decision time.** The record
+  remains in the store with its redacted diff and status for audit and review;
+  it is not automatically deleted or applied.
+
+## Verification
+
+Tests cover strict diff parsing, malformed/traversal/excluded/deletion/rename/
+binary/combined diffs, new-file creation, hunk/newline semantics, context
+mismatch, root immutability, bounded copy, symlink refusal, allowlisted test
+execution, scrubbed environment, timeout/process-group kill, bounded and
+redacted output, fuzz invariants, config defaults/bounds/validation, SQLite
+proposal CRUD/pending-only decisions, API pagination/filter/conflict/audit/demo
+refusal, RBAC mapping, MCP tool registration/validation/authorization and
+end-to-end proposal persistence:
+
+```bash
+go test ./internal/autofix ./internal/config ./internal/database ./internal/handler ./internal/app
+```
+
+Configuration reference: see the `autofix:` block in
+[Configuration Reference](configuration.md#propose-only-auto-fix) and
+`config.example.yaml`.
 
 ---
 
@@ -3594,6 +3855,38 @@ Results are review leads, not findings or coverage. Hosted demo mode never
 registers the tool. The local `kestrel sast` CLI command runs the same scanner
 without a server or config. See [sast.md](sast.md).
 
+## Propose-only auto-fix
+
+Propose-only patching of a configured local source tree is opt-in and off by
+default:
+
+```yaml
+autofix:
+  enabled: false             # true registers propose_fix and enables /api/fix-proposals
+  root: ""                   # existing non-symlink, non-root directory; relative paths resolve against this config file
+  test_commands: []          # operator allowlist of shell lines run only in the disposable copy
+  # command_timeout_seconds: 60   # default 60, hard cap 300
+  # max_files: 5                  # default 5, hard cap 20
+  # max_patch_bytes: 262144       # default 256 KiB, hard cap 1 MiB
+```
+
+With `autofix.enabled: false` no tool exists and the proposal API refuses with
+`403`. When enabled on a self-hosted deployment, `propose_fix` (`agent:execute`)
+parses a caller-supplied unified diff strictly and applies it only to a
+disposable bounded copy of `autofix.root` (inside a tool sandbox when enabled,
+otherwise a private temporary directory). Relative paths only; absolute paths,
+traversal, backslashes, drive letters, symlinks, deletion, renames, binary and
+combined diffs and excluded credential/vendor/build paths are rejected. Optional
+allowlisted `test_commands` run in that copy through a shell with a scrubbed
+environment, per-command timeout, process-group kill and bounded,
+credential-redacted output; no command runs when the allowlist is empty and
+verification is reported as `not_configured`. The configured source tree is
+never mutated, and nothing is applied, committed, pushed or merged. Proposals
+are persisted pending human review; `/api/fix-proposals` list/get and
+approve/reject endpoints record decisions and audit entries only, guarded by
+`fix_proposal:read` / `fix_proposal:write`. Hosted demo mode never registers the
+tool and refuses the endpoints. See [autofix.md](autofix.md).
+
 ## Multi-identity access comparison
 
 The multi-identity access comparison tool is opt-in and off by default:
@@ -3892,6 +4185,10 @@ which model, which vendor or which endpoint:
   channel (the demo guard rewrites the request body).
 - `GET /api/config`, channel listing, provider settings, terminal, C2, WebShell,
   user management, MCP and OSINT administration are refused with `403`.
+- Local source-tree proposals (`/api/fix-proposals`), source scanning and
+  configure-only local execution tools such as auto-fix are not available in
+  the demo: the auto-fix tool is never registered and the review API is refused
+  with `403`.
 - `GET /api/monitor/status` returns a reduced demo-safe document — health,
   uptime and the registered tool-recipe count — with runtime internals, storage
   counts, provider diagnostics and run-budget state trimmed on the server.
@@ -4762,6 +5059,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🔑 **Passive JWT Capture Analysis** | Opt-in (`jwt_analysis.enabled`, default off) local-only `analyze_jwt_capture` tool base64url-decodes a supplied compact JWT/JWS token (max 16 KiB, optional `Bearer ` prefix, never signature-verifies, cracks, fetches keys or makes network requests) to report algorithm family, safe header fields, sanitized registered claims/timestamps, bounded scalar claims with sensitive-named values omitted, top-level duplicate-key detection and deterministic leads (alg none/missing/unknown, empty signature, embedded/remote key references, crit, suspicious kid, expiration/lifetime issues); raw token and signature never returned; leads are not findings or coverage |
 | 🧾 **Passive Code Diff Review** | Opt-in (`code_review.enabled`, default off) local-only `review_code_diff` tool deterministically reviews added lines in a caller-supplied unified diff (max 1 MiB, no code execution, no repository read, no network request) against a closed rule catalog (secrets, injection, XSS, weak crypto, unsafe deserialization, SSRF-prone dynamic requests, dynamic file paths, risky configuration); secret-rule excerpts are omitted, other excerpts are bounded and credential-redacted; results are regex-based review leads, never findings or coverage |
 | 🔍 **Passive Source Scan** | Opt-in (`sast.enabled`, default off) deterministic local-only `scan_source` MCP tool and `kestrel sast` CLI scan a configured non-root source tree (or a local file/stdin) without executing code or sending network requests: regular files only, symlinks not followed, credential/vendor/build directories excluded, closed rule catalog across common languages, Dockerfile, YAML, Terraform and config files plus a same-file request-source-to-sink taint-lite pass; secret excerpts omitted, other excerpts redacted; bounded files/bytes/leads; results are review leads, never findings or coverage; hosted demo never registers it |
+| 🩹 **Propose-Only Auto-Fix** | Opt-in (`autofix.enabled`, default off) `propose_fix` MCP tool and `/api/fix-proposals` review API parse a supplied unified diff strictly and apply it only to a disposable bounded copy of the configured non-root source tree (tool sandbox when enabled): relative paths only, traversal/symlink/exclusion/deletion/rename/binary rejection, 5 files/256 KiB diff default caps (20 files/1 MiB hard cap), optional operator-allowlisted test commands run in the copy through a shell with scrubbed env, timeout, process-group kill and bounded credential-redacted output; source tree never mutated, nothing auto-applied/committed/pushed/merged, proposals persisted pending human approve/reject with audit and RBAC (`fix_proposal:read`/`write`), honest `verification_status` (`passed`/`failed`/`not_configured`), hosted demo never registers or enables it |
 | 🪶 **Lossless Tool-Output Token Optimization** | Opt-in (`multi_agent.eino_middleware.token_optimize_enable`, default off) deterministic middleware on both classic and agentic Eino tail pipelines rewrites only the model-facing tool-result copy: strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results (preserving strings/key order/numbers), and collapses earlier exact duplicates at/above `token_optimize_min_dedup_bytes` (default 256, floor 64) to a short hash marker while keeping the latest occurrence verbatim; skips `tool_search`, preserves untrusted frames, idempotent and prompt-cache stable, logs byte/count stats only, no network/execution, stored tool output and evidence untouched |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |

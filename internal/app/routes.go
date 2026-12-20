@@ -366,6 +366,16 @@ func setupRoutes(
 			protected.POST("/traffic/:id/replay", security.RequirePermission("mcp:execute"), app.trafficHandler.Replay)
 		}
 
+		// propose-only auto-fix proposal review records (see internal/autofix);
+		// the handler refuses in demo mode and when autofix is disabled, and a
+		// decision never applies a patch to any source tree
+		if app != nil && app.autofixHandler != nil {
+			protected.GET("/fix-proposals", security.RequirePermission("fix_proposal:read"), app.autofixHandler.List)
+			protected.GET("/fix-proposals/:id", security.RequirePermission("fix_proposal:read"), app.autofixHandler.Get)
+			protected.POST("/fix-proposals/:id/approve", security.RequirePermission("fix_proposal:write"), app.autofixHandler.Approve)
+			protected.POST("/fix-proposals/:id/reject", security.RequirePermission("fix_proposal:write"), app.autofixHandler.Reject)
+		}
+
 		// live operator-visible browser (see internal/livebrowser); sessions
 		// refuse to start unless cfg.Browser.Enabled and a browser is available
 		if app != nil && app.browserHandler != nil {

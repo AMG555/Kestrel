@@ -235,6 +235,9 @@ func applyConstraints(root *ValueSchema) {
 	setRange(root, "pricing.reserve_fraction", 0, 1)
 	setMin(root, "web_search.timeout_seconds", 0)
 	setRange(root, "sast.max_findings", 0, 500)
+	setRange(root, "autofix.command_timeout_seconds", 0, 300)
+	setRange(root, "autofix.max_files", 0, 20)
+	setRange(root, "autofix.max_patch_bytes", 0, 1048576)
 	setRange(root, "dedupe.evidence_containment", 0, 1)
 	setRange(root, "dedupe.evidence_jaccard", 0, 1)
 }

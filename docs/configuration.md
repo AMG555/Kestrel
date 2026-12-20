@@ -434,6 +434,38 @@ Results are review leads, not findings or coverage. Hosted demo mode never
 registers the tool. The local `kestrel sast` CLI command runs the same scanner
 without a server or config. See [sast.md](sast.md).
 
+## Propose-only auto-fix
+
+Propose-only patching of a configured local source tree is opt-in and off by
+default:
+
+```yaml
+autofix:
+  enabled: false             # true registers propose_fix and enables /api/fix-proposals
+  root: ""                   # existing non-symlink, non-root directory; relative paths resolve against this config file
+  test_commands: []          # operator allowlist of shell lines run only in the disposable copy
+  # command_timeout_seconds: 60   # default 60, hard cap 300
+  # max_files: 5                  # default 5, hard cap 20
+  # max_patch_bytes: 262144       # default 256 KiB, hard cap 1 MiB
+```
+
+With `autofix.enabled: false` no tool exists and the proposal API refuses with
+`403`. When enabled on a self-hosted deployment, `propose_fix` (`agent:execute`)
+parses a caller-supplied unified diff strictly and applies it only to a
+disposable bounded copy of `autofix.root` (inside a tool sandbox when enabled,
+otherwise a private temporary directory). Relative paths only; absolute paths,
+traversal, backslashes, drive letters, symlinks, deletion, renames, binary and
+combined diffs and excluded credential/vendor/build paths are rejected. Optional
+allowlisted `test_commands` run in that copy through a shell with a scrubbed
+environment, per-command timeout, process-group kill and bounded,
+credential-redacted output; no command runs when the allowlist is empty and
+verification is reported as `not_configured`. The configured source tree is
+never mutated, and nothing is applied, committed, pushed or merged. Proposals
+are persisted pending human review; `/api/fix-proposals` list/get and
+approve/reject endpoints record decisions and audit entries only, guarded by
+`fix_proposal:read` / `fix_proposal:write`. Hosted demo mode never registers the
+tool and refuses the endpoints. See [autofix.md](autofix.md).
+
 ## Multi-identity access comparison
 
 The multi-identity access comparison tool is opt-in and off by default:

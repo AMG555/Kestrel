@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"kestrel/internal/apispec"
+	"kestrel/internal/autofix"
 	"kestrel/internal/budget"
 	"kestrel/internal/pathguard"
 	"kestrel/internal/termout"
@@ -93,6 +94,12 @@ type Config struct {
 	// scan_source is not registered. No code is executed and no network request
 	// is made; results are review leads, not findings or coverage.
 	SAST SASTConfig `yaml:"sast,omitempty" json:"sast,omitempty"`
+	// Autofix gates optional propose-only patching against a configured local
+	// source tree. Off by default: with enabled=false propose_fix is not
+	// registered. Patches are applied only to a disposable copy inside a tool
+	// sandbox and only operator-allowlisted test commands may run; the source
+	// tree is never mutated and nothing is committed, pushed or auto-applied.
+	Autofix AutofixConfig `yaml:"autofix,omitempty" json:"autofix,omitempty"`
 	// IdentityTesting gates the opt-in multi-identity access comparison tool.
 	// Off by default: with enabled=false compare_identity_access is not
 	// registered and no request is made. Configured profiles point at cookie
@@ -527,6 +534,47 @@ type SASTConfig struct {
 // EffectiveMaxFindings returns the bounded lead budget for scan_source.
 func (c SASTConfig) EffectiveMaxFindings() int {
 	return boundedInt(c.MaxFindings, 200, 1, 500)
+}
+
+// AutofixConfig configures optional propose-only patching (see internal/autofix).
+// Disabled by default. When enabled it registers propose_fix and requires an
+// existing non-root autofix.root. A caller-supplied unified diff is parsed
+// strictly and applied only to a disposable sandboxed copy of the bounded tree;
+// operator-allowlisted test commands may run there with a scrubbed environment
+// and bounded timeout/output. The configured source tree is never written, and
+// nothing is applied, committed, pushed or merged automatically. Hosted demo
+// mode never registers this tool regardless of configuration.
+type AutofixConfig struct {
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// Root is the source directory proposals target. Relative paths resolve
+	// against the directory holding the config file.
+	Root string `yaml:"root,omitempty" json:"root,omitempty"`
+	// TestCommands is the operator allowlist of shell command lines that may be
+	// run in the disposable patched copy. Empty means no test command is run and
+	// verification is reported as not_configured.
+	TestCommands []string `yaml:"test_commands,omitempty" json:"test_commands,omitempty"`
+	// CommandTimeoutSeconds bounds each test command (default 60, hard cap 300).
+	CommandTimeoutSeconds int `yaml:"command_timeout_seconds,omitempty" json:"command_timeout_seconds,omitempty"`
+	// MaxFiles bounds files changed per proposal (default 5, hard cap 20).
+	MaxFiles int `yaml:"max_files,omitempty" json:"max_files,omitempty"`
+	// MaxPatchBytes bounds the supplied diff size (default 262144, hard cap
+	// 1048576; positive values below 1024 are raised to 1024).
+	MaxPatchBytes int `yaml:"max_patch_bytes,omitempty" json:"max_patch_bytes,omitempty"`
+}
+
+// EffectiveCommandTimeoutSeconds returns the bounded per-command timeout.
+func (c AutofixConfig) EffectiveCommandTimeoutSeconds() int {
+	return boundedInt(c.CommandTimeoutSeconds, autofix.DefaultCommandTimeoutSeconds, 1, autofix.MaxCommandTimeoutSeconds)
+}
+
+// EffectiveMaxFiles returns the bounded per-proposal file count.
+func (c AutofixConfig) EffectiveMaxFiles() int {
+	return boundedInt(c.MaxFiles, autofix.DefaultMaxFiles, 1, autofix.MaxFilesHard)
+}
+
+// EffectiveMaxPatchBytes returns the bounded diff size.
+func (c AutofixConfig) EffectiveMaxPatchBytes() int {
+	return boundedInt(c.MaxPatchBytes, autofix.DefaultMaxPatchBytes, 1024, autofix.MaxPatchBytesHard)
 }
 
 // IdentityTestingConfig configures the opt-in multi-identity access
@@ -2492,6 +2540,14 @@ func Load(path string) (*Config, error) {
 	if err := validateOpenAIOutputLimits(cfg.OpenAI); err != nil {
 		return nil, err
 	}
+	if cfg.Autofix.CommandTimeoutSeconds < 0 || cfg.Autofix.MaxFiles < 0 || cfg.Autofix.MaxPatchBytes < 0 {
+		return nil, fmt.Errorf("autofix config is invalid: command_timeout_seconds, max_files and max_patch_bytes must not be negative")
+	}
+	trimmedTestCommands, err := autofix.ValidateTestCommands(cfg.Autofix.TestCommands)
+	if err != nil {
+		return nil, fmt.Errorf("autofix config is invalid: %w", err)
+	}
+	cfg.Autofix.TestCommands = trimmedTestCommands
 	// If a tools directory is configured, load tool configs from that directory
 	if cfg.Security.ToolsDir != "" {
 		inlineTools := append([]ToolConfig(nil), cfg.Security.Tools...)
@@ -2513,6 +2569,11 @@ func Load(path string) (*Config, error) {
 	// other configured directories.
 	if p := strings.TrimSpace(cfg.SAST.Root); p != "" && !filepath.IsAbs(p) {
 		cfg.SAST.Root = filepath.Join(filepath.Dir(path), p)
+	}
+
+	// The propose-only patch root resolves the same way as the scan root.
+	if p := strings.TrimSpace(cfg.Autofix.Root); p != "" && !filepath.IsAbs(p) {
+		cfg.Autofix.Root = filepath.Join(filepath.Dir(path), p)
 	}
 
 	// Likewise for a saved out-of-band session used by the verification oracle.

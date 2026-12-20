@@ -135,6 +135,8 @@ func TestReadOnlyPolicy(t *testing.T) {
 		{"GET", "/api/config", 403},
 		{"GET", "/api/rbac/users", 403},
 		{"GET", "/api/webshell/connections", 403},
+		{"GET", "/api/fix-proposals", 403},
+		{"POST", "/api/fix-proposals/p1/approve", 403},
 		{"POST", "/api/eino-agent", 200},
 		{"POST", "/api/conversations", 200},
 		{"POST", "/api/config", 403},

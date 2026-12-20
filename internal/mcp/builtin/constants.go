@@ -42,6 +42,7 @@ const (
 	ToolAnalyzeJWTCapture        = "analyze_jwt_capture"
 	ToolReviewCodeDiff           = "review_code_diff"
 	ToolScanSource               = "scan_source"
+	ToolProposeFix               = "propose_fix"
 
 	// Operation-level OpenAPI/Swagger inventory and test coverage (opt-in).
 	ToolIngestAPISpec          = "ingest_api_spec"
@@ -207,6 +208,7 @@ func IsBuiltinTool(toolName string) bool {
 		ToolAnalyzeJWTCapture,
 		ToolReviewCodeDiff,
 		ToolScanSource,
+		ToolProposeFix,
 		ToolCompareIdentityAccess,
 		ToolIngestAPISpec,
 		ToolListAPIOperations,
@@ -315,6 +317,7 @@ func GetAllBuiltinTools() []string {
 		ToolAnalyzeJWTCapture,
 		ToolReviewCodeDiff,
 		ToolScanSource,
+		ToolProposeFix,
 		ToolCompareIdentityAccess,
 		ToolIngestAPISpec,
 		ToolListAPIOperations,

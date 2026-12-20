@@ -55,6 +55,10 @@ which model, which vendor or which endpoint:
   channel (the demo guard rewrites the request body).
 - `GET /api/config`, channel listing, provider settings, terminal, C2, WebShell,
   user management, MCP and OSINT administration are refused with `403`.
+- Local source-tree proposals (`/api/fix-proposals`), source scanning and
+  configure-only local execution tools such as auto-fix are not available in
+  the demo: the auto-fix tool is never registered and the review API is refused
+  with `403`.
 - `GET /api/monitor/status` returns a reduced demo-safe document — health,
   uptime and the registered tool-recipe count — with runtime internals, storage
   counts, provider diagnostics and run-budget state trimmed on the server.

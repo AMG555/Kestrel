@@ -164,6 +164,13 @@ func permissionForRequest(method, fullPath string) string {
 		return "browser:control"
 	case strings.HasPrefix(path, "/audit"):
 		return crudPermission(method, "audit")
+	case strings.HasPrefix(path, "/fix-proposals"):
+		// Proposals are review records only: reading is a review permission and
+		// approving/rejecting records a decision without applying any patch.
+		if method == http.MethodGet || method == http.MethodHead {
+			return "fix_proposal:read"
+		}
+		return "fix_proposal:write"
 	case strings.HasPrefix(path, "/traffic"):
 		// The traffic log is an audit artifact of the platform's own requests;
 		// a replay issues a real outbound request, so it is governed by the

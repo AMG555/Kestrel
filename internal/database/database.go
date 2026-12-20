@@ -1119,6 +1119,24 @@ func (db *DB) initTables() error {
 	);`
 
 	// createindex
+	createFixProposalsTable := `
+	CREATE TABLE IF NOT EXISTS fix_proposals (
+		id TEXT PRIMARY KEY,
+		title TEXT NOT NULL DEFAULT '',
+		summary TEXT NOT NULL DEFAULT '',
+		diff TEXT NOT NULL DEFAULT '',
+		files_json TEXT NOT NULL DEFAULT '[]',
+		verification_json TEXT NOT NULL DEFAULT '{}',
+		verification_status TEXT NOT NULL DEFAULT 'not_configured',
+		status TEXT NOT NULL DEFAULT 'pending',
+		created_by TEXT NOT NULL DEFAULT '',
+		created_by_user_id TEXT NOT NULL DEFAULT '',
+		reviewer TEXT NOT NULL DEFAULT '',
+		review_comment TEXT NOT NULL DEFAULT '',
+		created_at DATETIME NOT NULL,
+		reviewed_at DATETIME
+	);`
+
 	createIndexes := `
 	CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON messages(conversation_id);
 	CREATE INDEX IF NOT EXISTS idx_conversations_updated_at ON conversations(updated_at);
@@ -1236,6 +1254,8 @@ func (db *DB) initTables() error {
 	CREATE INDEX IF NOT EXISTS idx_traffic_exchanges_host ON traffic_exchanges(host);
 	CREATE INDEX IF NOT EXISTS idx_traffic_exchanges_status ON traffic_exchanges(status);
 	CREATE INDEX IF NOT EXISTS idx_traffic_exchanges_method ON traffic_exchanges(method);
+	CREATE INDEX IF NOT EXISTS idx_fix_proposals_status ON fix_proposals(status);
+	CREATE INDEX IF NOT EXISTS idx_fix_proposals_created_at ON fix_proposals(created_at);
 	`
 
 	tx, err := db.Begin()
@@ -1308,6 +1328,7 @@ func (db *DB) initTables() error {
 		{"agent_graph_snapshots", createAgentGraphSnapshotsTable},
 		{"steering_directives", createSteeringDirectivesTable},
 		{"traffic_exchanges", createTrafficExchangesTable},
+		{"fix_proposals", createFixProposalsTable},
 	}
 
 	for _, item := range tableDDLs {
