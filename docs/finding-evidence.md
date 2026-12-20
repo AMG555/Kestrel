@@ -28,6 +28,15 @@ the finding claims, so arguments alone are not enough. The target host must also
 appear in a tool call, so a finding cannot be recorded against a host the
 session never touched.
 
+Compressed response bodies are handled without weakening the gate. If a tool
+prints a gzip, zlib-wrapped deflate or raw deflate body directly, as base64 or
+as a `\xHH` byte-escape string, the gate makes bounded decoding attempts (at
+most 512 KiB scanned input, 1 MiB decoded output, 8 text-like variants) and
+matches quoted evidence against both the raw output and the decoded body. A
+quote that appears only in the decoded response is accepted; a quote that appears
+only in the agent's text is still refused, and corrupt, binary or oversized
+streams simply yield no decoded variant.
+
 Prose, numbering, bullet markers and summary lines are allowed around the
 evidence; the check is strict about content, not formatting. A request line and
 a response excerpt together are the strongest form, because they let a reader

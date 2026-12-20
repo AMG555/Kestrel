@@ -1,10 +1,17 @@
 package app
 
 import (
+	"bytes"
+	"compress/flate"
+	"compress/gzip"
+	"compress/zlib"
+	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"kestrel/internal/database"
 )
@@ -71,11 +78,12 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 	}
 
 	type source struct {
-		id     string
-		tool   string
-		target string
-		output string
-		raw    string
+		id      string
+		tool    string
+		target  string
+		output  string
+		raw     string
+		decoded []string
 	}
 	sources := make([]source, 0, len(executions))
 	for _, exec := range executions {
@@ -112,12 +120,27 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 			output.WriteString("\n")
 		}
 		all.WriteString(output.String())
+		rawOutput := strings.TrimSuffix(output.String(), "\n")
+		// Some tools print a compressed HTTP body (gzip, zlib/deflate or raw
+		// deflate). Decode bounded, text-like variants and match evidence against
+		// both the bytes the tool printed and the decoded body, so a real quote
+		// from a compressed response is not rejected as fabricated. The raw
+		// output is still kept for the receipt, falling back to the decoded text
+		// when the match exists only after decoding.
+		decoded := decodeCompressedEvidence(rawOutput)
+		var haystack strings.Builder
+		haystack.WriteString(output.String())
+		for _, d := range decoded {
+			haystack.WriteString("\n")
+			haystack.WriteString(d)
+		}
 		sources = append(sources, source{
-			id:     exec.ID,
-			tool:   exec.ToolName,
-			target: normalizeEvidence(all.String()),
-			output: normalizeEvidence(output.String()),
-			raw:    strings.TrimSuffix(output.String(), "\n"),
+			id:      exec.ID,
+			tool:    exec.ToolName,
+			target:  normalizeEvidence(all.String()),
+			output:  normalizeEvidence(haystack.String()),
+			raw:     rawOutput,
+			decoded: decoded,
 		})
 	}
 
@@ -161,14 +184,28 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 		for _, candidate := range candidates {
 			for _, h := range sources {
 				if strings.Contains(h.output, candidate) {
+					sourceOutput := h.raw
+					sourceLine := rawLineContaining(h.raw, candidate)
+					if sourceLine == "" {
+						for _, d := range h.decoded {
+							if decodedLine := rawLineContaining(d, candidate); decodedLine != "" {
+								sourceOutput = d
+								sourceLine = decodedLine
+								break
+							}
+						}
+					}
+					if sourceLine == "" {
+						sourceLine = strings.TrimSpace(line)
+					}
 					return evidenceProvenance{
 						Checked:      true,
 						Matched:      true,
 						ExecutionID:  h.id,
 						MatchedLine:  strings.TrimSpace(line),
 						SourceTool:   h.tool,
-						SourceOutput: h.raw,
-						SourceLine:   rawLineContaining(h.raw, candidate),
+						SourceOutput: sourceOutput,
+						SourceLine:   sourceLine,
 					}
 				}
 			}
@@ -286,4 +323,259 @@ func impactIsOnlyRedirect(impact string) bool {
 		}
 	}
 	return true
+}
+
+// Bounds for decoding compressed tool output before the provenance check.
+// Decoding is bounded in both input and output so a compressed body cannot
+// turn a small tool result into a memory or CPU bomb.
+const (
+	maxCompressedEvidenceScan = 512 * 1024
+	maxDecodedEvidenceBytes   = 1024 * 1024
+)
+
+// decodeCompressedEvidence finds bounded gzip, zlib-wrapped deflate and raw
+// deflate streams in tool output and returns decoded variants that look like
+// text. It never fails the provenance check: an unreadable or binary stream
+// simply yields no variant and matching falls back to the raw output.
+//
+// Tool results reach the agent as JSON text, so a binary compressed body is
+// usually printed as base64 or as a byte-escape string (\x1f\x8b...). Both
+// forms, as well as raw bytes in an in-memory result, are considered as stream
+// containers.
+func decodeCompressedEvidence(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	out := make([]string, 0, 4)
+	seen := make(map[string]bool)
+	add := func(decoded []byte) {
+		if len(out) >= 8 || len(decoded) == 0 || len(decoded) > maxDecodedEvidenceBytes {
+			return
+		}
+		if !looksLikeText(decoded) {
+			return
+		}
+		s := string(decoded)
+		if seen[s] {
+			return
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	for _, data := range compressedStreamCandidates(raw) {
+		decodeCompressedStreams(data, add, &out)
+		if len(out) >= 8 {
+			break
+		}
+	}
+	return out
+}
+
+// compressedStreamCandidates returns bounded byte views of tool output: the
+// raw text, a decoded byte-escape form when present and decoded base64 blobs.
+func compressedStreamCandidates(raw string) [][]byte {
+	candidates := make([][]byte, 0, 4)
+	add := func(b []byte) {
+		if len(b) == 0 || len(b) > maxCompressedEvidenceScan {
+			return
+		}
+		for _, existing := range candidates {
+			if bytes.Equal(existing, b) {
+				return
+			}
+		}
+		if len(candidates) < 32 {
+			candidates = append(candidates, b)
+		}
+	}
+
+	scanText := raw
+	if len(scanText) > maxCompressedEvidenceScan*2 {
+		scanText = scanText[:maxCompressedEvidenceScan*2]
+	}
+	rawBytes := []byte(scanText)
+	if len(rawBytes) > maxCompressedEvidenceScan {
+		rawBytes = rawBytes[:maxCompressedEvidenceScan]
+	}
+	add(rawBytes)
+
+	if strings.Contains(scanText, `\x`) {
+		if unescaped, ok := decodeHexEscapedBytes(scanText); ok {
+			add(unescaped)
+		}
+	}
+
+	// Base64 tokens are common for binary HTTP bodies captured by tools.
+	tokens := base64BlobToken.FindAllString(scanText, 24)
+	for _, tok := range tokens {
+		if len(tok) > maxCompressedEvidenceScan*2 {
+			tok = tok[:maxCompressedEvidenceScan*2]
+		}
+		for _, enc := range []*base64.Encoding{
+			base64.StdEncoding, base64.RawStdEncoding,
+			base64.URLEncoding, base64.RawURLEncoding,
+		} {
+			decoded, err := enc.DecodeString(tok)
+			if err != nil || len(decoded) == 0 {
+				continue
+			}
+			add(decoded)
+			break
+		}
+	}
+	return candidates
+}
+
+var (
+	base64BlobToken = regexp.MustCompile(`[A-Za-z0-9+/_-]{16,}={0,2}`)
+	hexByteEscape   = regexp.MustCompile(`\\x([0-9a-fA-F]{2})`)
+)
+
+// decodeHexEscapedBytes turns a printable byte-escape representation such as
+// "\x1f\x8b\x08..." into raw bytes. Other text is preserved.
+func decodeHexEscapedBytes(s string) ([]byte, bool) {
+	if len(s) > maxCompressedEvidenceScan*4 {
+		s = s[:maxCompressedEvidenceScan*4]
+	}
+	matches := hexByteEscape.FindAllStringIndex(s, -1)
+	if len(matches) < 4 {
+		return nil, false
+	}
+	out := make([]byte, 0, len(s))
+	last := 0
+	for _, m := range matches {
+		if len(out)+m[0]-last > maxCompressedEvidenceScan {
+			return nil, false
+		}
+		out = append(out, s[last:m[0]]...)
+		hi := hexNibble(s[m[0]+2])
+		lo := hexNibble(s[m[0]+3])
+		if hi < 0 || lo < 0 {
+			return nil, false
+		}
+		out = append(out, byte(hi<<4|lo))
+		last = m[1]
+	}
+	if len(out)+len(s)-last > maxCompressedEvidenceScan {
+		return nil, false
+	}
+	out = append(out, s[last:]...)
+	return out, true
+}
+
+func hexNibble(c byte) int {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0')
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10
+	case c >= 'A' && c <= 'F':
+		return int(c-'A') + 10
+	default:
+		return -1
+	}
+}
+
+func decodeCompressedStreams(data []byte, add func([]byte), out *[]string) {
+	// Gzip streams carry a fixed magic header, so they can be located even
+	// when they are printed after HTTP framing or a tool prefix.
+	gzipMagic := []byte{0x1f, 0x8b}
+	for searchFrom, found := 0, 0; searchFrom < len(data) && found < 8 && len(*out) < 8; {
+		idx := bytes.Index(data[searchFrom:], gzipMagic)
+		if idx < 0 {
+			break
+		}
+		idx += searchFrom
+		if decoded, ok := tryDecodeGzip(data[idx:]); ok {
+			add(decoded)
+			found++
+		}
+		searchFrom = idx + 2
+	}
+
+	// Zlib/deflate streams have a two-byte header whose check bits identify
+	// a probable start; probe bounded candidates. A raw deflate stream has no
+	// header, so also try it at the stream start when nothing else decoded.
+	candidates := 0
+	for i := 0; i+1 < len(data) && candidates < 16 && len(*out) < 8; i++ {
+		cmf, flg := data[i], data[i+1]
+		if cmf&0x0f != 8 || (int(cmf)<<8|int(flg))%31 != 0 || flg&0x20 != 0 {
+			continue
+		}
+		candidates++
+		if decoded, ok := tryDecodeZlib(data[i:]); ok {
+			add(decoded)
+			continue
+		}
+		if decoded, ok := tryDecodeDeflate(data[i:]); ok {
+			add(decoded)
+		}
+	}
+	if len(*out) == 0 {
+		if decoded, ok := tryDecodeDeflate(data); ok {
+			add(decoded)
+		}
+	}
+}
+
+func tryDecodeGzip(data []byte) ([]byte, bool) {
+	zr, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, false
+	}
+	defer zr.Close()
+	return readBoundedDecoded(zr)
+}
+
+func tryDecodeZlib(data []byte) ([]byte, bool) {
+	zr, err := zlib.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, false
+	}
+	defer zr.Close()
+	return readBoundedDecoded(zr)
+}
+
+func tryDecodeDeflate(data []byte) ([]byte, bool) {
+	fr := flate.NewReader(bytes.NewReader(data))
+	defer fr.Close()
+	return readBoundedDecoded(fr)
+}
+
+func readBoundedDecoded(r io.Reader) ([]byte, bool) {
+	decoded, err := io.ReadAll(io.LimitReader(r, maxDecodedEvidenceBytes+1))
+	if len(decoded) == 0 || len(decoded) > maxDecodedEvidenceBytes {
+		return nil, false
+	}
+	// A truncated stream that still yielded text can happen when a tool clips
+	// output; allow it only when no error or the text is substantial.
+	if err != nil && len(decoded) < 16 {
+		return nil, false
+	}
+	return decoded, true
+}
+
+// looksLikeText accepts valid UTF-8 with negligible control characters and at
+// least one printable character, so binary noise that happens to inflate is
+// not treated as response text.
+func looksLikeText(data []byte) bool {
+	if !utf8.Valid(data) {
+		return false
+	}
+	printable := 0
+	badControl := 0
+	for _, r := range string(data) {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			continue
+		case r < 0x20 || r == 0x7f:
+			badControl++
+		case r > 0x20:
+			printable++
+		}
+	}
+	if printable == 0 {
+		return false
+	}
+	return badControl*100 <= len(data)
 }

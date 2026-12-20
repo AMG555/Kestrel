@@ -1,7 +1,7 @@
 Kestrel
 Copyright 2025 AMG555
 
-Licensed under the Apache License, Version 2.0 (see LICENSE).
+Licensed under the GNU Affero General Public License, Version 3 (see LICENSE).
 
 This distribution includes third-party Go modules, each under its own license;
 the authoritative list is the module graph in go.mod / go.sum and the license
@@ -9,7 +9,7 @@ text shipped with each module.
 
 No third-party application source code, prompts, product assets, logos or
 screenshots are included in this repository. Kestrel was designed against the
-public documentation of other tools, including AGPL-3.0 projects; the ideas
+public documentation of other tools, including copyleft projects; the ideas
 studied and the clean-room boundary are recorded in docs/attribution.md. No
 source, prompt text, asset or prose from those projects is included, and
 Kestrel is not affiliated with, endorsed by or sponsored by them.

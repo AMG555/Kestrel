@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -3864,21 +3865,82 @@ func runRetestVuln(cfg *config.Config, vulnID, targetOverride string) error {
 		return fmt.Errorf("retest failed to execute: %w", err)
 	}
 
-	switch {
-	case result.IsResolved:
-		vuln.Status = "fixed"
-		vuln.RetestNotes = fmt.Sprintf("Automated CI retest verified finding as RESOLVED on %s. %s", result.Timestamp, result.Message)
-		_ = db.UpdateVulnerability(vuln.ID, vuln)
-		fmt.Fprintf(os.Stdout, "SUCCESS: Vulnerability %s verified as RESOLVED (status=fixed, exit_code=%d)\n", vuln.ID, result.ExitCode)
+	// Record the outcome without overwriting the finding's original evidence,
+	// description, reproduction steps or earlier retest notes. Status moves
+	// use the same validated lifecycle transitions as the API.
+	statusBefore := database.NormalizeFindingStatus(vuln.Status)
+	statusAfter := statusBefore
+	statusChanged := false
+	statusNote := ""
+	desired := ""
+	switch result.Outcome {
+	case report.RetestOutcomeFixed:
+		desired = "fixed"
+	case report.RetestOutcomeStillReproducible:
+		desired = "confirmed"
+	}
+	if desired != "" && desired != statusBefore {
+		if transErr := db.TransitionVulnerabilityStatus(vuln.ID, desired, "cli", "Automated CI retest outcome: "+result.Outcome); transErr != nil {
+			statusNote = transErr.Error()
+		} else {
+			statusChanged = true
+			statusAfter = desired
+		}
+	}
+	result.StatusBefore = statusBefore
+	result.StatusAfter = statusAfter
+	result.StatusChanged = statusChanged
+	result.StatusNote = statusNote
+	if targetOverride != "" {
+		result.Target = targetOverride
+	}
+
+	noteOutcome := strings.ToUpper(strings.ReplaceAll(result.Outcome, "_", " "))
+	note := fmt.Sprintf("Automated CI retest on %s: %s.", result.Timestamp, noteOutcome)
+	if result.Message != "" {
+		note += " " + result.Message
+	}
+	if statusChanged {
+		note += fmt.Sprintf(" Status moved %s -> %s.", statusBefore, statusAfter)
+	} else if statusNote != "" {
+		note += " Status unchanged: " + statusNote
+	}
+	if err := db.AppendVulnerabilityRetestNote(vuln.ID, note); err != nil {
+		return fmt.Errorf("failed to append retest note: %w", err)
+	}
+	target := strings.TrimSpace(targetOverride)
+	if target == "" {
+		target = strings.TrimSpace(vuln.Target)
+	}
+	saved, err := db.SaveFindingRetest(&database.FindingRetest{
+		VulnerabilityID: vuln.ID,
+		Outcome:         result.Outcome,
+		ExitCode:        result.ExitCode,
+		Target:          target,
+		Message:         result.Message,
+		Output:          result.Output,
+		StatusBefore:    statusBefore,
+		StatusAfter:     statusAfter,
+		StatusChanged:   statusChanged,
+		EvidenceSHA256:  fmt.Sprintf("%x", sha256.Sum256([]byte(vuln.Evidence))),
+		ActorUserID:     "cli",
+	})
+	if err != nil {
+		return fmt.Errorf("failed to persist retest history: %w", err)
+	}
+	if saved != nil {
+		result.RetestID = saved.ID
+	}
+
+	switch result.Outcome {
+	case report.RetestOutcomeFixed:
+		fmt.Fprintf(os.Stdout, "SUCCESS: Vulnerability %s verified as RESOLVED (status=%s, exit_code=%d)\n", vuln.ID, statusAfter, result.ExitCode)
 		if result.Output != "" {
 			fmt.Println(result.Output)
 		}
 		return nil
-	case result.ExitCode == 0:
-		vuln.Status = "confirmed"
-		vuln.RetestNotes = fmt.Sprintf("Automated CI retest confirmed vulnerability is STILL ACTIVE on %s.", result.Timestamp)
-		_ = db.UpdateVulnerability(vuln.ID, vuln)
-		fmt.Fprintf(os.Stderr, "FAILURE: Vulnerability %s is STILL ACTIVE (status=confirmed, exit_code=%d)\n", vuln.ID, result.ExitCode)
+	case report.RetestOutcomeStillReproducible:
+		fmt.Fprintf(os.Stderr, "FAILURE: Vulnerability %s is STILL ACTIVE (status=%s, exit_code=%d)\n", vuln.ID, statusAfter, result.ExitCode)
 		if result.Output != "" {
 			fmt.Fprintln(os.Stderr, result.Output)
 		}

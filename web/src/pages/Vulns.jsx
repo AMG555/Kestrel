@@ -90,8 +90,38 @@ function EvidencePanel({ state, error, onRetry, verification, verificationError 
   )
 }
 
+function RetestHistory({ retests, error }) {
+  if (error) return <div className="evidence-caption">Could not read retest history: {error}</div>
+  if (!retests) return null
+  const rows = retests.retests || []
+  if (rows.length === 0) return null
+  return (
+    <div className="evidence-panel" style={{ marginTop: 8 }}>
+      <div className="evidence-head">
+        <span className="evidence-label">Retest history</span>
+        <span className="evidence-note">Outcomes are recorded without overwriting the original evidence.</span>
+      </div>
+      {rows.map(r => (
+        <div className="evidence-item" key={r.id}>
+          <div className="evidence-meta">
+            <span className={`badge badge-${r.outcome === 'fixed' ? 'active' : r.outcome === 'still_reproducible' ? 'critical' : 'high'}`}>
+              {r.outcome}
+            </span>
+            <span className="evidence-origin">{new Date(r.created_at).toLocaleString()}</span>
+            {r.fixed_version && <span className="evidence-kind">fixed in {r.fixed_version}</span>}
+            {r.status_changed && <span className="evidence-ok">{r.status_before} → {r.status_after}</span>}
+          </div>
+          {r.conditions && <div className="evidence-caption">Conditions: {r.conditions}</div>}
+          {r.message && <div className="evidence-caption">{r.message}</div>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info']
-const STATUSES = ['open', 'confirmed', 'in_progress', 'fixed', 'resolved', 'accepted_risk', 'false_positive', 'ignored', 'out_of_scope', 'blocked_by_constraints']
+// Canonical finding lifecycle states, matching the server's closed vocabulary.
+const STATUSES = ['suspected', 'confirmed', 'false_positive', 'fixed', 'out_of_scope', 'blocked_by_constraints']
 const CONFIDENCES = ['low', 'medium', 'high']
 
 export default function VulnsPage() {
@@ -108,8 +138,10 @@ export default function VulnsPage() {
   const [form, setForm] = useState({ title: '', severity: 'medium', description: '', target: '', recommendation: '' })
   const [saving, setSaving] = useState(false)
   const PAGE_SIZE = 25
-  const [editing, setEditing] = useState(null)
   const [retestingId, setRetestingId] = useState(null)
+  const [retestFor, setRetestFor] = useState(null)
+  const [retestConditions, setRetestConditions] = useState('')
+  const [retestFixedVersion, setRetestFixedVersion] = useState('')
   const [retestResult, setRetestResult] = useState(null)
   const [openId, setOpenId] = useState('')
   const [evidence, setEvidence] = useState({})
@@ -117,6 +149,20 @@ export default function VulnsPage() {
   const [verification, setVerification] = useState({})
   const [verificationError, setVerificationError] = useState({})
   const [verifyingId, setVerifyingId] = useState(null)
+  const [retests, setRetests] = useState({})
+  const [retestHistoryError, setRetestHistoryError] = useState({})
+  const [selected, setSelected] = useState(() => new Set())
+  const [bulkStatus, setBulkStatus] = useState('confirmed')
+  const [bulkReason, setBulkReason] = useState('')
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkNotice, setBulkNotice] = useState(null)
+
+  const loadRetests = (id) => {
+    setRetestHistoryError(e => ({ ...e, [id]: '' }))
+    api.retestHistory(id)
+      .then(d => setRetests(r => ({ ...r, [id]: d })))
+      .catch(err => setRetestHistoryError(e => ({ ...e, [id]: err.message })))
+  }
 
   const loadEvidence = (id) => {
     setEvidenceError(e => ({ ...e, [id]: '' }))
@@ -127,6 +173,7 @@ export default function VulnsPage() {
     api.verification(id)
       .then(d => setVerification(v => ({ ...v, [id]: d.verification })))
       .catch(err => setVerificationError(e => ({ ...e, [id]: err.message })))
+    loadRetests(id)
   }
 
   const toggleEvidence = (id) => {
@@ -136,6 +183,7 @@ export default function VulnsPage() {
     }
     setOpenId(id)
     if (!evidence[id] || !(id in verification)) loadEvidence(id)
+    else loadRetests(id)
   }
 
   const runVerification = async (id) => {
@@ -176,6 +224,7 @@ export default function VulnsPage() {
 
   const load = () => {
     setLoading(true)
+    setSelected(new Set())
     api.listVulns({ ...filters, limit: PAGE_SIZE, page })
       .then(d => {
         setVulns(d.vulnerabilities || [])
@@ -194,25 +243,97 @@ export default function VulnsPage() {
   useEffect(loadTargets, [])
   useEffect(load, [filters.severity, filters.status, filters.confidence, filters.target, page])
 
-  const retest = async (id, title) => {
+  const openRetest = (v) => {
+    setRetestFor({ id: v.id, title: v.title })
+    setRetestConditions('')
+    setRetestFixedVersion('')
+    setRetestResult(null)
+    setError('')
+  }
+
+  const runRetest = async () => {
+    if (!retestFor) return
+    const { id, title } = retestFor
     setRetestingId(id)
     setRetestResult(null)
     setError('')
     try {
-      const res = await api.retestVuln(id)
+      const res = await api.retestVuln(id, {
+        conditions: retestConditions.trim(),
+        fixed_version: retestFixedVersion.trim(),
+      })
       setRetestResult({
         id,
         title,
+        outcome: res.outcome,
         is_resolved: res.is_resolved,
         status: res.status,
+        status_before: res.status_before,
+        status_after: res.status_after,
+        status_changed: res.status_changed,
+        status_note: res.status_note,
         message: res.message,
+        conditions: res.conditions,
+        fixed_version: res.fixed_version,
         exit_code: res.exit_code,
       })
+      setRetestFor(null)
       load()
+      if (openId === id) loadRetests(id)
     } catch (err) {
       setError('Retest failed: ' + err.message)
     } finally {
       setRetestingId(null)
+    }
+  }
+
+  const toggleSelected = (id) => {
+    setSelected(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleAllSelected = () => {
+    setSelected(prev => {
+      if (prev.size === vulns.length && vulns.every(v => prev.has(v.id))) return new Set()
+      return new Set(vulns.map(v => v.id))
+    })
+  }
+
+  const applyBulkStatus = async () => {
+    if (selected.size === 0) return
+    setBulkBusy(true)
+    setError('')
+    setBulkNotice(null)
+    try {
+      const res = await api.bulkStatusVulns(Array.from(selected), bulkStatus, bulkReason.trim())
+      setBulkNotice(res)
+      setBulkReason('')
+      load()
+    } catch (err) {
+      setError('Bulk status update failed: ' + err.message)
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const changeStatus = async (v, nextStatus) => {
+    if (nextStatus === v.status) return
+    setError('')
+    setBulkNotice(null)
+    try {
+      const res = await api.bulkStatusVulns([v.id], nextStatus, 'Updated from findings table')
+      if (res.updated === 0) {
+        const why = res.skipped?.[0]?.reason || 'status was not changed'
+        setError(`Could not change status of "${v.title}": ${why}`)
+        return
+      }
+      load()
+    } catch (err) {
+      setError('Status update failed: ' + err.message)
     }
   }
 
@@ -226,12 +347,6 @@ export default function VulnsPage() {
       loadTargets()
     } catch (err) { setError(err.message) }
     finally { setSaving(false) }
-  }
-
-  const update = async (id, data) => {
-    await api.updateVuln(id, data).catch(err => setError(err.message))
-    setEditing(null)
-    load()
   }
 
   const del = async (id) => {
@@ -359,11 +474,49 @@ export default function VulnsPage() {
       </header>
 
       {error && <div className="error-msg mb-16">{error}</div>}
+      {bulkNotice && (
+        <div className="card mb-16" style={{ padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+          <div>
+            <strong>Status update:</strong> {bulkNotice.updated} updated, {bulkNotice.unchanged} unchanged
+            {bulkNotice.skipped?.length ? `, ${bulkNotice.skipped.length} skipped` : ''}
+            {bulkNotice.skipped?.length ? (
+              <ul style={{ margin: '6px 0 0 18px', fontSize: 12, color: 'var(--muted)' }}>
+                {bulkNotice.skipped.map(s => <li key={s.id}>{s.id}: {s.reason}</li>)}
+              </ul>
+            ) : null}
+          </div>
+          <button style={{ padding: '2px 8px', fontSize: 12 }} onClick={() => setBulkNotice(null)}>✕</button>
+        </div>
+      )}
+      {retestFor && !demo && (
+        <div className="card mb-16">
+          <div style={{ fontWeight: 600, marginBottom: 10 }}>Retest “{retestFor.title}”</div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div>
+              <label style={{ display: 'block', color: 'var(--muted)', fontSize: 12, marginBottom: 4 }}>Conditions (optional)</label>
+              <input value={retestConditions} maxLength={500} placeholder="e.g. patched staging build" onChange={e => setRetestConditions(e.target.value)} />
+            </div>
+            <div>
+              <label style={{ display: 'block', color: 'var(--muted)', fontSize: 12, marginBottom: 4 }}>Fixed version (optional)</label>
+              <input value={retestFixedVersion} maxLength={200} placeholder="e.g. 1.2.3" onChange={e => setRetestFixedVersion(e.target.value)} />
+            </div>
+          </div>
+          <div className="flex gap-8 mt-16">
+            <button className="primary" onClick={runRetest} disabled={retestingId === retestFor.id}>
+              {retestingId === retestFor.id ? 'Retesting…' : 'Run retest'}
+            </button>
+            <button onClick={() => setRetestFor(null)} disabled={retestingId === retestFor.id}>Cancel</button>
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+            Outcomes are recorded in retest history and never overwrite the original evidence or report text.
+          </div>
+        </div>
+      )}
       {retestResult && (
         <div
           className="card mb-16"
           style={{
-            borderLeft: `4px solid ${retestResult.is_resolved ? 'var(--success)' : 'var(--danger)'}`,
+            borderLeft: `4px solid ${retestResult.outcome === 'fixed' || retestResult.is_resolved ? 'var(--success)' : retestResult.outcome === 'cannot_confirm' ? 'var(--high, #b58900)' : 'var(--danger)'}`,
             padding: '10px 14px',
             display: 'flex',
             justifyContent: 'space-between',
@@ -372,10 +525,27 @@ export default function VulnsPage() {
         >
           <div>
             <strong>Retest result for {retestResult.title}:</strong>{' '}
-            <span style={{ color: retestResult.is_resolved ? 'var(--success)' : 'var(--danger)', fontWeight: 600 }}>
-              {retestResult.is_resolved ? 'RESOLVED / FIXED' : 'STILL VULNERABLE'}
+            <span style={{ fontWeight: 600 }}>
+              {(retestResult.outcome || (retestResult.is_resolved ? 'fixed' : 'still_reproducible')).replaceAll('_', ' ').toUpperCase()}
             </span>
+            {retestResult.status_changed && (
+              <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--muted)' }}>
+                status {retestResult.status_before} → {retestResult.status_after}
+              </span>
+            )}
+            {!retestResult.status_changed && retestResult.status_note && (
+              <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--muted)' }}>
+                status unchanged: {retestResult.status_note}
+              </span>
+            )}
             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>{retestResult.message}</div>
+            {(retestResult.conditions || retestResult.fixed_version) && (
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                {retestResult.conditions ? `Conditions: ${retestResult.conditions}` : ''}
+                {retestResult.conditions && retestResult.fixed_version ? ' · ' : ''}
+                {retestResult.fixed_version ? `Fixed version: ${retestResult.fixed_version}` : ''}
+              </div>
+            )}
           </div>
           <button style={{ padding: '2px 8px', fontSize: 12 }} onClick={() => setRetestResult(null)}>✕</button>
         </div>
@@ -438,11 +608,41 @@ export default function VulnsPage() {
             {CONFIDENCES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
+        {!demo && selected.size > 0 && (
+          <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+            <span style={{ fontSize: 12, color: 'var(--muted)' }}>{selected.size} selected</span>
+            <select style={{ width: 190 }} value={bulkStatus} onChange={e => setBulkStatus(e.target.value)} aria-label="Bulk target status">
+              {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <input
+              style={{ flex: '1 1 220px', minWidth: 180 }}
+              value={bulkReason}
+              maxLength={1000}
+              placeholder="Reason (optional, recorded in transition history)"
+              onChange={e => setBulkReason(e.target.value)}
+              aria-label="Bulk status reason"
+            />
+            <button className="primary" onClick={applyBulkStatus} disabled={bulkBusy}>
+              {bulkBusy ? 'Updating…' : 'Apply status'}
+            </button>
+            <button onClick={() => setSelected(new Set())} disabled={bulkBusy}>Clear</button>
+          </div>
+        )}
         <div className="table-scroll-hint">Swipe horizontally to see every column</div>
         <div className="table-scroll">
         <table className="vuln-table">
           <thead>
             <tr>
+              {!demo && (
+                <th style={{ width: 34 }}>
+                  <input
+                    type="checkbox"
+                    aria-label="Select all findings on this page"
+                    checked={(vulns || []).length > 0 && (vulns || []).every(v => selected.has(v.id))}
+                    onChange={toggleAllSelected}
+                  />
+                </th>
+              )}
               <th className="col-title">Finding</th>
               <th className="col-sev">Severity</th>
               <th className="col-conf">Confidence</th>
@@ -455,7 +655,7 @@ export default function VulnsPage() {
           <tbody>
             {(vulns || []).length === 0 && (
               <tr>
-                <td colSpan={7} className="vuln-empty">
+                <td colSpan={demo ? 7 : 8} className="vuln-empty">
                   {loading
                     ? 'Loading findings…'
                     : (filters.severity || filters.status || filters.confidence || filters.target)
@@ -467,6 +667,16 @@ export default function VulnsPage() {
             {(vulns || []).map(v => (
               <Fragment key={v.id}>
               <tr>
+                {!demo && (
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={`Select finding ${v.title}`}
+                      checked={selected.has(v.id)}
+                      onChange={() => toggleSelected(v.id)}
+                    />
+                  </td>
+                )}
                 <td className="col-title">
                   <button
                     className="vuln-title-button"
@@ -492,8 +702,10 @@ export default function VulnsPage() {
                     <select
                       value={v.status}
                       className="status-select"
-                      onChange={e => update(v.id, { severity: v.severity, status: e.target.value, description: v.description, recommendation: v.recommendation })}
+                      onChange={e => changeStatus(v, e.target.value)}
+                      aria-label={`Status for ${v.title}`}
                     >
+                      {!STATUSES.includes(v.status) && <option value={v.status}>{v.status}</option>}
                       {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
                     </select>
                   )}
@@ -514,7 +726,7 @@ export default function VulnsPage() {
                     {!demo && (
                       <button
                         className="icon-button"
-                        onClick={() => retest(v.id, v.title)}
+                        onClick={() => openRetest(v)}
                         disabled={retestingId === v.id}
                         title="Re-run the generated proof against the target"
                         aria-label="Retest"
@@ -545,7 +757,7 @@ export default function VulnsPage() {
               </tr>
               {openId === v.id && (
                 <tr className="evidence-row">
-                  <td colSpan={7}>
+                  <td colSpan={demo ? 7 : 8}>
                     <EvidencePanel
                       state={evidence[v.id]}
                       error={evidenceError[v.id]}
@@ -553,6 +765,7 @@ export default function VulnsPage() {
                       verification={verification[v.id]}
                       verificationError={verificationError[v.id]}
                     />
+                    <RetestHistory retests={retests[v.id]} error={retestHistoryError[v.id]} />
                   </td>
                 </tr>
               )}

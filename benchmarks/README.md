@@ -40,7 +40,7 @@ go run ./cmd/server bench compare
 
 ## About head-to-head comparisons
 
-Kestrel is a clean-room Apache-2.0 implementation. It does not copy code,
+Kestrel is a clean-room AGPL-3.0 implementation. It does not copy code,
 prompts, assets or prose from other agentic security projects, including
 projects distributed under AGPL-3.0 (see
 [`docs/attribution.md`](../docs/attribution.md)), and it does not publish a

@@ -583,6 +583,8 @@ func setupRoutes(
 		protected.GET("/vulnerabilities/:id/evidence", vulnerabilityHandler.ListFindingEvidence)
 		protected.GET("/vulnerabilities/:id/export/nuclei", vulnerabilityHandler.ExportNuclei)
 		protected.POST("/vulnerabilities/:id/retest", vulnerabilityHandler.RetestVulnerability)
+		protected.GET("/vulnerabilities/:id/retests", vulnerabilityHandler.ListFindingRetests)
+		protected.POST("/vulnerabilities/batch-status", vulnerabilityHandler.BulkUpdateVulnerabilityStatus)
 		protected.DELETE("/vulnerabilities/batch", vulnerabilityHandler.BatchDeleteVulnerabilities)
 		protected.GET("/vulnerabilities/filter-options", vulnerabilityHandler.GetVulnerabilityFilterOptions)
 		protected.GET("/vulnerabilities/stats", vulnerabilityHandler.GetVulnerabilityStats)

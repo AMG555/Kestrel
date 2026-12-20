@@ -10,12 +10,12 @@ affiliation or endorsement is implied.
 | Dimension | Kestrel | Enterprise pentest SaaS | Ad-hoc scripts + LLM | Other agentic security tools |
 | --- | --- | --- | --- | --- |
 | Hosting | Self-hosted single Go binary or Docker; SQLite; embedded React UI | Vendor cloud | Your workstation | Varies: cloud, local CLI or self-hosted |
-| License | Apache-2.0, clean-room implementation | Proprietary subscription | Whatever you build | Mixed; some are AGPL-3.0 |
+| License | AGPL-3.0, clean-room implementation | Proprietary subscription | Whatever you build | Mixed; some are AGPL-3.0 |
 | Data and evidence | Stays on your machine; content-addressed SHA-256 captures, append-only hash-chained audit log, optional Ed25519 provenance signatures | Vendor-managed | Wherever scripts write it | Often local; audit and evidence depth varies |
 | Scope enforcement | Fail-closed egress guard in Kestrel's HTTP transports, DNS pinning, IMDS block, static command-scope checks, optional authorization receipts; external processes should be sandboxed for hard egress isolation | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
 | Tool model | MCP federation and shell; management/reporting tools built in, scanners supplied by you | Bundled scanner suite | Whatever you wire up | Often bundled or tightly coupled tool packs |
 | Verification | Non-LLM differential/timing/OAST oracle; provenance gate refuses unsupported evidence; latest verdict shown in the console | Varies | Manual | Varies |
-| Traffic capture | Opt-in in-process HTTP recorder (replay/HAR), optional browser network metadata, and Burp/browser extension integration; no MITM proxy or CA | Request logs and dashboards | Ad-hoc `curl -v` output | Some ship a MITM proxy, browser extension capture or both |
+| Traffic capture | Opt-in in-process HTTP recorder (replay/HAR), optional browser network metadata, Burp/browser extension integration, and an opt-in self-hosted loopback-only MITM proxy with a local CA, fail-closed scope guard and redacted capture (off by default; never enabled in the hosted demo) | Request logs and dashboards | Ad-hoc `curl -v` output | Some ship a MITM proxy, browser extension capture or both |
 | Reporting | One canonical document drives Markdown, PDF, HTML, JSON and OASIS SARIF 2.1.0; CEF and STIX 2.1 | Vendor templates | Rebuilt per script | Usually Markdown/JSON; SARIF support varies |
 | CI/CD | Three-way SARIF gate, GitHub Action, bundles and headless CLI | Platform integrations | Custom | Varies |
 | Cost | Infrastructure + your model/tool costs | Per-seat or per-scan subscription | Infrastructure + model/tool costs | Infrastructure + model/tool costs |
@@ -55,15 +55,15 @@ and configuration, not a single shell alias.
 The agentic security space includes open-source projects under a range of
 licences, including **AGPL-3.0** projects, as well as commercial agents. Kestrel
 studied the public documentation of other agentic security tools and
-reimplemented useful ideas clean-room under Apache-2.0; it contains no code,
+reimplemented useful ideas clean-room under AGPL-3.0; it contains no code,
 prompts, assets or prose from those projects. See
 [Attribution & Licensing](attribution.md) for the boundary and the specific
 concepts involved.
 
 **Where Kestrel is deliberately different:**
 
-- **Licence:** Apache-2.0 rather than copyleft, with the clean-room record
-  published in the repository.
+- **Licence:** AGPL-3.0, with the clean-room record published in the
+  repository.
 - **Evidence and audit posture:** content-addressed receipts, a hash-chained
   audit log with optional Ed25519 provenance signatures, authorization receipts
   and an explicit proof-strength signal on exports.
@@ -76,14 +76,14 @@ concepts involved.
   renderers of one document, not parallel exporters.
 
 **Where other agentic security tools can be ahead:** if you want a prebuilt
-scanning toolchain shipped in the box, a built-in interception proxy with its
-own CA for capturing arbitrary tool traffic, one-click installer assets, a
-managed cloud service or automatic source-code patching as the primary UX,
-another tool may fit better today. Kestrel records the platform's HTTP traffic
-and browser network metadata, ships declarative tool recipes and wordlists, and
-orchestrates scanners you install; it does not bundle a scanner suite or
-intercept sockets opened by external processes. Its focus is authorized,
-evidence-driven testing with tools and egress controls you own.
+scanning toolchain shipped in the box, an interception proxy enabled out of the
+box, one-click installer assets, a managed cloud service or automatic
+source-code patching as the primary UX, another tool may fit better today.
+Kestrel can run an opt-in loopback-only local MITM proxy with its own CA and
+capture traffic in process, record browser network metadata, ship declarative
+tool recipes and wordlists, and orchestrate scanners you install; it does not
+bundle a scanner suite or enable interception by default. Its focus is
+authorized, evidence-driven testing with tools and egress controls you own.
 
 ## What both share
 
@@ -91,5 +91,5 @@ Across the category, the common ideas are not unique to any project: a planner
 that splits work, evidence-bound findings, approval gates, budgets, MCP tool
 federation and SARIF export. Kestrel's implementation, data model, tests and
 documentation are its own. If you find a concrete improvement in another project
-that is compatible with Apache-2.0 and clean-room practice, contributions are
+that is compatible with AGPL-3.0 and clean-room practice, contributions are
 welcome — see [Contributing Guide](contributing-guide.md).

@@ -8,7 +8,7 @@
 ![Go](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go)
 ![Node](https://img.shields.io/badge/Node-22%2B-339933?logo=node.js)
 ![Live Demo](https://img.shields.io/badge/demo-live-success?style=flat)
-![License](https://img.shields.io/badge/license-Apache%202.0-blue)
+![License](https://img.shields.io/badge/license-AGPL%203.0-blue)
 ![SARIF](https://img.shields.io/badge/SARIF-2.1.0-blueviolet)
 ![CI](https://github.com/AMG555/Kestrel/actions/workflows/ci.yml/badge.svg)
 ![GitHub stars](https://img.shields.io/github/stars/AMG555/Kestrel?style=flat&logo=github)
@@ -115,7 +115,7 @@ threat models — stays on your infrastructure.
   PR diff-scope entry point.
 - **Bug bounty hunters and lab learners** who want an auditable agent workspace
   and bundled local vulnerable labs (OWASP Juice Shop, DVWA, WebGoat).
-- **Security researchers** who want an Apache-2.0, self-hosted, inspectable
+- **Security researchers** who want an AGPL-3.0, self-hosted, inspectable
   alternative to closed platforms.
 
 **Use cases:** web application penetration tests, authenticated and API-focused
@@ -145,7 +145,7 @@ and teaching authorized testing in local labs.
 - **Standardized delivery** — one canonical, versioned report document drives
   OASIS SARIF 2.1.0, Markdown, printable PDF, HTML and deterministic JSON with
   CVSS/CWE mappings, so formats cannot drift apart.
-- **Clean-room Apache-2.0** — ideas reimplemented from public documentation, with
+- **Clean-room AGPL-3.0** — ideas reimplemented from public documentation, with
   no third-party source, prompts or assets; the boundary is recorded in
   [docs/attribution.md](docs/attribution.md).
 
@@ -987,7 +987,7 @@ posture).
 
 ## FAQ
 
-**Is Kestrel free and open source?** Yes — Apache-2.0, self-hosted, with a
+**Is Kestrel free and open source?** Yes — AGPL-3.0, self-hosted, with a
 published clean-room record in [docs/attribution.md](docs/attribution.md).
 
 **Does Kestrel replace a penetration tester?** No. It automates bounded recon,
@@ -1027,7 +1027,9 @@ against [docs/attribution.md](docs/attribution.md).
 
 ## License
 
-Apache 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+AGPL-3.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). If you run a modified
+version as a network service, the licence requires offering its source to users
+of that service.
 
 Kestrel is an independent project. It is not affiliated with, endorsed by, or
 sponsored by any other security product; the only relationship to third-party
@@ -1040,7 +1042,7 @@ records that no third-party source code, prompts or assets are included.
   permitted to perform. Scope enforcement and the audit chain are there to prove
   where the tool went, not to grant permission to go there.
 - **No warranty.** Findings, severities and proof levels are decision support,
-  not a substitute for a human review. Apache 2.0 provides the software "as is",
+  not a substitute for a human review. AGPL-3.0 provides the software "as is",
   without warranties or conditions of any kind.
 - **Reports are evidence, not conclusions.** A finding marked `VERIFIED` means a
   non-LLM oracle re-ran it; it does not mean the issue is exploitable in your

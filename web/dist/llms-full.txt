@@ -748,7 +748,7 @@ upgrade steps.
 - [How Kestrel compares](comparison.md) — enterprise SaaS, ad-hoc scripts + LLM and other agentic security tools
 - [Features](features.md) — the full capability inventory
 - [Benchmarks and live evaluation](benchmarks.md) — honest results, methodology and caveats
-- [Attribution & Licensing](attribution.md) — clean-room lineage and Apache-2.0 boundary
+- [Attribution & Licensing](attribution.md) — clean-room lineage and AGPL-3.0 boundary
 
 ## Concepts and orchestration
 
@@ -1366,6 +1366,65 @@ Every record being removed must share a domain, IP address, or Host with the pri
 | `/api/config*` | medium | admin automation only |
 | `/api/c2/*`, `/api/webshell/*` | medium | high-risk, restrict access |
 | frontend private calls | low | avoid plugin dependency |
+
+## Findings: Bulk Status and Retest History
+
+Finding lifecycle states are a closed vocabulary: `suspected`, `confirmed`,
+`false_positive`, `fixed`, `out_of_scope` and `blocked_by_constraints`. Aliases
+such as `open` are normalized to `suspected`; transitions are validated
+(`suspected`/`confirmed` can move to the triage states; `false_positive`,
+`out_of_scope` and `blocked_by_constraints` can return to `suspected`/`confirmed`;
+`fixed` can be reopened to `confirmed`/`suspected`).
+
+Bulk status update:
+
+```http
+POST /api/vulnerabilities/batch-status
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"ids":["<finding-id>","<finding-id>"],"status":"confirmed","reason":"triage review"}
+```
+
+The request accepts 1–500 unique non-empty IDs, one canonical target status and an
+optional reason up to 1000 characters. Each ID is checked against the caller's
+finding access scope and the transition rules in one transaction. The response
+reports `requested`, `updated`, `unchanged`, `updated_ids` and `skipped` entries
+with per-ID reasons for missing/inaccessible findings and invalid transitions;
+updated rows get status-transition history and hash-chained audit entries. The
+hosted demo's read-only API refuses the write.
+
+Automated retest:
+
+```http
+POST /api/vulnerabilities/:id/retest
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"conditions":"patched staging build","fixed_version":"1.2.3","target":"https://staging.example.com/search"}
+```
+
+All body fields are optional and bounded (`target` 2048 chars, `conditions` 500,
+`fixed_version` 200). The response keeps `is_resolved` and legacy `status`
+(`fixed`/`open`) alongside a closed `outcome`: `still_reproducible` (exit 0),
+`fixed` (exit 1) or `cannot_confirm` (other exit, connection failure or script
+error). A decisive outcome moves the finding to `confirmed` or `fixed` only when
+that lifecycle transition is valid; otherwise `status_changed` is false and
+`status_note` explains why. The finding's original evidence, description,
+reproduction steps and report fields are never overwritten: a dated retest note
+is appended, and each run is stored in `finding_retests` with the SHA-256 of the
+original evidence, operator context, status before/after and captured output.
+`conditions` and `fixed_version` are returned on the response.
+
+Retest history:
+
+```http
+GET /api/vulnerabilities/:id/retests
+Authorization: Bearer <token>
+```
+
+Returns `{"vulnerability_id":"…","retests":[…]}`, newest first, capped at 200
+records. Both retest endpoints enforce the finding's own access scope.
 
 ## Common Areas
 
@@ -2048,25 +2107,25 @@ maintainer of another project — can check the claim rather than take it.
 
 ## Position
 
-Kestrel is **Apache-2.0**. It was designed against the public documentation of
-other agentic security tools, including projects distributed under **AGPL-3.0**.
+Kestrel is **AGPL-3.0**. It was designed against the public documentation of
+other agentic security tools, including projects distributed under
+**AGPL-3.0** and other licences.
 
 No code, prompt text, configuration, documentation prose, logo or screenshot from
-any AGPL project is included here. What is shared is the set of *ideas*, which are
+any other project is included here. What is shared is the set of *ideas*, which are
 not copyrightable: a planner that splits work, findings bound to captured
 evidence, approval gates, budgets, exports. Each of those is implemented in
 Kestrel's own code against Kestrel's own data model, and each has tests and docs
 of its own.
 
-## Why not copy the code
+## Why the clean-room boundary still matters
 
-Copying AGPL-3.0 source into an Apache-2.0 project is not a partial reuse: the
-combined work becomes a derivative of the AGPL code, so the whole of Kestrel
-would have to be distributed under AGPL-3.0, including the network-use source
-obligation for a hosted instance. That is a relicensing decision for every
-contributor and every operator, not a shortcut for a feature, and doing it
-quietly would be both a licence violation and a misrepresentation of this
-project's terms. So the rule here is simple:
+Kestrel now uses the same licence family as many of the projects it studied, so
+the §13 network-use obligation is aligned for hosted derivatives. That does not
+make copying another project's source a shortcut: a file copied without its
+copyright notice, licence header and recorded provenance would misrepresent the
+origin of the work and could not be maintained safely. So the rule here is
+simple:
 
 - **Ideas and behaviour** — studied in public docs, reimplemented here.
 - **Code, prompts, assets, prose** — not taken. If that ever changes for a
@@ -2127,7 +2186,10 @@ solves the same problem another way on purpose.
 | Lossless model-facing tool-output token optimization | `internal/multiagent/tool_output_optimizer_middleware.go` deterministic middleware on both classic and agentic Eino tail pipelines (opt-in `multi_agent.eino_middleware.token_optimize_enable`, default off): strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results, collapses earlier exact duplicates at/above configured threshold to a hash marker while retaining the latest occurrence; skips `tool_search`, preserves untrusted-output frames, idempotent for prompt cache stability, byte/count logs only; stored output/evidence untouched | added (2026-12) |
 | Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
-| Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
+| Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC and returns a closed outcome (`fixed`, `still_reproducible`, `cannot_confirm`); `retest` CLI; API and CLI verdicts persisted in `finding_retests` without overwriting original evidence | present |
+| Retest history with operator conditions, fixed version and validated status automation | `database/finding_retest.go` stores each retest with outcome, target, conditions, fixed version, status before/after, actor and original-evidence SHA-256; `report/retest.go` plus `handler/vulnerability.go` apply only valid lifecycle transitions and return `status_note` otherwise; `GET /api/vulnerabilities/:id/retests` and the findings console show history | added (2026-12) |
+| Bulk finding status update with per-ID results | `database/vulnerability_bulk.go` validates a closed status vocabulary and lifecycle transitions inside one transaction with access filtering, transition history and hash-chained audit rows; `POST /api/vulnerabilities/batch-status` bounds the request and reports skipped IDs with reasons; the findings console has row selection and a bulk action bar | added (2026-12) |
+| Bounded decoding of compressed tool output before evidence matching | `app/evidence_provenance.go` probes gzip/zlib/raw-deflate streams in raw, base64 and `\xHH`-escaped tool output with input/output/variant caps, accepts text-like decoded bodies for provenance matching, and still refuses evidence not present in the observed output | added (2026-12) |
 | Explicit proof gate for severity | `record_vulnerability` refuses unsupported evidence, requires demonstrated impact for `critical`, refuses an impact that quotes only rejected responses/redirects, refuses blocked-probe overclaims for `high`/`critical`, and caps TLS/header/CORS configuration classes at `medium` | added (increments 2026-12) |
 | Scope + egress enforcement, fail closed | `internal/preflight`, scope files, DNS pinning, IMDS block | present |
 | Approval gates for dangerous actions | HITL approval, `commandguard` argv rules, per-tool policy | present |
@@ -3807,12 +3869,12 @@ affiliation or endorsement is implied.
 | Dimension | Kestrel | Enterprise pentest SaaS | Ad-hoc scripts + LLM | Other agentic security tools |
 | --- | --- | --- | --- | --- |
 | Hosting | Self-hosted single Go binary or Docker; SQLite; embedded React UI | Vendor cloud | Your workstation | Varies: cloud, local CLI or self-hosted |
-| License | Apache-2.0, clean-room implementation | Proprietary subscription | Whatever you build | Mixed; some are AGPL-3.0 |
+| License | AGPL-3.0, clean-room implementation | Proprietary subscription | Whatever you build | Mixed; some are AGPL-3.0 |
 | Data and evidence | Stays on your machine; content-addressed SHA-256 captures, append-only hash-chained audit log, optional Ed25519 provenance signatures | Vendor-managed | Wherever scripts write it | Often local; audit and evidence depth varies |
 | Scope enforcement | Fail-closed egress guard in Kestrel's HTTP transports, DNS pinning, IMDS block, static command-scope checks, optional authorization receipts; external processes should be sandboxed for hard egress isolation | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
 | Tool model | MCP federation and shell; management/reporting tools built in, scanners supplied by you | Bundled scanner suite | Whatever you wire up | Often bundled or tightly coupled tool packs |
 | Verification | Non-LLM differential/timing/OAST oracle; provenance gate refuses unsupported evidence; latest verdict shown in the console | Varies | Manual | Varies |
-| Traffic capture | Opt-in in-process HTTP recorder (replay/HAR), optional browser network metadata, and Burp/browser extension integration; no MITM proxy or CA | Request logs and dashboards | Ad-hoc `curl -v` output | Some ship a MITM proxy, browser extension capture or both |
+| Traffic capture | Opt-in in-process HTTP recorder (replay/HAR), optional browser network metadata, Burp/browser extension integration, and an opt-in self-hosted loopback-only MITM proxy with a local CA, fail-closed scope guard and redacted capture (off by default; never enabled in the hosted demo) | Request logs and dashboards | Ad-hoc `curl -v` output | Some ship a MITM proxy, browser extension capture or both |
 | Reporting | One canonical document drives Markdown, PDF, HTML, JSON and OASIS SARIF 2.1.0; CEF and STIX 2.1 | Vendor templates | Rebuilt per script | Usually Markdown/JSON; SARIF support varies |
 | CI/CD | Three-way SARIF gate, GitHub Action, bundles and headless CLI | Platform integrations | Custom | Varies |
 | Cost | Infrastructure + your model/tool costs | Per-seat or per-scan subscription | Infrastructure + model/tool costs | Infrastructure + model/tool costs |
@@ -3852,15 +3914,15 @@ and configuration, not a single shell alias.
 The agentic security space includes open-source projects under a range of
 licences, including **AGPL-3.0** projects, as well as commercial agents. Kestrel
 studied the public documentation of other agentic security tools and
-reimplemented useful ideas clean-room under Apache-2.0; it contains no code,
+reimplemented useful ideas clean-room under AGPL-3.0; it contains no code,
 prompts, assets or prose from those projects. See
 [Attribution & Licensing](attribution.md) for the boundary and the specific
 concepts involved.
 
 **Where Kestrel is deliberately different:**
 
-- **Licence:** Apache-2.0 rather than copyleft, with the clean-room record
-  published in the repository.
+- **Licence:** AGPL-3.0, with the clean-room record published in the
+  repository.
 - **Evidence and audit posture:** content-addressed receipts, a hash-chained
   audit log with optional Ed25519 provenance signatures, authorization receipts
   and an explicit proof-strength signal on exports.
@@ -3873,14 +3935,14 @@ concepts involved.
   renderers of one document, not parallel exporters.
 
 **Where other agentic security tools can be ahead:** if you want a prebuilt
-scanning toolchain shipped in the box, a built-in interception proxy with its
-own CA for capturing arbitrary tool traffic, one-click installer assets, a
-managed cloud service or automatic source-code patching as the primary UX,
-another tool may fit better today. Kestrel records the platform's HTTP traffic
-and browser network metadata, ships declarative tool recipes and wordlists, and
-orchestrates scanners you install; it does not bundle a scanner suite or
-intercept sockets opened by external processes. Its focus is authorized,
-evidence-driven testing with tools and egress controls you own.
+scanning toolchain shipped in the box, an interception proxy enabled out of the
+box, one-click installer assets, a managed cloud service or automatic
+source-code patching as the primary UX, another tool may fit better today.
+Kestrel can run an opt-in loopback-only local MITM proxy with its own CA and
+capture traffic in process, record browser network metadata, ship declarative
+tool recipes and wordlists, and orchestrate scanners you install; it does not
+bundle a scanner suite or enable interception by default. Its focus is
+authorized, evidence-driven testing with tools and egress controls you own.
 
 ## What both share
 
@@ -3888,7 +3950,7 @@ Across the category, the common ideas are not unique to any project: a planner
 that splits work, evidence-bound findings, approval gates, budgets, MCP tool
 federation and SARIF export. Kestrel's implementation, data model, tests and
 documentation are its own. If you find a concrete improvement in another project
-that is compatible with Apache-2.0 and clean-room practice, contributions are
+that is compatible with AGPL-3.0 and clean-room practice, contributions are
 welcome — see [Contributing Guide](contributing-guide.md).
 
 ---
@@ -5838,7 +5900,7 @@ UI.
 
 ## Is Kestrel free and open source?
 
-Yes. Kestrel is licensed under **Apache-2.0** (see [LICENSE](../LICENSE) and
+Yes. Kestrel is licensed under **AGPL-3.0** (see [LICENSE](../LICENSE) and
 [NOTICE](../NOTICE)). It is an independent clean-room project; the lineage and
 licensing boundary are recorded in [Attribution & Licensing](attribution.md).
 
@@ -6031,7 +6093,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🧱 **Container Tool Sandbox** | Opt-in (`security.sandbox.mode` + `security.sandbox.backend: container`, off by default) per-run tool execution in a throwaway Docker/Podman container: `--network none`, read-only root filesystem, `--cap-drop ALL`, `no-new-privileges`, memory/CPU/pid limits, bounded `/tmp` tmpfs, ephemeral `/work` bind mount, read-only extra workdir, scrubbed allowlisted env, pull disabled and post-run `rm -f` + directory cleanup; `required` fails start-up when the runtime is unavailable, `auto` degrades honestly to the host-process sandbox, `doctor` reports actual availability, and hosted demo never exposes arbitrary local execution |
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
-| 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop |
+| 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop with closed outcomes (`fixed`, `still_reproducible`, `cannot_confirm`), optional conditions/fixed-version context, persisted retest history that preserves original evidence and report fields, and validated status moves; findings support access-scoped bulk lifecycle status updates with per-ID skip reporting and audit history |
 | 🩹 **Automated Remediation** | `apply-patch` recipe for unified git diff patching with syntax dry-run verification and automatic rollback (requires the recipe toolchain) |
 | 🚨 **Notification Webhooks** | Slack, Discord and generic HTTP alerts for findings and finished runs: deliveries are **HMAC-SHA256-signed** (`X-Kestrel-Signature-256`), filtered by a closed event list, **refused when the endpoint resolves to loopback/private/link-local space** (redirects never followed), and the endpoint is masked in logs; `kestrel notify show\|test` inspects and exercises the channel |
 | 🗄 **Findings Store** | One interface, two backends: a durable SQLite store (the source of truth) and an optional in-process hot backend (`findings.cache`) that answers repeated finding reads from memory during a run — every write lands in SQLite and drops the hot backend, so a read can never be newer than the durable store; `kestrel doctor` reports which backends are active |
@@ -6083,6 +6145,15 @@ tool arguments proves the call happened, not that the response contained what
 the finding claims, so arguments alone are not enough. The target host must also
 appear in a tool call, so a finding cannot be recorded against a host the
 session never touched.
+
+Compressed response bodies are handled without weakening the gate. If a tool
+prints a gzip, zlib-wrapped deflate or raw deflate body directly, as base64 or
+as a `\xHH` byte-escape string, the gate makes bounded decoding attempts (at
+most 512 KiB scanned input, 1 MiB decoded output, 8 text-like variants) and
+matches quoted evidence against both the raw output and the decoded body. A
+quote that appears only in the decoded response is accepted; a quote that appears
+only in the agent's text is still refused, and corrupt, binary or oversized
+streams simply yield no decoded variant.
 
 Prose, numbering, bullet markers and summary lines are allowed around the
 evidence; the check is strict about content, not formatting. A request line and

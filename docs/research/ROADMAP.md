@@ -1,7 +1,7 @@
 # Cross-Project Gap Analysis & Implementation Roadmap for Kestrel
 
 Derived from `agentic-pentest-patterns.md` (a provenance-free survey of public agentic-pentesting
-projects). Ideas only; no source code, prompts or prose were copied. Kestrel is Apache-2.0.
+projects). Ideas only; no source code, prompts or prose were copied. Kestrel is AGPL-3.0.
 
 Legend — **Effort**: S ≈ days, M ≈ 1–2 weeks, L ≈ multi-week/new subsystem.
 **Status**: ✅ present · 🟡 partial · ❌ absent (verified against Kestrel code, not docs).
@@ -185,7 +185,7 @@ benchmarks with no shipped harness; and treating a "passing" CI run as finding-f
 ## 4. Licensing guardrails
 
 - The surveyed projects are copyleft / open-core (notably AGPL-3.0 §13 network-use). Kestrel is
-  Apache-2.0 — **do not copy source, prompts or prose**; re-implement from behaviour only.
+  AGPL-3.0 — **do not copy source, prompts or prose**; re-implement from behaviour only.
 - **Safe**: protocols, formats and standards (MCP, SARIF 2.1.0, CEF/STIX, OWASP taxonomy, Ed25519,
   JSON Schema).
 - Don't ship the sources' literal YAML/chain content or reuse their trademarks.

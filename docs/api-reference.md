@@ -223,6 +223,65 @@ Every record being removed must share a domain, IP address, or Host with the pri
 | `/api/c2/*`, `/api/webshell/*` | medium | high-risk, restrict access |
 | frontend private calls | low | avoid plugin dependency |
 
+## Findings: Bulk Status and Retest History
+
+Finding lifecycle states are a closed vocabulary: `suspected`, `confirmed`,
+`false_positive`, `fixed`, `out_of_scope` and `blocked_by_constraints`. Aliases
+such as `open` are normalized to `suspected`; transitions are validated
+(`suspected`/`confirmed` can move to the triage states; `false_positive`,
+`out_of_scope` and `blocked_by_constraints` can return to `suspected`/`confirmed`;
+`fixed` can be reopened to `confirmed`/`suspected`).
+
+Bulk status update:
+
+```http
+POST /api/vulnerabilities/batch-status
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"ids":["<finding-id>","<finding-id>"],"status":"confirmed","reason":"triage review"}
+```
+
+The request accepts 1–500 unique non-empty IDs, one canonical target status and an
+optional reason up to 1000 characters. Each ID is checked against the caller's
+finding access scope and the transition rules in one transaction. The response
+reports `requested`, `updated`, `unchanged`, `updated_ids` and `skipped` entries
+with per-ID reasons for missing/inaccessible findings and invalid transitions;
+updated rows get status-transition history and hash-chained audit entries. The
+hosted demo's read-only API refuses the write.
+
+Automated retest:
+
+```http
+POST /api/vulnerabilities/:id/retest
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"conditions":"patched staging build","fixed_version":"1.2.3","target":"https://staging.example.com/search"}
+```
+
+All body fields are optional and bounded (`target` 2048 chars, `conditions` 500,
+`fixed_version` 200). The response keeps `is_resolved` and legacy `status`
+(`fixed`/`open`) alongside a closed `outcome`: `still_reproducible` (exit 0),
+`fixed` (exit 1) or `cannot_confirm` (other exit, connection failure or script
+error). A decisive outcome moves the finding to `confirmed` or `fixed` only when
+that lifecycle transition is valid; otherwise `status_changed` is false and
+`status_note` explains why. The finding's original evidence, description,
+reproduction steps and report fields are never overwritten: a dated retest note
+is appended, and each run is stored in `finding_retests` with the SHA-256 of the
+original evidence, operator context, status before/after and captured output.
+`conditions` and `fixed_version` are returned on the response.
+
+Retest history:
+
+```http
+GET /api/vulnerabilities/:id/retests
+Authorization: Bearer <token>
+```
+
+Returns `{"vulnerability_id":"…","retests":[…]}`, newest first, capped at 200
+records. Both retest endpoints enforce the finding's own access scope.
+
 ## Common Areas
 
 - Conversations: `/api/conversations`

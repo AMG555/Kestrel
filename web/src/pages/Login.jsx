@@ -72,7 +72,7 @@ export default function LoginPage() {
         <div className="brand-row">
           <img className="mark-img" src="/kestrel.svg" alt="" width="34" height="34" />
           <div className="name">Kestrel</div>
-          <span className="auth-license">Apache-2.0</span>
+          <span className="auth-license">AGPL-3.0</span>
         </div>
 
         <div>
@@ -104,7 +104,7 @@ export default function LoginPage() {
             <div className="brand-row">
               <img className="mark-img" src="/kestrel.svg" alt="" width="32" height="32" />
               <div className="name">Kestrel</div>
-              <span className="auth-license">Apache-2.0</span>
+              <span className="auth-license">AGPL-3.0</span>
             </div>
             <h1>The pentest workbench that keeps the receipts.</h1>
             <p>

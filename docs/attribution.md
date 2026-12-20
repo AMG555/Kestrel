@@ -6,25 +6,25 @@ maintainer of another project — can check the claim rather than take it.
 
 ## Position
 
-Kestrel is **Apache-2.0**. It was designed against the public documentation of
-other agentic security tools, including projects distributed under **AGPL-3.0**.
+Kestrel is **AGPL-3.0**. It was designed against the public documentation of
+other agentic security tools, including projects distributed under
+**AGPL-3.0** and other licences.
 
 No code, prompt text, configuration, documentation prose, logo or screenshot from
-any AGPL project is included here. What is shared is the set of *ideas*, which are
+any other project is included here. What is shared is the set of *ideas*, which are
 not copyrightable: a planner that splits work, findings bound to captured
 evidence, approval gates, budgets, exports. Each of those is implemented in
 Kestrel's own code against Kestrel's own data model, and each has tests and docs
 of its own.
 
-## Why not copy the code
+## Why the clean-room boundary still matters
 
-Copying AGPL-3.0 source into an Apache-2.0 project is not a partial reuse: the
-combined work becomes a derivative of the AGPL code, so the whole of Kestrel
-would have to be distributed under AGPL-3.0, including the network-use source
-obligation for a hosted instance. That is a relicensing decision for every
-contributor and every operator, not a shortcut for a feature, and doing it
-quietly would be both a licence violation and a misrepresentation of this
-project's terms. So the rule here is simple:
+Kestrel now uses the same licence family as many of the projects it studied, so
+the §13 network-use obligation is aligned for hosted derivatives. That does not
+make copying another project's source a shortcut: a file copied without its
+copyright notice, licence header and recorded provenance would misrepresent the
+origin of the work and could not be maintained safely. So the rule here is
+simple:
 
 - **Ideas and behaviour** — studied in public docs, reimplemented here.
 - **Code, prompts, assets, prose** — not taken. If that ever changes for a
@@ -85,7 +85,10 @@ solves the same problem another way on purpose.
 | Lossless model-facing tool-output token optimization | `internal/multiagent/tool_output_optimizer_middleware.go` deterministic middleware on both classic and agentic Eino tail pipelines (opt-in `multi_agent.eino_middleware.token_optimize_enable`, default off): strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results, collapses earlier exact duplicates at/above configured threshold to a hash marker while retaining the latest occurrence; skips `tool_search`, preserves untrusted-output frames, idempotent for prompt cache stability, byte/count logs only; stored output/evidence untouched | added (2026-12) |
 | Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
-| Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC; `retest` CLI; verdicts persisted | present |
+| Retest loop that can move a finding to fixed | `report/retest.go` re-runs a generated PoC and returns a closed outcome (`fixed`, `still_reproducible`, `cannot_confirm`); `retest` CLI; API and CLI verdicts persisted in `finding_retests` without overwriting original evidence | present |
+| Retest history with operator conditions, fixed version and validated status automation | `database/finding_retest.go` stores each retest with outcome, target, conditions, fixed version, status before/after, actor and original-evidence SHA-256; `report/retest.go` plus `handler/vulnerability.go` apply only valid lifecycle transitions and return `status_note` otherwise; `GET /api/vulnerabilities/:id/retests` and the findings console show history | added (2026-12) |
+| Bulk finding status update with per-ID results | `database/vulnerability_bulk.go` validates a closed status vocabulary and lifecycle transitions inside one transaction with access filtering, transition history and hash-chained audit rows; `POST /api/vulnerabilities/batch-status` bounds the request and reports skipped IDs with reasons; the findings console has row selection and a bulk action bar | added (2026-12) |
+| Bounded decoding of compressed tool output before evidence matching | `app/evidence_provenance.go` probes gzip/zlib/raw-deflate streams in raw, base64 and `\xHH`-escaped tool output with input/output/variant caps, accepts text-like decoded bodies for provenance matching, and still refuses evidence not present in the observed output | added (2026-12) |
 | Explicit proof gate for severity | `record_vulnerability` refuses unsupported evidence, requires demonstrated impact for `critical`, refuses an impact that quotes only rejected responses/redirects, refuses blocked-probe overclaims for `high`/`critical`, and caps TLS/header/CORS configuration classes at `medium` | added (increments 2026-12) |
 | Scope + egress enforcement, fail closed | `internal/preflight`, scope files, DNS pinning, IMDS block | present |
 | Approval gates for dangerous actions | HITL approval, `commandguard` argv rules, per-tool policy | present |

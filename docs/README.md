@@ -24,7 +24,7 @@ upgrade steps.
 - [How Kestrel compares](comparison.md) — enterprise SaaS, ad-hoc scripts + LLM and other agentic security tools
 - [Features](features.md) — the full capability inventory
 - [Benchmarks and live evaluation](benchmarks.md) — honest results, methodology and caveats
-- [Attribution & Licensing](attribution.md) — clean-room lineage and Apache-2.0 boundary
+- [Attribution & Licensing](attribution.md) — clean-room lineage and AGPL-3.0 boundary
 
 ## Concepts and orchestration
 

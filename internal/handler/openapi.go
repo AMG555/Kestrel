@@ -308,7 +308,7 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 						"status": map[string]interface{}{
 							"type":        "string",
 							"description": "status",
-							"enum":        []string{"open", "confirmed", "fixed", "false_positive", "ignored", "out_of_scope", "blocked_by_constraints"},
+							"enum":        []string{"suspected", "confirmed", "false_positive", "fixed", "out_of_scope", "blocked_by_constraints"},
 						},
 						"confidence": map[string]interface{}{
 							"type":        "string",
@@ -596,7 +596,7 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 						"status": map[string]interface{}{
 							"type":        "string",
 							"description": "status",
-							"enum":        []string{"open", "closed", "fixed"},
+							"enum":        []string{"suspected", "confirmed", "false_positive", "fixed", "out_of_scope", "blocked_by_constraints", ""},
 						},
 						"confidence": map[string]interface{}{
 							"type":        "string",
@@ -644,7 +644,7 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 						"status": map[string]interface{}{
 							"type":        "string",
 							"description": "status",
-							"enum":        []string{"open", "confirmed", "fixed", "false_positive", "ignored", "out_of_scope", "blocked_by_constraints"},
+							"enum":        []string{"suspected", "confirmed", "false_positive", "fixed", "out_of_scope", "blocked_by_constraints"},
 						},
 						"confidence": map[string]interface{}{
 							"type":        "string",
@@ -716,6 +716,78 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 							"type":        "object",
 							"description": "Statistics by status",
 						},
+					},
+				},
+				"BulkUpdateVulnerabilityStatusRequest": map[string]interface{}{
+					"type":     "object",
+					"required": []string{"ids", "status"},
+					"properties": map[string]interface{}{
+						"ids": map[string]interface{}{
+							"type":        "array",
+							"description": "1 to 500 unique finding IDs",
+							"minItems":    1,
+							"maxItems":    500,
+							"items":       map[string]interface{}{"type": "string"},
+						},
+						"status": map[string]interface{}{
+							"type":        "string",
+							"description": "canonical target lifecycle status",
+							"enum":        []string{"suspected", "confirmed", "false_positive", "fixed", "out_of_scope", "blocked_by_constraints"},
+						},
+						"reason": map[string]interface{}{
+							"type":        "string",
+							"description": "optional reason recorded on each transition (max 1000 characters)",
+							"maxLength":   1000,
+						},
+					},
+				},
+				"BulkStatusResult": map[string]interface{}{
+					"type": "object",
+					"properties": map[string]interface{}{
+						"requested":   map[string]interface{}{"type": "integer"},
+						"updated":     map[string]interface{}{"type": "integer"},
+						"unchanged":   map[string]interface{}{"type": "integer"},
+						"updated_ids": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
+						"skipped": map[string]interface{}{
+							"type": "array",
+							"items": map[string]interface{}{
+								"type": "object",
+								"properties": map[string]interface{}{
+									"id":     map[string]interface{}{"type": "string"},
+									"reason": map[string]interface{}{"type": "string"},
+								},
+							},
+						},
+						"status": map[string]interface{}{"type": "string"},
+					},
+				},
+				"RetestVulnerabilityRequest": map[string]interface{}{
+					"type": "object",
+					"properties": map[string]interface{}{
+						"target":        map[string]interface{}{"type": "string", "description": "optional target override (max 2048 characters)", "maxLength": 2048},
+						"conditions":    map[string]interface{}{"type": "string", "description": "optional retest conditions (max 500 characters)", "maxLength": 500},
+						"fixed_version": map[string]interface{}{"type": "string", "description": "optional fixed version (max 200 characters)", "maxLength": 200},
+					},
+				},
+				"RetestResult": map[string]interface{}{
+					"type": "object",
+					"properties": map[string]interface{}{
+						"vulnerability_id": map[string]interface{}{"type": "string"},
+						"target":           map[string]interface{}{"type": "string"},
+						"is_resolved":      map[string]interface{}{"type": "boolean"},
+						"status":           map[string]interface{}{"type": "string", "description": "legacy compatibility: fixed or open"},
+						"outcome":          map[string]interface{}{"type": "string", "enum": []string{"still_reproducible", "fixed", "cannot_confirm"}},
+						"exit_code":        map[string]interface{}{"type": "integer"},
+						"output":           map[string]interface{}{"type": "string"},
+						"timestamp":        map[string]interface{}{"type": "string"},
+						"message":          map[string]interface{}{"type": "string"},
+						"conditions":       map[string]interface{}{"type": "string"},
+						"fixed_version":    map[string]interface{}{"type": "string"},
+						"status_before":    map[string]interface{}{"type": "string"},
+						"status_after":     map[string]interface{}{"type": "string"},
+						"status_changed":   map[string]interface{}{"type": "boolean"},
+						"status_note":      map[string]interface{}{"type": "string"},
+						"retest_id":        map[string]interface{}{"type": "string"},
 					},
 				},
 				"RoleConfig": map[string]interface{}{
@@ -2591,7 +2663,7 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 							"description": "status",
 							"schema": map[string]interface{}{
 								"type": "string",
-								"enum": []string{"open", "closed", "fixed"},
+								"enum": []string{"suspected", "confirmed", "false_positive", "fixed", "out_of_scope", "blocked_by_constraints", ""},
 							},
 						},
 					},
@@ -2666,6 +2738,90 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 						"401": map[string]interface{}{
 							"description": "Unauthorized",
 						},
+					},
+				},
+			},
+			"/api/vulnerabilities/batch-status": map[string]interface{}{
+				"post": map[string]interface{}{
+					"tags":        []string{"Vulnerability management"},
+					"summary":     "bulk update finding lifecycle status",
+					"description": "Move up to 500 unique findings to one canonical lifecycle status. Each ID is checked against the caller's access scope and lifecycle transition rules in one transaction; unchanged, missing, inaccessible and invalid-transition IDs are reported separately.",
+					"operationId": "bulkUpdateVulnerabilityStatus",
+					"requestBody": map[string]interface{}{
+						"required": true,
+						"content": map[string]interface{}{
+							"application/json": map[string]interface{}{
+								"schema": map[string]interface{}{
+									"$ref": "#/components/schemas/BulkUpdateVulnerabilityStatusRequest",
+								},
+							},
+						},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{
+							"description": "per-finding outcomes",
+							"content": map[string]interface{}{
+								"application/json": map[string]interface{}{
+									"schema": map[string]interface{}{
+										"$ref": "#/components/schemas/BulkStatusResult",
+									},
+								},
+							},
+						},
+						"400": map[string]interface{}{"description": "invalid status, missing IDs, too many IDs or reason too long"},
+						"401": map[string]interface{}{"description": "Unauthorized"},
+					},
+				},
+			},
+			"/api/vulnerabilities/{id}/retest": map[string]interface{}{
+				"post": map[string]interface{}{
+					"tags":        []string{"Vulnerability management"},
+					"summary":     "run and record an automated retest",
+					"description": "Run the generated proof against the finding target and persist the outcome in finding_retests. Original evidence, description, reproduction steps and earlier notes are never overwritten; a decisive outcome moves the status only through a valid lifecycle transition and returns status_note otherwise.",
+					"operationId": "retestVulnerability",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+					},
+					"requestBody": map[string]interface{}{
+						"required": false,
+						"content": map[string]interface{}{
+							"application/json": map[string]interface{}{
+								"schema": map[string]interface{}{
+									"$ref": "#/components/schemas/RetestVulnerabilityRequest",
+								},
+							},
+						},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{
+							"description": "retest outcome and recorded status move",
+							"content": map[string]interface{}{
+								"application/json": map[string]interface{}{
+									"schema": map[string]interface{}{
+										"$ref": "#/components/schemas/RetestResult",
+									},
+								},
+							},
+						},
+						"400": map[string]interface{}{"description": "invalid request body or bounds exceeded"},
+						"401": map[string]interface{}{"description": "Unauthorized"},
+						"404": map[string]interface{}{"description": "finding not found or not accessible"},
+					},
+				},
+			},
+			"/api/vulnerabilities/{id}/retests": map[string]interface{}{
+				"get": map[string]interface{}{
+					"tags":        []string{"Vulnerability management"},
+					"summary":     "list persisted retest history",
+					"description": "Return the finding's retest history, newest first, capped at 200 records. Access follows the finding's own scope.",
+					"operationId": "listFindingRetests",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "retest history"},
+						"401": map[string]interface{}{"description": "Unauthorized"},
+						"404": map[string]interface{}{"description": "finding not found or not accessible"},
 					},
 				},
 			},

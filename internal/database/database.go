@@ -527,6 +527,27 @@ func (db *DB) initTables() error {
 		created_at DATETIME NOT NULL
 	);`
 
+	// automated/manual retest history for a finding; keeps original finding
+	// fields untouched while recording outcome, operator conditions and status moves
+	createFindingRetestsTable := `
+	CREATE TABLE IF NOT EXISTS finding_retests (
+		id TEXT PRIMARY KEY,
+		vulnerability_id TEXT NOT NULL,
+		outcome TEXT NOT NULL,
+		exit_code INTEGER NOT NULL DEFAULT 0,
+		target TEXT NOT NULL DEFAULT '',
+		conditions TEXT NOT NULL DEFAULT '',
+		fixed_version TEXT NOT NULL DEFAULT '',
+		message TEXT NOT NULL DEFAULT '',
+		output TEXT NOT NULL DEFAULT '',
+		status_before TEXT NOT NULL DEFAULT '',
+		status_after TEXT NOT NULL DEFAULT '',
+		status_changed INTEGER NOT NULL DEFAULT 0,
+		evidence_sha256 TEXT NOT NULL DEFAULT '',
+		actor_user_id TEXT NOT NULL DEFAULT '',
+		created_at DATETIME NOT NULL
+	);`
+
 	// content-addressed evidence artifacts bound to a finding
 	createFindingEvidenceTable := `
 	CREATE TABLE IF NOT EXISTS finding_evidence (
@@ -1254,6 +1275,7 @@ func (db *DB) initTables() error {
 	CREATE INDEX IF NOT EXISTS idx_finding_suppressions_project ON finding_suppressions(project_id);
 	CREATE INDEX IF NOT EXISTS idx_finding_verifications_vuln ON finding_verifications(vulnerability_id);
 	CREATE INDEX IF NOT EXISTS idx_finding_verifications_project ON finding_verifications(project_id);
+	CREATE INDEX IF NOT EXISTS idx_finding_retests_vulnerability ON finding_retests(vulnerability_id, created_at DESC);
 	CREATE INDEX IF NOT EXISTS idx_project_fact_edges_project ON project_fact_edges(project_id);
 	CREATE INDEX IF NOT EXISTS idx_project_fact_edges_source ON project_fact_edges(project_id, source_fact_key);
 	CREATE INDEX IF NOT EXISTS idx_project_fact_edges_target ON project_fact_edges(project_id, target_fact_key);
@@ -1358,6 +1380,7 @@ func (db *DB) initTables() error {
 		{"test_objects", createTestObjectsTable},
 		{"finding_suppressions", createFindingSuppressionsTable},
 		{"finding_verifications", createFindingVerificationsTable},
+		{"finding_retests", createFindingRetestsTable},
 		{"finding_evidence", createFindingEvidenceTable},
 		{"vulnerabilities", createVulnerabilitiesTable},
 		{"assets", createAssetsTable},

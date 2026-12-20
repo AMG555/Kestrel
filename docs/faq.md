@@ -19,7 +19,7 @@ UI.
 
 ## Is Kestrel free and open source?
 
-Yes. Kestrel is licensed under **Apache-2.0** (see [LICENSE](../LICENSE) and
+Yes. Kestrel is licensed under **AGPL-3.0** (see [LICENSE](../LICENSE) and
 [NOTICE](../NOTICE)). It is an independent clean-room project; the lineage and
 licensing boundary are recorded in [Attribution & Licensing](attribution.md).
 

@@ -11,7 +11,7 @@ authors:
   - family-names: "Kestrel Contributors"
 repository-code: "https://github.com/AMG555/Kestrel"
 url: "https://github.com/AMG555/Kestrel"
-license: Apache-2.0
+license: AGPL-3.0-only
 version: "2.3.0"
 keywords:
   - security operations

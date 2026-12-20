@@ -129,7 +129,9 @@ export const api = {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
   },
-  retestVuln:     (id, target) => request('POST', `/vulnerabilities/${id}/retest${target ? '?target=' + encodeURIComponent(target) : ''}`),
+  bulkStatusVulns:(ids, status, reason) => request('POST', '/vulnerabilities/batch-status', { ids, status, reason: reason || '' }),
+  retestVuln:     (id, body) => request('POST', `/vulnerabilities/${id}/retest`, body || {}),
+  retestHistory:  (id) => request('GET',  `/vulnerabilities/${id}/retests`),
 
   // Tools
   listTools:      ()      => request('GET',  '/tools'),
