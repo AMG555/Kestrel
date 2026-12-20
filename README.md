@@ -1,153 +1,410 @@
-<p align="center"><img src="docs/assets/logo.svg" alt="Kestrel logo" width="96" height="96"></p>
-
-# Kestrel — Self-Hosted AI Pentest Workbench for Small Security Teams
-
 <div align="center">
 
-![Status](https://img.shields.io/badge/status-stable-brightgreen)
-![Go](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go)
-![Node](https://img.shields.io/badge/Node-22%2B-339933?logo=node.js)
-![Live Demo](https://img.shields.io/badge/demo-live-success?style=flat)
-![License](https://img.shields.io/badge/license-AGPL%203.0-blue)
-![SARIF](https://img.shields.io/badge/SARIF-2.1.0-blueviolet)
-![CI](https://github.com/AMG555/Kestrel/actions/workflows/ci.yml/badge.svg)
-![GitHub stars](https://img.shields.io/github/stars/AMG555/Kestrel?style=flat&logo=github)
+<img src="docs/assets/logo.svg" width="84" alt="Kestrel logo" />
 
-**Open-source, self-hosted AI penetration testing and security operations
-workbench.** Run your existing tools, capture SHA-256 evidence for every
-finding, prove scope compliance and ship audit-ready reports.
+# Kestrel
 
-*If Kestrel saves you time, a ⭐ helps other pentesters and small security teams find it.*
+**Self-hosted AI penetration testing with evidence you can verify.**
+
+Kestrel is an open-source, single-binary pentest workbench for authorized
+security testing, AppSec review, bug-bounty triage and recurring DevSecOps
+scans. An AI agent drives the MCP servers and command-line tools you configure,
+binds accepted findings to captured tool output, and keeps scope, approvals and
+the audit trail on your own infrastructure.
+
+[![Release](https://badgen.net/github/release/AMG555/Kestrel?label=release)](https://github.com/AMG555/Kestrel/releases)
+[![License](https://img.shields.io/badge/license-AGPL%203.0-blue)](LICENSE)
+[![CI](https://github.com/AMG555/Kestrel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AMG555/Kestrel/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/github/go-mod/go-version/AMG555/Kestrel)](go.mod)
+[![Node](https://img.shields.io/badge/Node-22%2B-339933?logo=node.js&logoColor=white)](web/package.json)
+[![Live Demo](https://img.shields.io/badge/demo-live-success?style=flat)](https://demo.kestrel.run.place)
+
+[Quick start](#quick-start) · [Install guide](INSTALL.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Features](#features-at-a-glance) · [Configuration](#configuration) · [Security](#security)
+
+[![Try the live demo](https://img.shields.io/badge/TRY%20THE%20LIVE%20DEMO-success?style=for-the-badge)](https://demo.kestrel.run.place)
 
 </div>
 
-## Try the live demo
+---
 
-The hosted demo is the real agent on a hosted model, pointed at a target that is
-published for security testing. It is read-only outside a bounded run, and it
-never names the model or exposes the deployment's settings.
+Kestrel is a self-hosted workbench for authorized penetration testing. It is
+not a bundled scanner suite or a thin chat layer: the agent plans work, runs the
+tools you connect over MCP or the shell, and turns observed output into findings
+that can be re-verified. Scope rules, approval gates, spend ceilings and an
+append-only audit chain surround every run.
 
-- **Demo URL:** https://demo.kestrel.run.place
-- **Access:** open the URL and select **Enter the demo** — no account or password is needed.
+- **Findings that carry proof.** Accepted findings can be bound byte-for-byte to
+  captured tool output, content-addressed with SHA-256 and re-hashed on read and
+  export. Claims the run did not observe are refused or capped at record time.
+- **Scope is enforced, not suggested.** Kestrel's Go HTTP transports enforce a
+  CIDR/domain allow-list with DNS pinning, egress checks and cloud-metadata
+  blocking. Spawned commands get a static argument scope check, and optional
+  authorization receipts bind a run to exact scope and terms documents.
+- **An empty report is never assumed clean.** Every assessment is explicitly
+  complete or incomplete with named reasons. Reports carry coverage,
+  completeness and proof strength beside each finding.
+- **Autonomy with brakes.** Human-in-the-loop approvals, opt-in interception
+  policies, run spend ceilings with sub-agent reserves, live steering,
+  credential-path denial, untrusted-output framing and optional sandbox backends
+  keep agent runs bounded.
+- **One binary, your infrastructure.** The Go server embeds the React console
+  and uses SQLite. Models are OpenAI-compatible or Anthropic channels; tools are
+  federated over MCP. AGPL-3.0, implemented clean-room.
 
-Start an assessment from the Agent page and watch each tool call stream back. The
-findings that ship with the demo are seeded for illustration; a fresh run is real
-and may honestly find nothing.
+---
 
-> **The hosted demo is a showcase, not the full tool.** It runs on a shared
-> free-tier container: ephemeral storage (runs reset on redeploy), cold starts,
-> one bounded run at a time, a 60-round / 2000-character run cap, hourly
-> per-visitor and global budgets, a fixed target in scope and a read-only console
-> outside the run. That is enough to see the real agent plan, call tools and bind
-> evidence — it is not enough to run a real engagement.
->
-> **For the full experience — any authorized target, long runs, multi-agent
-> orchestration, MCP tools, browser sessions, persistent projects, exports, retests
-> and no shared budgets — [self-host it](#quick-start).** A single Go binary (or
-> Docker) on your own machine or server has no run cap, no fixed scope and keeps
-> its database. What the demo enforces, and how to verify it, is documented in
+> **First-time install?** [INSTALL.md](INSTALL.md) has the verified source,
+> prebuilt archive, Docker/Compose, TLS, first-login, AI-channel and upgrade
+> steps.
+
+> **Authorized use only.** Kestrel is for systems you own or have explicit
+> written permission to test. Scope controls enforce and record boundaries; they
+> cannot grant permission. See [Security](#security) and
+> [Disclaimers](#disclaimers).
+
+## Quick start
+
+### Run from source
+
+Needs **Go 1.26+**, a **C compiler** (CGO is required for SQLite) and network
+access for the first module download. Node.js 22+ is only needed to edit the
+React console; the production bundle in `web/dist/` is already embedded in the
+binary.
+
+```bash
+git clone https://github.com/AMG555/Kestrel.git
+cd Kestrel
+./run.sh
+```
+
+On first start `./run.sh` builds `cmd/server`, creates `config.yaml` (mode
+`0600`) from `config.example.yaml`, generates a JWT secret, and serves HTTPS
+with an in-memory self-signed certificate on `:8080`. The terminal prints a
+one-time `admin` password.
+
+Open **https://127.0.0.1:8080/**, accept the self-signed certificate warning
+once, sign in as `admin` and change the password when prompted. For plain HTTP
+locally use `./run.sh --http`.
+
+### Run with Docker Compose
+
+```bash
+git clone https://github.com/AMG555/Kestrel.git
+cd Kestrel
+docker compose up -d
+docker compose logs -f kestrel     # first-start admin password and URL
+```
+
+Open **https://127.0.0.1:8080/** and accept the self-signed certificate warning.
+Named volumes keep `config.yaml`, data and diagnostic logs across restarts. For
+plain HTTP on one run, see [INSTALL.md](INSTALL.md#docker-and-docker-compose).
+
+### Try the hosted demo
+
+<https://demo.kestrel.run.place> runs the real agent on a hosted model against a
+fixed public test target. Open it and select **Enter the demo**; no account is
+needed.
+
+> **The hosted demo is a bounded showcase, not the full tool.** It has ephemeral
+> storage, one server-side target, a read-only console outside a run, one bounded
+> run at a time and shared hourly budgets (60 rounds / 2000 characters per run).
+> It never names its model or exposes deployment settings. Self-hosting gives
+> you any authorized target, long runs, your models and tools, persistent
+> projects, exports, retests and no shared budgets. What the demo enforces is in
 > [docs/demo.md](docs/demo.md).
 
-## Contents
+### Local demo with OWASP Juice Shop
 
-- [What is Kestrel?](#what-is-kestrel)
-- [Who it is for](#who-it-is-for)
-- [What sets Kestrel apart](#what-sets-kestrel-apart)
-- [Live results and benchmarks](#live-results-and-benchmarks)
-- [Features at a glance](#features-at-a-glance)
-- [Screenshots](#screenshots)
-- [Quick start](#quick-start)
-- [LLM configuration](#llm-configuration)
-- [CI/CD and headless quality gate](#cicd-and-headless-quality-gate)
-- [Eval self-test](#eval-self-test)
-- [Architecture](#architecture)
-- [Built-in tools](#built-in-tools)
-- [System roles](#system-roles)
-- [API reference](#api-reference)
-- [Development](#development)
-- [Configuration reference](#configuration-reference)
-- [Documentation](#documentation)
-- [FAQ](#faq)
-- [Contributing](#contributing)
-- [License](#license)
-- [Disclaimers](#disclaimers)
+```bash
+# Kestrel + Juice Shop in Docker:
+docker compose -f docker-compose.demo.yml up
 
-## What is Kestrel?
+# Or from a local build, with Juice Shop reachable on :3000:
+./run.sh demo
+```
 
-Kestrel is a **self-hosted pentest workbench** built for authorized security
-testing, bug bounty triage, AppSec reviews and continuous DevSecOps scanning. An
-AI agent — single-agent, plan-execute or supervisor mode — drives the tools you
-already use (through MCP servers or the shell), records what it did in an
-append-only hash-chained audit log, binds findings to verbatim tool evidence,
-and reports only what the evidence supports.
+The seed uses `admin` / `kestrel-demo-admin` (local demo only) and serves plain
+HTTP on `:8080`. The seed needs no model, but agent runs do: set
+`KESTREL_DEMO_AI_KEY`, `KESTREL_DEMO_AI_BASE_URL` and
+`KESTREL_DEMO_AI_MODEL` (plus optionally `KESTREL_DEMO_CHANNEL`, default `demo`)
+before starting. Without them the shipped placeholder channel cannot call a
+model. The local demo target can be overridden with `KESTREL_DEMO_TARGET` and
+`KESTREL_DEMO_TARGET_NAME`; it exposes a direct login URL, read-only report
+share and live status badge, and writes to `data/demo.db` when the default
+database path is configured.
 
-It is a single Go binary with an embedded React console and SQLite database, or
-a Docker Compose deployment. Models are pluggable (any OpenAI-compatible
-endpoint including Ollama's `/v1` API, or Anthropic's Messages API; there is no
-offline stub provider), tool access is federated over MCP, and everything —
-projects, assets, vulnerabilities, evidence, reports, workflows, playbooks and
-threat models — stays on your infrastructure.
+## Screenshots
 
-**Core properties:**
+| Dashboard | Agent console |
+| :---: | :---: |
+| ![Dashboard: stats, activity and platform state](docs/screenshots/dashboard.png) | ![Agent console: intent, tool picker and execution stream](docs/screenshots/agent-chat.png) |
 
-- **Evidence-bound findings** — every accepted finding can be tied to the exact
-  tool output that produced it, content-addressed with SHA-256 and re-hashed on
-  export.
-- **Fail-closed scope and authorization** — an egress guard on Kestrel's HTTP
-  transports (CIDR/domain allow-list, DNS pinning, cloud-metadata blocking), a
-  static command-scope check for spawned tools, and optional authorization
-  receipts bound to byte-exact scope terms. External CLIs and MCP servers open
-  their own sockets, so hard isolation should add a network namespace or
-  container egress policy.
-- **Honest completeness** — every run is explicitly *complete* or *incomplete*
-  with named reasons; a findings-free run is never silently reported as clean.
-- **Audit-ready by construction** — immutable audit tables, external signed
-  checkpoints, optional Ed25519 provenance signatures and one canonical report
-  document behind every export format.
+| Findings | Audit log |
+| :---: | :---: |
+| ![Findings: severity, verification state and lifecycle controls](docs/screenshots/vulnerabilities.png) | ![Audit log: append-only audit table](docs/screenshots/audit-log.png) |
 
-## Who it is for
+---
 
-- **Small security teams and independent pentesters** who need professional
-  deliverables without a per-seat SaaS platform.
-- **Consultants running recurring engagements** who need repeatable scope,
-  evidence retention, retests and client-ready reports.
-- **AppSec and DevSecOps engineers** who want SARIF/CEF/STIX gates in CI and a
-  PR diff-scope entry point.
-- **Bug bounty hunters and lab learners** who want an auditable agent workspace
-  and bundled local vulnerable labs (OWASP Juice Shop, DVWA, WebGoat).
-- **Security researchers** who want an AGPL-3.0, self-hosted, inspectable
-  alternative to closed platforms.
+## How it works
 
-**Use cases:** web application penetration tests, authenticated and API-focused
-assessments, continuous CI/CD regression scans, retainer scan diffing, evidence
-preservation for liability disputes, vulnerability management with SARIF export,
-and teaching authorized testing in local labs.
+Kestrel is one Go service with an embedded React console and SQLite
+persistence. The server owns authentication, the agent runner, MCP tool
+registration, scope and approval checks, finding provenance, reporting and the
+audit chain. External tools stay external: connect the MCP servers and CLIs you
+trust instead of relying on a fixed scanner bundle.
 
-## What sets Kestrel apart
+```mermaid
+flowchart TB
+  subgraph UI["React console - embedded via go:embed"]
+    PAGES["Dashboard - Agent - Projects - Findings - Evidence - Audit - Traffic - Workflows"]
+  end
+  subgraph SERVER["Go server (Gin)"]
+    API["REST API - SSE - JWT/RBAC"]
+    AGENT["Agent runner - single / plan-execute / supervisor"]
+    GUARD["Scope guard - HITL policy - command guard - budgets"]
+    REPORT["Canonical report document"]
+  end
+  subgraph DATA["SQLite (WAL) + local artifacts"]
+    DB[("projects - assets - findings - evidence receipts - audit chain - retests")]
+  end
+  subgraph TOOLING["Tools and models"]
+    MCP["MCP servers + built-in management tools"]
+    CLI["Configured CLIs + live browser + bundled labs"]
+    MODEL["OpenAI-compatible or Anthropic channel"]
+  end
+  PAGES -->|HTTPS + SSE| API
+  API --> AGENT
+  API --> REPORT
+  AGENT --> GUARD
+  GUARD -->|allowed call| MCP
+  GUARD -->|allowed call| CLI
+  AGENT <-->|planning and tool loop| MODEL
+  AGENT --> DB
+  API --> DB
+  MCP --> AGENT
+  CLI --> AGENT
+  DB --> REPORT
+```
 
-- **Self-hosted single binary (or Docker)** — Go backend with embedded React SPA
-  and SQLite; no mandatory cloud dependency or external database. Kestrel is a
-  workbench that orchestrates your tools, not a bundled scanner suite — see
-  [How Kestrel compares](docs/comparison.md) for where other agentic tools are
-  ahead.
-- **Verbatim tool evidence** — raw tool outputs, arguments, target IPs and exit
-  codes are preserved, and accepted findings are bound to captured proof.
-- **Fail-closed egress guard** — CIDR and domain scope enforced in Kestrel's Go
-  HTTP transports, with DNS pinning and cloud IMDS (`169.254.169.254`) /
-  link-local blocking by default; spawned CLI tools get a static argument
-  scope check (see the scope note below for isolation guidance).
-- **Cryptographic audit trail** — SHA-256 hash-chained operation ledger with
-  immutable triggers, pinned-head verification, offline checkpoints and optional
-  per-write Ed25519 provenance signatures.
-- **Proof-gated findings** — high/critical claims must quote demonstrated impact
-  from this run's tool output; blocked, unconfirmed, source-only and
-  configuration-only claims are refused or capped at record time.
-- **Standardized delivery** — one canonical, versioned report document drives
-  OASIS SARIF 2.1.0, Markdown, printable PDF, HTML and deterministic JSON with
-  CVSS/CWE mappings, so formats cannot drift apart.
-- **Clean-room AGPL-3.0** — ideas reimplemented from public documentation, with
-  no third-party source, prompts or assets; the boundary is recorded in
-  [docs/attribution.md](docs/attribution.md).
+### One bounded run
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor OP as Operator
+  participant UI as Console / API
+  participant AG as Agent loop
+  participant GD as Scope + approval guards
+  participant TL as MCP tools / CLIs
+  participant EV as Provenance + audit
+  participant RP as Report builder
+  OP->>UI: project, target scope, scan mode, task
+  UI->>AG: start run
+  loop until complete, stopped or capped
+    AG->>GD: proposed tool call
+    GD-->>AG: allow, require approval, or refuse
+    AG->>TL: execute within enforced scope
+    TL-->>AG: tool output
+    AG->>EV: quote check, evidence receipt, audit row
+  end
+  AG->>RP: canonical document
+  RP-->>OP: Markdown / SARIF / PDF / HTML / JSON + receipts
+```
+
+- **Plan and execute.** Single-agent, plan-execute and supervisor modes share
+  MCP tools, project facts, roles and skills. Sub-agents can be tiered to a
+  different model or effort, bounded by a capability ceiling and a spend reserve
+  for the root agent.
+- **Guard every call.** In-scope HTTP destinations are checked in the transport
+  with pinned DNS answers; spawned commands are checked for out-of-scope hosts;
+  HITL and optional interception rules can hold or deny calls before execution.
+  External CLIs and MCP servers open their own sockets, so pair them with a
+  network namespace or container egress policy when hard isolation is required.
+- **Bind evidence before recording.** `record_vulnerability` checks quoted
+  evidence against this run's captured tool output, including bounded decoding
+  of compressed gzip/zlib bodies, then stores a content-addressed receipt. The
+  proof level travels with the finding into every report.
+- **Render once, export consistently.** Markdown, SARIF 2.1.0, PDF, HTML
+  shares, JSON, CEF and STIX read one canonical report document, so severity
+  counts, proof state and completeness cannot drift between formats.
+
+## Features at a glance
+
+The complete capability inventory, including every configuration key and limit,
+is in [docs/features.md](docs/features.md).
+
+### Evidence, findings and reports
+
+- **Verifiable evidence receipts.** `bind_finding_evidence` and
+  `get_finding_evidence` store role-tagged proof artifacts with SHA-256
+  receipts, marked `machine_observed` when sourced from a recorded execution or
+  `agent_reported` otherwise. Reads and exports re-hash bytes and flag
+  tampering. `kestrel evidence list|get|verify` verifies them offline.
+- **Proof-gated claims.** High and critical findings must quote demonstrated
+  impact from this run's tool output; claims that admit a blocked, skipped,
+  unconfirmed, source-only or configuration-only check are refused or capped.
+  TLS, header, cookie, CORS and version-hygiene observations are capped at
+  `medium` without demonstrated impact.
+- **Retest history and bulk lifecycle.** Retests use closed outcomes
+  (`still_reproducible`, `fixed`, `cannot_confirm`), record optional target,
+  conditions and fixed version, append notes without overwriting original
+  evidence, and apply only valid status transitions.
+  `GET /api/vulnerabilities/:id/retests` returns history;
+  `POST /api/vulnerabilities/batch-status` updates up to 500 findings with
+  access filtering, per-ID skip reasons, transition history and audit rows.
+- **Independent checks and triage.** A non-LLM verification oracle selects
+  conservative class-aware probes (XSS, SQL injection, traversal, bounded timing,
+  OAST callback, explicit XXE recipe); an adversarial confirmation agent returns
+  `confirmed` / `refuted` / `unresolved`; deterministic near-duplicate grouping
+  and cheap triage are annotations that never suppress a finding.
+- **One canonical report document.** A versioned JSON document drives OASIS SARIF
+  2.1.0, Markdown, printable PDF, HTML permalinks, JSON, CEF, STIX and
+  content-addressed evidence bundles with manifest and lineage checkpoints.
+  Browser-side CSV exports the current findings table.
+- **Signed shares and CI gates.** Read-only report permalinks and Shields.io
+  status badges are HMAC-signed and can require a passphrase. SARIF exports
+  distinguish clean (0), gated findings (2) and incomplete assessment (3), with
+  `--sarif-fail-on`, `--sarif-require-complete` and `--sarif-ignore-stale`.
+
+### Agent, models and automation
+
+- **Orchestration modes.** Single-agent, plan-execute and supervisor modes via
+  Eino ADK; persisted per-run agent graphs; agent-to-agent mailbox; additive
+  live steering directives (`focus`, `exclude`, `note`) that can narrow or
+  prioritise but never widen scope.
+- **Model channels.** Any OpenAI-compatible endpoint (gateways, vLLM, LM Studio,
+  Ollama `/v1`) or Anthropic's Messages API. There is **no offline stub
+  provider**. `<provider>:` model prefixes can pin a dialect and read
+  `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` at request time without writing the
+  secret back to disk.
+- **Budgets and scan depth.** Per-run spend ceilings with a sub-agent reserve,
+  optional pause-and-resume at the cap, iteration and tool-call limits, and named
+  scan modes (`quick`, `standard`, `deep`, `diff`) over run knobs.
+- **Tool federation and extensibility.** Built-in project/asset/finding/evidence
+  management tools, external MCP servers, per-role allowlists, generic
+  tool-search/describe/call dispatch, `kestrel mcp` client wiring, consumable
+  skill packs, workspace staging with SHA-256 provenance, playbooks, workflow
+  graphs, batch tasks, threat models and attack-chain DAG templates.
+- **Token efficiency.** Anthropic prompt-prefix caching, on-demand tool search,
+  tool-output reduction/spill, context summarization and soft budgets, plus
+  opt-in lossless model-facing tool-output optimization (ANSI stripping, JSON
+  compaction, exact-duplicate collapse) that never changes stored evidence.
+- **CI and automation.** `kestrel diff-scope` maps pull-request changes to
+  served URLs and an enforced scope file; the composite GitHub Action and GitLab
+  CI pipeline export SARIF; `kestrel bench` tracks deterministic import/dedupe
+  fixtures against a committed baseline; `kestrel runs` verifies exported run
+  bundles offline.
+
+### Web testing and optional local analysis
+
+- **Authenticated browser testing.** Shared live Chromium sessions with console
+  streaming, operator take-over/hand-back lease and optional bounded
+  `browser.network_capture` metadata (default off). `kestrel auth login` saves a
+  cookie-only session `0600` and `kestrel auth validate` re-proves it before a
+  run; the session can feed live web tools through the
+  `${KESTREL_AUTH_COOKIES}` placeholder.
+- **Access-control and out-of-band testing.** Opt-in multi-identity comparison
+  (default off) sends the same read-only request under configured identities and
+  returns descriptive observations, never verdicts. A native Interactsh client
+  (`kestrel oob register|poll`) provides callback evidence for the oracle's
+  out-of-band rung, and bundled loopback-only labs (OWASP Juice Shop, DVWA,
+  WebGoat) generate fail-closed scopes for onboarding and integration tests.
+- **Discovery, exploration and API inventory.** Opt-in surface crawler and
+  per-project discovery graph (`discovery.enabled`, default off, GET-only,
+  fail-closed scope); opt-in per-task exploration graph with anchored lineage and
+  atomic intent queue (`exploration.enabled`, default off — coordination
+  metadata only, never proof or coverage); opt-in OpenAPI 3.x / Swagger 2.0
+  operation inventory, declaration review and test planning (`api_testing`,
+  default off), matched to the agent-reported coverage ledger by exact canonical
+  `METHOD /path`.
+- **Traffic recording and interception proxy.** Opt-in outbound traffic log with
+  redaction, replay and HAR export (`traffic.enabled`, default off), plus an
+  authenticated bounded ingest endpoint (`traffic.ingest_enabled`, default off).
+  The opt-in local loopback MITM proxy (`mitm.enabled`, default off,
+  self-hosted only) enforces a fail-closed allowlist/scope file with pinned DNS,
+  keeps its CA key `0600` and never exposes it, captures bounded redacted
+  exchanges, has no MCP tool and is refused by the hosted demo.
+- **Passive analyzers — local-only leads, not findings.** All default off and
+  network-free: HTTP technology fingerprinting (`tech_fingerprint`), JavaScript
+  capture analysis (`js_analysis`), JWT header/claim inspection
+  (`jwt_analysis`), unified-diff code review (`code_review`) and source-tree
+  scanning with `kestrel sast` (`sast`). Secret excerpts are omitted, other
+  excerpts are redacted, and none executes code, follows symlinks or records a
+  finding.
+- **Propose-only auto-fix.** `propose_fix` and `/api/fix-proposals`
+  (`autofix.enabled`, default off) apply a strict unified diff only to a
+  disposable bounded copy, optionally run operator-allowlisted tests, and persist
+  a pending human-review proposal. The source tree is never mutated and nothing
+  is auto-applied, committed, pushed or merged; the hosted demo does not register
+  it.
+
+### Guardrails, audit and operations
+
+- **Scope and authorization.** Fail-closed HTTP transport egress guard with DNS
+  pinning and IMDS/link-local denial; static command-scope host checks;
+  append-only content-addressed authorization receipts bound to byte-exact scope
+  and terms files; `-require-authorization` makes missing, expired, revoked or
+  mismatched grants a hard failure. Reports carry the governing receipt and its
+  real state.
+- **Approval and isolation.** HITL approval queue; opt-in interception policy
+  (default off) with deny-over-allow argument rules, bounded per-task TTL turbo
+  that excludes dangerous tools and a fail-closed project scope gate. Untrusted
+  tool output is nonce-framed on by default; the credential-path guard denies
+  operator secret paths by default. Opt-in tool sandboxing supports process
+  confinement (Landlock read-only filesystem on Linux) or a container backend
+  (`--network none`, read-only root, dropped capabilities, resource limits,
+  scrubbed env). `required` fails closed at startup; `auto` reports the posture
+  it actually achieved.
+- **Tamper-evident audit.** Append-only hash-chained audit ledger with
+  immutability triggers, pinned-head verification, external signed checkpoints
+  and optional per-write Ed25519 provenance signatures. Finding evidence is
+  re-hashed on export; test-object cleanup is tracked and audited.
+- **Identity and configuration.** JWT + bcrypt authentication, forced password
+  change, session revocation, four built-in RBAC roles plus custom roles and
+  resource assignments; TLS with self-signed defaults or configured cert/key;
+  reflected JSON Schema validation, unknown-key warnings and
+  `kestrel config validate`.
+- **Operated, not just launched.** Preflight checks, `doctor`, dependency-free
+  TUI launcher, scan modes, signed SSRF-guarded webhooks, email alerts, SIEM
+  exports, robot integrations, knowledge-base retrieval, wordlists, trace search,
+  opt-in web search, run bundle browser and backup/upgrade helpers. All
+  safety-sensitive capabilities ship off by default unless an operator explicitly
+  enables them; required modes fail closed.
+
+## Built-in tools
+
+Kestrel ships built-in **management** tools — asset/vulnerability CRUD
+(`create_asset`, `query_assets`, `record_vulnerability`, …), project facts, the
+structured decision log (`record_decision`), knowledge-base search,
+tool-execution control, batch tasks, opt-in C2/WebShell tool sets, workflow
+preset and workspace-staging tools (`list_playbooks` / `get_playbook` /
+`install_playbook`, `stage_workspace_file`), and content-addressed finding
+evidence tools (`bind_finding_evidence` / `get_finding_evidence`).
+
+The core process exposes **no built-in network reconnaissance or exploitation
+tools**; those capabilities come from **external tools registered through MCP
+servers** (see `mcp-servers/` and `tools/*.yaml`). Exploitation, credential-dumping
+and remote-shell classes are deliberately excluded from the default tool set.
+Opt-in C2/WebShell emulation modules are disabled by default for authorized
+red-team labs.
+
+## System roles
+
+RBAC roles control platform permissions and data scope. The four built-in roles
+are seeded on first start and cannot be edited or deleted; create custom roles
+from the **Roles** page or the RBAC API.
+
+| Role | Scope | Default capability |
+|------|-------|--------------------|
+| `admin` | `all` | Every known permission, including RBAC, configuration, terminal, audit management and global definition writes |
+| `operator` | `assigned` | Normal read/write/execute work; excludes RBAC, core configuration, terminal, audit management, external MCP execution and several global definition writes |
+| `auditor` | `all` | Read permissions across modules plus `audit:read`; no writes |
+| `viewer` | `assigned` | Read-only access to authorized resources |
+
+AI testing roles (`roles/*.yaml`, the `/api/roles` API) are separate: they shape
+the agent prompt and may bind a workflow for role-based chat execution. They are
+not authorization boundaries. See [docs/rbac.md](docs/rbac.md) and
+[docs/workflow-graph.md](docs/workflow-graph.md).
 
 ## Live results and benchmarks
 
@@ -170,150 +427,89 @@ one unmatched row, `/catalog/subscribe` reflected XSS, is recorded as a
 **disputed published entry**: independent probes found JSON-only reflection, a
 JSON response content type, escaped JSON strings and a client that uses
 `textContent`; no script-execution or HTML sink was demonstrated, so it is not
-claimed as a 22nd find. "Captured/verified" in the sweeps
-means the stored bytes re-hash and (for the answer-key benchmark) were
-independently re-tested live as recorded in the mapping — not that a human
-manually reproduced every record. All reruns, timeouts and provider failures are
-disclosed in the per-run write-ups.
+claimed as a 22nd find. "Captured/verified" in the sweeps means the stored bytes
+re-hash and (for the answer-key benchmark) were independently re-tested live as
+recorded in the mapping — not that a human manually reproduced every record. All
+reruns, timeouts and provider failures are disclosed in the per-run write-ups.
 
-## Features at a glance
+## Installation
 
-- **AI orchestration** — single / plan-execute / supervisor modes, per-sub-agent
-  model and effort tiering, run spend ceilings with sub-agent reserve, budget
-  pause/resume, live steering and command blocking.
-- **MCP tool federation** — built-in project/finding/evidence management tools,
-  external MCP servers, per-role allowlists, generic tool dispatch and consumer
-  skill packs.
-- **Pentest workflow** — projects, assets, findings lifecycle, attack-chain DAGs,
-  threat models, playbooks, workflows, batch tasks, an opt-in bounded surface
-  crawler with a per-project discovery graph, an opt-in persistent per-task
-  exploration graph and atomic intent queue (agent-stated coordination
-  metadata, never proof/coverage), opt-in HITL interception policy with
-  allow/deny argument rules, a bounded per-task turbo exception and a
-  per-project target-scope gate with provenance and audited controls, opt-in
-  passive HTTP technology
-  fingerprinting (local-only capture analysis plus optional crawl hints),
-  opt-in passive JavaScript capture analysis (redacted endpoint/source-map/
-  secret-candidate leads from supplied or crawled scripts, no execution or
-  network), opt-in passive JWT capture analysis (redacted header/claim
-  inspection and lifetime/key-reference leads, no signature verification or
-  network), opt-in local-only passive code diff review (redacted added-line
-  leads from a supplied unified diff, no execution or repository access),
-  opt-in local-only passive source scanning (closed rule catalog plus
-  same-file taint-lite over a configured source tree, no execution or network,
-  review leads only), and
-  opt-in operation-level OpenAPI/Swagger inventory tied to the agent-reported
-  coverage ledger with declaration review and deterministic test planning,
-  opt-in propose-only auto-fix (unified diff applied only to a disposable
-  sandboxed copy with optional allowlisted tests; never mutates the source
-  tree or auto-applies/commits/pushes/merges; pending human review),
-  optional container-backed per-run tool sandbox (`security.sandbox.backend:
-  container`: `--network none`, read-only root, dropped capabilities,
-  resource limits, scrubbed env; `required` fails closed, `auto` degrades
-  honestly), opt-in local loopback-only MITM interception proxy
-  (`mitm.enabled: false` by default; fail-closed scope guard, local CA key
-  0600 never exposed, redacted bounded capture into the traffic log with
-  source `mitm`, no MCP tool, refused in the hosted demo), opt-in authenticated
-  bounded traffic ingest for caller-observed exchanges (`traffic.ingest_enabled`
-  default off, `audit:write`, redacted/clipped, audited, refused in demo), and
-  bundled local labs.
-- **Evidence and audit** — SHA-256 finding evidence receipts, append-only
-  audit log, external checkpoints, Ed25519 provenance signatures, test-object
-  registry and reverse-order cleanup.
-- **Agentic web testing** — live browser sessions with optional bounded
-  network-activity capture for SPA/XHR/WebSocket traffic, authenticated cookie
-  sessions, opt-in multi-identity access comparison for broken-access-control
-  leads, OAST/Interactsh client, non-LLM verification oracle with
-  class-aware differential/timing/OOB recipes, PoC retest replay and
-  auto-remediation patches.
-- **Reports and CI/CD** — canonical report JSON, Markdown, PDF, HTML permalinks,
-  SARIF 2.1.0, CEF, STIX 2.1, evidence bundles, run browser, GitHub Action and
-  GitLab CI.
-- **Security and governance** — JWT + bcrypt auth, RBAC, HITL approvals,
-  schema-validated config, unknown-key detection, fail-closed scope guard,
-  engagement authorization receipts and hard budget caps.
-- **Built to be operated** — TUI launcher, preflight checks, doctor, scan modes
-  (`quick` / `standard` / `deep` / `diff`), MCP client wiring, SIEM exports,
-  webhooks, email alerts and robot integrations.
-- **Token-efficient agent runs** — Anthropic prompt-prefix caching, on-demand
-  tool search, tool-output reduction/spill, context summarization and soft
-  budgets, plus opt-in lossless tool-output optimization (ANSI stripping, JSON
-  compaction, exact-duplicate collapse without changing stored evidence). See
-  [lossless tool-output token optimization](docs/token-optimization.md).
+[INSTALL.md](INSTALL.md) is the verified full guide. Pick the path that fits the
+environment:
 
-The complete capability table — including knowledge base, C2 emulation, WebShell
-management, wordlists, web search, trace search and every CLI operator tool —
-is in [docs/features.md](docs/features.md). The command reference is in
-[docs/cli-reference.md](docs/cli-reference.md).
+| Option | Best for | What you get |
+| --- | --- | --- |
+| **Hosted demo** | Seeing the workflow before installing | Bounded shared showcase at <https://demo.kestrel.run.place>; fixed target, ephemeral storage, read-only console outside a run and hourly budgets. Not the full tool. |
+| **Source run** | Development, evaluation, a quick self-hosted instance | `./run.sh` builds `cmd/server` and starts the full server with the embedded UI. |
+| **Prebuilt archive** | Installing without a Go toolchain | Native `kestrel-server` and `kestrel-mcp` binaries, config example, docs and runtime resources, verified with `SHA256SUMS`. |
+| **Docker / Compose** | Repeatable deployment | Self-contained image with helpers, non-root user and persistent named volumes. |
 
-## Screenshots
-
-| Dashboard | Agent |
-|-----------|-------|
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Agent](docs/screenshots/agent-chat.png) |
-
-| Vulnerabilities | Audit Log |
-|-----------------|-----------|
-| ![Vulnerabilities](docs/screenshots/vulnerabilities.png) | ![Audit Log](docs/screenshots/audit-log.png) |
-
-## Quick start
-
-> The complete verified install, startup, TLS, Docker and upgrade guide is
-> **[INSTALL.md](INSTALL.md)**.
-
-### One-command demo (with OWASP Juice Shop target)
-
-Spin up Kestrel with a pre-seeded test project, findings and direct admin login
-in seconds:
+### Source and helper modes
 
 ```bash
-# Option A: Docker Compose (Kestrel + live OWASP Juice Shop container)
-docker compose -f docker-compose.demo.yml up
-
-# Option B: run demo mode from a local build
-./run.sh demo
-# or with an already-built binary (flags must precede the bare subcommand):
-./kestrel -config config.yaml --http demo
+git clone https://github.com/AMG555/Kestrel.git
+cd Kestrel
+chmod +x run.sh
+./run.sh                    # HTTPS self-signed on :8080 by default
+./run.sh --http             # force plain HTTP for this process
+./run.sh --https            # force HTTPS (configured cert/key, else self-signed)
+./run.sh demo               # local seeded demo, plain HTTP on :8080
+./run.sh doctor             # diagnostics; non-zero exit on FAIL
+./run.sh --reset-admin-password  # interactive admin password reset
+./run.sh --scope-file scope.yaml # extra flags pass through to the binary
 ```
 
-The demo seed forces plain HTTP on `:8080`, writes to `data/demo.db` when the
-default database path is configured, and prints:
+Put flags before a bare subcommand (`./run.sh --http demo`). Manual start is
+also supported:
 
-- **Target**: `http://localhost:3000` (`OWASP Juice Shop`; override with
-  `KESTREL_DEMO_TARGET` / `KESTREL_DEMO_TARGET_NAME`)
-- **Direct Web UI login**: `http://localhost:8080/?token=<admin_jwt>`
-- **Credentials**: `admin` / `kestrel-demo-admin` (local demo only — never reuse)
-- **Read-Only Report Share**: `http://localhost:8080/r/...`
-- **Live Status Badge**: `http://localhost:8080/badge/proj-demo-juiceshop?token=...`
+```bash
+go build -o kestrel ./cmd/server
+./kestrel -config config.yaml
+```
 
-The seed itself needs no model, but agent runs require one: set
-`KESTREL_DEMO_AI_KEY`, `KESTREL_DEMO_AI_BASE_URL` and
-`KESTREL_DEMO_AI_MODEL` (plus optionally `KESTREL_DEMO_CHANNEL`, default `demo`)
-before starting. Without them the shipped placeholder channel cannot call a
-model. Demo mode still enforces its bounded posture (single server-side channel,
-budgets, target-derived scope, read-only console outside a run).
+`--http` and `--https` are mutually exclusive. Useful startup flags include
+`--demo`, `--strict`, `--scope-file <yaml>`, `--doctor` and `--eval`; the full
+CLI is in [docs/cli-reference.md](docs/cli-reference.md).
 
-### Prebuilt binaries and container image
+### Prebuilt release archives
 
 Tagged releases publish native archives for Linux and macOS on `amd64` and
-`arm64`, with per-archive SHA-256 files and a consolidated `SHA256SUMS`:
+`arm64`, with per-archive `.sha256` files and a consolidated `SHA256SUMS`
+manifest. Replace `v2.3.0` with the current release tag.
 
 ```bash
-# Example: Linux amd64 (replace v2.3.0 with the current release tag)
-curl -fLO https://github.com/AMG555/Kestrel/releases/download/v2.3.0/kestrel-v2.3.0-linux-amd64.tar.gz
-curl -fLO https://github.com/AMG555/Kestrel/releases/download/v2.3.0/SHA256SUMS
+# Linux amd64 example
+VERSION=v2.3.0
+curl -fLO "https://github.com/AMG555/Kestrel/releases/download/${VERSION}/kestrel-${VERSION}-linux-amd64.tar.gz"
+curl -fLO "https://github.com/AMG555/Kestrel/releases/download/${VERSION}/SHA256SUMS"
 sha256sum -c SHA256SUMS --ignore-missing
-mkdir kestrel && tar -xzf kestrel-v2.3.0-linux-amd64.tar.gz -C kestrel
+
+mkdir kestrel && tar -xzf "kestrel-${VERSION}-linux-amd64.tar.gz" -C kestrel
 cd kestrel
-./kestrel-server -config config.yaml   # first run creates config.yaml (0600) from config.example.yaml
+./kestrel-server -config config.yaml   # first run creates config.yaml (0600)
 ```
 
-The archive contains `kestrel-server` (with the React SPA embedded),
+On macOS use `shasum -a 256 -c SHA256SUMS --ignore-missing` and the `darwin`
+archive. The archive contains `kestrel-server` (with the embedded SPA),
 `kestrel-mcp`, `config.example.yaml`, `README.md`, `INSTALL.md`, `LICENSE`,
-`NOTICE`, `requirements.txt` and the bundled runtime resources (`agents/`,
-`roles/`, `skills/`, `tools/`, `knowledge_base/`, `mcp-servers/` and
-`plugins/`). Container images are published to GitHub Container Registry for the
-same release tags:
+`NOTICE`, `requirements.txt` and runtime resources (`agents/`, `roles/`,
+`skills/`, `tools/`, `knowledge_base/`, `mcp-servers/`, `plugins/`). Keep
+`config.yaml` and the resource directories together.
+
+### Docker and Docker Compose
+
+```bash
+docker compose up -d
+```
+
+`docker-compose.yml` builds the image, maps `8080:8080`, sets
+`no-new-privileges` and persists `kestrel-config` (`/opt/kestrel/config` with
+`config.yaml` and resources), `kestrel-data` (`/opt/kestrel/data`) and
+`kestrel-log` (`/opt/kestrel/log`). The container runs as non-root user
+`kestrel`; edit config inside the config volume and restart.
+
+The published image is also available at
+`ghcr.io/amg555/kestrel:latest` (or a version tag):
 
 ```bash
 docker run --rm -p 8080:8080 \
@@ -326,43 +522,24 @@ docker run --rm -p 8080:8080 \
 
 `kestrel-config` is seeded on first use with `config.yaml` and the bundled
 resource directories; do not mount a single `config.example.yaml` file over
-`/opt/kestrel/config.yaml`. See [INSTALL.md](INSTALL.md#docker-and-docker-compose)
-for bind-mount and local demo-compose details. Releases are built by
-`.github/workflows/release.yml` on tag pushes (or a manual dispatch for an
-existing tag); verify the checksum and read the release notes before upgrading.
-See [docs/release-process.md](docs/release-process.md).
-
-### Standard installation
+`/opt/kestrel/config.yaml`. For plain HTTP on one run without editing config:
 
 ```bash
-# 1. Clone repository
-git clone https://github.com/AMG555/Kestrel.git
-cd Kestrel
-
-# 2. Build single binary (React SPA is pre-built and embedded)
-go build -o kestrel ./cmd/server
-
-# 3. Run diagnostics (uses/creates config.yaml next to config.example.yaml)
-go run ./cmd/server doctor
-
-# 4. Run (shipped config enables HTTPS with an in-memory self-signed cert on :8080;
-#    a missing config.yaml is created with mode 0600 and a generated JWT secret)
-./kestrel -config config.yaml
-# Plain HTTP instead:
-./kestrel -config config.yaml --http
-# Or use the helper script, which also handles rebuild detection:
-./run.sh
+docker compose run --rm --service-ports kestrel \
+  -config /opt/kestrel/config/config.yaml --http
 ```
 
-Or with Docker:
+See [INSTALL.md](INSTALL.md#docker-and-docker-compose) for bind mounts and
+local demo-compose details. Releases are built by
+`.github/workflows/release.yml` on tag pushes (or manual dispatch for an existing
+tag); verify checksums and release notes before upgrading. See
+[docs/release-process.md](docs/release-process.md).
 
-```bash
-docker compose up
-```
+### First login and TLS
 
-**First login.** On first startup the terminal prints:
+On first startup the terminal prints:
 
-```
+```text
 ADMIN SETUP REQUIRED
 ────────────────────────────────
   Username  admin
@@ -373,14 +550,13 @@ ADMIN SETUP REQUIRED
 ```
 
 Open the printed URL — by default `https://127.0.0.1:8080/` (or
-`http://127.0.0.1:8080/` with `./run.sh --http` / `--http`). Accept the
-self-signed TLS warning
-(**Advanced → Continue**), then sign in with `admin` and the printed password.
-You will be prompted to change it on first login. To force HTTPS with
-`./kestrel --https`, or reset a forgotten password with
-`./run.sh --reset-admin-password`, see [INSTALL.md](INSTALL.md).
+`http://127.0.0.1:8080/` with `--http`). Accept the self-signed TLS warning
+(**Advanced → Continue**), sign in with `admin` and the printed password, and
+change it when prompted. Reset a forgotten password with
+`./run.sh --reset-admin-password`; see [INSTALL.md](INSTALL.md) for TLS
+certificate paths, reverse-proxy guidance and upgrades.
 
-### Local vulnerable lab (onboarding)
+### Local vulnerable labs
 
 ```bash
 kestrel labs list
@@ -389,7 +565,15 @@ kestrel labs scan juice-shop    # preflight + generated fail-closed scope
 kestrel labs down juice-shop
 ```
 
-## LLM configuration
+## Configuration
+
+Kestrel is configured primarily through `config.yaml`; a subset of settings can
+also be changed through the console or config API. Unknown keys are reported at
+start-up and by `kestrel doctor` rather than silently ignored. Full reference:
+[`config.example.yaml`](config.example.yaml) and
+[docs/configuration.md](docs/configuration.md).
+
+### LLM configuration
 
 Kestrel has **no offline rule-based stub provider**. A channel must point at a
 real reachable endpoint to run the agent. The shipped `config.example.yaml`
@@ -439,6 +623,91 @@ edit the file and restart, or use the admin config API (`PUT /api/config`,
 [Configuration Reference](docs/configuration.md) and
 [docs/configuration-profiles.md](docs/configuration-profiles.md) for the full
 schema, per-role channels and local-model setup.
+
+### Core settings reference
+
+```yaml
+server:
+  host: 0.0.0.0
+  port: 8080
+  tls_enabled: true          # shipped default
+  tls_auto_self_sign: true   # in-memory self-signed cert when no cert/key paths are set
+
+auth:
+  jwt_secret: ""             # or JWT_SECRET env; generated and saved (0600) if empty
+  session_duration_hours: 12
+
+ai:
+  default_channel: qwen-max  # placeholder channel in config.example.yaml; replace it
+  channels:
+    qwen-max:
+      provider: openai_compatible
+      base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+      api_key: sk-xxxxxxx
+      model: qwen3-max
+  # claude dialect: provider: claude, base_url: https://api.anthropic.com (no /v1)
+
+mcp:
+  worker_pool_size: 4
+  call_timeout_seconds: 120
+  output_cap_bytes: 102400
+
+hitl:
+  enabled: true
+  default_mode: auto  # auto | require_approval
+  approval_timeout_seconds: 300
+
+knowledge:
+  enabled: false
+  chunk_size: 512
+  chunk_overlap: 64
+  top_k: 5
+```
+
+New safety and behaviour switches default to off unless explicitly enabled by an
+operator (or by the local demo posture). Required modes fail closed instead of
+silently degrading.
+
+## Security
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+Operational boundaries are detailed in
+[docs/security-model.md](docs/security-model.md),
+[docs/security-hardening.md](docs/security-hardening.md) and, for the hosted
+service, [docs/demo.md](docs/demo.md).
+
+- **Fail-closed scope.** Kestrel's Go HTTP transports refuse off-scope
+  destinations before connecting, pin one validated DNS answer, and block
+  cloud-metadata and link-local ranges by default. `scope.yaml` is enforced by
+  the transport; spawned commands also get a static argument host check.
+  External CLIs and MCP servers open their own sockets, so use a network
+  namespace or container egress policy for hard isolation.
+- **Recorded authorization.** `kestrel authorize record|verify|revoke` stores
+  append-only receipts naming who authorized a target, the SHA-256 of the scope
+  and terms documents and the validity window. One receipt must cover every
+  target of a run; expiry, revocation, edits to scope bytes or target mismatch
+  fail verification and are printed honestly in reports.
+- **Approval and injection defense.** HITL approval gates sit before risky tool
+  calls; opt-in interception rules add deny-over-allow argument policy, scoped
+  turbo with TTL and a fail-closed project target gate. Tool output is framed
+  as untrusted data with per-run nonces, and the credential-path guard denies
+  operator secret locations by default.
+- **Isolation options.** The process tool sandbox adds an ephemeral workspace
+  and Linux Landlock read-only confinement; the optional container backend adds
+  `--network none`, read-only root, dropped capabilities, resource limits and a
+  scrubbed environment. `required` fails closed when unavailable; `auto`
+  degrades honestly and `doctor` reports the actual level. The hosted demo
+  exposes no arbitrary local or container execution.
+- **Tamper-evident records.** The audit log is append-only with hash chaining
+  and database triggers, supports pinned-head checks, external signed
+  checkpoints and optional Ed25519 per-write signatures. Evidence artifacts are
+  content-addressed and re-hashed on read/export; tampered or truncated bytes
+  lower proof strength instead of being trusted.
+- **Bounded showcase.** The hosted demo pins one server-side model channel,
+  refuses configuration, terminal, C2, WebShell, MCP/OSINT admin, MITM,
+  auto-fix and source-scan routes, trims telemetry and scrubs model, vendor and
+  endpoint identifiers from every response. It is a demonstration, not a
+  hardened multi-tenant service.
 
 ## CI/CD and headless quality gate
 
@@ -594,315 +863,6 @@ See [docs/features.md](docs/features.md) and [docs/mcp-federation.md](docs/mcp-f
 ./kestrel doctor
 ```
 
-## Architecture
-
-```text
-Kestrel/
-├── cmd/server/             Entry point (consent gate, config, graceful shutdown)
-├── cmd/mcp-stdio/          Standalone stdio MCP server for editor/agent clients
-├── internal/
-│   ├── agent/              ReAct loop — LLM-driven planning and tool use
-│   ├── agentfinalizer/     Post-run cleanup and summary emission
-│   ├── agentgraph/         Persisted run team + per-agent status (crash-resumable)
-│   ├── apispec/            OpenAPI 3.x / Swagger 2.0 declared base-URL and operation inventory, declaration review and test planning
-│   ├── app/                Gin router, TLS, system role seeding
-│   ├── attackchain/        DAG builder — nodes, edges, risk scoring, SVG render, class templates + validated operator template registry
-│   ├── audit/              Append-only audit service, failure throttle, sanitization
-│   ├── authctx/            Request-scoped auth context helpers
-│   ├── authsession/        One real login → saved cookie session; `-validate-auth` re-proves it; feeds tools via the auth-cookie placeholder
-│   ├── bench/              Shipped capability benchmark — fixed corpora, deterministic stages, tracked results
-│   ├── budget/             Per-run spend ceiling with a sub-agent reserve (keep budget to deliver)
-│   ├── capability/         Tool capability sets + delegation ceiling (a child never exceeds its caller)
-│   ├── confirm/            Adversarial claim confirmation/negotiation → confirmed | refuted | unresolved
-│   ├── config/             YAML loader, config-relative paths, scoped ${VAR} expansion
-│   ├── configschema/       Single JSON Schema for the config + value validation
-│   ├── database/           SQLite (WAL) — all domain CRUD
-│   ├── exploration/        Pure per-task exploration graph model (closed kinds/edges/anchors, intent lifecycle, bounds)
-│   ├── dedupe/             Deterministic near-duplicate finding analysis (labels, never suppresses)
-│   ├── einomcp/            Eino ADK MCP bridge
-│   ├── forge/              Advisory → draft chain template, validated + human-reviewed (`kestrel forge`)
-│   ├── gitdiff/            PR changed-files → served target URLs (`diff-scope`)
-│   ├── handler/            HTTP handlers per domain (30+ route groups)
-│   ├── interception/       Pure HITL approval policy rules, dangerous-tool list, TTL bounds and static scope-gate check
-│   ├── hitl/               Human-in-the-loop approval queue and audit agent
-│   ├── knowledge/          RAG pipeline (ingest, chunk, keyword/vector search)
-│   ├── labs/               Bundled vulnerable lab catalog + compose/readiness/scope generation
-│   ├── llm/                Provider plumbing for OpenAI-compatible and Anthropic Messages endpoints
-│   ├── llmrec/             Deterministic record/replay of model HTTP traffic (offline tests)
-│   ├── logger/             Structured zap logger with diagnostic file support
-│   ├── mailbox/            Agent-to-agent message mailbox (closed kind/status, run-scoped)
-│   ├── mcp/                Tool registry + built-in management tools + external federation
-│   ├── mcpinstall/         MCP client config wiring (Claude Code/Desktop, Cursor)
-│   ├── middleware/         Auth, audit context, security headers, rate-limit
-│   ├── mitm/               Opt-in loopback-only HTTPS interception proxy with fail-closed guard and local CA
-│   ├── monitor/            Run monitor, telemetry, task progress tracking
-│   ├── multiagent/         Plan-Execute / Supervisor orchestration via Eino ADK; provider-failure classification
-│   ├── netpace/            Outbound politeness governor (per-host token bucket, in-flight caps, 429 backoff)
-│   ├── oob/                Native Interactsh client (register/listen/poll) behind the oracle's out-of-band rung
-│   ├── pathguard/          Operator credential path deny list for file tools and shell
-│   ├── openai/             OpenAI-compatible streaming client
-│   ├── pdfreport/          Dependency-free, deterministic PDF report renderer
-│   ├── playbook/           Named built-in workflow presets (`kestrel playbook`)
-│   ├── preflight/          Validate-only readiness checks (config, datastore, credential, target reachability)
-│   ├── project/            Project-scoped context injection
-│   ├── provenance/         Ed25519 per-write audit provenance signatures + keyring
-│   ├── publication/        Content-addressed, idempotent evidence-bundle publishing
-│   ├── quiescence/         Run-level idle auto-complete watchdog (stalled vs complete)
-│   ├── report/             Markdown / SARIF 2.1.0 report and deliverable generator
-│   ├── reportcheckpoint/   Report-lineage checkpoints (manifest-digest + ancestor proofs)
-│   ├── robot/              Alert bot integrations (WeChat, WeCom, DingTalk, Lark, Telegram, Slack)
-│   ├── runbrowser/         Read exported run bundles off disk (verify + summarize; CI-run view)
-│   ├── runbudget/          Live per-run budget guard registry — resume a pause-mode run parked at its ceiling
-│   ├── runstate/           Assessment-completeness contract + coverage ledger
-│   ├── scanmode/           Named scan-depth tiers (quick/standard/deep/diff) over run knobs
-│   ├── security/           RBAC middleware, shell executor, task-scoped cleanup registry
-│   ├── steering/           Live operator steering directives for a running scan
-│   ├── termout/            Terminal output formatting and streaming
-│   ├── threatmodel/        Threat-model store keyed by normalized target identity
-│   ├── tui/                Dependency-free interactive launcher: pure menu model + thin raw-mode driver
-│   ├── typesafe/           Generic type-safe helpers
-│   ├── triage/             Cheap, deterministic, non-LLM false-positive / priority scorer
-│   ├── untrusted/          Nonce-tagged framing of untrusted tool output (prompt-injection defense)
-│   ├── vision/             Vision model client (image preprocessing, multi-provider)
-│   └── workflow/           Graph-based workflow engine
-└── web/
-    ├── embed.go            //go:embed dist embed filesystem (embedded directly into binary)
-    ├── dist/               Pre-compiled production React 18 SPA bundle
-    └── src/                React 18 SPA source code
-        ├── pages/          28 page components: Dashboard, Agent, Projects, AttackChain,
-        │                              BatchTasks, Workflows, HITL, Conversations,
-        │                              Assets, Vulns, Knowledge, Audit, Users, Roles,
-        │                              Skills, Tools, LiveBrowser, Monitor, C2, OSINT,
-        │                              Webshell, Terminal, Robots, ApiDocs, Settings,
-        │                              Login, ChangePassword
-        ├── App.jsx         Router + Auth context + Sidebar layout
-        └── api.js          Typed fetch helpers + fetch-streamed agent runner
-```
-
-## Built-in tools
-
-Kestrel ships built-in **management** tools — asset/vulnerability CRUD
-(`create_asset`, `query_assets`, `record_vulnerability`, …), project facts, the
-structured decision log (`record_decision`), knowledge-base search,
-tool-execution control, batch tasks, the opt-in C2/WebShell tool sets, and the
-workflow-preset and workspace-staging tools (`list_playbooks` / `get_playbook` /
-`install_playbook`, `stage_workspace_file`) that give the agent the same reach as
-the `kestrel playbook` and `kestrel stage` commands, and the content-addressed
-finding evidence tools (`bind_finding_evidence` / `get_finding_evidence`). The
-core process exposes **no built-in network reconnaissance or exploitation tools**;
-those classes of capability are provided by **external tools registered through
-MCP servers** (see `mcp-servers/` and the `tools/*.yaml` catalog).
-
-> Exploitation, credential-dumping and remote-shell tool classes are
-> **deliberately excluded** from the default tool set. The opt-in C2/WebShell
-> emulation modules are disabled by default and exist for authorized red-team
-> labs; additional tools can be registered via external MCP servers for
-> authorized deployments.
-
-## System roles
-
-RBAC roles control platform permissions and data scope. The four built-in roles
-are seeded on first start and cannot be edited or deleted; create custom roles
-from the **Roles** page or the RBAC API.
-
-| Role | Scope | Default capability |
-|------|-------|--------------------|
-| `admin` | `all` | Every known permission, including RBAC, configuration, terminal, audit management, and global definition writes |
-| `operator` | `assigned` | Normal read/write/execute work; excludes RBAC, core configuration, terminal, audit management, external MCP execution, and several global definition writes |
-| `auditor` | `all` | Read permissions across modules plus `audit:read`; no writes |
-| `viewer` | `assigned` | Read-only access to authorized resources |
-
-AI testing roles (`roles/*.yaml`, the `/api/roles` API) are separate: they
-shape the agent prompt and may bind a workflow for role-based chat execution.
-They are not authorization boundaries. See
-[docs/rbac.md](docs/rbac.md) and [docs/workflow-graph.md](docs/workflow-graph.md).
-
-## API reference
-
-<details>
-<summary>Click to expand the core API surface (full schemas at <code>/api-docs</code> and <code>/api/openapi/spec</code>)</summary>
-
-```text
-# Health (unauthenticated)
-GET    /healthz
-GET    /readyz
-
-# Auth (under /api)
-POST   /api/auth/login
-POST   /api/auth/logout
-POST   /api/auth/change-password
-GET    /api/auth/me
-GET    /api/auth/validate
-POST   /api/auth/robot-binding-code
-GET    /api/auth/robot-bindings
-DELETE /api/auth/robot-bindings/:id
-
-# System & monitoring
-GET    /api/system/info
-POST   /api/system/budget/resume
-GET    /api/dashboard/stats
-GET    /api/monitor
-GET    /api/tool-executions
-GET    /api/monitor/status
-GET    /api/monitor/execution/:id
-POST   /api/monitor/execution/:id/cancel
-GET    /api/monitor/stats
-GET    /api/storage/meta
-GET    /api/storage/status
-POST   /api/storage/cleanup
-
-# Users, RBAC & AI roles
-GET|POST           /api/users
-GET|PUT|PATCH|DEL  /api/users/:id
-GET|POST           /api/rbac/users
-GET|PUT|DELETE     /api/rbac/users/:id
-POST|DELETE        /api/rbac/users/:id/roles/:roleId
-GET                /api/rbac/me
-GET                /api/rbac/metadata
-GET|POST           /api/rbac/roles
-PUT|DELETE         /api/rbac/roles/:id
-GET|POST           /api/rbac/resource-assignments
-DELETE             /api/rbac/resource-assignments/:id
-GET                /api/rbac/resources
-GET|POST           /api/roles
-GET|PUT|DELETE     /api/roles/:name
-
-# Projects, facts & attack chains
-GET|POST           /api/projects
-GET|PUT|DELETE     /api/projects/:id
-GET|POST           /api/projects/:id/facts
-PUT|DELETE         /api/projects/:id/facts/:factId
-GET                /api/projects/:id/test-objects
-PATCH              /api/projects/:id/test-objects/:objectId
-GET                /api/projects/:id/attack-chain
-POST               /api/projects/:id/attack-chain/nodes
-POST               /api/projects/:id/attack-chain/edges
-GET                /api/projects/:id/fact-graph
-GET                /api/attack-chain/templates
-GET                /api/attack-chain/:conversationId
-POST               /api/attack-chain/:conversationId/regenerate
-POST               /api/attack-chain/:conversationId/apply-template
-
-# Assets & vulnerabilities
-GET                /api/assets
-POST               /api/assets/import
-GET                /api/assets/stats
-PUT|DELETE         /api/assets/:id
-GET|POST           /api/vulnerabilities
-GET|PUT|DELETE     /api/vulnerabilities/:id
-GET                /api/vulnerabilities/stats
-GET                /api/vulnerabilities/export
-GET                /api/vulnerabilities/export/sarif
-GET                /api/vulnerabilities/:id/evidence
-
-# Audit & traffic
-GET                /api/audit/logs
-GET                /api/audit/logs/:id
-GET                /api/audit/logs/export
-GET                /api/audit/summary
-POST               /api/traffic/ingest
-GET                /api/traffic
-GET                /api/traffic/:id
-POST               /api/traffic/:id/replay
-DELETE             /api/traffic
-
-# Tools, agent & chat
-GET                /api/tools
-GET                /api/tools/catalog
-GET                /api/tools/catalog/:name
-POST               /api/tools/:name/execute
-POST               /api/eino-agent
-POST               /api/eino-agent/stream
-POST               /api/multi-agent
-POST               /api/multi-agent/stream
-GET|POST           /api/multi-agent/markdown-agents
-PUT|DELETE         /api/multi-agent/markdown-agents/:filename
-POST               /api/agent-loop/cancel
-POST               /api/agent-loop/steer
-
-# Conversations
-GET|POST           /api/conversations
-GET|PUT|DELETE     /api/conversations/:id
-PUT                /api/conversations/:id/project
-PUT                /api/conversations/:id/pinned
-POST               /api/conversations/:id/delete-turn
-GET                /api/conversations/:id/plan-tasks
-GET                /api/usage/tokens
-
-# Knowledge
-GET|POST           /api/knowledge/items
-GET|PUT|DELETE     /api/knowledge/items/:id
-GET                /api/knowledge/categories
-GET                /api/knowledge/index-status
-POST               /api/knowledge/index
-POST               /api/knowledge/scan
-POST               /api/knowledge/search
-GET                /api/knowledge/stats
-GET                /api/knowledge/retrieval-logs
-
-# Batch tasks
-GET|POST           /api/batch-tasks
-GET|DELETE         /api/batch-tasks/:queueId
-POST               /api/batch-tasks/:queueId/start|rerun|pause
-PUT                /api/batch-tasks/:queueId/metadata|schedule|schedule-enabled
-POST               /api/batch-tasks/:queueId/tasks
-PUT|DELETE         /api/batch-tasks/:queueId/tasks/:taskId
-POST               /api/batch-tasks/:queueId/tasks/:taskId/run
-
-# HITL
-GET                /api/hitl/pending
-GET                /api/hitl/logs
-GET|DELETE         /api/hitl/logs/:id
-POST               /api/hitl/decision
-POST               /api/hitl/dismiss
-GET                /api/hitl/config/:conversationId
-PUT                /api/hitl/config
-GET|PUT|POST       /api/hitl/tool-whitelist
-GET|PUT            /api/hitl/default-config
-GET|PUT            /api/hitl/default-reviewer
-GET|PUT            /api/hitl/turbo
-GET|PUT            /api/hitl/audit-strategy
-
-# Configuration, robots & external MCP
-GET|PUT            /api/config
-POST               /api/config/apply
-POST               /api/config/test-openai|test-typesafe|test-vision|list-models
-GET|PUT            /api/tool-guard
-POST               /api/tool-guard/test
-GET|PUT            /api/robots/config
-POST               /api/robots/test
-GET                /api/robot/wechat/status
-POST               /api/robot/wechat/qrcode
-GET                /api/robot/wechat/qrcode/status
-POST               /api/robot/wechat/qrcode/verify
-GET                /api/external-mcp
-GET|PUT|DELETE     /api/external-mcp/:name
-POST               /api/external-mcp/:name/start|stop
-GET                /api/external-mcp/stats
-
-# Workflows (definition, runs, packages)
-GET|POST           /api/workflows
-GET|PUT|DELETE     /api/workflows/:id
-POST               /api/workflows/validate
-POST               /api/workflows/dry-run
-POST               /api/workflows/generate-draft
-GET                /api/workflows/runs/pending
-GET                /api/workflows/runs/:runId
-GET                /api/workflows/runs/:runId/replay
-POST               /api/workflows/runs/:runId/resume
-GET                /api/workflows/:id/package
-POST               /api/workflow-package-inspections
-GET                /api/workflow-package-inspections/:inspectionId
-POST               /api/workflow-package-imports
-GET                /api/workflow-package-imports/:importId
-```
-
-</details>
-
-See [docs/api-reference.md](docs/api-reference.md) and
-[docs/api-recipes.md](docs/api-recipes.md) for authentication, streaming and
-complete request/response examples.
-
 ## Development
 
 ```bash
@@ -926,50 +886,114 @@ make clean        # Remove build artifacts
 See [docs/developer-guide.md](docs/developer-guide.md),
 [docs/testing.md](docs/testing.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Configuration reference
+## Architecture
 
-```yaml
-server:
-  host: 0.0.0.0
-  port: 8080
-  tls_enabled: true          # shipped default
-  tls_auto_self_sign: true   # in-memory self-signed cert when no cert/key paths are set
+| Layer | Responsibility |
+| --- | --- |
+| **Web console** | React 18 SPA in `web/src/`, built to `web/dist/` and embedded in the server binary with `go:embed`. |
+| **HTTP API** | Gin routes, JWT/RBAC auth, security headers, SSE streaming, OpenAPI schema and read-only share routes. |
+| **Agent runtime** | Single, plan-execute and supervisor loops via Eino ADK; role prompts, project context, skills, approvals, budgets, steering and monitoring. |
+| **Tooling** | Built-in management/evidence tools, MCP bridge and external server federation, configured CLI recipes, live browser, labs and optional analyzers. |
+| **Persistence** | SQLite in WAL mode for projects, assets, findings, evidence, retests, audit chain, workflows and conversations, plus local workspace artifacts. |
+| **Assurance** | Scope and egress guards, authorization receipts, HITL/interception policy, tool sandbox, untrusted-output framing, provenance gate and canonical report builder. |
 
-auth:
-  jwt_secret: ""             # or JWT_SECRET env; generated and saved (0600) if empty
-  session_duration_hours: 12
+For the detailed request path, trust boundaries, guards and source anchors, see
+[docs/architecture.md](docs/architecture.md) and
+[docs/security-model.md](docs/security-model.md).
 
-ai:
-  default_channel: qwen-max  # placeholder channel in config.example.yaml; replace it
-  channels:
-    qwen-max:
-      provider: openai_compatible
-      base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
-      api_key: sk-xxxxxxx
-      model: qwen3-max
-  # claude dialect: provider: claude, base_url: https://api.anthropic.com (no /v1)
+<details>
+<summary>Repository and package map</summary>
 
-mcp:
-  worker_pool_size: 4
-  call_timeout_seconds: 120
-  output_cap_bytes: 102400
-
-hitl:
-  enabled: true
-  default_mode: auto  # auto | require_approval
-  approval_timeout_seconds: 300
-
-knowledge:
-  enabled: false
-  chunk_size: 512
-  chunk_overlap: 64
-  top_k: 5
+```text
+Kestrel/
+├── cmd/server/             Entry point (consent gate, config, graceful shutdown)
+├── cmd/mcp-stdio/          Standalone stdio MCP server for editor/agent clients
+├── internal/
+│   ├── agent/              ReAct loop — LLM-driven planning and tool use
+│   ├── agentfinalizer/     Post-run cleanup and summary emission
+│   ├── agentgraph/         Persisted run team + per-agent status (crash-resumable)
+│   ├── apispec/            OpenAPI 3.x / Swagger 2.0 inventory, declaration review and test planning
+│   ├── app/                Gin router, TLS, system role seeding
+│   ├── attackchain/        DAG builder — nodes, edges, risk scoring, SVG render, templates
+│   ├── audit/              Append-only audit service, failure throttle, sanitization
+│   ├── authctx/            Request-scoped auth context helpers
+│   ├── authsession/        One real login → saved cookie session; `-validate-auth` re-proves it
+│   ├── bench/              Shipped capability benchmark — fixed corpora, deterministic stages
+│   ├── budget/             Per-run spend ceiling with a sub-agent reserve
+│   ├── capability/         Tool capability sets + delegation ceiling
+│   ├── confirm/            Adversarial claim confirmation → confirmed | refuted | unresolved
+│   ├── config/             YAML loader, config-relative paths, scoped ${VAR} expansion
+│   ├── configschema/       Single JSON Schema for the config + value validation
+│   ├── database/           SQLite (WAL) — all domain CRUD
+│   ├── discovery/          Bounded fail-closed surface crawler and discovery model
+│   ├── dedupe/             Deterministic near-duplicate finding analysis
+│   ├── einomcp/            Eino ADK MCP bridge
+│   ├── exploration/        Pure per-task exploration graph model and intent lifecycle
+│   ├── findingstore/       Durable/hot findings store interface and cache
+│   ├── forge/              Advisory → draft chain template, validated + human-reviewed
+│   ├── gitdiff/            PR changed-files → served target URLs (`diff-scope`)
+│   ├── handler/            HTTP handlers per domain (30+ route groups)
+│   ├── interception/       Pure HITL approval policy rules, dangerous-tool list, TTL bounds
+│   ├── hitl/               Human-in-the-loop approval queue and audit agent
+│   ├── knowledge/          RAG pipeline (ingest, chunk, keyword/vector search)
+│   ├── labs/               Bundled vulnerable lab catalog + compose/readiness/scope
+│   ├── llm/                Provider plumbing for OpenAI-compatible and Anthropic endpoints
+│   ├── llmrec/             Deterministic record/replay of model HTTP traffic (offline tests)
+│   ├── logger/             Structured zap logger with diagnostic file support
+│   ├── mailbox/            Agent-to-agent message mailbox (closed kind/status, run-scoped)
+│   ├── mcp/                Tool registry + built-in tools + external federation
+│   ├── mcpinstall/         MCP client config wiring (Claude Code/Desktop, Cursor)
+│   ├── middleware/         Auth, audit context, security headers, rate-limit
+│   ├── mitm/               Opt-in loopback HTTPS interception proxy with fail-closed guard
+│   ├── monitor/            Run monitor, telemetry, task progress tracking
+│   ├── multiagent/         Plan-Execute / Supervisor orchestration via Eino ADK
+│   ├── netpace/            Outbound politeness governor (token bucket, in-flight caps)
+│   ├── oob/                Native Interactsh client behind the oracle's out-of-band rung
+│   ├── pathguard/          Operator credential path deny list for file tools and shell
+│   ├── openai/             OpenAI-compatible streaming client
+│   ├── pdfreport/          Dependency-free, deterministic PDF report renderer
+│   ├── playbook/           Named built-in workflow presets (`kestrel playbook`)
+│   ├── preflight/          Validate-only readiness checks
+│   ├── project/            Project-scoped context injection and workspace staging
+│   ├── provenance/         Ed25519 per-write audit provenance signatures + keyring
+│   ├── publication/        Content-addressed, idempotent evidence-bundle publishing
+│   ├── quiescence/         Run-level idle auto-complete watchdog
+│   ├── report/             Markdown / SARIF 2.1.0 / PDF / JSON report and deliverables
+│   ├── reportcheckpoint/   Report-lineage checkpoints (manifest digest + ancestor proofs)
+│   ├── robot/              Alert bot integrations
+│   ├── runbrowser/         Read and verify exported run bundles off disk
+│   ├── runbudget/          Live per-run budget guard registry and resume support
+│   ├── runstate/           Assessment-completeness contract + coverage ledger
+│   ├── scanmode/           Named scan-depth tiers over run knobs
+│   ├── security/           RBAC middleware, shell executor, cleanup registry
+│   ├── steering/           Live operator steering directives for a running scan
+│   ├── termout/            Terminal output formatting and streaming
+│   ├── threatmodel/        Threat-model store keyed by normalized target identity
+│   ├── tui/                Dependency-free interactive launcher
+│   ├── typesafe/           Generic type-safe helpers
+│   ├── triage/             Cheap deterministic false-positive / priority scorer
+│   ├── untrusted/          Nonce-tagged framing of untrusted tool output
+│   ├── vision/             Vision model client (image preprocessing, multi-provider)
+│   └── workflow/           Graph-based workflow engine
+└── web/
+    ├── embed.go            //go:embed dist — embedded into the server binary
+    ├── dist/               Pre-compiled production React 18 SPA bundle
+    └── src/                React 18 SPA source code
 ```
 
-Full reference: [`config.example.yaml`](config.example.yaml) and
-[docs/configuration.md](docs/configuration.md). New safety/behaviour switches
-default to off unless explicitly enabled by an operator (or by the demo
-posture).
+</details>
+
+## API reference
+
+Kestrel exposes a JSON REST API under `/api`, SSE streaming for agent runs, and
+generated OpenAPI documentation at `/api-docs` and `/api/openapi/spec`. See
+[docs/api-reference.md](docs/api-reference.md) and
+[docs/api-recipes.md](docs/api-recipes.md) for authentication, streaming and
+complete request/response examples. Key route groups include auth and RBAC,
+projects and attack chains, assets and vulnerabilities (including batch status
+and retests), evidence, audit and traffic, tools and agent streams,
+conversations, knowledge, batch tasks, HITL, configuration, robots, external
+MCP, workflows and packages.
 
 ## Documentation
 

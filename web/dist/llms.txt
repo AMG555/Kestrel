@@ -1,6 +1,6 @@
 # Kestrel
 
-> Open-source, self-hosted AI penetration testing and security operations workbench. Run your existing tools, capture SHA-256 evidence for every finding, prove scope compliance and ship audit-ready reports.
+> Self-hosted AI penetration testing with evidence you can verify.
 
 Machine-readable index of the Kestrel docs. The full text of every
 page below is concatenated in `llms-full.txt`.

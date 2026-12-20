@@ -22,13 +22,13 @@ This directory holds UI screenshots used in the root README.
 ```markdown
 ## Screenshots
 
-| Dashboard | Agent |
-|-----------|-------|
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Agent](docs/screenshots/agent-chat.png) |
+| Dashboard | Agent console |
+| :---: | :---: |
+| ![Dashboard: stats, activity and platform state](docs/screenshots/dashboard.png) | ![Agent console: intent, tool picker and execution stream](docs/screenshots/agent-chat.png) |
 
-| Vulnerabilities | Audit Log |
-|-----------------|-----------|
-| ![Vulnerabilities](docs/screenshots/vulnerabilities.png) | ![Audit Log](docs/screenshots/audit-log.png) |
+| Findings | Audit log |
+| :---: | :---: |
+| ![Findings: severity, verification state and lifecycle controls](docs/screenshots/vulnerabilities.png) | ![Audit log: append-only audit table](docs/screenshots/audit-log.png) |
 ```
 
 6. Commit: `git add docs/screenshots/ README.md && git commit -m "docs: add UI screenshots"`
