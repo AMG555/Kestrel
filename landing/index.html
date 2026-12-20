@@ -3,34 +3,251 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Kestrel — Self-Hosted AI Pentest Workbench</title>
+    <title>Kestrel — Open-Source Self-Hosted AI Pentest Workbench</title>
     <meta
       name="description"
-      content="Kestrel is an AGPL-3.0, self-hosted AI pentest workbench. Run the tools you trust, enforce scope fail-closed, bind findings to SHA-256 evidence and export audit-ready reports."
+      content="Open-source, self-hosted AI penetration testing workbench: run your tools, enforce scope fail-closed, bind findings to SHA-256 evidence and export SARIF reports."
+    />
+    <meta name="author" content="Kestrel Contributors" />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <meta name="application-name" content="Kestrel" />
+    <meta
+      name="keywords"
+      content="AI pentest, AI penetration testing, self-hosted pentest workbench, open-source security tool, MCP tool federation, SARIF, AppSec, DevSecOps, evidence-bound findings"
     />
     <meta name="theme-color" content="#f6f1e7" />
     <meta name="color-scheme" content="light" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Kestrel" />
-    <meta property="og:title" content="Kestrel — Self-Hosted AI Pentest Workbench" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="Kestrel — Open-Source Self-Hosted AI Pentest Workbench" />
     <meta
       property="og:description"
       content="AI pentesting that keeps the receipts: evidence-bound findings, fail-closed scope, a hash-chained audit trail and audit-ready reports on your own infrastructure."
     />
     <meta property="og:url" content="https://kestrel.run.place/" />
     <meta property="og:image" content="https://kestrel.run.place/og-image.png" />
+    <meta property="og:image:secure_url" content="https://kestrel.run.place/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Kestrel AI pentest workbench preview: a finding receipt with scope, evidence hash, verification state and audit chain"
+    />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Kestrel — Self-Hosted AI Pentest Workbench" />
+    <meta name="twitter:title" content="Kestrel — Open-Source Self-Hosted AI Pentest Workbench" />
     <meta
       name="twitter:description"
       content="Evidence-bound findings, fail-closed scope, an append-only audit trail and SARIF-ready reports. Open source and self-hosted."
     />
     <meta name="twitter:image" content="https://kestrel.run.place/og-image.png" />
+    <meta name="twitter:image:alt" content="Kestrel AI pentest workbench finding receipt preview" />
     <link rel="canonical" href="https://kestrel.run.place/" />
+    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+    <link rel="alternate" type="text/plain" title="Kestrel llms.txt" href="https://demo.kestrel.run.place/llms.txt" />
+    <link rel="alternate" type="text/plain" title="Kestrel llms-full.txt" href="https://demo.kestrel.run.place/llms-full.txt" />
     <link rel="icon" type="image/svg+xml" href="/kestrel.svg" />
     <link rel="apple-touch-icon" href="/og-image.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://kestrel.run.place/#organization",
+            "name": "Kestrel Contributors",
+            "url": "https://github.com/AMG555/Kestrel",
+            "logo": "https://kestrel.run.place/kestrel.svg",
+            "sameAs": ["https://github.com/AMG555/Kestrel", "https://demo.kestrel.run.place/"]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://kestrel.run.place/#website",
+            "name": "Kestrel",
+            "alternateName": "Kestrel AI Pentest Workbench",
+            "url": "https://kestrel.run.place/",
+            "description": "Open-source, self-hosted AI penetration testing workbench with evidence-bound findings, fail-closed scope and audit-ready reports.",
+            "inLanguage": "en",
+            "publisher": { "@id": "https://kestrel.run.place/#organization" }
+          },
+          {
+            "@type": "WebPage",
+            "@id": "https://kestrel.run.place/#webpage",
+            "url": "https://kestrel.run.place/",
+            "name": "Kestrel — Open-Source Self-Hosted AI Pentest Workbench",
+            "description": "Open-source, self-hosted AI penetration testing workbench: run your tools, enforce scope fail-closed, bind findings to SHA-256 evidence and export SARIF reports.",
+            "inLanguage": "en",
+            "isPartOf": { "@id": "https://kestrel.run.place/#website" },
+            "about": { "@id": "https://kestrel.run.place/#software" },
+            "primaryImageOfPage": {
+              "@type": "ImageObject",
+              "url": "https://kestrel.run.place/og-image.png",
+              "width": 1200,
+              "height": 630
+            },
+            "dateModified": "2026-12-20"
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://kestrel.run.place/#software",
+            "name": "Kestrel",
+            "alternateName": "Kestrel AI Pentest Workbench",
+            "description": "Open-source, self-hosted AI penetration testing workbench for authorized security testing, AppSec review, bug-bounty triage and DevSecOps scans. An AI agent drives tools over MCP or the shell, enforces scope fail-closed, binds findings to SHA-256 evidence and exports audit-ready reports.",
+            "url": "https://kestrel.run.place/",
+            "sameAs": ["https://github.com/AMG555/Kestrel", "https://demo.kestrel.run.place/"],
+            "codeRepository": "https://github.com/AMG555/Kestrel",
+            "downloadUrl": "https://github.com/AMG555/Kestrel/releases",
+            "releaseNotes": "https://github.com/AMG555/Kestrel/blob/main/CHANGELOG.md",
+            "softwareVersion": "2.3.0",
+            "dateModified": "2026-12-20",
+            "applicationCategory": "SecurityApplication",
+            "applicationSubCategory": "Penetration Testing",
+            "operatingSystem": "Linux, macOS, Docker",
+            "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+            "isAccessibleForFree": true,
+            "image": "https://kestrel.run.place/og-image.png",
+            "screenshot": [
+              "https://kestrel.run.place/og-image.png",
+              "https://raw.githubusercontent.com/AMG555/Kestrel/main/docs/screenshots/dashboard.png"
+            ],
+            "programmingLanguage": ["Go", "JavaScript"],
+            "softwareRequirements": "Go 1.26+ with a C compiler, or Docker; Node.js 22+ only to rebuild the console",
+            "keywords": "AI pentest, AI penetration testing, self-hosted pentest workbench, MCP tool federation, evidence-bound findings, SARIF 2.1.0, AppSec, DevSecOps",
+            "audience": {
+              "@type": "Audience",
+              "audienceType": "Independent pentesters, small security teams, AppSec and DevSecOps engineers, and bug-bounty researchers"
+            },
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "author": { "@id": "https://kestrel.run.place/#organization" },
+            "publisher": { "@id": "https://kestrel.run.place/#organization" },
+            "featureList": [
+              "AI agent orchestration with single-agent, plan-execute and supervisor modes",
+              "MCP tool federation, external scanner integration and consumable skill packs",
+              "SHA-256 content-addressed finding evidence, provenance gate and non-LLM verification oracle",
+              "Fail-closed egress guard for in-process HTTP transports, DNS pinning and cloud metadata blocking",
+              "Append-only hash-chained audit log with optional Ed25519 provenance signatures",
+              "OASIS SARIF 2.1.0, Markdown, PDF, HTML, JSON, CEF and STIX 2.1 exports",
+              "Live browser sessions, bounded network capture and multi-identity access comparison",
+              "Human-in-the-loop approvals, RBAC and schema-validated configuration",
+              "Single Go binary or Docker with embedded React console and SQLite"
+            ]
+          },
+          {
+            "@type": "SoftwareSourceCode",
+            "@id": "https://kestrel.run.place/#source",
+            "name": "Kestrel",
+            "description": "AGPL-3.0 self-hosted AI pentest workbench with evidence-bound findings, fail-closed scope enforcement, audit trail, SARIF reports and MCP tools.",
+            "codeRepository": "https://github.com/AMG555/Kestrel",
+            "url": "https://github.com/AMG555/Kestrel",
+            "downloadUrl": "https://github.com/AMG555/Kestrel/releases",
+            "releaseNotes": "https://github.com/AMG555/Kestrel/blob/main/CHANGELOG.md",
+            "softwareVersion": "2.3.0",
+            "dateModified": "2026-12-20",
+            "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+            "programmingLanguage": ["Go", "JavaScript"],
+            "applicationCategory": "SecurityApplication",
+            "keywords": "AI pentest, penetration testing, self-hosted, Go, React, SQLite, MCP, SARIF",
+            "author": { "@id": "https://kestrel.run.place/#organization" },
+            "targetProduct": { "@id": "https://kestrel.run.place/#software" }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://kestrel.run.place/#faq",
+            "isPartOf": { "@id": "https://kestrel.run.place/#website" },
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Does Kestrel replace a penetration tester or bundle its own scanners?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Kestrel is a workbench: the agent drives tools you register and authorize through MCP or the shell, and can ingest results you already captured from Nmap, Nuclei or Burp. It does not ship a monolithic scanner suite, and findings still need human review before sign-off."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can Kestrel run fully self-hosted, including with local models?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Kestrel ships as a single Go binary or Docker Compose deployment with an embedded React console and SQLite, with no mandatory cloud dependency. Connect any OpenAI-compatible endpoint — including a local Ollama, vLLM or LM Studio server through its /v1 API — or Anthropic's Messages API. There is no offline rule-based stub; runs require a real reachable channel."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How exactly does Kestrel enforce scope?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Scope is enforced fail-closed in Kestrel's HTTP transports: CIDR and domain allow-lists, DNS pinning, cloud-metadata and link-local blocking. Spawned CLI arguments get a static scope check. External processes open their own sockets, so hard isolation should add a network namespace or container egress policy."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does Kestrel prove that a finding is real?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Accepted findings can be bound to the exact tool output that produced them, content-addressed with SHA-256 and re-hashed on read and export. A provenance gate refuses or caps high and critical claims that admit blocked, skipped, source-only or configuration-only validation, and a non-LLM verification oracle can re-check class-aware probes where configured. A finding marked verified still needs human review before sign-off."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does Kestrel work with Nmap, Nuclei, Burp and custom MCP tools?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Kestrel is an orchestrator: the agent drives external tools registered through MCP servers or the shell, and can ingest findings and output you already captured from Nmap, Nuclei or Burp. The core deliberately ships no monolithic scanner or exploitation suite, and high-risk tool classes stay out of the default tool set."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is the hosted demo the full tool?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. The demo is a bounded showcase: one shared container, ephemeral data, a fixed published test target, a 60-round / 2,000-character cap, hourly budgets and a read-only console outside the run. Self-hosting unlocks any authorized target, persistent data, your own models and the full console."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is it free and open source?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Kestrel is licensed under AGPL-3.0 as an independent clean-room project. Third-party dependencies keep their own licenses; the attribution and licensing boundary is recorded in the repository."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I use Kestrel on any target?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Only systems you own or are explicitly authorized to test. Permission comes from the target's owner, not from the tool. The bundled labs and the hosted demo use deliberately vulnerable test targets for exactly that reason."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can Kestrel test authenticated applications?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. kestrel auth login saves a cookie-only session with 0600 permissions and kestrel auth validate re-proves it before a run; live web tools can use the session through the ${KESTREL_AUTH_COOKIES} placeholder. Findings still need human review and explicit authorization from the target owner."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does Kestrel integrate with CI/CD?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Kestrel exports OASIS SARIF 2.1.0 with distinct clean, gated-findings and incomplete-assessment exit outcomes, alongside Markdown, PDF, HTML, JSON, CEF and STIX 2.1. A composite GitHub Action and GitLab CI example are included, and diff-scope maps pull-request changes to scoped targets. The GitHub Action reports and gates findings already stored in Kestrel; it is not a standalone scanner."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
     <link rel="stylesheet" href="/styles.css" />
     <script src="/app.js" defer></script>
   </head>
@@ -191,6 +408,79 @@
           <div class="fact">
             <span class="fact-value">MCP + shell</span>
             <span class="fact-label">Bring the tools you already run</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="audience">
+        <div class="wrap">
+          <div class="section-head">
+            <p class="eyebrow">Who it is for</p>
+            <h2>Built for people who have to show their work.</h2>
+            <p class="section-lead">
+              Kestrel fits authorized security work where scope, evidence and a reproducible record matter
+              as much as the finding itself.
+            </p>
+          </div>
+
+          <div class="card-grid">
+            <article class="feature-card feature-card-wide">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+              </div>
+              <h3>Independent pentesters and consultants</h3>
+              <p>
+                Run recurring authorized engagements from one self-hosted workbench: enforce target scope,
+                keep evidence attached to findings, preserve retest history and hand over client-ready
+                Markdown, PDF, HTML or SARIF reports.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon feature-icon-sky" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z" />
+                  <path d="m9 12 2 2 4-4" />
+                </svg>
+              </div>
+              <h3>Small security teams</h3>
+              <p>
+                Replace brittle scripts and scattered notes with one Go binary or Docker deployment, an
+                embedded React console and SQLite. No mandatory cloud service and no external database.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon feature-icon-amber" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="6" cy="5" r="2" /><circle cx="6" cy="19" r="2" /><circle cx="18" cy="8" r="2" />
+                  <path d="M6 7v10M6 15c5 0 6-5 10-5" />
+                </svg>
+              </div>
+              <h3>AppSec and DevSecOps engineers</h3>
+              <p>
+                Map pull-request changes to scoped targets with diff-scope, gate CI on OASIS SARIF 2.1.0,
+                and keep fixes traceable with retest history and append-only audit records.
+              </p>
+            </article>
+
+            <article class="feature-card feature-card-wide">
+              <div class="feature-icon feature-icon-sky" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 3h6M10 3v6L5 19a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-10V3" />
+                  <path d="M7.5 15h9" />
+                </svg>
+              </div>
+              <h3>Bug bounty researchers and lab learners</h3>
+              <p>
+                Practice and work inside a fail-closed scope with bundled loopback-only labs such as OWASP
+                Juice Shop, DVWA and WebGoat, plus MCP and shell access to the tools you already trust.
+              </p>
+            </article>
           </div>
         </div>
       </section>
@@ -528,11 +818,12 @@
               </p>
             </details>
             <details>
-              <summary>Which models can I use?</summary>
+              <summary>Can Kestrel run fully self-hosted, including with local models?</summary>
               <p>
-                Any OpenAI-compatible endpoint — including a local Ollama or vLLM server through its <code>/v1</code>
-                API — or Anthropic's Messages API through the native dialect. Models are configured per channel
-                and per sub-agent role. There is no offline rule-based stub; runs require a real reachable channel.
+                Yes. Kestrel ships as a single Go binary or Docker Compose deployment with an embedded React
+                console and SQLite, with no mandatory cloud dependency. Connect any OpenAI-compatible endpoint —
+                including a local Ollama, vLLM or LM Studio server through its <code>/v1</code> API — or
+                Anthropic's Messages API. There is no offline rule-based stub; runs require a real reachable channel.
               </p>
             </details>
             <details>
@@ -542,6 +833,25 @@
                 pinning, cloud-metadata and link-local blocking. Spawned CLI arguments get a static scope check.
                 External processes open their own sockets, so hard isolation should add a network namespace or
                 container egress policy.
+              </p>
+            </details>
+            <details>
+              <summary>Does Kestrel prove that a finding is real?</summary>
+              <p>
+                Accepted findings can be bound to the exact tool output that produced them, content-addressed
+                with SHA-256 and re-hashed on read and export. A provenance gate refuses or caps high and critical
+                claims that admit blocked, skipped, source-only or configuration-only validation, and a non-LLM
+                verification oracle can re-check class-aware probes where configured. A finding marked verified
+                still needs human review before sign-off.
+              </p>
+            </details>
+            <details>
+              <summary>Does Kestrel work with Nmap, Nuclei, Burp and custom MCP tools?</summary>
+              <p>
+                Yes. Kestrel is an orchestrator: the agent drives external tools registered through MCP servers
+                or the shell, and can ingest findings and output you already captured from Nmap, Nuclei or Burp.
+                The core deliberately ships no monolithic scanner or exploitation suite, and high-risk tool
+                classes stay out of the default tool set.
               </p>
             </details>
             <details>
@@ -566,6 +876,25 @@
                 Only systems you own or are explicitly authorized to test. Permission comes from the target's
                 owner, not from the tool. The bundled labs and the hosted demo use deliberately vulnerable test
                 targets for exactly that reason.
+              </p>
+            </details>
+            <details>
+              <summary>Can Kestrel test authenticated applications?</summary>
+              <p>
+                Yes. <code>kestrel auth login</code> saves a cookie-only session with <code>0600</code>
+                permissions and <code>kestrel auth validate</code> re-proves it before a run; live web tools can
+                use the session through the <code>${KESTREL_AUTH_COOKIES}</code> placeholder. Findings still need
+                human review and explicit authorization from the target owner.
+              </p>
+            </details>
+            <details>
+              <summary>How does Kestrel integrate with CI/CD?</summary>
+              <p>
+                Kestrel exports OASIS SARIF 2.1.0 with distinct clean, gated-findings and incomplete-assessment
+                exit outcomes, alongside Markdown, PDF, HTML, JSON, CEF and STIX 2.1. A composite GitHub Action
+                and GitLab CI example are included, and diff-scope maps pull-request changes to scoped targets.
+                The GitHub Action reports and gates findings already stored in Kestrel; it is not a standalone
+                scanner.
               </p>
             </details>
           </div>
@@ -603,6 +932,7 @@
 
         <div class="footer-col">
           <h3>Product</h3>
+          <a href="#audience">Who it's for</a>
           <a href="#capabilities">Capabilities</a>
           <a href="#workflow">Workflow</a>
           <a href="#benchmarks">Benchmarks</a>
@@ -615,6 +945,7 @@
           <a href="https://github.com/AMG555/Kestrel/blob/main/INSTALL.md" target="_blank" rel="noreferrer">Install guide</a>
           <a href="https://github.com/AMG555/Kestrel/blob/main/docs/README.md" target="_blank" rel="noreferrer">Documentation</a>
           <a href="https://demo.kestrel.run.place/llms.txt">llms.txt</a>
+          <a href="https://demo.kestrel.run.place/llms-full.txt">llms-full.txt</a>
         </div>
 
         <div class="footer-col">

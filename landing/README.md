@@ -16,7 +16,8 @@ python3 -m http.server 4173 --directory landing
 node --test landing/landing.test.mjs
 ```
 
-The checks cover the canonical URL, CTA targets, local asset references and
+The checks cover canonical metadata, structured data matching the visible FAQ,
+CTA targets, local asset references, safe external links, headers and
 honest-demo wording. Keep the hosted demo at <https://demo.kestrel.run.place>
 as a bounded showcase: it is not the full tool.
 

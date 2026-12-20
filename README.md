@@ -229,6 +229,25 @@ sequenceDiagram
   shares, JSON, CEF and STIX read one canonical report document, so severity
   counts, proof state and completeness cannot drift between formats.
 
+## Who it is for
+
+Kestrel is built for authorized security work where scope, evidence and a
+reproducible record matter as much as the finding:
+
+- **Independent pentesters and consultants** can run recurring engagements from
+  one self-hosted workbench, enforce target scope, keep evidence attached to
+  findings, preserve retest history and hand over client-ready Markdown, PDF,
+  HTML or SARIF reports.
+- **Small security teams** can replace brittle scripts and scattered notes with
+  one Go binary or Docker Compose deployment, an embedded React console and
+  SQLite, with no mandatory cloud service or external database.
+- **AppSec and DevSecOps engineers** can map pull-request changes to scoped
+  targets with diff-scope, gate CI on OASIS SARIF 2.1.0, and keep fixes
+  traceable through retest history and the append-only audit chain.
+- **Bug bounty researchers and lab learners** can practice and work inside a
+  fail-closed scope with bundled loopback-only labs such as OWASP Juice Shop,
+  DVWA and WebGoat, plus MCP and shell access to tools they already trust.
+
 ## Features at a glance
 
 The complete capability inventory, including every configuration key and limit,
