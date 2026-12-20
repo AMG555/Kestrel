@@ -18,8 +18,9 @@ the audit trail on your own infrastructure.
 [![Go](https://img.shields.io/github/go-mod/go-version/AMG555/Kestrel)](go.mod)
 [![Node](https://img.shields.io/badge/Node-22%2B-339933?logo=node.js&logoColor=white)](web/package.json)
 [![Live Demo](https://img.shields.io/badge/demo-live-success?style=flat)](https://demo.kestrel.run.place)
+[![Website](https://img.shields.io/badge/website-kestrel.run.place-1d4ed8?style=flat)](https://kestrel.run.place)
 
-[Quick start](#quick-start) · [Install guide](INSTALL.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Features](#features-at-a-glance) · [Configuration](#configuration) · [Security](#security)
+[Website](https://kestrel.run.place) · [Quick start](#quick-start) · [Install guide](INSTALL.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Features](#features-at-a-glance) · [Configuration](#configuration) · [Security](#security)
 
 [![Try the live demo](https://img.shields.io/badge/TRY%20THE%20LIVE%20DEMO-success?style=for-the-badge)](https://demo.kestrel.run.place)
 

@@ -108,6 +108,9 @@ jobs:
         working-directory: web
         run: npm test
 
+      - name: Check landing page
+        run: node --test landing/landing.test.mjs
+
       - name: Build production SPA
         working-directory: web
         run: npm run build

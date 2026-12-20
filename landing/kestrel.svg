@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Kestrel">
+  <defs>
+    <linearGradient id="kestrel-wing" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7dd3fc"/>
+      <stop offset=".55" stop-color="#38a3f5"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="kestrel-ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#38a3f5" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#1d4ed8" stop-opacity=".4"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#0b1017" stroke="url(#kestrel-ring)" stroke-width="2"/>
+  <path d="M62 46 L20 30 L31 55 L58 60 Z" fill="url(#kestrel-wing)"/>
+  <path d="M66 46 L108 30 L97 55 L70 60 Z" fill="url(#kestrel-wing)"/>
+  <path d="M64 34 L73 46 L69 66 L78 98 L64 88 L50 98 L59 66 L55 46 Z" fill="#e6edf3"/>
+  <circle cx="64" cy="42" r="3.2" fill="#f0b429"/>
+</svg>
