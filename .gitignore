@@ -27,6 +27,8 @@ web/.vite/
 # ── Go toolchain ─────────────────────────────────────────────
 *.test
 vendor/
+!internal/sast/testdata/corpus/vendor/
+!internal/sast/testdata/corpus/vendor/**
 coverage.out
 coverage.html
 
