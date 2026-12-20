@@ -9,8 +9,8 @@ Kestrel can execute Agents, MCP tools, WebShell operations, C2 actions, and batc
 
 | Concept | Management location | Purpose |
 |---------|---------------------|---------|
-| **Platform role (RBAC Role)** | **Platform permissions** | Controls which features and resources a user may access |
-| **AI testing role (Agent Role)** | **Roles** / `roles/*.yaml` | Controls Agent prompts, methodology, and candidate tools |
+| **Platform role (RBAC Role)** | **Roles** page for basic custom roles; RBAC API (`/api/rbac/*`) for full scope, permission and assignment control | Controls which features and resources a user may access |
+| **AI testing role (Agent Role)** | Agent role YAML files (`roles/*.yaml`) / `roles` config and `/api/roles` API | Controls Agent prompts, methodology, and candidate tools |
 
 An AI testing role is not an authorization boundary. Selecting a penetration-testing role does not grant platform permissions, and granting RBAC permissions does not change the Agent prompt.
 
@@ -58,7 +58,7 @@ An account without a role can still authenticate but has almost no business capa
 
 ## 4. Permission catalog
 
-Permissions use `module:action`. Common actions are `read`, `write`, `delete`, and `execute`. The authoritative catalog for the running build is available in Platform permissions or `GET /api/rbac/metadata`.
+Permissions use `module:action`. Common actions are `read`, `write`, `delete`, and `execute`. The authoritative catalog for the running build is available from `GET /api/rbac/metadata`; the console's Roles page loads its permission and scope controls from that endpoint.
 
 | Module | Permissions |
 |--------|-------------|
@@ -97,7 +97,7 @@ Important distinctions:
 - `agent:local-execute` is the local execution fallback and should be limited to trusted operators.
 - `mcp:execute` protects the authenticated MCP HTTP entry point.
 - `mcp:external:execute` allows Agent calls to external MCP tools and currently also requires `all` scope.
-- `fofa:execute` is kept for backward compatibility, but it now protects the Reconnaissance page for FOFA, ZoomEye, Quake, and Shodan searches.
+- `fofa:execute` is kept for backward compatibility, but it now protects the **OSINT Search** page (`/osint`) for FOFA, ZoomEye, Quake, and Shodan searches.
 - `mcp:write` manages external MCP configuration; it is separate from external tool execution.
 - `robot:write` manages robot configuration and the test endpoint. Chatbot conversations use the bound user or configured service account's business permissions.
 
@@ -149,7 +149,7 @@ Some definitions have no owner. Their mutations require the corresponding permis
 
 ## 6. Ownership, assignments, and inheritance
 
-Use Platform permissions → Member details → Resource assignments. Directly assignable resource types include:
+Use the RBAC API (`GET/POST /api/rbac/resource-assignments`; the current React console has no resource-assignment form). Directly assignable resource types include:
 
 - `project`
 - `conversation`
@@ -176,27 +176,60 @@ Assigning a project therefore usually avoids assigning each conversation and vul
 
 ## 7. Web administration workflow
 
+The React console provides two RBAC screens under **Admin**. Role editing, resource assignments and password resets still require the API. There is no "Platform permissions" page and no top-right user menu; the sidebar footer shows the signed-in username and a **Sign out** button.
+
+- **Users** (`/users`): list users; create a user with username, password (at least 8 characters), email, display name and roles; assign or revoke roles by clicking role badges; activate/deactivate; delete (except yourself). It shows the **Must Change Pwd** flag but has no password-reset or resource-assignment form.
+- **Roles** (`/roles`): list RBAC roles; create a custom role with name, description, scope (`all`, `assigned`, or `own`) and permissions loaded from `/api/rbac/metadata`; delete non-system roles. It has no edit form, resource-assignment UI or password-reset UI.
+
 ### Create a user
 
-1. Sign in as an administrator and open **Platform permissions**.
-2. Create a user with username, display name, an eight-character-or-longer password, and enabled status.
-3. Assign one or more platform roles.
-4. For `assigned` roles, configure resource assignments.
-5. Have the user sign in again and verify roles, permission count, and scope in the top-right user menu.
+1. Sign in as an administrator and open **Users**.
+2. Select **+ Add User**, fill in username, password (8+ characters), optional email and display name, and select roles.
+3. Select **Create**. Use the role badges in the table to assign or revoke roles later, and the status badge to activate or deactivate the account.
+
+Or create a user through the API (required when you also want to set roles on creation or manage scopes and assignments):
+
+```bash
+curl -k -X POST https://127.0.0.1:8080/api/rbac/users \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "operator01",
+    "display_name": "Security Operator 01",
+    "password": "change-me-123",
+    "enabled": true,
+    "roles": ["operator"]
+  }'
+```
+
+To reset another user's password, `PUT /api/rbac/users/<user-id>` with `{"password":"new-password"}` (minimum 8 characters). Changes revoke that user's sessions.
 
 ### Create a custom role
 
-1. Give the role a job-oriented name and description.
-2. Select `all`, `assigned`, or `own`.
-3. Select only required permissions.
-4. Test list, detail, mutation, deletion, Agent, and tool behavior with a test account.
-5. Assign it to production users only after verification.
+1. Open **Roles** and select **+ Add Role**.
+2. Enter a job-oriented name and description and choose a scope.
+3. Select the required permissions from the catalog loaded from `/api/rbac/metadata`.
+4. Select **Create**. System roles cannot be deleted; the console does not edit roles or manage resource assignments.
 
-System roles are immutable; create a custom role instead of modifying them.
+To update or delete an RBAC role, assign resources, reset a user's password, or (for AI testing roles, under `/api/roles`) bind a workflow, use the API or config files:
+
+```bash
+curl -k -X POST https://127.0.0.1:8080/api/rbac/roles \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Project Auditor",
+    "description": "Read assigned projects",
+    "scope": "assigned",
+    "permissions": ["chat:read", "project:read", "vulnerability:read"]
+  }'
+```
+
+Scope values are documented in [Section 5](#5-resource-scopes). Test list, detail, mutation, deletion, Agent and tool behavior with a test account before assigning a role to production users.
 
 ### When changes take effect
 
-- Updating a user, password, enabled state, or role membership revokes that user's sessions; they must sign in again.
+- Updating a user, password, enabled state, or role membership revokes that user's sessions; they must sign in again. Verify the effective permissions with `GET /api/rbac/me` or by signing in again.
 - Updating or deleting a custom role revokes all sessions; all users must sign in again.
 - Robots resolve the bound user/service account on every message, so disablement and role changes affect the next message.
 - Background batch jobs resolve a Principal from the task owner rather than trusting frontend state.
@@ -283,7 +316,8 @@ Management routes require `rbac:read` or `rbac:write`; the resource picker requi
 | GET | `/api/rbac/me` | Current user, roles, permissions, overall scope, per-permission scopes |
 | GET | `/api/rbac/metadata` | Permission catalog, roles, grants, and scopes |
 | GET/POST | `/api/rbac/users` | List/create users |
-| PUT/DELETE | `/api/rbac/users/:id` | Update/delete a user |
+| GET/PUT/DELETE | `/api/rbac/users/:id` | Get/update (including password)/delete a user |
+| POST/DELETE | `/api/rbac/users/:id/roles/:roleId` | Assign/revoke a user role |
 | GET/POST | `/api/rbac/roles` | List/create roles |
 | PUT/DELETE | `/api/rbac/roles/:id` | Update/delete a custom role |
 | GET | `/api/rbac/resources?type=project&q=...` | Search assignable resources |
@@ -293,7 +327,7 @@ Management routes require `rbac:read` or `rbac:write`; the resource picker requi
 Create a user:
 
 ```bash
-curl -X POST http://localhost:8080/api/rbac/users \
+curl -k -X POST https://127.0.0.1:8080/api/rbac/users \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -305,10 +339,19 @@ curl -X POST http://localhost:8080/api/rbac/users \
   }'
 ```
 
+Reset a user's password (or change display name, enabled state, or roles):
+
+```bash
+curl -k -X PUT https://127.0.0.1:8080/api/rbac/users/USER_ID \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"password": "new-password-123"}'
+```
+
 Create a custom role:
 
 ```bash
-curl -X POST http://localhost:8080/api/rbac/roles \
+curl -k -X POST https://127.0.0.1:8080/api/rbac/roles \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -322,7 +365,7 @@ curl -X POST http://localhost:8080/api/rbac/roles \
 Assign projects:
 
 ```bash
-curl -X POST http://localhost:8080/api/rbac/resource-assignments \
+curl -k -X POST https://127.0.0.1:8080/api/rbac/resource-assignments \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -331,6 +374,8 @@ curl -X POST http://localhost:8080/api/rbac/resource-assignments \
     "resource_ids": ["PROJECT_ID_1", "PROJECT_ID_2"]
   }'
 ```
+
+`https://127.0.0.1:8080` is the shipped HTTPS self-signed default; use `-k` only against that local certificate or replace it with a trusted certificate, or use `http://127.0.0.1:8080` when running with `--http`.
 
 ---
 
@@ -350,7 +395,7 @@ curl -X POST http://localhost:8080/api/rbac/resource-assignments \
 
 ### A button is missing
 
-The frontend hides actions based on `/api/rbac/me`. Verify the required permission. Direct API calls are still rejected server-side.
+The React console exposes user creation/status/role-badge management and custom role creation/deletion with the complete catalog and scopes (see Section 7); role editing, resource assignments and password resets require the API. The server is always the security boundary: direct API calls are rejected when permission is missing.
 
 ### Permission exists but the resource is denied
 
@@ -362,7 +407,7 @@ Role changes revoke sessions. Sign in again. Robots resolve again on the next me
 
 ### The built-in `admin` password is lost
 
-Prefer resetting it from another administrator account with `rbac:write`. If no administrator session is available, follow the [administrator password recovery procedure](troubleshooting.md#recover-a-forgotten-admin-password) on the server.
+Reset it from another administrator account with `rbac:write` via `PUT /api/rbac/users/<admin-id>` with `{"password":"new-password"}`. If no administrator session is available, use `./run.sh --reset-admin-password` or follow the [administrator password recovery procedure](troubleshooting.md#recover-a-forgotten-admin-password) on the server.
 
 ### A global mutation is denied despite `write`
 

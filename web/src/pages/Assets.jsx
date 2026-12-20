@@ -20,8 +20,16 @@ export default function AssetsPage() {
   const createAsset = async () => {
     setSaving(true)
     try {
-      await api.createAsset({ ...form, port: parseInt(form.port) || 0 })
+      await api.createAsset({
+        host: form.host,
+        ip: form.ip,
+        port: parseInt(form.port, 10) || 0,
+        domain: form.domain,
+        protocol: form.protocol,
+        server: form.service,
+      })
       setShowForm(false)
+      setError('')
       setForm({ host: '', ip: '', port: '', domain: '', protocol: 'https', service: '' })
       load()
     } catch (err) {
@@ -42,7 +50,7 @@ export default function AssetsPage() {
       setError('No assets to export')
       return
     }
-    const headers = ['ID', 'Host', 'IP', 'Port', 'Domain', 'Protocol', 'Service', 'Created At']
+    const headers = ['ID', 'Host', 'IP', 'Port', 'Domain', 'Protocol', 'Service Fingerprint', 'Created At']
     const rows = assets.map(a => [
       `"${a.id || ''}"`,
       `"${(a.host || '').replace(/"/g, '""')}"`,
@@ -50,7 +58,7 @@ export default function AssetsPage() {
       `"${a.port || ''}"`,
       `"${(a.domain || '').replace(/"/g, '""')}"`,
       `"${a.protocol || ''}"`,
-      `"${(a.service || '').replace(/"/g, '""')}"`,
+      `"${(a.server || '').replace(/"/g, '""')}"`,
       `"${a.created_at || ''}"`,
     ])
     const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n')
@@ -79,7 +87,7 @@ export default function AssetsPage() {
         <div className="card mb-16">
           <div style={{ fontWeight: 600, marginBottom: 12 }}>New Asset</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
-            {[['Host', 'host'], ['IP', 'ip'], ['Port', 'port'], ['Domain', 'domain'], ['Protocol', 'protocol'], ['Service', 'service']].map(([label, key]) => (
+            {[['Host', 'host'], ['IP', 'ip'], ['Port', 'port'], ['Domain', 'domain'], ['Protocol', 'protocol'], ['Service Fingerprint', 'service']].map(([label, key]) => (
               <div key={key}>
                 <label style={{ display: 'block', color: 'var(--muted)', fontSize: 12, marginBottom: 4 }}>{label}</label>
                 <input value={form[key]} onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))} />
@@ -109,7 +117,7 @@ export default function AssetsPage() {
               <th>IP</th>
               <th>Port</th>
               <th>Protocol</th>
-              <th>Service</th>
+              <th>Service Fingerprint</th>
               <th>Risk</th>
               <th>Status</th>
               <th></th>
@@ -125,7 +133,7 @@ export default function AssetsPage() {
                 <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{a.ip || '—'}</td>
                 <td>{a.port || '—'}</td>
                 <td>{a.protocol || '—'}</td>
-                <td>{a.service || '—'}</td>
+                <td>{a.server || '—'}</td>
                 <td><span className={`badge badge-${a.risk_level}`}>{a.risk_level}</span></td>
                 <td><span className={`badge badge-${a.status}`}>{a.status}</span></td>
                 <td>

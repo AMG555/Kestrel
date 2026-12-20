@@ -2723,6 +2723,12 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("autofix config is invalid: %w", err)
 	}
 	cfg.Autofix.TestCommands = trimmedTestCommands
+	// The knowledge base directory behaves like tools_dir/roles_dir: a relative
+	// path is anchored to the config file's directory so starting the binary from
+	// another working directory does not silently point it at a different tree.
+	if p := strings.TrimSpace(cfg.Knowledge.BasePath); p != "" && !filepath.IsAbs(p) {
+		cfg.Knowledge.BasePath = filepath.Join(filepath.Dir(path), p)
+	}
 	// If a tools directory is configured, load tool configs from that directory
 	if cfg.Security.ToolsDir != "" {
 		inlineTools := append([]ToolConfig(nil), cfg.Security.Tools...)

@@ -7,7 +7,8 @@ Runbooks are task-oriented procedures you can follow during real operations.
 
 Use for first-time internal or production red-team deployment.
 
-For local or temporary verification, start with the bundled script:
+For local or temporary verification, start with the bundled script (see
+[INSTALL.md](../INSTALL.md) for every mode and the full startup guide):
 
 ```bash
 chmod +x run.sh && ./run.sh
@@ -30,24 +31,30 @@ After it is verified, decide whether to move to systemd plus reverse proxy for l
 mkdir -p /opt/Kestrel
 ```
 
-2. Place binary and resources:
+2. Place binary, runtime resources and config:
 
 ```text
-kestrel
-web/
-tools/
+kestrel-server        # embedded React SPA; no web/ runtime directory needed
+kestrel-mcp
+agents/
 roles/
 skills/
-agents/
-docs/
-config.yaml
+tools/
+knowledge_base/
+config.yaml           # resource paths resolve relative to this file
 ```
 
-3. Set baseline config:
+The runtime working directory should also contain or point to writable `data/`
+and `log/` paths.
+
+3. Set baseline config (these sections represent the shipped defaults; listen on
+   loopback behind the proxy and keep app-side TLS off only when the proxy is the
+   TLS terminator):
 
 ```yaml
 auth:
   session_duration_hours: 12
+  jwt_secret: ""        # or JWT_SECRET env; generated and written (0600) if empty
 server:
   host: 127.0.0.1
   port: 8080
@@ -60,14 +67,15 @@ c2:
 
 4. Configure HTTPS at the reverse proxy and restrict source IPs.
 5. Run with systemd.
-6. Login and test the model.
+6. Login, configure a real AI channel in `config.yaml` and verify it
+   (`./kestrel doctor` or `POST /api/config/test-openai`).
 7. Check tools and audit logs.
-8. Create backup policy.
+8. Create backup policy including `config.yaml`, `data/` and `log/`.
 
 ### Acceptance
 
 - `/api/auth/validate` succeeds after login.
-- Model test passes.
+- Model channel probe succeeds (`kestrel doctor` has no model-reference FAIL).
 - Tools load.
 - Audit shows login.
 - C2 is disabled when not needed.

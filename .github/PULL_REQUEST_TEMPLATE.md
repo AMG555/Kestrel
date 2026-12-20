@@ -25,8 +25,8 @@
 
 ```bash
 CGO_ENABLED=1 go test ./...
-node --test web/static/js/*.test.cjs
-go vet ./...
+cd web && npm test && npm run build
+cd .. && go vet ./...
 ```
 
 ## Checklist
@@ -34,8 +34,8 @@ go vet ./...
 - [ ] `go build ./...` passes with no warnings
 - [ ] `go vet ./...` passes clean
 - [ ] `CGO_ENABLED=1 go test ./...` passes (or document why specific tests are skipped)
-- [ ] `node --test web/static/js/*.test.cjs` passes (run from project root)
-- [ ] `npm run build` in `web/` produces no errors
+- [ ] `cd web && npm test` passes (Node 22+)
+- [ ] `cd web && npm run build` produces no errors
 - [ ] New packages include at least a smoke test
 - [ ] `CHANGELOG.md` updated under `[Unreleased]`
 - [ ] No exploitation, C2, credential-dumping, or WebShell tooling introduced

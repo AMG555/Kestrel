@@ -1,38 +1,45 @@
 # Developer Guide
 
 
-This guide is for contributors extending Kestrel. The project is a Go single-service application with a static frontend, SQLite persistence, Agent/MCP orchestration, and optional high-risk security subsystems.
+This guide is for contributors extending Kestrel. The project is a Go single-service application with an embedded React SPA, SQLite persistence, Agent/MCP orchestration, and optional high-risk security subsystems.
+
+See [INSTALL.md](../INSTALL.md) for the verified install and run guide.
 
 ## Project Layout
 
 ```text
 cmd/server/              service entrypoint
-internal/app/            app wiring, routes, MCP tool registration
-internal/handler/        HTTP handlers
-internal/database/       SQLite access
-internal/security/       auth, rate limits, shell execution
-internal/mcp/            MCP server and external MCP manager
-internal/multiagent/     Eino single-agent, multi-agent, middleware
-internal/workflow/       graph orchestration runtime
-internal/knowledge/      indexing and retrieval
-internal/c2/             built-in C2
-internal/project/        project fact blackboard
-web/static/              frontend JS/CSS/assets
-web/templates/           HTML templates
+cmd/mcp-stdio/           standalone stdio MCP binary
+cmd/llmsgen/             docs index generator (llms.txt / llms-full.txt)
+internal/                Go packages (app wiring, handlers, database, security, MCP, agent, workflows, ...)
+web/src/                 React 18 SPA source (pages/, App.jsx, api.js, lib/)
+web/dist/                built SPA bundle — embedded into the Go binary via web/embed.go
+web/public/              static public assets copied by Vite
+web/embed.go             //go:embed all:dist
 tools/                   YAML command tools
 roles/                   role YAML
 agents/                  multi-agent Markdown definitions
 skills/                  Agent Skills
+knowledge_base/          bundled knowledge-base documents
 docs/                    documentation
 ```
 
 ## Development Startup
 
 ```bash
-go run ./cmd/server --config config.yaml
+go run ./cmd/server -config config.yaml
 ```
 
-The frontend is static. Most JS/CSS/template changes only require a browser refresh.
+The server follows `config.yaml` and the shipped defaults enable HTTPS with an
+in-memory self-signed certificate on `:8080` (creating a missing `config.yaml`
+and JWT secret on first start). Use `--http` for plain HTTP, or `./run.sh` to
+build and start with rebuild detection. Flags must precede a bare subcommand
+such as `doctor` or `demo`.
+
+The SPA is embedded at compile time. After editing files under `web/src/`, run
+`cd web && npm run build` (outputs to `web/dist/`) and rebuild the Go binary so
+the new bundle is embedded. `npm run dev` runs Vite with HMR on `:5173` for UI
+work; a browser refresh alone does not update a Go-served binary.
 
 ## Adding a Business Module
 

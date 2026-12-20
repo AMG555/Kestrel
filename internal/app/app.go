@@ -92,6 +92,17 @@ type App struct {
 	browserHandler     *handler.BrowserHandler // live browser API and frame stream
 }
 
+// printBootstrapAdminPassword prints the one-time bootstrap credential for a
+// normal self-hosted first start. In demo mode the advertised demo credential
+// is seeded and printed separately; showing both would hand the operator a
+// random password that the demo seed immediately overwrites.
+func printBootstrapAdminPassword(generatedPassword string) {
+	if generatedPassword == "" || demoguard.Global().Enabled() {
+		return
+	}
+	config.PrintBootstrapAdminPassword(generatedPassword)
+}
+
 // New creates a new application instance
 func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error) {
 	// Hosted demo mode is a bounded showcase. Arbitrary proxy/CA interception is
@@ -237,8 +248,8 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	authManager := security.NewAuthManager(cfg.Auth.SessionDurationHours, jwtSecret)
 	if generatedPassword, err := authManager.AttachRBACStore(db); err != nil {
 		return nil, fmt.Errorf("initializing RBAC failed: %w", err)
-	} else if generatedPassword != "" {
-		config.PrintBootstrapAdminPassword(generatedPassword)
+	} else {
+		printBootstrapAdminPassword(generatedPassword)
 	}
 	for platform, userID := range cfg.Robots.ServiceAccountUserIDs() {
 		user, userErr := db.GetRBACUserByID(userID)

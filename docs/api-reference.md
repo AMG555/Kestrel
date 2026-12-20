@@ -116,7 +116,7 @@ Asset endpoints:
 
 Time parameters accept RFC3339 or `YYYY-MM-DD`. Supported `sort_by` values are `last_seen_at`, `last_scan_at`, `first_seen_at`, `created_at`, `updated_at`, `host`, `port`, `risk_level`, and `vulnerability_count`.
 
-`POST /api/assets/import` accepts JSON, not an XLSX/CSV upload. The Web UI parses the template in the browser, previews it, and converts valid rows to this request:
+`POST /api/assets/import` accepts JSON, not an XLSX/CSV upload. There is no Web console bulk-import form in the current React app; clients that support spreadsheets parse the file client-side and map columns to these JSON fields:
 
 ```http
 POST /api/assets/import
@@ -176,7 +176,7 @@ Successful response:
 }
 ```
 
-`created` counts new records, `updated` counts deduplicated merges, and `skipped` counts empty or inaccessible existing records. Validation errors return `400` with the failing asset position in `error`; inaccessible projects return `403`. See [Asset Management](asset-management.md#import-from-a-spreadsheet) for the template and UI workflow.
+`created` counts new records, `updated` counts deduplicated merges, and `skipped` counts empty or inaccessible existing records. Validation errors return `400` with the failing asset position in `error`; inaccessible projects return `403`. See [Asset Management](asset-management.md) for the JSON fields and import normalization.
 
 Bulk edit example:
 

@@ -11,14 +11,16 @@ is never dialed, and an unconfigured build behaves exactly as before.
 web_search:
   enabled: true
   provider: brave            # brave (default) or tavily
-  api_key: "${BRAVE_SEARCH_API_KEY}"   # never logged, never returned to the agent
+  api_key: "<your search API key>"   # never logged, never returned to the agent
   # base_url: https://api.search.brave.com  # optional relay/test endpoint
   timeout_seconds: 15        # default 15
 ```
 
-`api_key` is read from the config (environment expansion is supported) and is
-used only in the request header to the provider. It is never written to tool
-output, errors, the audit log or the console response.
+`api_key` is read from the config and is used only in the request header to the
+provider. It is never written to tool output, errors, the audit log or the
+console response. (The key is not interpolated from `${VAR}` placeholders in
+`config.yaml`; set it directly in `config.yaml` and restart — the Settings page
+has no web-search form.)
 
 ## What it does
 

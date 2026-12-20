@@ -54,14 +54,18 @@ func Generate(root string) (short []byte, full []byte, err error) {
 	return renderShort(docs), renderFull(docs), nil
 }
 
-// collect returns README first, then top-level docs, then research docs, each
-// group sorted by path.
+// collect returns README, then INSTALL (when present), then top-level docs,
+// each group sorted by path.
 func collect(root string) ([]Doc, error) {
 	var out []Doc
 
 	readme, err := readDoc(root, "README.md")
 	if err == nil {
 		out = append(out, readme)
+	}
+	install, err := readDoc(root, "INSTALL.md")
+	if err == nil {
+		out = append(out, install)
 	}
 
 	addGlob := func(pattern string) error {
@@ -76,8 +80,8 @@ func collect(root string) ([]Doc, error) {
 				continue
 			}
 			rel = filepath.ToSlash(rel)
-			if rel == "README.md" {
-				continue // already added as the overview
+			if rel == "README.md" || rel == "INSTALL.md" {
+				continue // already added as overview / install guide
 			}
 			doc, readErr := readDoc(root, rel)
 			if readErr != nil {

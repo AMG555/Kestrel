@@ -82,10 +82,11 @@ append-only hash-chained audit log, binds findings to verbatim tool evidence,
 and reports only what the evidence supports.
 
 It is a single Go binary with an embedded React console and SQLite database, or
-a Docker Compose deployment. Models are pluggable (OpenAI-compatible, Anthropic,
-Ollama, or a no-key rule-based stub), tool access is federated over MCP, and
-everything — projects, assets, vulnerabilities, evidence, reports, workflows,
-playbooks and threat models — stays on your infrastructure.
+a Docker Compose deployment. Models are pluggable (any OpenAI-compatible
+endpoint including Ollama's `/v1` API, or Anthropic's Messages API; there is no
+offline stub provider), tool access is federated over MCP, and everything —
+projects, assets, vulnerabilities, evidence, reports, workflows, playbooks and
+threat models — stays on your infrastructure.
 
 **Core properties:**
 
@@ -257,57 +258,79 @@ is in [docs/features.md](docs/features.md). The command reference is in
 
 ## Quick start
 
+> The complete verified install, startup, TLS, Docker and upgrade guide is
+> **[INSTALL.md](INSTALL.md)**.
+
 ### One-command demo (with OWASP Juice Shop target)
 
 Spin up Kestrel with a pre-seeded test project, findings and direct admin login
 in seconds:
 
 ```bash
-# Option A: Docker Compose (Kestrel + live OWASP Juice Shop instance)
+# Option A: Docker Compose (Kestrel + live OWASP Juice Shop container)
 docker compose -f docker-compose.demo.yml up
 
-# Option B: Run demo mode from binary
-./kestrel demo
+# Option B: run demo mode from a local build
+./run.sh demo
+# or with an already-built binary (flags must precede the bare subcommand):
+./kestrel -config config.yaml --http demo
 ```
 
-The terminal prints:
+The demo seed forces plain HTTP on `:8080`, writes to `data/demo.db` when the
+default database path is configured, and prints:
 
-- **Direct Web UI**: `http://localhost:8080/?token=<admin_jwt>`
-- **Live Status Badge**: `http://localhost:8080/badge/proj-demo-juiceshop?token=...`
+- **Target**: `http://localhost:3000` (`OWASP Juice Shop`; override with
+  `KESTREL_DEMO_TARGET` / `KESTREL_DEMO_TARGET_NAME`)
+- **Direct Web UI login**: `http://localhost:8080/?token=<admin_jwt>`
+- **Credentials**: `admin` / `kestrel-demo-admin` (local demo only — never reuse)
 - **Read-Only Report Share**: `http://localhost:8080/r/...`
-- **Pre-seeded Target**: `http://localhost:3000` (OWASP Juice Shop)
+- **Live Status Badge**: `http://localhost:8080/badge/proj-demo-juiceshop?token=...`
+
+The seed itself needs no model, but agent runs require one: set
+`KESTREL_DEMO_AI_KEY`, `KESTREL_DEMO_AI_BASE_URL` and
+`KESTREL_DEMO_AI_MODEL` (plus optionally `KESTREL_DEMO_CHANNEL`, default `demo`)
+before starting. Without them the shipped placeholder channel cannot call a
+model. Demo mode still enforces its bounded posture (single server-side channel,
+budgets, target-derived scope, read-only console outside a run).
 
 ### Prebuilt binaries and container image
 
 Tagged releases publish native archives for Linux and macOS on `amd64` and
-`arm64`, with SHA-256 checksums:
+`arm64`, with per-archive SHA-256 files and a consolidated `SHA256SUMS`:
 
 ```bash
 # Example: Linux amd64 (replace v2.3.0 with the current release tag)
 curl -fLO https://github.com/AMG555/Kestrel/releases/download/v2.3.0/kestrel-v2.3.0-linux-amd64.tar.gz
 curl -fLO https://github.com/AMG555/Kestrel/releases/download/v2.3.0/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
-tar -xzf kestrel-v2.3.0-linux-amd64.tar.gz
-cp config.example.yaml config.yaml
-./kestrel-server --config config.yaml
+mkdir kestrel && tar -xzf kestrel-v2.3.0-linux-amd64.tar.gz -C kestrel
+cd kestrel
+./kestrel-server -config config.yaml   # first run creates config.yaml (0600) from config.example.yaml
 ```
 
-The archive contains `kestrel-server`, `kestrel-mcp`, `config.example.yaml`,
-`README.md`, `LICENSE`, `NOTICE` and the bundled runtime resources
-(`agents/`, `roles/`, `skills/`, `tools/`, `knowledge_base/`, `mcp-servers/`
-and `plugins/`). Container images are published to GitHub Container Registry
-for the same release tags:
+The archive contains `kestrel-server` (with the React SPA embedded),
+`kestrel-mcp`, `config.example.yaml`, `README.md`, `INSTALL.md`, `LICENSE`,
+`NOTICE`, `requirements.txt` and the bundled runtime resources (`agents/`,
+`roles/`, `skills/`, `tools/`, `knowledge_base/`, `mcp-servers/` and
+`plugins/`). Container images are published to GitHub Container Registry for the
+same release tags:
 
 ```bash
 docker run --rm -p 8080:8080 \
-  -v "$PWD/config.example.yaml:/opt/kestrel/config.yaml:ro" \
-  -v "$PWD/data:/opt/kestrel/data" \
+  -v kestrel-config:/opt/kestrel/config \
+  -v kestrel-data:/opt/kestrel/data \
+  -v kestrel-log:/opt/kestrel/log \
+  --security-opt no-new-privileges:true \
   ghcr.io/amg555/kestrel:latest
 ```
 
-Releases are built by `.github/workflows/release.yml` on tag pushes (or a
-manual dispatch for an existing tag); verify the checksum and read the release
-notes before upgrading. See [docs/release-process.md](docs/release-process.md).
+`kestrel-config` is seeded on first use with `config.yaml` and the bundled
+resource directories; do not mount a single `config.example.yaml` file over
+`/opt/kestrel/config.yaml`. See [INSTALL.md](INSTALL.md#docker-and-docker-compose)
+for bind-mount and local demo-compose details. Releases are built by
+`.github/workflows/release.yml` on tag pushes (or a manual dispatch for an
+existing tag); verify the checksum and read the release notes before upgrading.
+See [docs/release-process.md](docs/release-process.md).
 
 ### Standard installation
 
@@ -316,19 +339,19 @@ notes before upgrading. See [docs/release-process.md](docs/release-process.md).
 git clone https://github.com/AMG555/Kestrel.git
 cd Kestrel
 
-# 2. Run diagnostic doctor to verify runtime, isolation and tools
-go run ./cmd/server doctor
-
-# 3. Configure
-cp config.example.yaml config.yaml
-# Set auth.jwt_secret or export $JWT_SECRET
-
-# 4. Build single static binary (React SPA is pre-built and embedded)
+# 2. Build single binary (React SPA is pre-built and embedded)
 go build -o kestrel ./cmd/server
 
-# 5. Run
-./kestrel          # HTTP on :8080
-./kestrel --https  # HTTPS with self-signed TLS on the same port (:8080 by default)
+# 3. Run diagnostics (uses/creates config.yaml next to config.example.yaml)
+go run ./cmd/server doctor
+
+# 4. Run (shipped config enables HTTPS with an in-memory self-signed cert on :8080;
+#    a missing config.yaml is created with mode 0600 and a generated JWT secret)
+./kestrel -config config.yaml
+# Plain HTTP instead:
+./kestrel -config config.yaml --http
+# Or use the helper script, which also handles rebuild detection:
+./run.sh
 ```
 
 Or with Docker:
@@ -346,13 +369,16 @@ ADMIN SETUP REQUIRED
   Password  <auto-generated>
 
   ! Store this password securely. It is shown only once.
-    Change it in Settings immediately after signing in.
+    Change it immediately after signing in.
 ```
 
-Open `http://127.0.0.1:8080` in your browser (or `https://127.0.0.1:8080` when
-started with `--https`). Accept the self-signed TLS warning if using HTTPS
+Open the printed URL — by default `https://127.0.0.1:8080/` (or
+`http://127.0.0.1:8080/` with `./run.sh --http` / `--http`). Accept the
+self-signed TLS warning
 (**Advanced → Continue**), then sign in with `admin` and the printed password.
-You will be prompted to change it on first login.
+You will be prompted to change it on first login. To force HTTPS with
+`./kestrel --https`, or reset a forgotten password with
+`./run.sh --reset-admin-password`, see [INSTALL.md](INSTALL.md).
 
 ### Local vulnerable lab (onboarding)
 
@@ -365,37 +391,52 @@ kestrel labs down juice-shop
 
 ## LLM configuration
 
-Kestrel ships in **rule-based stub mode** by default — no API key required. To
-enable real AI:
+Kestrel has **no offline rule-based stub provider**. A channel must point at a
+real reachable endpoint to run the agent. The shipped `config.example.yaml`
+ships a **placeholder** `qwen-max` channel (`api_key: sk-xxxxxxx`) — replace it
+or add your own:
 
 ```yaml
 # config.yaml
 ai:
-  default_channel: openai
+  default_channel: openai-main
   channels:
-    openai:
-      provider: openai
-      api_key: ${OPENAI_API_KEY}
-      model: gpt-6
-    anthropic:
-      provider: anthropic
-      api_key: ${ANTHROPIC_API_KEY}
-      model: claude-5-5-sonnet
-    local:
-      provider: ollama
-      base_url: http://localhost:11434
+    openai-main:
+      provider: openai_compatible      # default dialect
+      base_url: https://api.openai.com/v1
+      api_key: "sk-..."                # keep this file 0600 and out of git
+      model: gpt-4.1
+    claude-main:
+      provider: claude                 # Eino native Anthropic Messages API
+      base_url: https://api.anthropic.com   # no /v1: the SDK appends /v1/messages
+      api_key: "sk-ant-..."
+      model: claude-sonnet-4-5
+    local-ollama:
+      provider: openai_compatible      # Ollama via its OpenAI-compatible /v1 API
+      base_url: http://localhost:11434/v1
+      api_key: "ollama"                # any non-empty value for local servers
       model: llama3.2
 ```
 
-A `model:` may carry a `<provider>:` prefix — `model: openai:gpt-6`,
-`model: claude:claude-5-5-sonnet` — to pin the request dialect from one string.
+Supported dialects are `openai_compatible` (any OpenAI-compatible endpoint,
+including gateways, vLLM, LM Studio and Ollama `/v1`) and `claude` (alias
+`anthropic`). There is no separate Ollama provider.
+
+A `model:` may carry a `<provider>:` prefix — `model: openai:gpt-4.1`,
+`model: claude:claude-sonnet-4-5` — to pin the request dialect from one string.
 When the prefix selects the dialect and `api_key` is empty, the credential is
 read from that provider's canonical environment variable
 (`OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) at request time and is never written
 back to `config.yaml`; an explicit `provider:` field always wins and leaves the
-model untouched.
+model untouched. Generic `${VAR}` expansion applies only to `external_mcp`
+string fields and `identity_testing` headers — do not put `${OPENAI_API_KEY}`
+into `ai.channels.*.api_key`.
 
-See [Configuration Reference](docs/configuration.md) and
+The shipped `config.yaml` does not have a config-file UI form for AI channels:
+edit the file and restart, or use the admin config API (`PUT /api/config`,
+`POST /api/config/apply`, `POST /api/config/test-openai`). See
+[INSTALL.md](INSTALL.md#configure-a-real-ai-channel),
+[Configuration Reference](docs/configuration.md) and
 [docs/configuration-profiles.md](docs/configuration-profiles.md) for the full
 schema, per-role channels and local-model setup.
 
@@ -560,7 +601,7 @@ Kestrel/
 ├── cmd/server/             Entry point (consent gate, config, graceful shutdown)
 ├── cmd/mcp-stdio/          Standalone stdio MCP server for editor/agent clients
 ├── internal/
-│   ├── agent/              ReAct loop — LLM-driven or rule-based fallback
+│   ├── agent/              ReAct loop — LLM-driven planning and tool use
 │   ├── agentfinalizer/     Post-run cleanup and summary emission
 │   ├── agentgraph/         Persisted run team + per-agent status (crash-resumable)
 │   ├── apispec/            OpenAPI 3.x / Swagger 2.0 declared base-URL and operation inventory, declaration review and test planning
@@ -573,7 +614,7 @@ Kestrel/
 │   ├── budget/             Per-run spend ceiling with a sub-agent reserve (keep budget to deliver)
 │   ├── capability/         Tool capability sets + delegation ceiling (a child never exceeds its caller)
 │   ├── confirm/            Adversarial claim confirmation/negotiation → confirmed | refuted | unresolved
-│   ├── config/             YAML loader with ${ENV_VAR} expansion
+│   ├── config/             YAML loader, config-relative paths, scoped ${VAR} expansion
 │   ├── configschema/       Single JSON Schema for the config + value validation
 │   ├── database/           SQLite (WAL) — all domain CRUD
 │   ├── exploration/        Pure per-task exploration graph model (closed kinds/edges/anchors, intent lifecycle, bounds)
@@ -586,7 +627,7 @@ Kestrel/
 │   ├── hitl/               Human-in-the-loop approval queue and audit agent
 │   ├── knowledge/          RAG pipeline (ingest, chunk, keyword/vector search)
 │   ├── labs/               Bundled vulnerable lab catalog + compose/readiness/scope generation
-│   ├── llm/                Multi-provider LLM client (OpenAI, Anthropic, Ollama, stub)
+│   ├── llm/                Provider plumbing for OpenAI-compatible and Anthropic Messages endpoints
 │   ├── llmrec/             Deterministic record/replay of model HTTP traffic (offline tests)
 │   ├── logger/             Structured zap logger with diagnostic file support
 │   ├── mailbox/            Agent-to-agent message mailbox (closed kind/status, run-scoped)
@@ -660,12 +701,21 @@ MCP servers** (see `mcp-servers/` and the `tools/*.yaml` catalog).
 
 ## System roles
 
-| Role | Permissions | HITL Mode |
-|------|-------------|-----------|
-| `admin` | Full access (`*`) | Auto |
-| `operator` | Read/write assets + vulns, run agent + tools | Auto |
-| `analyst` | Read assets + vulns, run agent + tools | Require approval |
-| `viewer` | Read-only | Require approval |
+RBAC roles control platform permissions and data scope. The four built-in roles
+are seeded on first start and cannot be edited or deleted; create custom roles
+from the **Roles** page or the RBAC API.
+
+| Role | Scope | Default capability |
+|------|-------|--------------------|
+| `admin` | `all` | Every known permission, including RBAC, configuration, terminal, audit management, and global definition writes |
+| `operator` | `assigned` | Normal read/write/execute work; excludes RBAC, core configuration, terminal, audit management, external MCP execution, and several global definition writes |
+| `auditor` | `all` | Read permissions across modules plus `audit:read`; no writes |
+| `viewer` | `assigned` | Read-only access to authorized resources |
+
+AI testing roles (`roles/*.yaml`, the `/api/roles` API) are separate: they
+shape the agent prompt and may bind a workflow for role-based chat execution.
+They are not authorization boundaries. See
+[docs/rbac.md](docs/rbac.md) and [docs/workflow-graph.md](docs/workflow-graph.md).
 
 ## API reference
 
@@ -673,88 +723,178 @@ MCP servers** (see `mcp-servers/` and the `tools/*.yaml` catalog).
 <summary>Click to expand the core API surface (full schemas at <code>/api-docs</code> and <code>/api/openapi/spec</code>)</summary>
 
 ```text
-# Auth
+# Health (unauthenticated)
+GET    /healthz
+GET    /readyz
+
+# Auth (under /api)
 POST   /api/auth/login
 POST   /api/auth/logout
 POST   /api/auth/change-password
 GET    /api/auth/me
+GET    /api/auth/validate
+POST   /api/auth/robot-binding-code
+GET    /api/auth/robot-bindings
+DELETE /api/auth/robot-bindings/:id
 
-# System
+# System & monitoring
 GET    /api/system/info
 POST   /api/system/budget/resume
 GET    /api/dashboard/stats
+GET    /api/monitor
+GET    /api/tool-executions
+GET    /api/monitor/status
+GET    /api/monitor/execution/:id
+POST   /api/monitor/execution/:id/cancel
+GET    /api/monitor/stats
+GET    /api/storage/meta
+GET    /api/storage/status
+POST   /api/storage/cleanup
 
-# Users & Roles
+# Users, RBAC & AI roles
 GET|POST           /api/users
-GET|PATCH|DELETE   /api/users/:id
-POST|DELETE        /api/users/:id/roles/:role_id
+GET|PUT|PATCH|DEL  /api/users/:id
+GET|POST           /api/rbac/users
+GET|PUT|DELETE     /api/rbac/users/:id
+POST|DELETE        /api/rbac/users/:id/roles/:roleId
+GET                /api/rbac/me
+GET                /api/rbac/metadata
+GET|POST           /api/rbac/roles
+PUT|DELETE         /api/rbac/roles/:id
+GET|POST           /api/rbac/resource-assignments
+DELETE             /api/rbac/resource-assignments/:id
+GET                /api/rbac/resources
 GET|POST           /api/roles
-GET|PATCH|DELETE   /api/roles/:id
+GET|PUT|DELETE     /api/roles/:name
 
-# Projects
+# Projects, facts & attack chains
 GET|POST           /api/projects
-GET|PATCH|DELETE   /api/projects/:id
+GET|PUT|DELETE     /api/projects/:id
 GET|POST           /api/projects/:id/facts
-DELETE             /api/projects/:id/facts/:fact_id
+PUT|DELETE         /api/projects/:id/facts/:factId
 GET                /api/projects/:id/test-objects
 PATCH              /api/projects/:id/test-objects/:objectId
 GET                /api/projects/:id/attack-chain
 POST               /api/projects/:id/attack-chain/nodes
 POST               /api/projects/:id/attack-chain/edges
-GET                /api/projects/:id/report?format=markdown|json|csv
-
-# Attack Chain
-GET                /api/attack-chain/templates?type=&title=
+GET                /api/projects/:id/fact-graph
+GET                /api/attack-chain/templates
 GET                /api/attack-chain/:conversationId
 POST               /api/attack-chain/:conversationId/regenerate
 POST               /api/attack-chain/:conversationId/apply-template
 
-# Assets & Vulnerabilities
-GET|POST           /api/assets
-GET|DELETE         /api/assets/:id
+# Assets & vulnerabilities
+GET                /api/assets
+POST               /api/assets/import
+GET                /api/assets/stats
+PUT|DELETE         /api/assets/:id
 GET|POST           /api/vulnerabilities
-GET|PATCH|DELETE   /api/vulnerabilities/:id
+GET|PUT|DELETE     /api/vulnerabilities/:id
+GET                /api/vulnerabilities/stats
+GET                /api/vulnerabilities/export
+GET                /api/vulnerabilities/export/sarif
+GET                /api/vulnerabilities/:id/evidence
 
-# Audit
-GET                /api/audit
+# Audit & traffic
+GET                /api/audit/logs
+GET                /api/audit/logs/:id
+GET                /api/audit/logs/export
+GET                /api/audit/summary
+POST               /api/traffic/ingest
+GET                /api/traffic
+GET                /api/traffic/:id
+POST               /api/traffic/:id/replay
+DELETE             /api/traffic
 
-# Tools & Agent
+# Tools, agent & chat
 GET                /api/tools
+GET                /api/tools/catalog
+GET                /api/tools/catalog/:name
 POST               /api/tools/:name/execute
-POST               /api/agent/run
-WS                 /api/agent/stream
-
-# Knowledge
-GET                /api/knowledge/documents
-POST               /api/knowledge/ingest
-POST               /api/knowledge/query
-DELETE             /api/knowledge/documents/:id
-
-# Batch Tasks
-GET|POST           /api/batch/queues
-GET|DELETE         /api/batch/queues/:id
-POST               /api/batch/queues/:id/run
-POST               /api/batch/queues/:id/cancel
-
-# HITL Approvals
-GET                /api/hitl/pending
-POST               /api/hitl/:id/decide
+POST               /api/eino-agent
+POST               /api/eino-agent/stream
+POST               /api/multi-agent
+POST               /api/multi-agent/stream
+GET|POST           /api/multi-agent/markdown-agents
+PUT|DELETE         /api/multi-agent/markdown-agents/:filename
+POST               /api/agent-loop/cancel
+POST               /api/agent-loop/steer
 
 # Conversations
 GET|POST           /api/conversations
-PATCH|DELETE       /api/conversations/:id
-GET                /api/conversations/:id/messages
+GET|PUT|DELETE     /api/conversations/:id
+PUT                /api/conversations/:id/project
+PUT                /api/conversations/:id/pinned
+POST               /api/conversations/:id/delete-turn
+GET                /api/conversations/:id/plan-tasks
+GET                /api/usage/tokens
 
-# MCP Servers
-GET|POST           /api/mcp/servers
-DELETE             /api/mcp/servers/:id
-POST               /api/mcp/servers/:id/reset-circuit
+# Knowledge
+GET|POST           /api/knowledge/items
+GET|PUT|DELETE     /api/knowledge/items/:id
+GET                /api/knowledge/categories
+GET                /api/knowledge/index-status
+POST               /api/knowledge/index
+POST               /api/knowledge/scan
+POST               /api/knowledge/search
+GET                /api/knowledge/stats
+GET                /api/knowledge/retrieval-logs
 
-# Workflows
+# Batch tasks
+GET|POST           /api/batch-tasks
+GET|DELETE         /api/batch-tasks/:queueId
+POST               /api/batch-tasks/:queueId/start|rerun|pause
+PUT                /api/batch-tasks/:queueId/metadata|schedule|schedule-enabled
+POST               /api/batch-tasks/:queueId/tasks
+PUT|DELETE         /api/batch-tasks/:queueId/tasks/:taskId
+POST               /api/batch-tasks/:queueId/tasks/:taskId/run
+
+# HITL
+GET                /api/hitl/pending
+GET                /api/hitl/logs
+GET|DELETE         /api/hitl/logs/:id
+POST               /api/hitl/decision
+POST               /api/hitl/dismiss
+GET                /api/hitl/config/:conversationId
+PUT                /api/hitl/config
+GET|PUT|POST       /api/hitl/tool-whitelist
+GET|PUT            /api/hitl/default-config
+GET|PUT            /api/hitl/default-reviewer
+GET|PUT            /api/hitl/turbo
+GET|PUT            /api/hitl/audit-strategy
+
+# Configuration, robots & external MCP
+GET|PUT            /api/config
+POST               /api/config/apply
+POST               /api/config/test-openai|test-typesafe|test-vision|list-models
+GET|PUT            /api/tool-guard
+POST               /api/tool-guard/test
+GET|PUT            /api/robots/config
+POST               /api/robots/test
+GET                /api/robot/wechat/status
+POST               /api/robot/wechat/qrcode
+GET                /api/robot/wechat/qrcode/status
+POST               /api/robot/wechat/qrcode/verify
+GET                /api/external-mcp
+GET|PUT|DELETE     /api/external-mcp/:name
+POST               /api/external-mcp/:name/start|stop
+GET                /api/external-mcp/stats
+
+# Workflows (definition, runs, packages)
 GET|POST           /api/workflows
-GET|PATCH|DELETE   /api/workflows/:id
-POST               /api/workflows/:id/run
-GET                /api/workflows/runs/:run_id
+GET|PUT|DELETE     /api/workflows/:id
+POST               /api/workflows/validate
+POST               /api/workflows/dry-run
+POST               /api/workflows/generate-draft
+GET                /api/workflows/runs/pending
+GET                /api/workflows/runs/:runId
+GET                /api/workflows/runs/:runId/replay
+POST               /api/workflows/runs/:runId/resume
+GET                /api/workflows/:id/package
+POST               /api/workflow-package-inspections
+GET                /api/workflow-package-inspections/:inspectionId
+POST               /api/workflow-package-imports
+GET                /api/workflow-package-imports/:importId
 ```
 
 </details>
@@ -790,17 +930,24 @@ See [docs/developer-guide.md](docs/developer-guide.md),
 
 ```yaml
 server:
-  host: 127.0.0.1
+  host: 0.0.0.0
   port: 8080
-  tls_auto_self_sign: false  # set true for HTTPS with self-signed cert
+  tls_enabled: true          # shipped default
+  tls_auto_self_sign: true   # in-memory self-signed cert when no cert/key paths are set
 
 auth:
-  jwt_secret: ${JWT_SECRET}  # auto-generated if blank
+  jwt_secret: ""             # or JWT_SECRET env; generated and saved (0600) if empty
   session_duration_hours: 12
 
 ai:
-  default_channel: stub  # stub | openai | anthropic | ollama
-  channels: {}
+  default_channel: qwen-max  # placeholder channel in config.example.yaml; replace it
+  channels:
+    qwen-max:
+      provider: openai_compatible
+      base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+      api_key: sk-xxxxxxx
+      model: qwen3-max
+  # claude dialect: provider: claude, base_url: https://api.anthropic.com (no /v1)
 
 mcp:
   worker_pool_size: 4
@@ -826,6 +973,7 @@ posture).
 
 ## Documentation
 
+- **[Install and Run Guide](INSTALL.md)** — verified source, prebuilt, Docker, TLS, login and upgrade steps
 - **[Documentation home](docs/README.md)** — guided map of every guide
 - [FAQ](docs/faq.md) — licensing, demo limits, evidence proof, authenticated testing, CI
 - [How Kestrel compares](docs/comparison.md) — SaaS, scripts + LLM, other agentic tools

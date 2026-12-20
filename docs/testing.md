@@ -65,7 +65,7 @@ Expand testing when changing:
 - `internal/multiagent/`: streaming, tool calls, summarization, retry, HITL;
 - `internal/security/`: auth, shell, timeout, no-output;
 - `internal/database/`: old data compatibility;
-- `web/static/js/chat.js`: chat, process details, attack chain, groups.
+- `web/src/pages/` (React 18 pages): chat/run history, process details, attack chain, HITL approvals, settings. Rebuild with `cd web && npm run build` to update embedded `web/dist/`.
 
 ## Test Data
 

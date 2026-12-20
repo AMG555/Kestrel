@@ -954,6 +954,36 @@ func TestNormalizeAIProviderProfilesAppliesModelReference(t *testing.T) {
 	}
 }
 
+func TestLoadResolvesKnowledgeBasePathRelativeToConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	absBase := filepath.Join(dir, "absolute-kb")
+	data := "knowledge:\n  enabled: false\n  base_path: kb-docs\n"
+	if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got, want := cfg.Knowledge.BasePath, filepath.Join(dir, "kb-docs"); got != want {
+		t.Fatalf("relative base_path = %q, want %q", got, want)
+	}
+
+	absData := "knowledge:\n  enabled: false\n  base_path: " + absBase + "\n"
+	if err := os.WriteFile(path, []byte(absData), 0644); err != nil {
+		t.Fatalf("write absolute config: %v", err)
+	}
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load absolute: %v", err)
+	}
+	if got := cfg.Knowledge.BasePath; got != absBase {
+		t.Fatalf("absolute base_path = %q, want %q", got, absBase)
+	}
+}
+
 func TestLoadResolvesModelReferenceWithoutPersistingEnvCredential(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-from-env")
 	dir := t.TempDir()

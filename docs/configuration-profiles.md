@@ -3,6 +3,13 @@
 
 These profiles are not full `config.yaml` files. They show the key sections that most affect safety and operability.
 
+> **Shipped default:** `config.example.yaml` enables HTTPS on port `8080`
+> (`tls_enabled: true`) with automatic in-memory self-signed certificates
+> (`tls_auto_self_sign: true`), so fresh local runs serve `https://` with a
+> browser/curl trust warning. Profiles that set `tls_enabled: false` assume a
+> trusted reverse proxy or local-only use. See [Configuration](configuration.md)
+> for certificate and redirect options.
+
 ## Local Development
 
 Goal: easy debugging with local capabilities.

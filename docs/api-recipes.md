@@ -198,4 +198,4 @@ Notes:
 - Each asset requires at least one of `host`, `ip`, or `domain`.
 - One request supports up to 100,000 assets. For large payloads, use a file with `--data-binary` instead of embedding JSON in the command line.
 - An existing “target + port + protocol” is merged and counted in `updated`.
-- To work from XLSX/CSV, use **Asset Inventory → Bulk Import** in the Web UI. The API itself accepts JSON rather than multipart files.
+- To work from XLSX/CSV, parse the file client-side and submit the JSON shape above to `POST /api/assets/import`; the current Web console has no bulk-import form, and the API itself accepts JSON rather than multipart files.

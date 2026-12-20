@@ -7,23 +7,55 @@ This guide covers **Personal WeChat, WeCom, DingTalk, Lark, Telegram, Slack, Dis
 
 ## 1. Where to configure in Kestrel
 
-1. Log in to the Kestrel web UI.
-2. Open **System Settings** in the left sidebar.
-3. Click **Robot settings** (between “Basic” and “Security”).
-4. Configure per platform:
-   - **Personal WeChat**: Open **WeChat / iLink** → **Generate QR code and bind**, then scan with WeChat (see [Section 3.4](#34-personal-wechat-wechat--ilink))
-   - **DingTalk**: Enable and fill in Client ID / Client Secret
-   - **Lark**: Enable and fill in App ID / App Secret
-5. Click **Apply configuration** to save and automatically restart the corresponding bot connection. WeChat binding saves and enables automatically on success.
+**The current React console does not include a Robot Settings page.** The
+**Alert Bots** page (`/robots`) shows read-only chat-bot adapter status (no
+credential fields and no save form), not the channel adapter configuration.
+Outbound notification webhooks are configured under `security.webhook_*`
+(see [security-hardening.md](security-hardening.md)). Configure chat bots in the `robots` section of
+`config.yaml`:
 
-Settings are written to the `robots` section of `config.yaml`; you can also edit the file directly. Web-based **Apply configuration** restarts the corresponding connection automatically. Restart the Kestrel process only when editing YAML directly. Personal WeChat binding automatically writes `robots.wechat` and restarts the iLink long poll.
+1. Edit `config.yaml` and set the platform's `enabled` and credential fields
+   (see [Section 7](#7-config-file-example)) plus its `auth` block.
+2. Restart the Kestrel process to start/restart connections, or update the
+   section through the config API:
+
+```bash
+# Read the current robots config (secrets may be masked; check GET /api/config)
+curl -k https://127.0.0.1:8080/api/robots/config \
+  -H "Authorization: Bearer $TOKEN"
+
+# Replace the robots config (validates WeCom token + auth allowlists, saves, restarts connections)
+curl -k -X PUT https://127.0.0.1:8080/api/robots/config \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  --data-binary @robots.json
+```
+
+Personal WeChat iLink QR binding is backend-only (no console button). The
+authenticated endpoints are `POST /api/robot/wechat/qrcode` (generate QR),
+`GET /api/robot/wechat/qrcode/status` (poll scan state),
+`POST /api/robot/wechat/qrcode/verify` (submit a pairing code when prompted) and
+`GET /api/robot/wechat/status`. On a successful bind they save
+`robots.wechat` and restart the iLink long poll automatically. Alternatively,
+write the `robots.wechat` fields directly in `config.yaml`.
+
+Per-platform options include:
+
+- **Personal WeChat**: `robots.wechat` (`auth`, `bot_token`, `ilink_bot_id`, `ilink_user_id`, `base_url`, `bot_type`, `bot_agent`), or the QR endpoints above (see [Section 3.4](#34-personal-wechat-wechat--ilink))
+- **DingTalk**: `robots.dingtalk.enabled`, `client_id`, `client_secret`
+- **Lark**: `robots.lark.enabled`, `app_id`, `app_secret`, `verify_token`
+- **WeCom / Telegram / Slack / Discord / QQ**: see Section 3 and the full `robots` block in `config.example.yaml`
+
+Settings are persisted in the `robots` section of `config.yaml`. Direct YAML
+edits require a process restart; `PUT /api/robots/config` restarts the
+corresponding connection automatically. Personal WeChat binding writes
+`robots.wechat` and restarts the iLink long poll.
 
 ### Shortest path to first use
 
 After the platform connection works, configure the business identity before sending normal prompts:
 
-- **Multiple users**: choose User binding → each user generates a code from the top-right Web user menu → sends the bind command to the bot → runs `whoami` to verify.
-- **Only you**: run `whoami` first and copy the sender ID → choose Service account → set User ID to `admin` or another RBAC user → paste the exact sender allowlist → apply configuration → run `whoami` again.
+- **Multiple users**: choose `user_binding` → each user generates a code via `POST /api/auth/robot-binding-code` (authenticated as that Web user; `GET /api/auth/robot-bindings` lists/removes bindings) → sends the bind command to the bot → runs `whoami` to verify.
+- **Only you**: run `whoami` first and copy the sender ID → choose `service_account` → set `service_user_id` to `admin` or another RBAC user ID → paste the exact sender into `allowed_external_users` → save and restart Kestrel (or use `PUT /api/robots/config`) → run `whoami` again.
 
 Start normal AI chat only after the response shows an authorized status and the expected effective identity.
 
@@ -33,7 +65,7 @@ Start normal AI chat only after the response shows an authorized status and the 
 
 | Platform       | Description |
 |----------------|-------------|
-| Personal WeChat| WeChat iLink protocol; scan QR in the web UI to bind, then long-poll for messages—**no public callback URL needed** |
+| Personal WeChat| WeChat iLink protocol; generate a QR via the authenticated `/api/robot/wechat/qrcode*` endpoints (no console UI) and scan with WeChat to bind, then long-poll for messages—**no public callback URL needed** |
 | DingTalk       | Stream long-lived connection; the app connects to DingTalk to receive messages |
 | Lark (Feishu)  | Long-lived connection; the app connects to Lark to receive messages |
 | WeCom (Qiye WX)| HTTP callback to receive messages; Kestrel replies via WeCom’s message sending API |
@@ -86,10 +118,8 @@ If you only have a **custom bot** Webhook URL (`oapi.dingtalk.com/robot/send?acc
    - Left menu: **Version management and release** — if there are unpublished changes, click **Release new version** / **Publish**; otherwise changes do not take effect.
 
 6. **Fill in Kestrel**  
-   - In Kestrel: System settings → Robot settings → DingTalk.  
-   - Enable “Enable DingTalk robot”.  
-   - Paste the Client ID and Client Secret from step 3.  
-   - Click **Apply configuration**; Kestrel restarts the DingTalk connection automatically.
+   - In `config.yaml` under `robots.dingtalk` (or via `PUT /api/robots/config`): set `enabled: true` and paste the Client ID and Client Secret from step 3.
+   - Restart Kestrel (or apply via the config API); Kestrel starts the DingTalk connection.
 
 ---
 
@@ -112,7 +142,7 @@ If you only have a **custom bot** Webhook URL (`oapi.dingtalk.com/robot/send?acc
 | App Secret | From Lark open platform app credentials |
 | Verify Token | Optional; for event subscription |
 
-**Lark setup in short**: Log in to [Lark Open Platform](https://open.feishu.cn) → Create an enterprise app → In “Credentials and basic info” get **App ID** and **App Secret** → In “Application capabilities” enable **Robot** and the right permissions → Add **event subscription** and **permissions** below → Publish the app → Enter App ID and App Secret in Kestrel robot settings → **Apply configuration**.
+**Lark setup in short**: Log in to [Lark Open Platform](https://open.feishu.cn) → Create an enterprise app → In “Credentials and basic info” get **App ID** and **App Secret** → In “Application capabilities” enable **Robot** and the right permissions → Add **event subscription** and **permissions** below → Publish the app → Enter App ID and App Secret under `robots.lark` in Kestrel's `config.yaml` (or via config API) → restart Kestrel (or use `PUT /api/robots/config`).
 
 **Event subscription**  
 The long-lived connection only receives message events if you subscribe to them. In the app's **Events and callbacks** → **Event subscription**, add the event **Receive message** (**im.message.receive_v1**). Without it, the connection succeeds but no message events are delivered (no logs when users send messages).
@@ -165,8 +195,8 @@ In **Permission management**, enable the following (names and identifiers match 
 
 ### 3.4 Personal WeChat (WeChat / iLink)
 
-> Personal WeChat uses **“web QR binding + iLink long polling”**:  
-> - Generate a QR code in the Kestrel web UI → scan and confirm with **WeChat on your phone**;  
+> Personal WeChat uses **“backend QR binding + iLink long polling”**:
+> - Generate a QR code via the authenticated backend API (`POST /api/robot/wechat/qrcode`) and scan/confirm it with **WeChat on your phone**; there is no binding button in the current console;
 > - On success, `robots.wechat` in `config.yaml` is updated automatically and iLink long polling starts (the app connects outbound to `ilinkai.weixin.qq.com`);  
 > - **No** public callback URL on your server and **no** WeChat Open Platform app registration required.
 
@@ -175,43 +205,43 @@ In **Permission management**, enable the following (names and identifiers match 
 | Item | Personal WeChat (iLink) | WeCom (Enterprise WeChat) |
 |------|-------------------------|---------------------------|
 | Use case | Private chat in personal WeChat | Custom app in WeCom |
-| Setup | QR scan in web UI | Admin console callback URL + Token |
+| Setup | QR scan via backend API | Admin console callback URL + Token |
 | Public IP needed? | No (outbound long poll only) | Yes (HTTPS callback reachable by WeCom) |
 | Config key | `robots.wechat` | `robots.wecom` |
 
 **Binding steps (in order)**
 
-1. **Log in to Kestrel web UI**  
-   **System settings** → **Robot settings** → click the **WeChat / iLink** card.
+There is no WeChat binding UI in the current console. Use the backend QR
+endpoints while authenticated, or set the fields manually in `config.yaml`.
 
-2. **(Optional) Enable “Enable WeChat robot”**  
-   You can skip this on first bind; it is checked automatically after a successful bind.
+1. **Call the QR endpoint**
+   `POST /api/robot/wechat/qrcode` with an admin Bearer token. The response contains the QR payload/image for scanning.
 
-3. **Generate QR code**  
-   Click **“Generate QR code and bind”**. The QR code is valid for about **5 minutes**; regenerate if it expires.
+2. **(Optional) Enable WeChat robot**
+   Set `robots.wechat.enabled: true` in `config.yaml`; it is enabled automatically after a successful bind.
 
-4. **Scan and confirm in WeChat**  
+3. **Scan and confirm in WeChat**
    - Scan the QR code with WeChat on your phone;  
    - Complete confirmation on the phone;  
-   - If WeChat shows a **pairing code**, enter it on the web page and click **Submit** (only some accounts need this).
+   - If WeChat shows a **pairing code**, submit it with `POST /api/robot/wechat/qrcode/verify` (only some accounts need this).
 
-5. **Wait for binding to complete**  
-   When the page shows “Binding successful, WeChat robot enabled”, you’re done. `bot_token`, `ilink_bot_id`, etc. are saved to `config.yaml` and the iLink poll restarts automatically—**usually no manual service restart**.
+4. **Wait for binding to complete**
+   Poll `GET /api/robot/wechat/qrcode/status` until it reports success. `bot_token`, `ilink_bot_id`, etc. are saved to `config.yaml` and the iLink poll restarts automatically—**usually no manual service restart**.
 
-6. **Test in WeChat**  
+5. **Test in WeChat**
    Open the **private chat** with the Kestrel bot in WeChat and send "help" or any text.
 
 **Field reference (WeChat)**
 
 | Field | Description |
 |-------|-------------|
-| Enable WeChat robot | Starts iLink long polling when checked; auto-enabled after bind |
-| Generate QR code and bind | Starts the scan-to-bind flow |
-| **Advanced** (defaults are fine) | |
-| API Base URL | Default `https://ilinkai.weixin.qq.com` |
-| Bot Type | Default `3` |
-| Bot Agent | Default `Kestrel/1.0` |
-| iLink Bot ID | Filled automatically after bind (read-only) |
+| `robots.wechat.enabled` | Starts iLink long polling when enabled; auto-enabled after a successful bind |
+| `/api/robot/wechat/qrcode` endpoints | Start the scan-to-bind flow, poll status, and submit an optional pairing code |
+| `robots.wechat.base_url` | API base URL, default `https://ilinkai.weixin.qq.com` |
+| `robots.wechat.bot_type` | Bot type, default `3` |
+| `robots.wechat.bot_agent` | Bot agent string, default `Kestrel/1.0` |
+| `robots.wechat.ilink_bot_id` | iLink bot ID, filled automatically after bind |
+| `robots.wechat.bot_token` / `ilink_user_id` | Session credentials/identity saved by the bind flow; can also be set manually in `config.yaml` |
 
 **How to use**
 
@@ -221,16 +251,16 @@ In **Permission management**, enable the following (names and identifiers match 
 
 **Re-bind**
 
-- To bind a different WeChat account, click **“Re-bind”** on the robot settings page and scan again.  
+- To bind a different WeChat account, request a new QR code, update the binding and scan again.
 - If you see “This WeChat account is already bound”, that account was bound before.
 
 **Common issues**
 
 | Symptom | What to do |
 |---------|------------|
-| QR code expired | Click “Generate QR code and bind” again (~5 min TTL) |
-| Phone asks for a pairing code | Enter the digits shown in WeChat on the web page |
-| Bound but no replies | Check logs for `WeChat iLink long poll started` and `WeChat message received`; ensure "Enable WeChat robot" is on |
+| QR code expired | Call `POST /api/robot/wechat/qrcode` again (~5 min TTL) |
+| Phone asks for a pairing code | Submit the digits shown in WeChat with `POST /api/robot/wechat/qrcode/verify` |
+| Bound but no replies | Check logs for `WeChat iLink long poll started` and `WeChat message received`; ensure `robots.wechat.enabled: true` |
 | No reply after sleep / network drop | Auto-reconnect in ~5–60 s; restart Kestrel if still stuck |
 | Cannot generate QR code | Ensure outbound HTTPS to `https://ilinkai.weixin.qq.com` |
 
@@ -241,8 +271,8 @@ In **Permission management**, enable the following (names and identifiers match 
 > Telegram uses **Bot API long polling** (`getUpdates`): the app connects outbound to `api.telegram.org`—**no public callback URL needed**.
 
 1. Create a bot via **@BotFather** (`/newbot`) and copy the **Bot Token**.  
-2. Kestrel → **System settings** → **Robot settings** → **Telegram**.  
-3. Enable, paste the token, optionally allow group @ mentions → **Apply configuration**.
+2. Set `robots.telegram` in `config.yaml` (or via `PUT /api/robots/config`).
+3. Set `enabled: true`, paste `bot_token`, optionally allow group @ mentions (`allow_group_messages`), then restart Kestrel (or use `PUT /api/robots/config`).
 
 ---
 
@@ -253,7 +283,7 @@ In **Permission management**, enable the following (names and identifiers match 
 1. Create an app at [api.slack.com](https://api.slack.com/apps) → enable **Socket Mode**.  
 2. Create an App-Level Token; install the app to get a Bot Token.  
 3. Subscribe to `message.im` and `app_mention` events.  
-4. Paste both tokens in Kestrel → **Apply configuration**.
+4. Put `bot_token` and `app_token` under `robots.slack` in `config.yaml` (or `PUT /api/robots/config`) → restart Kestrel (or use `PUT /api/robots/config`).
 
 ---
 
@@ -264,7 +294,7 @@ In **Permission management**, enable the following (names and identifiers match 
 1. [Discord Developer Portal](https://discord.com/developers/applications) → create app → **Bot** → copy **Token**.  
 2. Enable **Message Content Intent** under Privileged Gateway Intents.  
 3. Invite the bot with `Send Messages` permission.  
-4. Paste token in Kestrel; optionally allow guild @ mentions → **Apply configuration**.
+4. Put the token under `robots.discord` in `config.yaml` (or `PUT /api/robots/config`); optionally set `allow_guild_messages` → restart Kestrel (or use `PUT /api/robots/config`).
 
 ---
 
@@ -275,7 +305,7 @@ In **Permission management**, enable the following (names and identifiers match 
 1. Create a bot at [q.qq.com](https://q.qq.com) → get **App ID** and **Client Secret**.  
 2. Add sandbox testers before going live.  
 3. Subscribe to C2C and group @ events (WebSocket).  
-4. Fill in Kestrel; use **Sandbox** for testing → **Apply configuration**.
+4. Put `app_id` and `client_secret` under `robots.qq` in `config.yaml` (or `PUT /api/robots/config`); use `sandbox: true` for testing → restart Kestrel (or use `PUT /api/robots/config`).
 
 ---
 
@@ -304,26 +334,26 @@ Grant project, role, local execution, WebShell, C2, or MCP permissions only when
 
 Administrator:
 
-1. Open System settings → Robot settings → select a platform.
-2. Set Authorization policy to `user_binding` and apply the configuration.
+1. Select a platform's `robots.<platform>.auth` in `config.yaml` (or `PUT /api/robots/config`).
+2. Set `mode: user_binding` (or omit `auth`, which defaults to `user_binding`) and restart Kestrel (or use `PUT /api/robots/config`).
 
 Each user:
 
-1. Sign in to the Web UI and open the top-right user menu → **Bind robot account**.
-2. Generate a binding code; a five-minute countdown starts.
+1. Sign in to the Web UI/API and call `POST /api/auth/robot-binding-code` with their Bearer token.
+2. Copy the returned binding code (a five-minute countdown applies).
 3. Send the full command to the target bot, for example `bind 7C6E-BD4C`.
 4. Send `whoami` and confirm the effective RBAC identity is their own Web user.
 
-Codes are stored only as hashes and are single-use. When the countdown ends, the UI marks the code expired, disables copying, and refreshes the binding list; the server also rejects it. Generating a new code immediately invalidates the previous unused code. Users can send `unbind` or revoke a binding from the Web dialog.
+Codes are stored only as hashes and are single-use. Expired codes are rejected by the server; generating a new code immediately invalidates the previous unused code. Users can send `unbind` or delete a binding via `GET /api/auth/robot-bindings` / `DELETE /api/auth/robot-bindings/:id`.
 
 ### 4.3 Service-account mode
 
 1. Connect the bot to its messaging platform.
 2. Have each intended sender run `whoami` and copy the exact sender ID. For Personal WeChat it usually resembles `xxxx@im.wechat`; never substitute `ilink_bot_id` or configured `ilink_user_id`.
-3. In Robot settings, select `service_account`.
-4. Enter the RBAC **User ID**, not its display name. `admin` is allowed; every allowlisted sender then receives full platform permissions and the UI shows a red warning.
-5. Add one exact sender ID per line. Matching is case-sensitive and `*` wildcards are rejected.
-6. Apply configuration and run `whoami` again to verify the effective user, roles, and scope.
+3. Under `robots.<platform>.auth` set `mode: service_account`.
+4. Set `service_user_id` to the RBAC **User ID**, not its display name. `admin` is allowed; every allowlisted sender then receives full platform permissions.
+5. Add one exact sender ID per line under `allowed_external_users`. Matching is case-sensitive and `*` wildcards are rejected.
+6. Save and restart Kestrel (or use `PUT /api/robots/config`), then run `whoami` again to verify the effective user, roles, and scope.
 
 Example:
 
@@ -384,18 +414,17 @@ Summary: **Personal WeChat and direct chat**—just send; **DingTalk/Lark in a g
 
 **Personal WeChat (simplest—no open platform)**
 
-1. Kestrel web UI → System settings → Robot settings → **WeChat / iLink** → **Generate QR code and bind**.  
-2. Scan with WeChat and confirm (enter pairing code on the web page if prompted).  
-3. Send `whoami` in the WeChat private chat and copy the sender ID.
-4. Choose `user_binding`, or configure `service_account` with the RBAC user and exact sender allowlist.
-5. Apply configuration, run `whoami` again, then send a normal message.
+1. In `config.yaml` (or the QR endpoints in [Section 3.4](#34-personal-wechat-wechat--ilink)), configure `robots.wechat`; request a QR code, scan it with WeChat and confirm (submit a pairing code via `/api/robot/wechat/qrcode/verify` if prompted).
+2. Send `whoami` in the WeChat private chat and copy the sender ID.
+3. Choose `user_binding`, or configure `service_account` with the RBAC user and exact sender allowlist.
+4. Restart Kestrel (or use `PUT /api/robots/config`), run `whoami` again, then send a normal message.
 
 **DingTalk / Lark**
 
 1. **In the open platform**: Complete app creation, copy credentials, enable the bot (DingTalk: **Stream mode**), set permissions, and publish (Section 3).  
-2. **In Kestrel**: System settings → Robot settings → Enable the platform, paste Client ID/App ID and Client Secret/App Secret → **Apply configuration**.  
+2. **In Kestrel**: set `robots.dingtalk` / `robots.lark` in `config.yaml` (or `PUT /api/robots/config`) with `enabled: true` and the Client ID/App ID + Client Secret/App Secret.
 3. **Choose authorization**: use `user_binding` for multiple users, or configure a service account and exact allowlist for a dedicated bot.
-4. **Apply configuration**; the Web UI restarts the corresponding connection automatically.
+4. Restart Kestrel (or use `PUT /api/robots/config`); the corresponding connection starts automatically.
 5. **On your phone**: Open the bot, run `whoami` first, then send a normal message.
 
 If the bot does not respond, see **Section 9 (troubleshooting)** and **Section 10 (common pitfalls)**.
@@ -460,7 +489,7 @@ robots:
     sandbox: true
 ```
 
-Authorization is configured independently per platform; omitting `auth` defaults to `user_binding`. **Apply configuration** restarts the corresponding connections. Restart the process only after editing YAML directly. Personal WeChat QR binding saves and restarts automatically.
+Authorization is configured independently per platform; omitting `auth` defaults to `user_binding`. `PUT /api/robots/config` restarts the corresponding connections automatically; restart the process after editing YAML directly. Personal WeChat QR binding saves and restarts automatically.
 
 ---
 
@@ -496,14 +525,14 @@ API: `POST /api/robot/test` (requires global `robot:write`). Body: `{"platform":
 Check in this order:
 
 1. **Binding completed?**  
-   Robot settings should show “Connected” or a bound Bot ID; `robots.wechat.bot_token` in `config.yaml` must not be empty.
+   `robots.wechat.bot_token` in `config.yaml` must not be empty (check via the config or `GET /api/robot/wechat/status`); there is no Robot settings status page.
 
 2. **Enabled?**  
-   Confirm “Enable WeChat robot” is checked and click **Apply configuration** if you just changed settings.
+   Confirm `robots.wechat.enabled: true` in `config.yaml` and restart Kestrel (or use `PUT /api/robots/config`) if you just changed it.
 
 3. **Application logs**  
    - On startup: `WeChat iLink long poll started`;
-   - After sending a message: `WeChat message received`; if missing, binding may have failed or `bot_token` is invalid—try **Re-bind**.
+   - After sending a message: `WeChat message received`; if missing, binding may have failed or `bot_token` is invalid—re-bind via the QR endpoints.
    - `WeChat iLink long poll error, will auto-reconnect`: wait for auto-reconnect or restart.
 
 4. **Network**  
@@ -523,7 +552,7 @@ Check in this order:
    Copy from “Credentials and basic info”; avoid typing. Watch **0** vs **o** and **1** vs **l** (e.g. `ding9gf9tiozuc504aer` has **504**, not 5o4).
 
 2. **Did you apply the configuration?**  
-   Web changes require **Apply configuration**, which restarts the corresponding connection automatically. Restart the process only after editing `config.yaml` directly.
+   After editing `robots` through `PUT /api/robots/config`, the connection restarts; after editing `config.yaml` directly, restart the Kestrel process.
 
 3. **Application logs**  
    - On startup you should see: `DingTalk Stream connecting…`, `DingTalk Stream started (no public IP required), waiting for messages`.
@@ -536,7 +565,7 @@ Check in this order:
 ### 9.3 Reply says unbound, sender denied, or permission missing
 
 1. Run `whoami` and inspect the authorization mode and status.
-2. In `user_binding`, generate a code from the top-right Web user menu and send the complete bind command from the same platform identity. Regenerate expired or already-used codes.
+2. In `user_binding`, generate a code via `POST /api/auth/robot-binding-code` while authenticated as that Web user and send the complete bind command from the same platform identity. Regenerate expired or already-used codes.
 3. In `service_account`, copy the exact sender ID from `whoami` into that platform's allowlist. Preserve case, tenant prefixes, and suffixes such as `@im.wechat`.
 4. If an effective user is shown but permissions are missing, grant at least `agent:execute`, `chat:read`, and `chat:write` for normal AI chat.
 5. A missing or disabled service user is rejected when applying configuration.
@@ -546,10 +575,10 @@ Check in this order:
 
 ## 10. Common pitfalls
 
-- **Personal WeChat vs WeCom**: Personal WeChat uses `robots.wechat` + web QR bind; WeCom uses `robots.wecom` + admin callback URL—they are completely different.  
+- **Personal WeChat vs WeCom**: Personal WeChat uses `robots.wechat` + backend QR binding; WeCom uses `robots.wecom` + admin callback URL—they are completely different.
 - **WeChat QR expired**: QR codes last ~5 minutes; regenerate instead of reusing an old one.  
 - **Wrong bot type**: The “Custom” bot added in a DingTalk **group** (Webhook + sign secret) **cannot** be used for two-way chat. Only the **enterprise internal app** bot from the open platform is supported.  
-- **Configuration not applied**: Click **Apply configuration** after Web changes; connections restart automatically. A process restart is needed only for direct YAML edits.  
+- **Configuration not applied**: after editing `config.yaml` directly, restart the process; `PUT /api/robots/config` restarts connections automatically.
 - **Bot ID used as sender ID**: Copy the sender ID from `whoami`; do not use `ilink_bot_id`, configured `ilink_user_id`, a group ID, or a display name.  
 - **Reusing an expired code**: Codes last five minutes and are single-use; generating a new code immediately invalidates the old one.  
 - **Assuming service-account users are isolated**: All allowlisted senders share that account's conversations and owned resources. Use `user_binding` for isolation.  

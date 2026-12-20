@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env bash
+#!/usr/bin/env bash
 set -euo pipefail
 
 # Kestrel GitHub one-click upgrade script (Release/Tag)
@@ -40,7 +40,7 @@ Usage:
 Options:
   --tag <tag>          Specify GitHub Release tag (e.g. v1.3.28).
                         If omitted, the script uses the latest release.
-  --no-venv             Do not preserve venv/ (Python deps will be re-installed).
+  --no-venv             Remove any legacy venv/ directory instead of preserving it.
   --no-stop             Do not try to stop the running service.
   --force-stop         If no process matching current directory is found, also stop
                         any kestrel processes (use with caution).
@@ -167,9 +167,9 @@ confirm_or_exit() {
   info " - Preserve config.yaml: yes"
   info " - Preserve data/: yes"
   if [[ "$PRESERVE_VENV" -eq 1 ]]; then
-    info " - Preserve venv/: yes"
+    info " - Preserve legacy venv/: yes (if present)"
   else
-    info " - Preserve venv/: no (will remove old venv and re-install deps)"
+    info " - Preserve legacy venv/: no (will remove old venv/)"
   fi
   info " - Preserve tools/: yes (always)"
   info " - Preserve roles/skills: yes (always)"
@@ -359,7 +359,7 @@ main() {
     backup_dir_tgz "venv" "$VENV_DIR"
   else
     if [[ -d "$VENV_DIR" ]]; then
-      warn "With --no-venv: removing old venv/ (run.sh will re-install Python deps after upgrade)."
+      warn "With --no-venv: removing old venv/ (run.sh builds the Go binary and does not use a Python venv)."
       rm -rf "$VENV_DIR"
     fi
   fi
@@ -403,7 +403,7 @@ main() {
     update_config_version "$TAG"
   fi
 
-  info "Upgrade complete. Starting service..."
+  info "Upgrade complete. Building and starting with ./run.sh (requires Go 1.26+ and a C compiler)..."
   chmod +x ./run.sh
   ./run.sh
 }

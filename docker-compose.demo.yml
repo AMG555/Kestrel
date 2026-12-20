@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   kestrel:
     build:
@@ -8,12 +6,20 @@ services:
     image: ghcr.io/amg555/kestrel:latest
     container_name: kestrel-demo
     restart: unless-stopped
-    command: ["demo", "-http"]
+    command: ["-config", "/opt/kestrel/config/config.yaml", "-http", "demo"]
     ports:
       - "8080:8080"
     environment:
       - KESTREL_ENV=demo
       - GIN_MODE=release
+      - KESTREL_DEMO_TARGET=http://juiceshop:3000
+      - KESTREL_DEMO_TARGET_NAME=OWASP Juice Shop
+      # Optional real model for live demo runs. When unset, the demo uses the
+      # placeholder channel from the shipped config and agent runs cannot call
+      # a model. The key stays in the process environment, never in git.
+      - KESTREL_DEMO_AI_KEY=${KESTREL_DEMO_AI_KEY:-}
+      - KESTREL_DEMO_AI_BASE_URL=${KESTREL_DEMO_AI_BASE_URL:-}
+      - KESTREL_DEMO_AI_MODEL=${KESTREL_DEMO_AI_MODEL:-}
     depends_on:
       - juiceshop
     security_opt:

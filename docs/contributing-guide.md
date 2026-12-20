@@ -31,7 +31,10 @@ This guide defines baseline expectations when adding features, APIs, tools, fron
 - Safe default when omitted.
 - Old configs still start.
 - Hot-apply behavior documented.
-- Web settings do not delete unknown fields.
+- Web config saves update managed sections in place, remove legacy keys
+  (`openai`, etc.), rebuild generated maps (`ai.channels`,
+  `external_mcp.servers`), and preserve unmanaged/unknown keys outside those
+  sections.
 - Security docs updated if high-risk capability is affected.
 
 ## New Tool Checklist

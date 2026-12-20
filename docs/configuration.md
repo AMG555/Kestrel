@@ -1,7 +1,7 @@
 # Configuration Reference
 
 
-The main configuration file is `config.yaml`. Many fields are editable through the Web settings page, but not every field has the same hot-apply behavior.
+The main configuration file is `config.yaml`. Most sections are edited in the file (restart to apply unless documented as hot-applied below); a subset can also be changed through the Web console or config API.
 
 ## Core Sections
 
@@ -38,7 +38,9 @@ Valid Chromium `chrome-extension://<32-character-extension-id>` origins are reco
 
 ## AI Channels
 
-`ai` is the recommended model configuration entry. In the Web UI, use **System Settings → Basic Settings → AI Channel Configuration**. Saving that form writes `ai.default_channel` and `ai.channels`. The legacy `openai` field remains as a backward-compatible runtime field; on load, Kestrel ensures a default channel exists and synchronizes the resolved `ai.default_channel` into runtime `openai`.
+`ai` is the recommended model configuration entry. Configure `ai.default_channel` and `ai.channels` in `config.yaml` and restart Kestrel, or update them through the config API (`PUT /api/config` with an `ai` object, then `POST /api/config/apply`). The Web console's Settings page shows the active provider and copyable examples but does not edit channels. The legacy `openai` field remains as a backward-compatible runtime field; on load, Kestrel ensures a default channel exists and synchronizes the resolved `ai.default_channel` into runtime `openai`.
+
+There is **no offline rule-based model fallback**. The shipped `config.example.yaml` contains a placeholder `qwen-max` channel; replace its key/model/base URL or add your own channel. Supported dialects are `openai_compatible` (default; any OpenAI-compatible endpoint, including local servers such as Ollama, vLLM or LM Studio) and `claude` (Eino's native Anthropic Messages API component). Ollama is used through its OpenAI-compatible `/v1` endpoint — there is no separate Ollama provider.
 
 ```yaml
 ai:
@@ -60,7 +62,9 @@ ai:
     claude-main:
       name: Claude Main
       provider: claude
-      base_url: https://api.anthropic.com/v1
+      # No /v1 suffix: the Anthropic SDK appends /v1/messages itself. An empty
+      # base_url also uses the SDK default (https://api.anthropic.com).
+      base_url: https://api.anthropic.com
       api_key: sk-ant-...
       model: claude-sonnet-4-5
       # prompt_cache defaults to on for provider: claude
@@ -72,7 +76,7 @@ ai:
 | `ai.channels.<id>` | Channel config. IDs are normalized to lowercase letters, digits, and hyphens. |
 | `name` | Display name in the Web UI; falls back to the ID. |
 | `provider` | `openai_compatible` or `claude`. OpenAI-compatible channels map to runtime `openai`; Claude channels use Eino's native Anthropic Messages API component. May be left empty when `model` carries a `<provider>:` prefix (see below). |
-| `base_url/api_key/model` | Required. Base URL usually includes a version path such as `/v1`. |
+| `base_url/api_key/model` | Required for real runs. OpenAI-compatible endpoints include their version path (for example `https://api.openai.com/v1` or `http://localhost:11434/v1` for Ollama); Claude uses the host root (`https://api.anthropic.com`) because the SDK appends `/v1/messages`. Local OpenAI-compatible servers accept any non-empty `api_key` value. |
 | `max_total_tokens` | Shared context budget for compression, attack-chain generation, multi-agent summaries, and similar paths. |
 | `max_completion_tokens` | Per-response output cap; default is used when empty. |
 | `reasoning` | Default reasoning fields for the channel. Gateway support varies; try `mode: off` first when a provider rejects requests. |
@@ -92,13 +96,17 @@ The recognised prefixes are `openai`, `openai_compatible`, `claude` and `anthrop
 
 The chat page reads saved channels into the “AI Channel” selector. A non-empty request `aiChannelId` selects a channel for that run/session without sending API credentials through the prompt path. Empty `aiChannelId` follows `ai.default_channel`.
 
-Common Web UI operations:
+## AI Channel Management
 
-- Add: click `+`, fill required fields, then save.
-- Set default: select a channel, click **Set as default**, then save/apply.
-- Copy: duplicate the current form, useful for the same provider with a different model.
-- Delete: keep at least one channel; the default channel is protected from bulk delete.
-- Probe: use **Test connection** or **Bulk probe** to validate API key, Base URL, and model.
+Configuration file editing plus a restart is the primary path. The config API exposes the same data for automation:
+
+- `GET /api/config` returns the current config with secrets masked.
+- `PUT /api/config` accepts an `ai` object (`default_channel` and `channels`).
+- `POST /api/config/apply` reconciles runtime components after a change.
+- `POST /api/config/test-openai` probes an API key, base URL and model.
+- `POST /api/config/list-models` lists models for a channel.
+
+Generic `${VAR}` expansion is **not** performed across arbitrary config fields. Environment credentials work only through the documented paths: `JWT_SECRET` for `auth.jwt_secret` when it is empty; a `<provider>:` model prefix with an empty `api_key` for `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`; and `${VAR}` expansion in `external_mcp` string fields and `identity_testing` profile headers.
 
 ## Hot-Apply Boundaries
 
@@ -195,7 +203,7 @@ blocks).
 web_search:
   enabled: false            # true registers the web_search tool
   provider: brave           # brave | tavily
-  api_key: ""               # supports ${ENV_VAR}; never logged or returned
+  api_key: ""               # never logged or returned; set directly in config.yaml (no console form)
   # base_url: https://api.search.brave.com
   timeout_seconds: 15
 
@@ -734,7 +742,10 @@ storage:
       retention_days: 30
 ```
 
-Reclaims disk space used by runtime artifacts. Manage it from **System settings → Storage cleanup**, or trigger it with `POST /api/storage/cleanup`.
+Reclaims disk space used by runtime artifacts. Configure it in `config.yaml` (or
+`PUT /api/config` with a `storage` object) and use `POST /api/storage/cleanup`
+for preview/execute (`dry_run=false` plus `confirm=true` for a real cleanup).
+There is no Storage Cleanup console page.
 
 - `auto_clean` is off by default: upgrading never deletes existing data behind an administrator's back. Manual preview and cleanup still work while it is off.
 - `interval_minutes` is the background sweep interval (floor 5). `orphan_grace_days` is the minimum age before a directory whose conversation/project no longer exists is reclaimed. Sessions active within `active_grace_hours` are always skipped.

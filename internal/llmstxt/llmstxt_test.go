@@ -80,6 +80,7 @@ func TestGenerateIsDeterministicAndComplete(t *testing.T) {
 		}
 	}
 	write("README.md", "# Kestrel\n\nAn agentic pentest platform.\n")
+	write("INSTALL.md", "# Install Kestrel\n\nRun it from source or a container.\n")
 	write("docs/b.md", "# Beta\n\nSecond page.\n")
 	write("docs/a.md", "# Alpha\n\nFirst page.\n")
 
@@ -99,7 +100,13 @@ func TestGenerateIsDeterministicAndComplete(t *testing.T) {
 	if !strings.Contains(s, "> An agentic pentest platform.") {
 		t.Fatalf("short index missing README summary:\n%s", s)
 	}
-	// Sorted by path: a.md before b.md.
+	// Sorted by path: a.md before b.md; INSTALL follows the README and precedes docs.
+	if strings.Index(s, "INSTALL.md") < 0 {
+		t.Fatalf("short index missing INSTALL.md:\n%s", s)
+	}
+	if strings.Index(s, "INSTALL.md") > strings.Index(s, "docs/a.md") {
+		t.Fatalf("INSTALL.md should precede docs in index:\n%s", s)
+	}
 	if strings.Index(s, "docs/a.md") > strings.Index(s, "docs/b.md") {
 		t.Fatalf("docs not sorted by path:\n%s", s)
 	}

@@ -31,7 +31,7 @@ assignees: ''
 | Kestrel version / commit | |
 | Go version | |
 | OS | |
-| LLM channel in use | stub / openai / anthropic / ollama |
+| LLM channel in use | openai_compatible / claude (model id) |
 | CGO enabled | yes / no |
 
 ## Relevant config

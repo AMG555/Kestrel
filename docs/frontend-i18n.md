@@ -3,14 +3,16 @@
 ## Current status
 
 The React console in `web/src` is **English-only**. There is no translation
-runtime, no `data-i18n` layer and no `web/static/i18n/` files in the current
-tree. Earlier design notes that referenced those files were stale; this page
-records the actual state so contributors do not look for a layer that is not
-wired.
+runtime, no `data-i18n` layer and no separate i18n string files in the current
+tree. Earlier design notes that referenced a translation layer were stale; this
+page records the actual state so contributors do not look for something that is
+not wired.
 
 The backend API, CLI and report formats are language-neutral. The only
-localised artifacts are user-supplied assets (CSV/XLSX import and export) and
-project content.
+localised artifacts are user-supplied content (asset records, project data,
+findings, import JSON, reports). The asset bulk import API accepts JSON only;
+there is no server-side CSV/XLSX parser or localized import/export UI in the
+current console.
 
 ## Adding translations later
 

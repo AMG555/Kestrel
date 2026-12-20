@@ -431,7 +431,7 @@ func setupRoutes(
 					c.JSON(http.StatusOK, gin.H{
 						"categories": []string{},
 						"enabled":    false,
-						"message":    "Knowledge base feature not enabled, please enable Knowledge retrieval in system settings",
+						"message":    "Knowledge base feature not enabled, enable knowledge retrieval in config.yaml (knowledge.enabled) or via PUT /api/config",
 					})
 					return
 				}
@@ -442,7 +442,7 @@ func setupRoutes(
 					c.JSON(http.StatusOK, gin.H{
 						"items":   []interface{}{},
 						"enabled": false,
-						"message": "Knowledge base feature not enabled, please enable Knowledge retrieval in system settings",
+						"message": "Knowledge base feature not enabled, enable knowledge retrieval in config.yaml (knowledge.enabled) or via PUT /api/config",
 					})
 					return
 				}
@@ -452,7 +452,7 @@ func setupRoutes(
 				if app.knowledgeHandler == nil {
 					c.JSON(http.StatusOK, gin.H{
 						"enabled": false,
-						"message": "Knowledge base feature not enabled, please enable Knowledge retrieval in system settings",
+						"message": "Knowledge base feature not enabled, enable knowledge retrieval in config.yaml (knowledge.enabled) or via PUT /api/config",
 					})
 					return
 				}
@@ -462,7 +462,7 @@ func setupRoutes(
 				if app.knowledgeHandler == nil {
 					c.JSON(http.StatusOK, gin.H{
 						"enabled": false,
-						"error":   "Knowledge base feature not enabled, please enable Knowledge retrieval in system settings",
+						"error":   "Knowledge base feature not enabled, enable knowledge retrieval in config.yaml (knowledge.enabled) or via PUT /api/config",
 					})
 					return
 				}
@@ -472,7 +472,7 @@ func setupRoutes(
 				if app.knowledgeHandler == nil {
 					c.JSON(http.StatusOK, gin.H{
 						"enabled": false,
-						"error":   "Knowledge base feature not enabled, please enable Knowledge retrieval in system settings",
+						"error":   "Knowledge base feature not enabled, enable knowledge retrieval in config.yaml (knowledge.enabled) or via PUT /api/config",
 					})
 					return
 				}
@@ -482,7 +482,7 @@ func setupRoutes(
 				if app.knowledgeHandler == nil {
 					c.JSON(http.StatusOK, gin.H{
 						"enabled": false,
-						"error":   "Knowledge base feature not enabled, please enable Knowledge retrieval in system settings",
+						"error":   "Knowledge base feature not enabled, enable knowledge retrieval in config.yaml (knowledge.enabled) or via PUT /api/config",
 					})
 					return
 				}
@@ -496,7 +496,7 @@ func setupRoutes(
 						"indexed_items":    0,
 						"progress_percent": 0,
 						"is_complete":      false,
-						"message":          "Knowledge base feature not enabled, please enable Knowledge retrieval in system settings",
+						"message":          "Knowledge base feature not enabled, enable knowledge retrieval in config.yaml (knowledge.enabled) or via PUT /api/config",
 					})
 					return
 				}
@@ -506,7 +506,7 @@ func setupRoutes(
 				if app.knowledgeHandler == nil {
 					c.JSON(http.StatusOK, gin.H{
 						"enabled": false,
-						"error":   "Knowledge base feature not enabled, please enable Knowledge retrieval in system settings",
+						"error":   "Knowledge base feature not enabled, enable knowledge retrieval in config.yaml (knowledge.enabled) or via PUT /api/config",
 					})
 					return
 				}
@@ -516,7 +516,7 @@ func setupRoutes(
 				if app.knowledgeHandler == nil {
 					c.JSON(http.StatusOK, gin.H{
 						"enabled": false,
-						"error":   "Knowledge base feature not enabled, please enable Knowledge retrieval in system settings",
+						"error":   "Knowledge base feature not enabled, enable knowledge retrieval in config.yaml (knowledge.enabled) or via PUT /api/config",
 					})
 					return
 				}
@@ -527,7 +527,7 @@ func setupRoutes(
 					c.JSON(http.StatusOK, gin.H{
 						"logs":    []interface{}{},
 						"enabled": false,
-						"message": "Knowledge base feature not enabled, please enable Knowledge retrieval in system settings",
+						"message": "Knowledge base feature not enabled, enable knowledge retrieval in config.yaml (knowledge.enabled) or via PUT /api/config",
 					})
 					return
 				}
@@ -537,7 +537,7 @@ func setupRoutes(
 				if app.knowledgeHandler == nil {
 					c.JSON(http.StatusOK, gin.H{
 						"enabled": false,
-						"error":   "Knowledge base feature not enabled, please enable Knowledge retrieval in system settings",
+						"error":   "Knowledge base feature not enabled, enable knowledge retrieval in config.yaml (knowledge.enabled) or via PUT /api/config",
 					})
 					return
 				}
@@ -548,7 +548,7 @@ func setupRoutes(
 					c.JSON(http.StatusOK, gin.H{
 						"results": []interface{}{},
 						"enabled": false,
-						"message": "Knowledge base feature not enabled, please enable Knowledge retrieval in system settings",
+						"message": "Knowledge base feature not enabled, enable knowledge retrieval in config.yaml (knowledge.enabled) or via PUT /api/config",
 					})
 					return
 				}
@@ -560,7 +560,7 @@ func setupRoutes(
 						"enabled":          false,
 						"total_categories": 0,
 						"total_items":      0,
-						"message":          "Knowledge base feature not enabled, please enable Knowledge retrieval in system settings",
+						"message":          "Knowledge base feature not enabled, enable knowledge retrieval in config.yaml (knowledge.enabled) or via PUT /api/config",
 					})
 					return
 				}
@@ -645,7 +645,7 @@ func setupRoutes(
 			if app.c2Manager == nil {
 				c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
 					"error":   "c2_disabled",
-					"message": "C2 feature has been disabled in system settings",
+					"message": "C2 feature is disabled in config.yaml (c2.enabled) or via PUT /api/config",
 					"enabled": false,
 				})
 				return

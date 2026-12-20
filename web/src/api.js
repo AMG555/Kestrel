@@ -90,6 +90,7 @@ export const api = {
 
   // Roles
   listRoles:      ()      => request('GET',  '/rbac/roles'),
+  rbacMetadata:   ()      => request('GET',  '/rbac/metadata'),
   createRole:     (d)     => request('POST', '/rbac/roles', d),
   updateRole:     (id, d) => request('PUT',  `/rbac/roles/${id}`, d),
   deleteRole:     (id)    => request('DELETE', `/rbac/roles/${id}`),
@@ -97,7 +98,7 @@ export const api = {
   // Assets
   listAssets:     (q)     => request('GET',  `/assets?${new URLSearchParams(q || {})}`),
   coverage:       (projectId) => request('GET', `/assets/coverage?project_id=${encodeURIComponent(projectId)}`),
-  createAsset:    (d)     => request('POST', '/assets', d),
+  createAsset:    (d)     => request('POST', '/assets/import', { assets: [d] }),
   deleteAsset:    (id)    => request('DELETE', `/assets/${id}`),
 
   // Vulnerabilities
@@ -182,7 +183,7 @@ export const api = {
   tokenUsageStats: () => request('GET', '/stats/token-usage'),
 
   // Agent
-  runAgent:       (d)     => request('POST', '/agent/run', d),
+  runAgent:       (d)     => request('POST', '/eino-agent', d),
 
   // Agent sessions
 
@@ -193,7 +194,7 @@ export const api = {
   listProjects:        (q)           => request('GET',    `/projects?${new URLSearchParams(q || {})}`),
   createProject:       (d)           => request('POST',   '/projects', d),
   getProject:          (id)          => request('GET',    `/projects/${id}`),
-  updateProject:       (id, d)       => request('PATCH',  `/projects/${id}`, d),
+  updateProject:       (id, d)       => request('PUT',    `/projects/${id}`, d),
   deleteProject:       (id)          => request('DELETE', `/projects/${id}`),
   listProjectFacts:    (id)          => request('GET',    `/projects/${id}/facts`),
   upsertProjectFact:   (id, d)       => request('POST',   `/projects/${id}/facts`, d),
@@ -232,7 +233,7 @@ export const api = {
   // Conversations
   listConversations:   (q)           => request('GET',    `/conversations?${new URLSearchParams(q || {})}`),
   createConversation:  (d)           => request('POST',   '/conversations', d),
-  updateConversation:  (id, d)       => request('PATCH',  `/conversations/${id}`, d),
+  updateConversation:  (id, d)       => request('PUT',    `/conversations/${id}`, d),
   deleteConversation:  (id)          => request('DELETE', `/conversations/${id}`),
   getConversation:     (id)          => request('GET',    `/conversations/${id}`),
 
@@ -246,9 +247,10 @@ export const api = {
   listWorkflows:       ()            => request('GET',    '/workflows'),
   createWorkflow:      (d)           => request('POST',   '/workflows', d),
   getWorkflow:         (id)          => request('GET',    `/workflows/${id}`),
-  updateWorkflow:      (id, d)       => request('PATCH',  `/workflows/${id}`, d),
+  updateWorkflow:      (id, d)       => request('PUT',    `/workflows/${id}`, d),
   deleteWorkflow:      (id)          => request('DELETE', `/workflows/${id}`),
-  runWorkflow:         (id, d)       => request('POST',   `/workflows/${id}/run`, d),
+  validateWorkflow:    (d)           => request('POST',   '/workflows/validate', d),
+  dryRunWorkflow:      (d)           => request('POST',   '/workflows/dry-run', d),
   getWorkflowRun:      (runId)       => request('GET',    `/workflows/runs/${runId}`),
 
   // Agent Skills
@@ -283,8 +285,6 @@ export const api = {
 
   // Robots & Webhooks
   getRobotsConfig:     ()            => request('GET',    '/robots/config'),
-  updateRobotsConfig:  (d)           => request('PUT',    '/robots/config', d),
-  testRobot:           (channel)     => request('POST',   '/robots/test', { channel }),
 
   // Attack chain auto-promotion
   promoteAttackChain:  (pid, sid)    => request('POST',   `/projects/${pid}/attack-chain/promote`, { session_id: sid }),

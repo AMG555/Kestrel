@@ -116,4 +116,4 @@ Plugins should not bypass platform controls:
   - Capture: `devtools.js`, `background/service-worker.js`
 - OpenAPI: `internal/handler/openapi.go`
 - External MCP: `internal/handler/external_mcp.go`
-- Web auth reference: `web/static/js/auth.js`
+- Web auth reference: `web/src/api.js` (token storage, fetch wrapper, 401 handling) and `web/src/App.jsx` (auth context and route guard)

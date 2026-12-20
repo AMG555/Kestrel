@@ -1,5 +1,5 @@
 # Kestrel — Development Makefile
-# Requires: Go 1.26+, Node 22+, npm
+# Requires: Go 1.26+, a C compiler (CGO for SQLite), Node 22+ only to rebuild the web UI
 
 BINARY      := kestrel
 BUILD_DIR   := build
@@ -7,28 +7,32 @@ WEB_DIR     := web
 GO_CMD      := go
 NPM_CMD     := npm
 
-.PHONY: all build build-web test test-js test-all test-short vet lint clean run dev web-dev help
+.PHONY: all build build-web test test-js test-all test-short vet lint clean run run-http run-https dev web-dev help
 
 ## all: Build backend binary + frontend (default target)
 all: build-web build
 
-## build: Compile the Go binary
+## build: Compile the Go binary (uses the embedded web/dist already in the tree)
 build:
 	@echo "Building $(BINARY)..."
 	@mkdir -p $(BUILD_DIR)
 	$(GO_CMD) build -o $(BUILD_DIR)/$(BINARY) ./cmd/server
 
-## build-web: Build the React SPA
+## build-web: Rebuild the React SPA into web/dist (needs Node 22+ and npm)
 build-web:
 	@echo "Building frontend..."
 	@cd $(WEB_DIR) && $(NPM_CMD) install --silent && $(NPM_CMD) run build
 
-## run: Run the server (dev mode, no HTTPS)
-run: build-web
+## run: Run the server following config.yaml (shipped default: HTTPS self-signed on :8080)
+run:
 	$(GO_CMD) run ./cmd/server
 
-## run-https: Run the server with self-signed TLS
-run-https: build-web
+## run-http: Run the server with plain HTTP (overrides TLS in config.yaml)
+run-http:
+	$(GO_CMD) run ./cmd/server --http
+
+## run-https: Run the server with HTTPS (configured cert/key, or self-signed if none)
+run-https:
 	$(GO_CMD) run ./cmd/server --https
 
 ## test: Run all Go unit tests (CGO_ENABLED=1 required for SQLite-backed tests)
@@ -59,10 +63,9 @@ fmt:
 lint:
 	golangci-lint run ./...
 
-## clean: Remove build artifacts
+## clean: Remove build artifacts (keeps the tracked, embedded web/dist bundle)
 clean:
 	rm -rf $(BUILD_DIR)
-	rm -rf $(WEB_DIR)/dist
 	rm -rf $(WEB_DIR)/node_modules
 
 ## dev: Run backend with hot-reload (requires 'air': go install github.com/air-verse/air@latest)

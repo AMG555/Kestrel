@@ -247,7 +247,7 @@ func (h *FofaHandler) ParseNaturalLanguage(c *gin.Context) {
 	}
 	if strings.TrimSpace(h.cfg.OpenAI.APIKey) == "" || strings.TrimSpace(h.cfg.OpenAI.Model) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "AI model not configured: please fill in openai.api_key and openai.model in system settings (supports OpenAI-compatible APIs, e.g. DeepSeek)",
+			"error": "AI model not configured: configure ai.default_channel and ai.channels in config.yaml (or via PUT /api/config) with an OpenAI-compatible endpoint",
 			"need":  []string{"openai.api_key", "openai.model"},
 		})
 		return
@@ -614,7 +614,7 @@ func (h *FofaHandler) Search(c *gin.Context) {
 	apiKey := h.resolveAPIKey(provider)
 	if apiKey == "" {
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "FOFA not configured: please enter your FOFA API Key in the asset management section of system settings, or set the FOFA_API_KEY environment variable",
+			"error":   "FOFA not configured: set fofa.api_key in config.yaml (or via PUT /api/config), or set the FOFA_API_KEY environment variable",
 			"need":    []string{"fofa.api_key"},
 			"env_key": []string{"FOFA_API_KEY"},
 		})

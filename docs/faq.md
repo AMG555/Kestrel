@@ -44,14 +44,20 @@ vulnerable app for onboarding and testing.
 
 ## Which AI models and providers are supported?
 
-Kestrel has a multi-provider LLM layer covering OpenAI-compatible endpoints,
-Anthropic and Ollama, plus a rule-based stub mode with no API key required.
-Models are configured per channel and per sub-agent role, and `<provider>:<model-id>`
-pins the request dialect. Credentials can be supplied through environment
-variables with `${VAR}` expansion. See
-[Configuration Reference](configuration.md) and the quick start in the
-[README](../README.md#llm-configuration). The hosted demo uses one operator-chosen
-model and never discloses its identity.
+Kestrel has a two-dialect LLM layer: OpenAI-compatible endpoints (OpenAI,
+DeepSeek, local servers such as Ollama/vLLM through their `/v1` endpoint) and
+Anthropic Claude through Eino's native Messages API. There is no separate
+Ollama provider and no offline rule-based stub; agent runs require a working
+channel. Models are configured per channel and per sub-agent role, and
+`<provider>:<model-id>` pins the request dialect. Credentials can stay out of
+`config.yaml` by omitting `provider`, using a `model: openai:...` or
+`model: claude:...` prefix with an empty `api_key`, and exporting
+`OPENAI_API_KEY` or `ANTHROPIC_API_KEY` before starting Kestrel (request-time
+only, never persisted). Other config fields do not perform generic `${VAR}`
+expansion. See [Configuration Reference](configuration.md),
+[INSTALL.md](../INSTALL.md#configure-a-real-ai-channel) and the quick start in
+the [README](../README.md#llm-configuration). The hosted demo uses one
+operator-chosen model and never discloses its identity.
 
 ## What is the hosted demo, and why is it not the full tool?
 

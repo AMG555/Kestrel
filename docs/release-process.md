@@ -5,7 +5,7 @@ Use this guide for maintainers and operators preparing upgrades or releases.
 
 ## Pre-Release Checklist
 
-- README and docs updated.
+- README and docs updated (including [INSTALL.md](../INSTALL.md) for startup/install changes).
 - `config.yaml` sample includes new fields.
 - OpenAPI includes new endpoints.
 - frontend text reviewed; update translations only if a frontend i18n layer exists.
@@ -32,7 +32,7 @@ New fields should:
 - have safe defaults;
 - allow old configs to start;
 - be documented in sample `config.yaml`;
-- not cause Web settings to delete unknown fields;
+- not cause config API writes (`PUT /api/config`) to delete unknown fields;
 - be tested via restart and hot-apply paths.
 
 Avoid default-enabling high-risk capabilities.
@@ -54,7 +54,7 @@ for an existing tag, after CI is green). It:
 
 1. Builds the CGO server and static stdio MCP binaries natively for Linux and
    macOS on `amd64` and `arm64`, archives each with `config.example.yaml`,
-   `README.md`, `LICENSE`, `NOTICE` and the bundled runtime resources
+   `README.md`, `INSTALL.md`, `LICENSE`, `NOTICE` and the bundled runtime resources
    (`agents/`, `roles/`, `skills/`, `tools/`, `knowledge_base/`,
    `mcp-servers/`, `plugins/`, `requirements.txt`), and emits per-archive
    `.sha256` files plus a consolidated `SHA256SUMS` manifest.

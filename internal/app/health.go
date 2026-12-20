@@ -38,7 +38,7 @@ func healthResponse(cfg *config.Config, toolNames []string, demo bool) gin.H {
 	}
 	provider := cfg.OpenAI.Model
 	if provider == "" {
-		provider = "stub (rule-based)"
+		provider = "not configured"
 	}
 	body["llm_provider"] = provider
 	return body

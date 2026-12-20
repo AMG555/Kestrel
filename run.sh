@@ -1,524 +1,249 @@
-﻿#!/bin/bash
-
+#!/usr/bin/env bash
+# Kestrel local build and start helper.
+#
+# For the complete, verified installation guide (source, release archive,
+# Docker, first login, AI channel setup, upgrades and troubleshooting) see
+# INSTALL.md.
+#
+# This script builds ./cmd/server (not a single file) and starts the resulting
+# ./kestrel binary from the repository root. It does not install Python
+# packages, create a virtualenv, or override your GOPROXY/GOPRIVATE settings.
 set -euo pipefail
 
-# Kestrel one-click deploy and start script
-ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
-# Color definitions
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-CYAN='\033[0;36m'
-NC='\033[0m' # No Color
-
-# Print colored messages
-info() { echo -e "${BLUE}ℹ️  $1${NC}"; }
-success() { echo -e "${GREEN}✅ $1${NC}"; }
-warning() { echo -e "${YELLOW}⚠️  $1${NC}"; }
-error() { echo -e "${RED}❌ $1${NC}"; }
-note() { echo -e "${CYAN}ℹ️  $1${NC}"; }
-
-# Temporary mirror/proxy settings (only effective in this script)
-PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
-GOPROXY="${GOPROXY:-https://goproxy.cn,direct}"
-
-# Save original env vars (for restoration)
-ORIGINAL_PIP_INDEX_URL="${PIP_INDEX_URL:-}"
-ORIGINAL_GOPROXY="${GOPROXY:-}"
-
-# Progress display helper
-show_progress() {
-    local pid=$1
-    local message=$2
-    local i=0
-    local dots=""
-    
-    # Check if the process exists
-    if ! kill -0 "$pid" 2>/dev/null; then
-        # Process already finished; return immediately
-        return 0
-    fi
-    
-    while kill -0 "$pid" 2>/dev/null; do
-        i=$((i + 1))
-        case $((i % 4)) in
-            0) dots="." ;;
-            1) dots=".." ;;
-            2) dots="..." ;;
-            3) dots="...." ;;
-        esac
-        printf "\r${BLUE}⏳ %s%s${NC}" "$message" "$dots"
-        sleep 0.5
-        
-        # Re-check whether the process is still running
-        if ! kill -0 "$pid" 2>/dev/null; then
-            break
-        fi
-    done
-    printf "\r"
-}
-
-print_banner() {
-    local show_mirrors="${1:-1}"
-    echo ""
-    echo "=========================================="
-    echo "  Kestrel Deploy & Start Script"
-    echo "  (HTTPS with self-signed cert by default; plain HTTP: $0 --http)"
-    echo "=========================================="
-    echo ""
-
-    if [ "$show_mirrors" -eq 1 ]; then
-        # Show temporary mirror/proxy info
-        echo ""
-        warning "Note: this script uses temporary mirrors to speed up downloads"
-        echo ""
-        info "Python pip temporary mirror:"
-        echo "  ${PIP_INDEX_URL}"
-        info "Go temporary proxy:"
-        echo "  ${GOPROXY}"
-        echo ""
-        note "These settings apply only while this script runs and do not change system config"
-        echo ""
-        sleep 1
-    fi
-}
-
+BINARY_NAME="kestrel"
 CONFIG_FILE="$ROOT_DIR/config.yaml"
 EXAMPLE_CONFIG_FILE="$ROOT_DIR/config.example.yaml"
-VENV_DIR="$ROOT_DIR/venv"
-REQUIREMENTS_FILE="$ROOT_DIR/requirements.txt"
-BINARY_NAME="kestrel"
+MIN_GO_MAJOR=1
+MIN_GO_MINOR=26
 
-# Check Python environment
-check_python() {
-    if ! command -v python3 >/dev/null 2>&1; then
-        error "python3 not found"
-        echo ""
-        info "Install Python 3.10 or later first:"
-        echo "  macOS:   brew install python3"
-        echo "  Ubuntu:  sudo apt-get install python3 python3-venv"
-        echo "  CentOS:  sudo yum install python3 python3-pip"
-        exit 1
-    fi
-    
-    PYTHON_VERSION=$(python3 --version 2>&1 | awk '{print $2}')
-    PYTHON_MAJOR=$(echo "$PYTHON_VERSION" | cut -d. -f1)
-    PYTHON_MINOR=$(echo "$PYTHON_VERSION" | cut -d. -f2)
-    
-    if [ "$PYTHON_MAJOR" -lt 3 ] || ([ "$PYTHON_MAJOR" -eq 3 ] && [ "$PYTHON_MINOR" -lt 10 ]); then
-        error "Python version too old: $PYTHON_VERSION (requires 3.10+)"
-        exit 1
-    fi
-    
-    success "Python check passed: $PYTHON_VERSION"
+if [ -t 1 ]; then
+    RED='\033[0;31m'
+    GREEN='\033[0;32m'
+    YELLOW='\033[1;33m'
+    BLUE='\033[0;34m'
+    CYAN='\033[0;36m'
+    NC='\033[0m'
+else
+    RED=''
+    GREEN=''
+    YELLOW=''
+    BLUE=''
+    CYAN=''
+    NC=''
+fi
+
+info() { echo -e "${BLUE}==>${NC} $*"; }
+success() { echo -e "${GREEN}==>${NC} $*"; }
+warning() { echo -e "${YELLOW}warning:${NC} $*" >&2; }
+error() { echo -e "${RED}error:${NC} $*" >&2; }
+
+usage() {
+    cat <<'EOF'
+Usage: ./run.sh [options] [Kestrel flags/args]
+
+Builds ./cmd/server and runs ./kestrel -config <repo>/config.yaml.
+
+Options handled by this script:
+  --http                   Force plain HTTP (overrides TLS settings in config.yaml)
+  --https                  Force HTTPS (uses configured cert/key or a self-signed cert)
+  demo, --demo             Run demo mode (seeds a demo project; plain HTTP)
+  doctor, --doctor         Run `kestrel doctor` diagnostics and exit
+  --reset-admin-password   Interactively reset the built-in admin password and exit
+  -h, --help               Show this help
+
+Without --http/--https the server follows config.yaml. The shipped
+config.example.yaml enables TLS with a self-signed certificate on :8080, so a
+first run copies it to config.yaml and serves https://127.0.0.1:8080/.
+
+Other flags are passed through to the Kestrel binary, for example:
+  ./run.sh --http -scope-file scope.yaml
+  ./run.sh doctor
+  ./run.sh --reset-admin-password
+
+Prerequisites for a source run: Go 1.26+, a C compiler (CGO for SQLite), and
+network access to fetch Go modules if they are not cached. See INSTALL.md.
+EOF
 }
 
-# Check Go environment
 check_go() {
     if ! command -v go >/dev/null 2>&1; then
-        error "Go not found"
-        echo ""
-        info "Install Go 1.21 or later first:"
-        echo "  macOS:   brew install go"
-        echo "  Ubuntu:  sudo apt-get install golang-go"
-        echo "  CentOS:  sudo yum install golang"
-        echo "  Or visit: https://go.dev/dl/"
+        error "Go not found; install Go ${MIN_GO_MAJOR}.${MIN_GO_MINOR}+ from https://go.dev/dl/ (see INSTALL.md)"
         exit 1
     fi
-    
-    GO_VERSION=$(go version | awk '{print $3}' | sed 's/go//')
-    GO_MAJOR=$(echo "$GO_VERSION" | cut -d. -f1)
-    GO_MINOR=$(echo "$GO_VERSION" | cut -d. -f2)
-    
-    if [ "$GO_MAJOR" -lt 1 ] || ([ "$GO_MAJOR" -eq 1 ] && [ "$GO_MINOR" -lt 21 ]); then
-        error "Go version too old: $GO_VERSION (requires 1.21+)"
+
+    local raw version major rest minor
+    raw="$(go version | awk '{print $3}')"
+    version="${raw#go}"
+    major="${version%%.*}"
+    rest="${version#*.}"
+    minor="${rest%%[!0-9]*}"
+
+    if ! [[ "$major" =~ ^[0-9]+$ ]] || ! [[ "$minor" =~ ^[0-9]+$ ]]; then
+        error "unable to parse Go version from 'go version' output: $raw"
         exit 1
     fi
-    
+
+    if (( major < MIN_GO_MAJOR || (major == MIN_GO_MAJOR && minor < MIN_GO_MINOR) )); then
+        error "Go ${version} is too old; Kestrel requires Go ${MIN_GO_MAJOR}.${MIN_GO_MINOR}+ (see INSTALL.md)"
+        exit 1
+    fi
+
+    if [ "${CGO_ENABLED:-1}" = "0" ]; then
+        error "CGO_ENABLED=0 cannot run Kestrel: the SQLite driver needs CGO. Unset CGO_ENABLED or set CGO_ENABLED=1."
+        exit 1
+    fi
+    if ! command -v gcc >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1 && ! command -v cc >/dev/null 2>&1; then
+        error "No C compiler (gcc/clang/cc) found. Install one for CGO/SQLite, e.g. 'build-essential' on Debian/Ubuntu or Xcode Command Line Tools on macOS (see INSTALL.md)."
+        exit 1
+    fi
+
     success "Go check passed: $(go version)"
 }
 
-check_go_quiet() {
-    if ! command -v go >/dev/null 2>&1; then
-        error "Go not found"
-        echo ""
-        info "Install Go 1.21 or later first:"
-        echo "  macOS:   brew install go"
-        echo "  Ubuntu:  sudo apt-get install golang-go"
-        echo "  CentOS:  sudo yum install golang"
-        echo "  Or visit: https://go.dev/dl/"
-        exit 1
-    fi
-
-    GO_VERSION=$(go version | awk '{print $3}' | sed 's/go//')
-    GO_MAJOR=$(echo "$GO_VERSION" | cut -d. -f1)
-    GO_MINOR=$(echo "$GO_VERSION" | cut -d. -f2)
-
-    if [ "$GO_MAJOR" -lt 1 ] || ([ "$GO_MAJOR" -eq 1 ] && [ "$GO_MINOR" -lt 21 ]); then
-        error "Go version too old: $GO_VERSION (requires 1.21+)"
-        exit 1
-    fi
-}
-
-# Set up Python virtual environment
-setup_python_env() {
-    if [ ! -d "$VENV_DIR" ]; then
-        info "Creating Python virtual environment..."
-        python3 -m venv "$VENV_DIR"
-        success "Virtual environment created"
-    else
-        info "Python virtual environment already exists"
-    fi
-    
-    info "Activating virtual environment..."
-    # shellcheck disable=SC1091
-    source "$VENV_DIR/bin/activate"
-    
-    if [ -f "$REQUIREMENTS_FILE" ]; then
-        echo ""
-        note "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        note "Using temporary pip mirror (this script run only)"
-        note "   Mirror URL: ${PIP_INDEX_URL}"
-        note "   For a permanent setting, set the PIP_INDEX_URL env var"
-        note "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        echo ""
-        
-        info "Upgrading pip..."
-        pip install --index-url "$PIP_INDEX_URL" --upgrade pip >/dev/null 2>&1 || true
-        
-        info "Installing Python dependencies..."
-        echo ""
-        
-        # Install deps in background; capture errors and show progress
-        PIP_LOG=$(mktemp)
-        (
-            set +e  # disable errexit in subshell
-            pip install --index-url "$PIP_INDEX_URL" -r "$REQUIREMENTS_FILE" >"$PIP_LOG" 2>&1
-            echo $? > "${PIP_LOG}.exit"
-        ) &
-        PIP_PID=$!
-        
-        # Brief pause so the process can start
-        sleep 0.1
-        
-        # Show progress while still running
-        if kill -0 "$PIP_PID" 2>/dev/null; then
-            show_progress "$PIP_PID" "Installing dependencies"
-        else
-            # Process already finished; wait for exit code file
-            sleep 0.2
-        fi
-        
-        # Wait for completion; ignore wait exit code
-        wait "$PIP_PID" 2>/dev/null || true
-        
-        PIP_EXIT_CODE=0
-        if [ -f "${PIP_LOG}.exit" ]; then
-            PIP_EXIT_CODE=$(cat "${PIP_LOG}.exit" 2>/dev/null || echo "1")
-            rm -f "${PIP_LOG}.exit" 2>/dev/null || true
-        else
-            # No exit code file; check log for errors
-            if [ -f "$PIP_LOG" ] && grep -q -i "error\|failed\|exception" "$PIP_LOG" 2>/dev/null; then
-                PIP_EXIT_CODE=1
-            fi
-        fi
-        
-        if [ $PIP_EXIT_CODE -eq 0 ]; then
-            success "Python dependencies installed"
-        else
-            # Check for angr install failure (needs Rust)
-            if grep -q "angr" "$PIP_LOG" && grep -q "Rust compiler\|can't find Rust" "$PIP_LOG"; then
-                warning "angr install failed (Rust compiler required)"
-                echo ""
-                info "angr is optional and mainly used for binary analysis tools"
-                info "To use angr, install Rust first:"
-                echo "  macOS:   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
-                echo "  Ubuntu:  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
-                echo "  Or visit: https://rustup.rs/"
-                echo ""
-                info "Other dependencies are installed; you can continue (some tools may be unavailable)"
-            else
-                warning "Some Python dependencies failed to install, but continuing"
-                warning "If you hit issues, check the errors and install missing packages manually"
-                # Show last lines of error output
-                echo ""
-                info "Error details (last 10 lines):"
-                tail -n 10 "$PIP_LOG" | sed 's/^/  /'
-                echo ""
-            fi
-        fi
-        rm -f "$PIP_LOG"
-    else
-        warning "requirements.txt not found; skipping Python dependency install"
-    fi
-}
-
-# Build Go project
-build_go_project() {
-    echo ""
-    note "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    note "Using temporary Go proxy (this script run only)"
-    note "   Proxy URL: ${GOPROXY}"
-    note "   For a permanent setting, set the GOPROXY env var"
-    note "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    echo ""
-    
-    info "Downloading Go dependencies..."
-    GO_DOWNLOAD_LOG=$(mktemp)
-    (
-        set +e  # disable errexit in subshell
-        export GOPROXY="$GOPROXY"
-        go mod download >"$GO_DOWNLOAD_LOG" 2>&1
-        echo $? > "${GO_DOWNLOAD_LOG}.exit"
-    ) &
-    GO_DOWNLOAD_PID=$!
-    
-    # Brief pause so the process can start
-    sleep 0.1
-    
-    # Show progress while still running
-    if kill -0 "$GO_DOWNLOAD_PID" 2>/dev/null; then
-        show_progress "$GO_DOWNLOAD_PID" "Downloading Go dependencies"
-    else
-        # Process already finished; wait for exit code file
-        sleep 0.2
-    fi
-    
-    # Wait for completion; ignore wait exit code
-    wait "$GO_DOWNLOAD_PID" 2>/dev/null || true
-    
-    GO_DOWNLOAD_EXIT_CODE=0
-    if [ -f "${GO_DOWNLOAD_LOG}.exit" ]; then
-        GO_DOWNLOAD_EXIT_CODE=$(cat "${GO_DOWNLOAD_LOG}.exit" 2>/dev/null || echo "1")
-        rm -f "${GO_DOWNLOAD_LOG}.exit" 2>/dev/null || true
-    else
-        # No exit code file; check log for errors
-        if [ -f "$GO_DOWNLOAD_LOG" ] && grep -q -i "error\|failed" "$GO_DOWNLOAD_LOG" 2>/dev/null; then
-            GO_DOWNLOAD_EXIT_CODE=1
-        fi
-    fi
-    rm -f "$GO_DOWNLOAD_LOG" 2>/dev/null || true
-    
-    if [ $GO_DOWNLOAD_EXIT_CODE -ne 0 ]; then
-        error "Go dependency download failed"
-        exit 1
-    fi
-    success "Go dependencies downloaded"
-    
-    info "Building project..."
-    GO_BUILD_LOG=$(mktemp)
-    (
-        set +e  # disable errexit in subshell
-        export GOPROXY="$GOPROXY"
-        go build -o "$BINARY_NAME" cmd/server/main.go >"$GO_BUILD_LOG" 2>&1
-        echo $? > "${GO_BUILD_LOG}.exit"
-    ) &
-    GO_BUILD_PID=$!
-    
-    # Brief pause so the process can start
-    sleep 0.1
-    
-    # Show progress while still running
-    if kill -0 "$GO_BUILD_PID" 2>/dev/null; then
-        show_progress "$GO_BUILD_PID" "Building project"
-    else
-        # Process already finished; wait for exit code file
-        sleep 0.2
-    fi
-    
-    # Wait for completion; ignore wait exit code
-    wait "$GO_BUILD_PID" 2>/dev/null || true
-    
-    GO_BUILD_EXIT_CODE=0
-    if [ -f "${GO_BUILD_LOG}.exit" ]; then
-        GO_BUILD_EXIT_CODE=$(cat "${GO_BUILD_LOG}.exit" 2>/dev/null || echo "1")
-        rm -f "${GO_BUILD_LOG}.exit" 2>/dev/null || true
-    else
-        # No exit code file; check log for errors
-        if [ -f "$GO_BUILD_LOG" ] && grep -q -i "error\|failed" "$GO_BUILD_LOG" 2>/dev/null; then
-            GO_BUILD_EXIT_CODE=1
-        fi
-    fi
-    
-    if [ $GO_BUILD_EXIT_CODE -eq 0 ]; then
-        success "Build complete: $BINARY_NAME"
-        rm -f "$GO_BUILD_LOG"
-    else
-        error "Build failed"
-        # Show build errors
-        echo ""
-        info "Build error details:"
-        cat "$GO_BUILD_LOG" | sed 's/^/  /'
-        echo ""
-        rm -f "$GO_BUILD_LOG"
-        exit 1
-    fi
-}
-
-build_go_project_quiet() {
-    info "Building $BINARY_NAME..."
-
-    GO_DOWNLOAD_LOG=$(mktemp)
-    if ! GOPROXY="$GOPROXY" go mod download >"$GO_DOWNLOAD_LOG" 2>&1; then
-        error "Go dependency download failed"
-        echo ""
-        info "Download error details:"
-        cat "$GO_DOWNLOAD_LOG" | sed 's/^/  /'
-        echo ""
-        rm -f "$GO_DOWNLOAD_LOG"
-        exit 1
-    fi
-    rm -f "$GO_DOWNLOAD_LOG"
-
-    GO_BUILD_LOG=$(mktemp)
-    if ! GOPROXY="$GOPROXY" go build -o "$BINARY_NAME" cmd/server/main.go >"$GO_BUILD_LOG" 2>&1; then
-        error "Build failed"
-        echo ""
-        info "Build error details:"
-        cat "$GO_BUILD_LOG" | sed 's/^/  /'
-        echo ""
-        rm -f "$GO_BUILD_LOG"
-        exit 1
-    fi
-    rm -f "$GO_BUILD_LOG"
-}
-
-# Check whether a rebuild is needed
-need_rebuild() {
-    if [ ! -f "$BINARY_NAME" ]; then
-        return 0  # needs build
-    fi
-    
-    # Check if source changed since last build
-    if [ "$BINARY_NAME" -ot cmd/server/main.go ] || \
-       [ "$BINARY_NAME" -ot go.mod ] || \
-       find internal cmd -name "*.go" -newer "$BINARY_NAME" 2>/dev/null | grep -q .; then
-        return 0  # needs rebuild
-    fi
-    
-    return 1  # no rebuild needed
-}
-
-# Main flow
-# Default: HTTPS (--https passed to binary); --http forces plain HTTP even if config.yaml enables TLS.
-main() {
-    USE_HTTPS=1
-    RESET_ADMIN_PASSWORD=0
-    RUN_DOCTOR=0
-    RUN_DEMO=0
-    FORWARD_ARGS=()
-    for arg in "$@"; do
-        if [ "$arg" = "--http" ]; then
-            USE_HTTPS=0
-            continue
-        fi
-        if [ "$arg" = "--https" ]; then
-            USE_HTTPS=1
-            continue
-        fi
-        if [ "$arg" = "--reset-admin-password" ]; then
-            RESET_ADMIN_PASSWORD=1
-            continue
-        fi
-        if [ "$arg" = "doctor" ] || [ "$arg" = "--doctor" ]; then
-            RUN_DOCTOR=1
-            continue
-        fi
-        if [ "$arg" = "demo" ] || [ "$arg" = "--demo" ]; then
-            RUN_DEMO=1
-            USE_HTTPS=0
-            continue
-        fi
-        FORWARD_ARGS+=("$arg")
-    done
-
-    if [ "$RUN_DOCTOR" -eq 1 ]; then
-        check_go_quiet
-        if need_rebuild; then
-            build_go_project_quiet
-        fi
-        exec "./$BINARY_NAME" -config "$CONFIG_FILE" doctor "${FORWARD_ARGS[@]}"
-    fi
-
-    if [ "$RUN_DEMO" -eq 1 ]; then
-        FORWARD_ARGS=("demo" "${FORWARD_ARGS[@]}")
-    fi
-
-    if [ "$RESET_ADMIN_PASSWORD" -eq 1 ]; then
-        if [ ! -f "$CONFIG_FILE" ] && [ ! -f "$EXAMPLE_CONFIG_FILE" ]; then
-            error "config.yaml not found, and config.example.yaml is missing"
-            info "The server binary creates config.yaml from config.example.yaml on first start"
-            exit 1
-        fi
-        check_go_quiet
-        if need_rebuild; then
-            build_go_project_quiet
-            echo ""
-        fi
-        if [ "${#FORWARD_ARGS[@]}" -gt 0 ]; then
-            exec "./$BINARY_NAME" -config "$CONFIG_FILE" --reset-admin-password "${FORWARD_ARGS[@]}"
-        else
-            exec "./$BINARY_NAME" -config "$CONFIG_FILE" --reset-admin-password
-        fi
-    fi
-
-    print_banner 1
-
-    # Environment checks
-    info "Checking runtime environment..."
-    check_python
+check_config_inputs() {
     if [ ! -f "$CONFIG_FILE" ] && [ ! -f "$EXAMPLE_CONFIG_FILE" ]; then
-        error "config.yaml not found, and config.example.yaml is missing"
-        info "The server binary creates config.yaml from config.example.yaml on first start"
+        error "config.yaml not found and config.example.yaml is missing in $ROOT_DIR"
+        info "The server creates config.yaml from config.example.yaml on first start; restore config.example.yaml or pass -config <path>."
         exit 1
     fi
-    check_go
-    echo ""
-    
-    # Python setup
-    info "Setting up Python environment..."
-    setup_python_env
-    echo ""
-    
-    # Go build
-    if need_rebuild; then
-        info "Preparing to build project..."
-        build_go_project
-    else
-        success "Binary is up to date; skipping build"
+}
+
+need_rebuild() {
+    if [ ! -x "$BINARY_NAME" ]; then
+        return 0
     fi
-    echo ""
-    
-    # Start server
-    success "All setup complete!"
-    echo ""
-    if [ "$USE_HTTPS" -eq 1 ]; then
-        info "Starting Kestrel server (HTTPS + HTTP/2, self-signed cert)..."
-        note "For plain HTTP, use: $0 --http"
-    else
-        info "Starting Kestrel server (HTTP)..."
+    if [ "$BINARY_NAME" -ot go.mod ] || [ "$BINARY_NAME" -ot go.sum ]; then
+        return 0
     fi
+    if [ -n "$(find cmd internal web/embed.go web/dist -type f -newer "$BINARY_NAME" -print -quit 2>/dev/null)" ]; then
+        return 0
+    fi
+    return 1
+}
+
+build_binary() {
+    if ! need_rebuild; then
+        success "Binary $BINARY_NAME is up to date; skipping build"
+        return 0
+    fi
+    info "Building $BINARY_NAME from ./cmd/server ..."
+    if ! go build -o "$BINARY_NAME" ./cmd/server; then
+        error "Go build failed"
+        exit 1
+    fi
+    success "Build complete: $ROOT_DIR/$BINARY_NAME"
+}
+
+print_banner() {
+    local mode="$1"
+    echo ""
+    echo "=========================================="
+    echo "  Kestrel"
+    echo "=========================================="
+    case "$mode" in
+        http) echo "  Mode: plain HTTP (--http)" ;;
+        https) echo "  Mode: HTTPS (--https; configured cert or self-signed)" ;;
+        demo) echo "  Mode: demo (plain HTTP, seeded project)" ;;
+        config) echo "  Mode: follow config.yaml (shipped default: HTTPS self-signed)" ;;
+    esac
+    echo "  Guide: INSTALL.md"
     echo "=========================================="
     echo ""
-
-    # Always pass config.yaml from project root so cwd does not matter; extra args still apply (e.g. -config override; last Go flag wins).
-    if [ "$USE_HTTPS" -eq 1 ]; then
-        if [ "${#FORWARD_ARGS[@]}" -gt 0 ]; then
-            exec "./$BINARY_NAME" -config "$CONFIG_FILE" --https "${FORWARD_ARGS[@]}"
-        else
-            exec "./$BINARY_NAME" -config "$CONFIG_FILE" --https
-        fi
-    else
-        if [ "${#FORWARD_ARGS[@]}" -gt 0 ]; then
-            exec "./$BINARY_NAME" -config "$CONFIG_FILE" --http "${FORWARD_ARGS[@]}"
-        else
-            exec "./$BINARY_NAME" -config "$CONFIG_FILE" --http
-        fi
-    fi
 }
 
-# Run main (supports args, e.g. ./run.sh --http, ./run.sh --reset-admin-password)
+main() {
+    local tls_mode="config"
+    local run_doctor=0
+    local run_demo=0
+    local reset_admin=0
+    local forward_args=()
+
+    for arg in "$@"; do
+        case "$arg" in
+            -h|--help|help)
+                usage
+                exit 0
+                ;;
+            --http)
+                if [ "$tls_mode" = "https" ]; then
+                    error "--http and --https cannot be used together"
+                    exit 2
+                fi
+                tls_mode="http"
+                ;;
+            --https)
+                if [ "$tls_mode" = "http" ]; then
+                    error "--http and --https cannot be used together"
+                    exit 2
+                fi
+                tls_mode="https"
+                ;;
+            --reset-admin-password)
+                reset_admin=1
+                ;;
+            doctor|--doctor)
+                run_doctor=1
+                ;;
+            demo|--demo)
+                run_demo=1
+                ;;
+            *)
+                forward_args+=("$arg")
+                ;;
+        esac
+    done
+
+    if [ "$run_demo" -eq 1 ] && [ "$tls_mode" = "https" ]; then
+        error "demo mode serves plain HTTP and cannot be combined with --https"
+        exit 2
+    fi
+
+    check_go
+    check_config_inputs
+
+    local cmd=("./$BINARY_NAME" -config "$CONFIG_FILE")
+    local i
+    for ((i = 0; i < ${#forward_args[@]}; i++)); do
+        cmd+=("${forward_args[$i]}")
+    done
+
+    if [ "$run_doctor" -eq 1 ]; then
+        build_binary
+        local doctor_cmd=("./$BINARY_NAME" -config "$CONFIG_FILE" doctor)
+        for ((i = 0; i < ${#forward_args[@]}; i++)); do
+            doctor_cmd+=("${forward_args[$i]}")
+        done
+        exec "${doctor_cmd[@]}"
+    fi
+
+    if [ "$reset_admin" -eq 1 ]; then
+        build_binary
+        local reset_cmd=("./$BINARY_NAME" -config "$CONFIG_FILE" --reset-admin-password)
+        for ((i = 0; i < ${#forward_args[@]}; i++)); do
+            reset_cmd+=("${forward_args[$i]}")
+        done
+        exec "${reset_cmd[@]}"
+    fi
+
+    build_binary
+    if [ "$run_demo" -eq 1 ]; then
+        print_banner demo
+        local demo_cmd=("./$BINARY_NAME" -config "$CONFIG_FILE" demo)
+        for ((i = 0; i < ${#forward_args[@]}; i++)); do
+            demo_cmd+=("${forward_args[$i]}")
+        done
+        exec "${demo_cmd[@]}"
+    fi
+
+    print_banner "$tls_mode"
+    case "$tls_mode" in
+        http) cmd+=(--http) ;;
+        https) cmd+=(--https) ;;
+    esac
+    exec "${cmd[@]}"
+}
+
 main "$@"

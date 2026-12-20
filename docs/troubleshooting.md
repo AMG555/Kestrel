@@ -18,8 +18,11 @@ Debug by layer. Do not change random config before locating the failing layer.
 
 ```bash
 lsof -i :8080
+# Shipped config: HTTPS with an in-memory self-signed certificate on :8080
+curl -kfsS https://127.0.0.1:8080/healthz
 curl -k -I https://127.0.0.1:8080/
-curl -k -I https://127.0.0.1:8080/static/logo.png
+# Plain HTTP config or --http
+curl -fsS http://127.0.0.1:8080/healthz
 ls -lh data/
 ```
 
@@ -29,10 +32,11 @@ If a reverse proxy is involved, test both proxy address and upstream address.
 
 Page inaccessible:
 
-- wrong protocol, especially HTTPS vs HTTP;
-- self-signed cert warning;
+- wrong protocol, especially HTTPS vs HTTP — the shipped `config.yaml` serves HTTPS with a self-signed certificate on `:8080` and redirects plain HTTP on the same port with `308`; open `https://127.0.0.1:8080/` or start with `--http` / `./run.sh --http`;
+- self-signed cert warning (accept once, or configure real cert/key files);
 - port occupied;
-- reverse proxy loop.
+- reverse proxy loop;
+- missing `config.yaml` was auto-created from `config.example.yaml` — edit it and restart.
 
 Login fails:
 
@@ -43,7 +47,7 @@ Login fails:
 
 ### Recover a forgotten `admin` password
 
-If another administrator with `rbac:write` is available, reset the password under **Platform permissions → User management**.
+If another administrator with `rbac:write` is available, reset the password through the RBAC API (`PUT /api/rbac/users/<admin-id>` with `{"password":"new-password"}`). The **Users** page has no password-reset form.
 
 If no administrator session is available, the built-in `admin` account can be recovered on the server. Change to the project root and run:
 
@@ -51,7 +55,7 @@ If no administrator session is available, the built-in `admin` account can be re
 ./run.sh --reset-admin-password
 ```
 
-Enter and confirm the new password when prompted. The script hides input and stores a bcrypt hash. If the service is running, restart it afterward to invalidate existing login sessions.
+The command requires a terminal, prompts for and confirms a new password (minimum 8 characters), updates the bcrypt hash and sets the session revocation cutoff. It prints `All existing login sessions have been revoked.`; existing tokens are invalidated immediately by the cutoff and no service restart is required. Run it against an existing database (start the server once first): it fails closed if the database or built-in `admin` row is missing.
 
 If `run.sh` is not available, run the command below manually. Enter and confirm the new password when prompted:
 
@@ -59,7 +63,7 @@ If `run.sh` is not available, run the command below manually. Enter and confirm 
 HASH=$(htpasswd -nBC 10 '' | cut -d: -f2 | tr -d '\n') && sqlite3 data/conversations.db "UPDATE rbac_users SET password_hash='$HASH', updated_at=CURRENT_TIMESTAMP WHERE id='admin' AND username='admin' AND is_builtin=1; SELECT changes();"
 ```
 
-Output `1` means that the row was updated. The command requires `sqlite3` and `htpasswd`. If `database.path` in `config.yaml` is not the default, replace `data/conversations.db`. Password input is hidden and is not written to shell history.
+Output `1` means that the row was updated. The command requires `sqlite3` and `htpasswd`. If `database.path` in `config.yaml` is not the default, replace `data/conversations.db`. Password input is hidden and is not written to shell history. This manual SQL fallback changes only the hash; it does **not** revoke existing login tokens — prefer `--reset-admin-password` or restart/invalidate sessions separately.
 
 Model fails:
 

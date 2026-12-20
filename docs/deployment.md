@@ -43,11 +43,12 @@ docker pull ghcr.io/amg555/kestrel:v2.3.0
 ```
 
 Each archive contains `kestrel-server`, the stdio MCP binary `kestrel-mcp`,
-`config.example.yaml`, `README.md`, `LICENSE`, `NOTICE` and the bundled
-runtime resources (`agents/`, `roles/`, `skills/`, `tools/`,
+`config.example.yaml`, `README.md`, `INSTALL.md`, `LICENSE`, `NOTICE` and the
+bundled runtime resources (`agents/`, `roles/`, `skills/`, `tools/`,
 `knowledge_base/`, `mcp-servers/`, `plugins/` and `requirements.txt`).
-Release archives and images are produced by the tag-triggered release
-workflow; see [release-process.md](release-process.md).
+Release archives, seed configuration and images are produced by the
+tag-triggered release workflow; see [release-process.md](release-process.md) and
+[INSTALL.md](../INSTALL.md).
 
 Local quick start:
 
@@ -55,7 +56,7 @@ Local quick start:
 chmod +x run.sh && ./run.sh
 ```
 
-`run.sh` is the most common startup path for local use, development, small temporary internal deployments, and quick post-upgrade verification.
+`run.sh` is the most common startup path for local use, development, small temporary internal deployments, and quick post-upgrade verification. It builds the Go server, allows a missing `config.yaml` to be seeded from `config.example.yaml` and follows the shipped HTTPS self-signed defaults unless `--http` is passed. See [INSTALL.md](../INSTALL.md) for every mode.
 
 For long-running service, boot-time startup, managed logs, and crash recovery, prefer a binary managed by systemd.
 
@@ -72,7 +73,10 @@ go build -o kestrel ./cmd/server
 ./kestrel --config config.yaml
 ```
 
-The binary still needs `web/templates`, `web/static`, and the runtime resource directories.
+The binary embeds the React SPA from `web/dist` at build time, so no runtime
+`web/templates/` or `web/static/` directory is needed. It does need the runtime
+resource directories (`agents/`, `roles/`, `skills/`, `tools/`, `knowledge_base/`)
+next to the config or at the paths configured in `config.yaml`.
 
 ## HTTPS and Reverse Proxy
 
@@ -109,9 +113,12 @@ proxy_set_header Connection "upgrade";
 
 After startup:
 
-1. Open `/` and verify no HTTP/HTTPS redirect loop.
+1. Open `/` and verify no HTTP/HTTPS redirect loop (the shipped config serves
+   HTTPS with a self-signed certificate on `:8080`; a plain HTTP request on the
+   same port should return `308` to HTTPS).
 2. Login and validate `/api/auth/validate`.
-3. Run model test in settings.
+3. Check model channel configuration with `kestrel doctor` or
+   `POST /api/config/test-openai` (there is no "model test" form in Settings).
 4. Check tool list and schemas.
 5. If KB is enabled, check index status.
 6. If external MCP is enabled, verify connection and tool visibility.
@@ -120,8 +127,8 @@ After startup:
 
 ## Runtime File Layers
 
-- Replaceable: binary, `web/`, default docs/resources.
-- Preserve: `config.yaml`, `data/`, custom tools/roles/skills/agents, `knowledge_base`, uploads.
+- Replaceable: binary (contains the embedded SPA), docs/resources.
+- Preserve: `config.yaml`, `data/`, `log/`, custom tools/roles/skills/agents, `knowledge_base`, uploads.
 - Cleanup candidates: checkpoints, temporary workspaces, stale payloads, old tool execution records.
 
 ## Source Anchors

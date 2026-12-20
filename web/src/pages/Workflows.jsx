@@ -1,29 +1,58 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { api } from '../api.js'
 
 const DEFAULT_GRAPH = {
   nodes: [
-    { id: 'start', type: 'agent', label: 'Recon Agent', config: { intent: 'Enumerate subdomains', mode: 'single' }, position: { x: 100, y: 80 } },
-    { id: 'out', type: 'output', label: 'Output', config: { variables: ['start'] }, position: { x: 100, y: 220 } },
+    { id: 'start-1', type: 'start', label: 'Start', position: { x: 120, y: 60 }, config: {} },
+    {
+      id: 'output-1',
+      type: 'output',
+      label: 'Output',
+      position: { x: 120, y: 180 },
+      config: {
+        output_key: 'result',
+        source_binding: { from: 'inputs', field: 'message' },
+      },
+    },
   ],
   edges: [
-    { id: 'e1', source: 'start', target: 'out', label: '' },
+    { id: 'edge-1', source: 'start-1', target: 'output-1' },
   ],
+  config: { schema_version: 1 },
 }
 
-const NODE_COLORS = { agent: '#3b82d4', tool: '#f59e0b', condition: '#8b5cf6', approval: '#ef4444', output: '#22c55e' }
+const NODE_COLORS = {
+  start: '#0ea5e9',
+  tool: '#f59e0b',
+  agent: '#3b82d4',
+  condition: '#8b5cf6',
+  hitl: '#ef4444',
+  output: '#22c55e',
+  end: '#64748b',
+}
+
+function parseGraphJSON(raw) {
+  try {
+    const graph = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (!graph || typeof graph !== 'object' || !Array.isArray(graph.nodes)) {
+      return { graph: null, error: 'Graph JSON must be an object with a nodes array.' }
+    }
+    return { graph, error: '' }
+  } catch {
+    return { graph: null, error: 'Graph JSON is not valid JSON.' }
+  }
+}
 
 function WorkflowCanvas({ graph }) {
-  if (!graph || !graph.nodes) return null
+  if (!graph || !Array.isArray(graph.nodes) || graph.nodes.length === 0) return null
   const nodes = graph.nodes
-  const edges = graph.edges || []
+  const edges = Array.isArray(graph.edges) ? graph.edges : []
 
   const nodeMap = {}
   nodes.forEach(n => { nodeMap[n.id] = n })
 
   const W = 160, H = 48, PAD_X = 80, PAD_Y = 48
 
-  // Compute positions
   const posOf = (n) => ({
     x: (n.position?.x || 0) + PAD_X,
     y: (n.position?.y || 0) + PAD_Y,
@@ -34,26 +63,25 @@ function WorkflowCanvas({ graph }) {
 
   return (
     <svg width={svgW} height={svgH} style={{ overflow: 'visible' }}>
-      {/* Edges */}
-      {edges.map(e => {
+      {edges.map((e, i) => {
         const s = nodeMap[e.source], t = nodeMap[e.target]
         if (!s || !t) return null
         const sp = posOf(s), tp = posOf(t)
         const x1 = sp.x + W / 2, y1 = sp.y + H
         const x2 = tp.x + W / 2, y2 = tp.y
         const my = (y1 + y2) / 2
+        const branch = e.label || e.config?.branch || ''
         return (
-          <g key={e.id}>
+          <g key={e.id || i}>
             <path d={`M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`}
               stroke="var(--border)" strokeWidth={2} fill="none" markerEnd="url(#arrow)" />
-            {e.label && (
-              <text x={(x1 + x2) / 2} y={my} fontSize={10} fill="var(--muted)" textAnchor="middle">{e.label}</text>
+            {branch && (
+              <text x={(x1 + x2) / 2} y={my} fontSize={10} fill="var(--muted)" textAnchor="middle">{branch}</text>
             )}
           </g>
         )
       })}
 
-      {/* Nodes */}
       {nodes.map(n => {
         const { x, y } = posOf(n)
         const color = NODE_COLORS[n.type] || '#94a3b8'
@@ -62,7 +90,7 @@ function WorkflowCanvas({ graph }) {
             <rect x={x} y={y} width={W} height={H} rx={6}
               fill={color + '22'} stroke={color} strokeWidth={1.5} />
             <text x={x + W / 2} y={y + 16} fontSize={10} fill={color} textAnchor="middle" fontWeight={600}>
-              {n.type.toUpperCase()}
+              {(n.type || 'unknown').toUpperCase()}
             </text>
             <text x={x + W / 2} y={y + 32} fontSize={11} fill="var(--text)" textAnchor="middle">
               {n.label || n.id}
@@ -85,13 +113,15 @@ export default function WorkflowsPage() {
   const [loading, setLoading]       = useState(true)
   const [error, setError]           = useState('')
   const [showForm, setShowForm]     = useState(false)
-  const [form, setForm]             = useState({ name: '', description: '', graphStr: JSON.stringify(DEFAULT_GRAPH, null, 2) })
+  const [form, setForm]             = useState({
+    id: '',
+    name: '',
+    description: '',
+    graphStr: JSON.stringify(DEFAULT_GRAPH, null, 2),
+  })
   const [graphErr, setGraphErr]     = useState('')
   const [saving, setSaving]         = useState(false)
   const [selected, setSelected]     = useState(null)
-  const [runId, setRunId]           = useState(null)
-  const [runStatus, setRunStatus]   = useState(null)
-  const pollRef                     = useRef(null)
 
   const load = () => {
     setLoading(true)
@@ -100,19 +130,28 @@ export default function WorkflowsPage() {
   }
 
   useEffect(() => { load() }, [])
-  useEffect(() => () => {
-    if (pollRef.current) clearInterval(pollRef.current)
-  }, [])
 
   const handleCreate = async (e) => {
     e.preventDefault()
-    let graph
-    try { graph = JSON.parse(form.graphStr); setGraphErr('') } catch { setGraphErr('Invalid JSON'); return }
+    const parsed = parseGraphJSON(form.graphStr)
+    if (parsed.error) { setGraphErr(parsed.error); return }
+    setGraphErr('')
     setSaving(true)
+    setError('')
     try {
-      await api.createWorkflow({ name: form.name, description: form.description, graph })
+      await api.createWorkflow({
+        id: form.id.trim(),
+        name: form.name.trim(),
+        description: form.description,
+        graph: parsed.graph,
+      })
       setShowForm(false)
-      setForm({ name: '', description: '', graphStr: JSON.stringify(DEFAULT_GRAPH, null, 2) })
+      setForm({
+        id: '',
+        name: '',
+        description: '',
+        graphStr: JSON.stringify(DEFAULT_GRAPH, null, 2),
+      })
       load()
     } catch (err) {
       setError(err.message)
@@ -121,29 +160,15 @@ export default function WorkflowsPage() {
     }
   }
 
-  const handleRun = async (id) => {
-    setRunId(null)
-    setRunStatus(null)
-    const d = await api.runWorkflow(id, {}).catch(e => { setError(e.message); return null })
-    if (!d) return
-    setRunId(d.run_id)
-    setRunStatus('running')
-    if (pollRef.current) clearInterval(pollRef.current)
-    pollRef.current = setInterval(async () => {
-      const r = await api.getWorkflowRun(d.run_id).catch(() => null)
-      if (r) {
-        setRunStatus(r.status)
-        if (r.status !== 'running') clearInterval(pollRef.current)
-      }
-    }, 3000)
-  }
-
   const handleDelete = async (id) => {
     if (!confirm('Delete this workflow?')) return
+    setError('')
     await api.deleteWorkflow(id).catch(e => setError(e.message))
     if (selected?.id === id) setSelected(null)
     load()
   }
+
+  const selectedGraph = selected ? parseGraphJSON(selected.graph_json) : null
 
   return (
     <div>
@@ -152,7 +177,10 @@ export default function WorkflowsPage() {
         <button onClick={() => setShowForm(v => !v)}>{showForm ? 'Cancel' : '+ New Workflow'}</button>
       </div>
       <p style={{ color: 'var(--muted)', fontSize: 13, marginTop: -12, marginBottom: 20 }}>
-        Graph-based workflow definitions. Each node runs an agent, tool call, condition, or approval gate.
+        Graph-based workflow definitions managed as JSON, with a read-only preview. To run a workflow,
+        bind it to an AI testing role (<code>workflow_id</code> in <code>roles/*.yaml</code> or the role API)
+        and chat with that role. Use <code>POST /api/workflows/validate</code> and{' '}
+        <code>POST /api/workflows/dry-run</code> to test a graph without running tools or models.
       </p>
 
       {error && <div className="error-banner" style={{ marginBottom: 12 }}>{error}</div>}
@@ -164,15 +192,25 @@ export default function WorkflowsPage() {
         }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
+              <label style={{ fontSize: 12, color: 'var(--muted)' }}>ID *</label>
+              <input value={form.id} onChange={e => setForm(f => ({ ...f, id: e.target.value }))}
+                required maxLength={128}
+                placeholder="e.g. daily-recon"
+                style={{ width: '100%', marginTop: 4 }} />
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
+                Start with a letter or digit; use letters, digits, underscores or hyphens (max 128 bytes).
+              </div>
+            </div>
+            <div>
               <label style={{ fontSize: 12, color: 'var(--muted)' }}>Name *</label>
               <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
                 required style={{ width: '100%', marginTop: 4 }} />
             </div>
-            <div>
-              <label style={{ fontSize: 12, color: 'var(--muted)' }}>Description</label>
-              <input value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
-                style={{ width: '100%', marginTop: 4 }} />
-            </div>
+          </div>
+          <div>
+            <label style={{ fontSize: 12, color: 'var(--muted)' }}>Description</label>
+            <input value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+              style={{ width: '100%', marginTop: 4 }} />
           </div>
           <div>
             <label style={{ fontSize: 12, color: 'var(--muted)' }}>Graph JSON</label>
@@ -202,10 +240,14 @@ export default function WorkflowsPage() {
                   {w.enabled ? 'enabled' : 'disabled'}
                 </span>
               </div>
+              <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'monospace', marginBottom: 4 }}>{w.id}</div>
               {w.description && <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 8 }}>{w.description}</div>}
+              {w.validation_error && (
+                <div style={{ fontSize: 11, color: 'var(--danger)', marginBottom: 8 }}>
+                  Invalid graph: {w.validation_error}
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 6 }}>
-                <button onClick={e => { e.stopPropagation(); handleRun(w.id) }}
-                  style={{ fontSize: 11, padding: '3px 10px' }} className="primary">▶ Run</button>
                 <button onClick={e => { e.stopPropagation(); handleDelete(w.id) }}
                   style={{ fontSize: 11, padding: '3px 10px', color: 'var(--danger)' }}>Delete</button>
               </div>
@@ -215,16 +257,25 @@ export default function WorkflowsPage() {
 
         {selected && (
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-            <h3 style={{ margin: '0 0 12px' }}>{selected.name}</h3>
-            {runId && (
-              <div style={{ marginBottom: 12, fontSize: 13 }}>
-                Run <code style={{ fontSize: 11 }}>{runId}</code>
-                — status: <strong>{runStatus}</strong>
+            <h3 style={{ margin: '0 0 4px' }}>{selected.name}</h3>
+            <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 12 }}>
+              ID <code style={{ fontSize: 11 }}>{selected.id}</code> · version {selected.version}
+            </div>
+            {selected.description && (
+              <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 12 }}>{selected.description}</div>
+            )}
+            {selected.validation_error && (
+              <div className="error-banner" style={{ marginBottom: 12 }}>
+                Invalid graph: {selected.validation_error}
               </div>
             )}
-            <div style={{ overflowX: 'auto' }}>
-              <WorkflowCanvas graph={(() => { try { return JSON.parse(selected.graph_json) } catch { return null } })()} />
-            </div>
+            {selectedGraph.error ? (
+              <div style={{ color: 'var(--danger)', fontSize: 12 }}>{selectedGraph.error}</div>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <WorkflowCanvas graph={selectedGraph.graph} />
+              </div>
+            )}
           </div>
         )}
       </div>

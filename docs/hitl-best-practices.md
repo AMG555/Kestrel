@@ -5,7 +5,13 @@ HITL reviews tool calls before an Agent executes them. Use it to control high-ri
 
 ## Where To Configure
 
-Open **System Settings → Human-in-the-loop** in the web UI. You can configure:
+HITL is configured in the `hitl` section of `config.yaml` (restart after editing;
+the config API also accepts a `hitl` object on `PUT /api/config`, and HITL
+defaults/whitelist/prompts have dedicated endpoints under `/api/hitl/`).
+The console's **Approvals** page (`/hitl`) only lists and decides pending
+approval requests; it has no settings form or "Test audit model" button.
+
+You can configure:
 
 - Global default reviewer: `human` or `audit_agent`
 - Approval engine: `hitl.audit_backend` (`openai` or `typesafe`)
@@ -128,8 +134,12 @@ If you configured a small audit model, start with **Approval** mode. Use **Revie
 
 ## Operations Tips
 
-- Review **Human-in-the-loop → Audit logs** regularly and tune allowlists/prompts.
+- Review approver decisions and decisions in the **Audit Logs** page (`/audit`)
+  or the HITL logs API (`GET /api/hitl/logs`), and tune allowlists/prompts in
+  `config.yaml`.
 - In high-risk environments, keep `default_reviewer: human` and use the Audit Agent only for recommendations.
 - If the small-model reviewer fails, Kestrel rejects conservatively by default.
-- After changing `hitl.audit_model`, click **Test audit model** in the settings page.
+- After changing `hitl.audit_model`, validate the channel with
+  `./kestrel doctor` or `POST /api/config/test-openai` (there is no
+  "Test audit model" button in the console).
 - For production, customer, or real business systems, keep a human as the final approver.

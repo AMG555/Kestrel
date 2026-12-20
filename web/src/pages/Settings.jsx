@@ -115,9 +115,9 @@ export default function SettingsPage() {
   }
 
   const LLM_PROVIDERS = [
-    { name: 'OpenAI', provider: 'openai', baseUrl: 'https://api.openai.com/v1', models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'] },
-    { name: 'Anthropic', provider: 'anthropic', baseUrl: 'https://api.anthropic.com', models: ['claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229'] },
-    { name: 'Ollama (local)', provider: 'ollama', baseUrl: 'http://localhost:11434', models: ['llama3.2', 'llama3.1', 'mistral', 'codestral'] },
+    { name: 'OpenAI-compatible', channel: 'openai-main', provider: 'openai_compatible', baseUrl: 'https://api.openai.com/v1', models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo'] },
+    { name: 'Anthropic (Claude)', channel: 'claude-main', provider: 'claude', baseUrl: 'https://api.anthropic.com', models: ['claude-sonnet-4-5', 'claude-3-5-haiku'] },
+    { name: 'Local OpenAI-compatible (e.g. Ollama)', channel: 'local', provider: 'openai_compatible', baseUrl: 'http://localhost:11434/v1', models: ['llama3.2', 'qwen2.5'] },
   ]
 
   return (
@@ -151,7 +151,7 @@ export default function SettingsPage() {
                   ['Status', health?.status],
                   ['Agent modes', health?.agent_modes?.join(', ')],
                   ['HITL modes', health?.hitl_modes?.join(', ')],
-                  ['LLM provider', health?.llm_provider || 'stub (rule-based)'],
+                  ['LLM provider', health?.llm_provider || 'not configured'],
                   ['Uptime', info?.system?.uptime_secs != null ? `${Math.floor(info.system.uptime_secs / 60)}m` : undefined],
                   ['Database size', info?.database?.size_mb != null ? `${info.database.size_mb.toFixed(1)} MB` : undefined],
                 ].map(([k, v]) => (
@@ -191,29 +191,36 @@ export default function SettingsPage() {
           <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: 20 }}>
             <h3 style={{ margin: '0 0 12px', fontSize: 15 }}>LLM Configuration</h3>
             <p style={{ color: 'var(--muted)', fontSize: 13, margin: '0 0 16px', lineHeight: 1.6 }}>
-              Configure LLM providers in <code style={{ background: 'var(--surface2)', padding: '1px 5px', borderRadius: 3 }}>config.yaml</code>.
-              Kestrel runs in rule-based stub mode when no provider is configured.
+              Agent runs require a configured AI channel (there is no offline rule-based model).
+              Configure channels in <code style={{ background: 'var(--surface2)', padding: '1px 5px', borderRadius: 3 }}>config.yaml</code> and restart Kestrel; this page shows the active channel status and examples.
+              The shipped example ships a placeholder channel: replace its key and model, or add your own.
+              For Claude, use <code style={{ background: 'var(--surface2)', padding: '1px 5px', borderRadius: 3 }}>https://api.anthropic.com</code> without a trailing <code style={{ background: 'var(--surface2)', padding: '1px 5px', borderRadius: 3 }}>/v1</code>.
             </p>
             <div style={{ display: 'grid', gap: 12 }}>
               {LLM_PROVIDERS.map(p => (
-                <div key={p.provider} style={{
+                <div key={p.channel} style={{
                   background: 'var(--surface2)', borderRadius: 6, padding: '12px 14px',
                   border: '1px solid var(--border)',
                 }}>
                   <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>{p.name}</div>
                   <pre style={{ fontSize: 11, margin: 0, color: 'var(--muted)', lineHeight: 1.7 }}>{
 `ai:
-  default_channel: ${p.provider}
+  default_channel: ${p.channel}
   channels:
-    ${p.provider}:
+    ${p.channel}:
       provider: ${p.provider}
-      api_key: \${${p.provider.toUpperCase()}_API_KEY}
       base_url: "${p.baseUrl}"
-      model: "${p.models[0]}"`
+      model: "${p.models[0]}"
+      api_key: "<replace-with-real-key or any non-empty value for local servers>"`
                   }</pre>
                 </div>
               ))}
             </div>
+            <p style={{ color: 'var(--muted)', fontSize: 12, margin: '12px 0 0', lineHeight: 1.6 }}>
+              To keep keys out of <code style={{ background: 'var(--surface2)', padding: '1px 5px', borderRadius: 3 }}>config.yaml</code>,
+              omit <code>provider</code>, prefix the model with <code>openai:</code> or <code>claude:</code>, leave <code>api_key</code> empty,
+              and export <code>OPENAI_API_KEY</code> or <code>ANTHROPIC_API_KEY</code> before starting Kestrel.
+            </p>
           </section>
 
           {/* MCP Servers */}

@@ -1,583 +1,1220 @@
 # Kestrel Workflows Guide
 
-This document explains how to use **Workflows**: building workflows on the canvas, configuring node types, passing data between nodes, and binding a workflow to a role for automatic execution.
+This document describes **Workflows** as implemented by the current build: the
+workflow graph format, node configuration, data passing, role binding, runtime
+behavior, human-in-the-loop (HITL) pauses, dry-run and validation APIs, run
+inspection/replay, and package export/import.
+
+Workflows are persisted graph definitions stored in SQLite. Kestrel compiles a
+graph to an Eino `compose.Workflow` and executes it only through a **role-bound
+chat request**. There is no standalone "run workflow" HTTP shortcut and no
+canvas editor.
 
 ---
 
 ## 1. Where to find Workflows
 
-1. Log in to the Kestrel web UI.  
-2. Open **Workflows** in the left sidebar.  
-3. Select an existing workflow from the list, or create a new one.  
-4. Drag nodes, draw edges, and configure properties on the canvas.  
-5. Fill in **ID**, **Name**, and **Description**, then click **Save**.
+- **Web console**: **Workflows** in the sidebar (`/workflows`).
+- **HTTP API**: `/api/workflows` and `/api/workflow-package-*` (see
+  [docs/api-reference.md](api-reference.md) for authentication).
+- **Storage**: workflow definitions, runs, and node runs are persisted in the
+  application SQLite database. Operational workflow checkpoints are written to
+  `data/workflow-checkpoints` relative to the server working directory (the
+  engine defaults to that path; embedded/tests can override it).
 
-Saved workflows can be bound to a role under **Role Management**. When `workflow_policy` is `auto`, chatting with that role runs the bound graph automatically.
+### What the Workflows page does
+
+The page is a definition manager with a **read-only SVG preview**:
+
+- Lists workflow definitions from `GET /api/workflows` (disabled definitions
+  are hidden unless the request passes `includeDisabled=true` or
+  `include_disabled=1`).
+- **+ New Workflow** creates a definition with `id`, `name`, optional
+  `description`, and a **Graph JSON** text area. The form sends
+  `{id, name, description, graph}` to `POST /api/workflows`.
+- Cards show `enabled`/`disabled`, `validation_error` when a stored graph fails
+  validation, and a **Delete** button (`DELETE /api/workflows/:id`). Delete
+  fails with `409` if any AI testing role still references that workflow ID.
+- Selecting a card shows the definition metadata and an SVG preview of the
+  nodes and edges using each node's `position`. The preview is display-only.
+- Inline validation on the form only checks that the text is a JSON object with
+  a `nodes` array. The server validates the graph when saving.
+
+The page intentionally does **not** provide:
+
+- graph editing after creation (use `PUT /api/workflows/:id` through the API);
+- canvas drag/drop, auto-layout, or edge editing;
+- a Run button, run polling view, or workflow-run console;
+- a Dry-run button, Validate button, or natural-language draft form;
+- a Role Management UI for binding a workflow to an AI testing role.
+
+To validate, dry-run, generate a draft, inspect runs, or import/export packages,
+use the API examples in this guide. To bind a workflow to an AI testing role,
+edit `roles/*.yaml` or call the `/api/roles` API (Section 3).
 
 ---
 
-## 2. Canvas basics
+## 2. Execution model (read this before configuring)
 
-| Action | Description |
-|--------|-------------|
-| Add node | Click a node type button above the canvas (Start, Tool, Agent, Condition, HITL, Output, End) |
-| Connect | Click **Connect**, then click source and target nodes; click **Connect** again to exit connect mode |
-| Select | Click a node or edge; properties appear in the right panel |
-| Delete selected | Remove the current node or edge |
-| Auto layout | Rearrange node positions |
-| Dry run | Safely simulate data flow; Tool, Agent, and HITL nodes are not executed for real |
-| Delete workflow | Remove the entire workflow definition |
+1. A workflow definition is stored with `id`, `name`, optional `description`,
+   `version`, `enabled`, and `graph_json`.
+2. A chat request that names an **AI testing role** (`role` field) runs the
+   workflow bound to that role when all of the following are true:
+   - the role exists in the loaded roles map and is `enabled: true`;
+   - the role has a non-empty `workflow_id`;
+   - `workflow_policy` is empty or `auto` (an explicit `off` disables automatic
+     workflow execution);
+   - the bound workflow definition exists and is `enabled: true` at run time.
+3. There is no direct graph-execution endpoint. `POST /api/workflows` stores a
+   definition; it does not run it.
+4. Role-bound execution is entered from the agent chat handlers (for example
+   `POST /api/eino-agent` and `POST /api/eino-agent/stream`; the multi-agent
+   chat endpoints share the same role check). Otherwise the request proceeds as
+   normal agent chat.
+5. Each run creates a `workflow_runs` row and one `workflow_nodes` row per
+   executed node. Graph validation is re-run when the graph is parsed for
+   execution.
+6. A workflow is an Eino graph built from **real** and **simulated** node
+   implementations:
+   - real runs execute `start`, `condition`, `output`, `end`, MCP `tool`
+     calls, `agent` nodes (single-agent or deep-agent modes), and interactive
+     `hitl` nodes;
+   - dry runs simulate `tool`, `agent`, and `hitl` nodes without calling tools
+     or models (Section 9).
 
-**Hard requirements:** Every workflow needs at least **one Start node** and **one Output node**. Start nodes must not have incoming edges; Output / End nodes must not have outgoing edges. Both frontend and backend run strict validation before save.
+### What is `previous`?
 
----
+`previous` is the output map of the node that most recently ran before the
+current node (`state.LastOutput`). For `start` it contains the workflow inputs;
+for `condition` it contains `matched`; for `tool`/`agent` it contains
+`output`; for `output` it contains the produced value; and so on. Each node's
+output map includes a structured envelope plus compatibility fields (Section 7).
 
-## 3. Natural-language Draft Generation
+### What is `outputs`?
 
-The Workflows page provides a **Create from natural language** entry point. After a user describes a security operations goal, Kestrel generates an editable draft and returns a structured audit result:
+`outputs` is the run's accumulated output-variable map (`state.Outputs`). Nodes
+with an `output_key` write to it:
 
-- Draft generation does not save, dry-run, or execute tools automatically.
-- The server endpoint is `POST /api/workflows/generate-draft`, protected by `workflow:write`.
-- The response includes `graph`, `meta`, `capabilities`, `audit`, and `stats`; after applying the draft to the canvas, normal save validation still runs.
-- High-risk language such as executing scripts, isolating hosts, blocking, deleting, or exploitation is marked as `high_risk` and defaults to HITL approval or `requires_human_confirmation`.
-- Tool capabilities are matched against the available tool list; unmatched capabilities fall back to Agent draft nodes and are surfaced in `audit.missing_fields` / `audit.assumptions`.
-- If server generation is unavailable, the frontend uses a local deterministic fallback and still returns an editable draft with risk notes.
+- `agent` writes its response string to `state.Outputs[output_key]`;
+- `tool` writes its (possibly truncated) raw output string to
+  `state.Outputs[output_key]` when `output_key` is configured;
+- `output` writes the resolved value to `state.Outputs[output_key]`.
 
-Example request:
+`outputs` is returned in the workflow run's final `output_json` and rendered in
+the chat response. It is also addressable from later nodes with
+`{{outputs.<key>}}` or `FieldBinding {from:"outputs", field:"<key>"}`.
 
-```http
-POST /api/workflows/generate-draft
-Content-Type: application/json
+### Inputs
 
+Role-bound runs construct workflow inputs as:
+
+```json
 {
-  "prompt": "Scan target assets for open ports, create a vulnerability task when critical ports are found, ask the owner for approval, and output a report",
+  "message": "<user message>",
+  "conversationId": "<conversation id>",
+  "projectId": "<project id, if any>",
+  "role": "<role name>",
+  "workflowId": "<workflow id>",
+  "workflowVersion": 1
+}
+```
+
+The `start` node's `input_keys` field is **not** used to inject or validate
+runtime inputs; the runtime `start` node always emits the inputs above. Dry-run
+inputs are passed explicitly in the `inputs` object.
+
+---
+
+## 3. Bind a workflow to an AI testing role
+
+AI testing roles are the entries in `roles/*.yaml` (loaded from `roles_dir`,
+relative to the configuration file directory) and managed by the `/api/roles`
+API. They are distinct from platform RBAC roles under `/api/rbac/*`.
+
+Relevant `config.RoleConfig` fields:
+
+| Field | JSON/YAML key | Meaning |
+|---|---|---|
+| Role name | `name` | Map key / name used in the chat `role` field |
+| Enabled | `enabled` | Role must be enabled for workflow routing |
+| Workflow ID | `workflow_id` | ID of the workflow definition to run |
+| Workflow version | `workflow_version` | Stored for binding metadata; **runtime selects the latest stored definition by ID** |
+| Workflow policy | `workflow_policy` | `auto` (or empty) runs the workflow; `off` leaves normal chat behavior |
+| Prompt | `user_prompt` | Role prompt used for normal chat / agent context |
+| Tools | `tools` | Role tool list for normal chat / agent nodes |
+
+Example `roles/triage.yaml`:
+
+```yaml
+name: Triage
+description: Run the triage workflow for each message
+user_prompt: ""
+icon: "🛰️"
+workflow_id: triage-flow
+workflow_policy: auto
+enabled: true
+```
+
+Direct YAML edits require a server restart. API-managed roles are saved to
+role files and update the in-memory config:
+
+```bash
+# List AI testing roles
+curl -ks https://127.0.0.1:8080/api/roles \
+  -H "Authorization: Bearer $TOKEN"
+
+# Create a role bound to a workflow
+curl -ks -X POST https://127.0.0.1:8080/api/roles \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "name": "Triage",
+    "description": "Run the triage workflow",
+    "user_prompt": "",
+    "workflow_id": "triage-flow",
+    "workflow_policy": "auto",
+    "enabled": true
+  }'
+
+# Update (rename or rebind) a role
+curl -ks -X PUT "https://127.0.0.1:8080/api/roles/Triage" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"Triage","workflow_id":"triage-flow-v2","workflow_policy":"auto","enabled":true}'
+
+# Delete a role (the built-in "default" role cannot be deleted)
+curl -ks -X DELETE "https://127.0.0.1:8080/api/roles/Triage" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Role API behavior:
+
+- `GET /api/roles` returns `{roles:[...]}`; `GET /api/roles/:name` returns
+  `{role}` or `404`.
+- Role names are validated: non-empty, at most 64 runes, no leading/trailing
+  spaces, no `..`, no path/filename characters (`/\:*?"<>|`), no control
+  characters, and no filename conflict with an existing role.
+- `POST /api/roles` rejects duplicates with `400 "role already exists"`. It
+  validates `workflow_id` when provided (the workflow must exist) and
+  force-enables the new role (`enabled` is saved as `true` even if `false` was
+  sent). Use `PUT /api/roles/:name` to disable it.
+- `PUT /api/roles/:name` validates any `workflow_id`, supports renaming (old
+  role file removed; a target name conflict returns `409`), and returns
+  `{message:"Role updated", role}`.
+- `DELETE /api/roles/:name` refuses `default` with `400`, deletes the role file,
+  and returns `{message:"Role deleted"}`.
+- Role mutations require the `roles` permission and process-global `all` scope.
+
+### Trigger a role-bound workflow
+
+Send a normal chat request naming the role:
+
+```bash
+# Non-streaming
+curl -ks -X POST https://127.0.0.1:8080/api/eino-agent \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"message":"Assess the target","role":"Triage"}'
+
+# Streaming (SSE events over POST)
+curl -ksN -X POST https://127.0.0.1:8080/api/eino-agent/stream \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"message":"Assess the target","role":"Triage"}'
+```
+
+Non-streaming role-bound runs return JSON including `agentMode:"workflow"`,
+`workflowRunId`, `workflowStatus`, `awaitingHitl`, `response`,
+`conversationId`, `assistantMessageId`, and finalization fields (`finalized`,
+`finalizable`, `status`, `completionReason`, `evidenceVerified`,
+`evidenceRefs`, `pendingExecutionIds`, `missingChecks`). A rejected HITL run is
+finalized as `status:"cancelled"` with `completionReason:"workflow_rejected"`.
+
+Streaming role-bound runs emit progress events and finish with a `response`
+event whose data includes `agentMode:"workflow"`, `workflowRunId`,
+`workflowStatus` (`completed`, `awaiting_hitl`, or `rejected`), and
+`awaitingHitl`. If the run pauses at HITL, the stream waits for the decision
+(using an in-process waiter channel plus a 500 ms database poll of the run's
+`pending_hitl_json` decision) and then continues or finishes with a rejection
+response.
+
+Status values for workflow runs: `running`, `awaiting_hitl`, `completed`,
+`rejected`, `failed`, and `cancelled` (for example if the wait is cancelled).
+
+---
+
+## 4. Graph schema and validation
+
+A stored workflow's `graph_json` (or request `graph`/`graph_json`) is a JSON
+object:
+
+```json
+{
+  "nodes": [
+    {
+      "id": "start-1",
+      "type": "start",
+      "label": "Start",
+      "position": {"x": 120, "y": 60},
+      "config": {}
+    }
+  ],
+  "edges": [
+    {"id": "edge-1", "source": "start-1", "target": "output-1", "label": "", "config": {}}
+  ],
+  "config": {"schema_version": 1}
+}
+```
+
+- Each node has a unique non-empty `id`, a `type`, optional `label` and
+  `position`, and `config` (free-form object).
+- Edges have `source` and `target` referencing existing nodes, optional unique
+  `id` (non-empty IDs must not repeat), optional `label`, and optional
+  `config`.
+- `position` (x/y) is used by the read-only SVG preview and to sort outgoing
+  edges deterministically for branches and joins.
+
+### Allowed node types
+
+| Type | Purpose | Key requirements (validation) |
+|---|---|---|
+| `start` | Entry point; emits workflow inputs | No incoming edges; at least one outgoing edge |
+| `tool` | Call a registered MCP tool | `tool_name`; optional `arguments` JSON object string or `argument_bindings`; optional positive integer `timeout_seconds`; optional `output_key` |
+| `agent` | Run a single- or deep-agent call | Non-empty `instruction` **or** a parseable `input_binding`; non-empty `output_key`; optional `agent_mode` |
+| `condition` | Evaluate an expression and branch | Non-empty valid `expression`; 1–2 outgoing edges, each labelled yes/no or true/false (unique branches) |
+| `hitl` | Human approval checkpoint | No required config keys; optional `prompt`, `prompt_binding`, `reviewer` |
+| `output` | Write a value to the run outputs | Non-empty `output_key`; no outgoing edges; at least one incoming edge |
+| `end` | Terminal result node | No outgoing edges; at least one incoming edge |
+
+### Validation gates
+
+Both save-time validation and `POST /api/workflows/validate` enforce:
+
+1. At least one node; unique non-empty node IDs; known node type.
+2. Edge source/target exist; no empty endpoint; no self-loops; non-empty edge
+   IDs unique.
+3. At least one `start` and at least one `output`.
+4. Topology: `start` has no incoming and at least one outgoing; `output`/`end`
+   have at least one incoming and no outgoing; every other node has both
+   incoming and outgoing edges.
+5. Node config rules from the table above, plus condition branch label rules.
+6. The graph is a DAG (cycle detection).
+7. Every node is reachable from a `start` node and can reach an `output` or
+   `end` node.
+8. Compilation as an Eino workflow succeeds.
+
+Save-time validation is also enforced by `POST /api/workflows` and
+`PUT /api/workflows/:id`; an invalid graph is rejected with `400` and a message
+prefixed `"failed to compile workflow graph: "`.
+
+---
+
+## 5. Node configuration details
+
+### 5.1 Start
+
+```json
+{"id": "start-1", "type": "start", "label": "Start", "config": {}}
+```
+
+Runtime output (map) includes:
+
+```json
+{
+  "kind": "start",
+  "node_id": "start-1",
+  "node_type": "start",
+  "status": "completed",
+  "output": "<message>",
+  "typed": {"kind":"start","node_id":"start-1","node_type":"start","status":"completed","output":"<message>","message":"<message>","conversationId":"...","projectId":"..."},
+  "message": "<message>",
+  "conversationId": "...",
+  "projectId": "..."
+}
+```
+
+`input_keys` is not interpreted at runtime or validation.
+
+### 5.2 Tool
+
+```json
+{
+  "id": "scan-1",
+  "type": "tool",
+  "label": "Run scanner",
+  "config": {
+    "tool_name": "nmap_scan",
+    "arguments": "{\"target\":\"{{inputs.message}}\",\"fast\":true}",
+    "timeout_seconds": 120,
+    "output_key": "scan_result",
+    "join_strategy": "all_merge"
+  }
+}
+```
+
+- `arguments` is a JSON object string. `{{path}}` templates are expanded
+  **after** parsing the JSON so quoted strings/newlines in state values remain
+  data. An empty/missing `arguments` means `{}`.
+- `argument_bindings` is a map of argument name to `FieldBinding`:
+
+  ```json
+  "argument_bindings": {
+    "target": {"from": "inputs", "field": "message"}
+  }
+  ```
+
+  When `argument_bindings` is non-empty it is used instead of `arguments`
+  (and `arguments` validation is skipped).
+- `timeout_seconds` must be a positive integer; it becomes the tool context
+  deadline.
+- Tool output is truncated for the node output/state using the configured
+  `multi_agent.eino_middleware.reduction_max_length_for_trunc` limit (default
+  12000 bytes; over-limit output keeps head/tail with a marker pointing to the
+  tool execution ID). `output_key` stores the (truncated) raw output string.
+- If the tool result has `is_error: true`, or execution fails, the node is
+  marked `failed` and the workflow fails.
+
+### 5.3 Agent
+
+```json
+{
+  "id": "analyze-1",
+  "type": "agent",
+  "label": "Analyze",
+  "config": {
+    "agent_mode": "eino_single",
+    "instruction": "Review the upstream output and summarize the risk.",
+    "input_binding": {"from": "previous", "field": "output"},
+    "output_key": "analysis",
+    "join_strategy": "all_merge"
+  }
+}
+```
+
+- `agent_mode` defaults to `eino_single`. Modes `eino_single`, `single`, and
+  `chat` use the single-agent chat runner (`RunEinoSingleChatModelAgent`). Any
+  other non-empty mode (for example `deep`, `plan_execute`, `supervisor`) uses
+  the deep-agent runner (`RunDeepAgent`) with that mode.
+- `instruction` and `input_binding` determine the message:
+  - both present: `Upstream input:\n<resolved input>\n\nNode instruction:\n<instruction>`;
+  - only `instruction`: the instruction;
+  - no `instruction` (requires `input_binding`): a message built from the
+    resolved input (or `previous.output` when empty).
+- `input_binding` defaults to `{from:"previous", field:"output"}`.
+- `output_key` is required and receives the agent's response string.
+- Runtime emits a `workflow_agent_output` event with the response and
+  enrichment fields (`nodeId`, `label`, `mode`, `inputSource`, `inputPreview`,
+  `mcpExecutionIds`). Agent events also carry `workflowNodeId` and
+  `workflowRunId`.
+- Each agent node is compiled as an Eino subgraph
+  (`<id>__agent_prepare -> <id>__agent_execute -> <id>__agent_finalize`).
+- The node output includes `mode` and `mcp_execution_ids`.
+
+### 5.4 Condition
+
+```json
+{
+  "id": "cond-1",
+  "type": "condition",
+  "label": "Critical finding?",
+  "config": {
+    "expression": "{{previous.output}} contains \"critical\"",
+    "join_strategy": "all_merge"
+  }
+}
+```
+
+- `expression` is required and syntax-validated at save time (operators,
+  templates, and `matches` regexes).
+- A condition node must have 1 or 2 outgoing edges. Every outgoing edge needs a
+  branch hint: `edge.label` or `edge.config.branch` equal to one of `yes`/`y`/
+  `true` (true branch) or `no`/`n`/`false` (false branch). Duplicate branch
+  hints are rejected. Missing labels fail validation with:
+  `condition node "..." outgoing edges must be labelled yes/no or true/false`.
+- Runtime output contains `condition` (the expression) and `matched` (bool).
+  Branch selection uses `conditionMatched(state)` from the condition's emitted
+  output. If an older/unlabelled conditional edge is encountered, runtime falls
+  back to sorted outgoing edge order instead of labels, but such graphs do not
+  pass current validation.
+- `workflow_node_result`/`workflow_branch_taken`/`workflow_branch_skipped`
+  events report the matched result and branch decisions.
+
+### 5.5 HITL (human-in-the-loop)
+
+```json
+{
+  "id": "approve-1",
+  "type": "hitl",
+  "label": "Approve action",
+  "config": {
+    "prompt": "Proceed with the high-risk action?",
+    "prompt_binding": {"from": "previous", "field": "output"},
+    "reviewer": "human",
+    "join_strategy": "all_merge"
+  }
+}
+```
+
+- Prompt resolution order: `prompt_binding` (if parseable) → `prompt` string →
+  `previous.output` binding. `reviewer` defaults to `human` (metadata only).
+- Real runs pause **before** the HITL node via Eino interrupt/checkpoint
+  (`WithInterruptBeforeNodes` for the compiled HITL node IDs; checkpoint ID is
+  the workflow run ID).
+- The pause progress event is `workflow_hitl_waiting` with
+  `workflowRunId`, `nodeId`, `label`, `prompt`, `reviewer`, `mode:"interactive"`,
+  and `resumeApi:"/api/workflows/runs/<runId>/resume"`.
+- The run is persisted with `status:"awaiting_hitl"` and
+  `pending_hitl_node_id` set. The `pending_hitl_json` column is an internal
+  persistence detail:
+  - the initial pause through `RunRoleBoundWorkflow` stores a partial summary
+    object (`workflowId`, `workflowName`, `workflowVersion`, `workflowRunId`,
+    `status`, `outputs`, `executedNodes`, `skippedNodes`,
+    `pendingHitl:{nodeId,label,prompt}`, `engine`);
+  - the interrupt extractor also builds richer metadata (`nodeId`, `label`,
+    `prompt`, `reviewer`, `checkpointId`, `interrupt`, `resumePayload`) which can
+    appear on pauses detected during a resumed invocation;
+  - recording a decision adds top-level `decision` (`approved`/`rejected`) and
+    `comment`, which is what the streamed wait polls for.
+  Clients should rely on `status`, `pending_hitl_node_id`, run/node records, and
+  the resume API rather than parsing internal `pending_hitl_json` fields.
+- On decision, the runtime sets internal inputs `_hitl_approved`,
+  `_hitl_comment`, and `_hitl_node_id` and continues/resumes the graph. A
+  rejected run finishes with status `rejected` (and streams emit
+  `workflow_hitl_rejected`). Approved continuation emits `workflow_hitl_resumed`.
+
+### 5.6 Output
+
+```json
+{
+  "id": "out-1",
+  "type": "output",
+  "label": "Result",
+  "config": {
+    "output_key": "result",
+    "source_binding": {"from": "previous", "field": "output"},
+    "static_value": ""
+  }
+}
+```
+
+- `output_key` is required by validation. The value is `static_value` when
+  non-empty; otherwise `source_binding` (default
+  `{from:"previous", field:"output"}`).
+- Writes `state.Outputs[output_key] = value` and emits `output_key` and
+  `outputs` fields in its node output map.
+
+### 5.7 End
+
+```json
+{
+  "id": "end-1",
+  "type": "end",
+  "label": "End",
+  "config": {
+    "result_binding": {"from": "outputs", "field": "result"}
+  }
+}
+```
+
+- `result_binding` (if parseable) overrides `source_binding`; both default to
+  `previous.output`.
+- The `end` node returns the envelope only (it does not write to `outputs`) and
+  has no outgoing edges.
+
+### 5.8 `join_strategy` for converging nodes
+
+Nodes with multiple incoming edges merge upstream node outputs before running.
+Supported strategies:
+
+| Strategy | Behavior |
+|---|---|
+| `all_merge` | Merges all upstream outputs; upstream `output` values become an array under `output`, and inputs are listed under `upstreams` |
+| `last_by_canvas` | Uses the last upstream output sorted by target canvas position |
+| `first_non_empty` | Uses the first upstream output whose `output` is non-empty/not null |
+| `fail_fast` | Fails the join if any upstream output has a non-empty `error` or `is_error: true`; otherwise merges like `all_merge` |
+
+**Default:** an omitted, empty, or config-without-`join_strategy` value is
+normalized to `all_merge` by `joinStrategy()` **before** validation. An
+explicit unknown strategy is rejected by validation with
+`node "..." uses unknown merge strategy: ...`. (Because the default is applied
+first, the validator's separate "must declare a merge strategy" branch is not
+reachable in current code; multi-upstream nodes default honestly to
+`all_merge`.)
+
+---
+
+## 6. Data passing: bindings, templates, expressions
+
+### 6.1 FieldBinding
+
+A `FieldBinding` can be a JSON object or a JSON object string:
+
+```json
+{"from": "previous", "field": "output"}
+```
+
+- `field` defaults to `output` when empty.
+- `from` aliases:
+  - `previous` or `prev` (also empty): reads from `state.LastOutput`; if
+    `field` is `output` returns `LastOutput["output"]`.
+  - `inputs` or `input`: reads from `state.Inputs`; `field:""` returns the whole
+    inputs map.
+  - `outputs`: reads from `state.Outputs`.
+  - any other value: treated as a path base resolved from top-level inputs or
+    node outputs (`valueFromPath(from + "." + field)`).
+- If `field` starts with `$` or `.`, it is evaluated as a JSONPath/JQ-style
+  path against the selected root (for `previous`, against `LastOutput`; for
+  `inputs`, against `state.Inputs`; for `outputs`, against `state.Outputs`; for
+  other `from`, against the resolved root value).
+
+Config keys that accept a binding:
+
+| Node | Config key | Purpose |
+|---|---|---|
+| agent | `input_binding` | Upstream input for the agent message |
+| output | `source_binding` | Value to emit (unless `static_value` set) |
+| end | `result_binding` | Result value (overrides `source_binding`) |
+| hitl | `prompt_binding` | Prompt text |
+| tool | `argument_bindings` (`map[string]FieldBinding`) | Tool argument values |
+
+### 6.2 Template syntax
+
+In `arguments` strings (and flat string fields read via `cfgString`), templates
+use double braces:
+
+```text
+{{inputs.message}}
+{{previous.output}}
+{{outputs.scan_result}}
+{{node-1.output}}
+```
+
+- Allowed path characters inside `{{...}}`: letters, digits, `_`, `.`, `-`.
+- A single-template string in expression operands or template resolution
+  returns the resolved value (typed when used in `jsonpath`/`jq` helpers);
+  inside longer text templates values are stringified.
+- `resolveTemplate("")` resolves to `previous.output`.
+- Path resolution:
+  - `inputs.*` / `input.*` → workflow inputs;
+  - `previous.*` / `prev.*` → last node output map;
+  - `outputs.*` → accumulated outputs;
+  - otherwise the first segment is looked up in `inputs`, then `NodeOutputs`
+    keyed by node ID, then dotted fields walk maps.
+- Missing paths resolve to an empty string `""`.
+- Tool `arguments` templates are expanded after JSON parsing, so values with
+  quotes/newlines stay inside string values.
+
+### 6.3 Condition expressions
+
+Expressions support:
+
+- OR groups split on ` || `, AND terms split on ` && `;
+- comparison operators (checked in this order):
+  `>=`, `<=`, `==`, `!=`, ` contains `, ` matches `, `>`, `<`;
+- operands may be templates, literals, or JSON helpers;
+- string comparisons trim whitespace and surrounding single/double quotes
+  (`cleanComparable`);
+- numeric comparisons parse both sides as float64 (non-numeric comparisons are
+  false);
+- `contains` is substring containment;
+- `matches` compiles the right side as a Go regular expression (validated at
+  save time when static);
+- a bare operand is truthy unless its cleaned, lowercased value is empty,
+  `false`, `0`, or `null`.
+
+JSON helpers:
+
+```text
+jsonpath(value, "$.path")
+jq(value, ".path")
+```
+
+Only a safe path subset is supported: paths must start with `$` or `.`; support
+dot fields and bracket segments (`[0]`, `["key"]`); wildcards, recursive
+descent `..`, and expressions `*?()|` are rejected. String inputs are decoded
+as JSON when possible before traversal.
+
+Static expression syntax validation occurs when saving/validating a graph and
+when validating conditional outgoing edges.
+
+### 6.4 Edge conditions and branching
+
+- Edges may carry `config.condition` or `config.expression`. An edge condition
+  is evaluated with the same expression engine; the first matching outgoing
+  edge (in canvas-sorted order) is taken.
+- If any outgoing edge has a condition, validation validates each condition and
+  allows at most one unconditional outgoing edge (the default branch).
+- For `condition` nodes, branch hints (`label`/`config.branch`) determine the
+  true/false target; validation requires every outgoing edge to have a unique
+  hint.
+- Outgoing edges are sorted deterministically by target node canvas position
+  (`y` then `x`, then target ID).
+
+---
+
+## 7. Structured node outputs and envelopes
+
+Node outputs are persisted in `workflow_node_runs.output_json` and emitted in
+progress events. Every output map includes:
+
+| Field | Meaning |
+|---|---|
+| `kind` | Node kind (`start`, `condition`, `tool`, `agent`, `hitl`, `output`, `end`) |
+| `node_id` | Node ID |
+| `node_type` | Node type |
+| `status` | Node status (`completed`, `failed`, `simulated`, `skipped`, etc.) |
+| `output` | Primary output value |
+| `typed` | Typed envelope copy (`NodeOutputEnvelope` plus typed fields) |
+| `duration_ms` | Execution duration added by the runtime |
+| `finished_at` | RFC3339Nano completion time added by the runtime |
+
+Compatibility fields by node type:
+
+- `start`: `message`, `conversationId`, `projectId`
+- `condition`: `condition`, `matched`
+- `tool`: `tool_name`, `arguments`, `execution_id`, `is_error`
+- `agent`: `mode`, `mcp_execution_ids`
+- `hitl`: `prompt`, `reviewer`, `approved`, `mode` (`"interactive"`)
+- `output`: `output_key`, `outputs` (map of the single written key/value)
+- `end`: envelope only
+
+---
+
+## 8. Full example: agent, condition, HITL, and outputs
+
+```json
+{
+  "nodes": [
+    {"id": "start-1", "type": "start", "label": "Start", "position": {"x": 80, "y": 40}, "config": {}},
+    {"id": "agent-1", "type": "agent", "label": "Analyze request", "position": {"x": 80, "y": 140}, "config": {
+      "agent_mode": "eino_single",
+      "instruction": "Summarize the user's request and flag any critical risk.",
+      "output_key": "analysis",
+      "join_strategy": "all_merge"
+    }},
+    {"id": "cond-1", "type": "condition", "label": "Critical risk?", "position": {"x": 80, "y": 260}, "config": {
+      "expression": "{{previous.output}} contains \"critical\"",
+      "join_strategy": "all_merge"
+    }},
+    {"id": "hitl-1", "type": "hitl", "label": "Approve action", "position": {"x": 40, "y": 380}, "config": {
+      "prompt_binding": {"from": "previous", "field": "output"},
+      "prompt": "Proceed with the high-risk action?",
+      "reviewer": "human",
+      "join_strategy": "all_merge"
+    }},
+    {"id": "output-1", "type": "output", "label": "Approved result", "position": {"x": 40, "y": 500}, "config": {
+      "output_key": "approved_result",
+      "source_binding": {"from": "outputs", "field": "analysis"},
+      "join_strategy": "all_merge"
+    }},
+    {"id": "output-2", "type": "output", "label": "Standard result", "position": {"x": 240, "y": 380}, "config": {
+      "output_key": "result",
+      "source_binding": {"from": "outputs", "field": "analysis"},
+      "join_strategy": "all_merge"
+    }}
+  ],
+  "edges": [
+    {"id": "e1", "source": "start-1", "target": "agent-1"},
+    {"id": "e2", "source": "agent-1", "target": "cond-1"},
+    {"id": "e3", "source": "cond-1", "target": "hitl-1", "label": "yes", "config": {"branch": "true"}},
+    {"id": "e4", "source": "cond-1", "target": "output-2", "label": "no", "config": {"branch": "false"}},
+    {"id": "e5", "source": "hitl-1", "target": "output-1"}
+  ],
+  "config": {"schema_version": 1}
+}
+```
+
+Notes:
+
+- The condition's outgoing edges carry both a human label and `config.branch`
+  (required by validation).
+- `start` input bindings use `inputs` or `outputs` as needed. The output nodes
+  reference `outputs.analysis` written by the agent.
+- `hitl-1` pauses the real run for approval; on approval, `output-1` runs. On
+  rejection the run finishes as `rejected` without reaching the outputs.
+
+### Common mistakes
+
+| Symptom | Cause |
+|---|---|
+| `condition node ... outgoing edges must be labelled yes/no or true/false` | Condition edges have no `label` or `config.branch`, or use duplicate branches |
+| `agent node ... must have an output variable name` | Missing `output_key` |
+| `tool node ... must have an MCP tool selected` | Missing `tool_name` |
+| `workflow contains a cycle...` | Graph is not a DAG |
+| `node ... is unreachable` or `cannot reach any output/end node` | Disconnected or dangling node |
+| `node ... uses unknown merge strategy` | Explicit `join_strategy` not one of the four supported values |
+| `workflow ID cannot be changed via edit` | `PUT /api/workflows/:id` body `id` differs from path ID |
+| Delete returns `409 workflow is still referenced by a role...` | Unbind the workflow from all roles first |
+| Role chat did not execute workflow | Role missing/disabled, `workflow_policy:"off"`, or workflow disabled |
+
+---
+
+## 9. Workflow definition API, validation, and dry-run
+
+### Definition CRUD
+
+`POST /api/workflows` accepts:
+
+```json
+{
+  "id": "triage-flow",
+  "name": "Triage flow",
+  "description": "Optional description",
+  "version": 1,
+  "enabled": true,
+  "graph": {"nodes": [], "edges": [], "config": {}}
+}
+```
+
+- `graph` or `graph_json` is accepted; if both are absent the server stores an
+  empty graph, which fails validation.
+- On create, `id` and `name` are required. New IDs must start with a letter or
+  digit, contain only letters, digits, underscores, or hyphens, and be at most
+  128 bytes. `enabled` defaults to `true`, `version` defaults to `1` when <= 0.
+- `PUT /api/workflows/:id` edits in place (legacy dotted IDs remain editable);
+  body `id`, if present, must equal the path ID (`400 "workflow ID cannot be
+  changed via edit"`). Missing definitions return `404`.
+- Duplicate create returns `409` (`ErrWorkflowAlreadyExists`).
+- Save validates the graph (`400 "failed to compile workflow graph: ..."`),
+  invalidates the compiled workflow cache, records an audit entry, and returns
+  `200 {"message":"workflow saved","workflow":{...}}` where `workflow` is the
+  stored definition (`graph_json` string; no `validation_error` field on this
+  response).
+- `GET /api/workflows` returns `{"workflows":[...]}` with each item including
+  computed `validation_error` when the stored graph is invalid; disabled
+  workflows require `includeDisabled=true` or `include_disabled=1`.
+- `GET /api/workflows/:id` returns `{"workflow":{...}}` or `404`.
+- `DELETE /api/workflows/:id` returns `200 {"message":"workflow deleted"}`;
+  referenced workflows return `409` with
+  `"workflow is still referenced by a role, please unbind it first"`; cache is
+  invalidated and the delete is audited.
+
+### Validate without saving
+
+```bash
+curl -ks -X POST https://127.0.0.1:8080/api/workflows/validate \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"graph":'"$(cat triage-flow.json)"'}'
+```
+
+Responses:
+
+- valid: `200 {"ok":true}`
+- invalid: `400 {"ok":false,"error":"..."}` (for missing graph, invalid JSON, or
+  graph validation failure)
+
+Body accepts `graph` or `graph_json`. Requires `workflow:execute`.
+
+### Dry-run without executing tools or models
+
+```bash
+curl -ks -X POST https://127.0.0.1:8080/api/workflows/dry-run \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "graph": '"$(cat triage-flow.json)"',
+    "inputs": {"message": "check target.example"}
+  }'
+```
+
+Response:
+
+```json
+{
+  "result": {
+    "outputs": {"result": "..."},
+    "nodeOutputs": {"start-1": {"...": "..."}},
+    "executed": ["Start", "Analyze request"],
+    "skipped": ["Approve action"],
+    "trace": [
+      {"nodeId": "start-1", "label": "Start", "type": "start", "status": "completed", "error": "", "output": {"...": "..."}, "previous": {"...": "..."}}
+    ],
+    "metrics": {},
+    "replayScript": [
+      {"step": 1, "nodeId": "start-1", "type": "start", "status": "completed", "output": "{...json string...}"}
+    ]
+  }
+}
+```
+
+Behavior:
+
+- The graph is validated first; invalid graphs return `400 {"error":"..."}`.
+- Missing `inputs.message` defaults to `""`.
+- `start`, `condition`, `output`, and `end` execute their real logic and report
+  status `completed`.
+- `tool` validates/resolves its arguments but does not call the tool; it
+  reports status `simulated`, output `"[dry-run] tool call skipped"`, and
+  `execution_id:"dry-run"`.
+- `agent` does not call the model; it reports status `simulated` and output
+  `"[dry-run] agent execution skipped"` (and still writes `output_key`).
+- `hitl` is simulated as approved (status `simulated`).
+- Validates `graph`/`graph_json`; requires `workflow:execute`.
+- Dry-run returns `nodeOutputs`/`outputs`/`executed`/`skipped`/`trace`/
+  `replayScript`; its `metrics` map is currently returned without runtime
+  accumulation. Real runs accumulate `node_count`, `duration_ms`,
+  `tool_call_count`, and agent token/cost fields when reported by agent events.
+
+### Progress events in real role-bound runs
+
+Streaming runs emit events such as:
+
+`workflow_start`, `workflow_node_start`, `workflow_node_result`,
+`workflow_tool_start`, `workflow_agent_output`,
+`workflow_branch_taken`/`workflow_branch_skipped`,
+`workflow_hitl_checkpoint`, `workflow_hitl_waiting`, `workflow_paused`,
+`workflow_hitl_resumed`, `workflow_hitl_rejected`, `workflow_done`.
+
+---
+
+## 10. Run inspection, replay, pending HITL, and resume
+
+### Run detail
+
+```bash
+curl -ks https://127.0.0.1:8080/api/workflows/runs/$RUN_ID \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Response: `{"run": {...}, "nodeRuns": [ {...} ]}`.
+
+`run` is the `workflow_runs` record (`id`, `workflow_id`, `workflow_version`,
+`conversation_id`, `project_id`, `role_id`, `status`, `input_json`,
+`output_json`, `error`, `pending_hitl_node_id`, `pending_hitl_json`,
+`started_at`, `finished_at`). Each node run includes `id`, `run_id`, `node_id`,
+`status`, `input_json`, `output_json`, `error`, `started_at`, `finished_at`.
+Node `input_json` includes `nodeId`, `nodeType`, `label`, `inputs`, `previous`,
+and `join:{strategy,incoming}`. Node `output_json` includes the structured
+output map (with runtime-added `status`, `duration_ms`, `finished_at`).
+
+Access: users with `all` scope can read any run; other scopes require access to
+the run's conversation.
+
+### Replay (read-only)
+
+```bash
+curl -ks https://127.0.0.1:8080/api/workflows/runs/$RUN_ID/replay \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Response:
+
+```json
+{
+  "workflowRunId": "...",
+  "steps": [
+    {
+      "step": 1,
+      "nodeRunId": "...",
+      "nodeId": "start-1",
+      "status": "completed",
+      "input": {"...": "..."},
+      "output": {"...": "..."},
+      "error": "",
+      "startedAt": "...",
+      "finishedAt": "..."
+    }
+  ]
+}
+```
+
+Replay is a projection of saved node runs; it does **not** re-execute the
+workflow or tools.
+
+### Pending HITL runs
+
+```bash
+# All pending runs visible to the caller (up to 50, newest first)
+curl -ks https://127.0.0.1:8080/api/workflows/runs/pending \
+  -H "Authorization: Bearer $TOKEN"
+
+# Filter to one conversation
+curl -ks "https://127.0.0.1:8080/api/workflows/runs/pending?conversationId=$CONV_ID" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Response: `{"runs":[...]}` with runs in `awaiting_hitl` status. Access is
+enforced (runs are filtered by conversation access; `conversationId` is
+checked when supplied).
+
+### Resume
+
+```bash
+curl -ks -X POST https://127.0.0.1:8080/api/workflows/runs/$RUN_ID/resume \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"approved": true, "comment": "approved for the authorized scope"}'
+```
+
+- Request body: `approved` (bool, required), optional `comment`.
+- Non-`awaiting_hitl` runs return
+  `400 {"error":"workflow run is not in awaiting approval status: <status>"}`.
+- The endpoint records the decision in `pending_hitl_json` (`decision` and
+  `comment`) and tries to wake an active streaming waiter.
+- If a waiter is active, response is:
+  `{"workflowRunId":"...","status":"delegated","streamResuming":true,"approved":true}`
+  and the streamed chat continues.
+- Otherwise the endpoint resumes synchronously and returns
+  `{"response":"...","workflowRunId":"...","status":"completed|rejected|awaiting_hitl","awaitingHitl":false}`.
+- Rejection sets run status `rejected`; approval sets internal inputs and
+  continues execution. A resumed run that pauses at another HITL node returns
+  `status:"awaiting_hitl"` and `awaitingHitl:true`.
+- Requires `workflow:execute`.
+
+---
+
+## 11. Natural-language draft generation
+
+`POST /api/workflows/generate-draft` returns a draft graph and audit
+information without saving, dry-running, or executing anything. Requires
+`workflow:write`.
+
+Request:
+
+```json
+{
+  "prompt": "Scan the authorized host, flag critical findings, ask for approval before remediation, and write a summary",
   "options": {
     "include_objective": true,
     "allow_schedule": false,
     "allow_high_risk": false
   },
   "available_tools": [
-    { "key": "nmap", "name": "nmap", "enabled": true }
+    {"key": "nmap_scan", "name": "Nmap", "enabled": true}
   ]
 }
 ```
 
----
-
-## 4. Execution model (read this before configuring)
-
-The engine executes the workflow as a **directed graph**, starting from the **Start** node and following edges to downstream nodes.
-
-During a run, the engine keeps internal state. Template expressions `{{...}}` read from that state:
-
-| Internal state | Template prefix | Meaning |
-|----------------|-----------------|---------|
-| `inputs` | `{{inputs.xxx}}` | Workflow inputs at start (user message, conversation ID, etc.) |
-| `lastOutput` | `{{previous.xxx}}` | Output of the **most recently executed** node |
-| `outputs` | `{{outputs.xxx}}` | Global **named variable pool** (written by nodes with an output key) |
-| `nodeOutputs` | `{{nodeId.xxx}}` | Full output object of a specific node ID |
-| `metrics` | available in run details | Node duration, tool call count, and usage/cost metrics when reported |
-
-### 3.1 What is `previous`?
-
-`{{previous.output}}` is the `output` field of the **immediately preceding executed node**.
-
-- After every node finishes, the engine updates `lastOutput`.
-- It is **not** “the node drawn upstream on the canvas”; it is **the previous step in actual execution order**.
-
-Example:
-
-```text
-Start → Agent A → Agent B
-```
-
-For Agent B, `{{previous.output}}` = Agent A’s output.
-
-With a condition in between:
-
-```text
-Start → Agent A → Condition → Agent B
-```
-
-For Agent B, `{{previous.output}}` = the **condition node** output (`true` / `false`), **not** Agent A’s result.
-
-If a node has **multiple upstream nodes**, `previous` is built by that node’s **join strategy** first:
-
-| Join strategy | Meaning | Use case |
-|---------------|---------|----------|
-| `all_merge` | Merge all upstream outputs; `previous.output` is an array | Default; aggregate multiple results |
-| `last_by_canvas` | Use the last upstream output by canvas order | Explicitly use one branch |
-| `first_non_empty` | Use the first non-empty output | Fallback chains |
-| `fail_fast` | Stop the node if any upstream failed | Critical gates, approval prechecks, safety checks |
-
-### 3.2 What is `outputs`?
-
-`outputs` is a **named variable registry** maintained by the engine during execution.
-
-When an Agent, Tool, or Output node sets an **Output variable name** (`output_key`), the result is stored as:
-
-```text
-outputs["your_variable_name"] = node_output
-```
-
-Any downstream node can then reference it via `{{outputs.variable_name}}`, even if other nodes sit in between.
-
-Example:
-
-- Agent A **Output variable name**: `agent_result1`
-- Agent B **Input source**: `{{outputs.agent_result1}}`
-
-Agent B still receives Agent A’s output even when a condition node lies between them.
-
-### 3.3 When to use `previous` vs `outputs`
-
-| Scenario | Recommended |
-|----------|-------------|
-| Two nodes are **directly connected**; you only need the last step | `{{previous.output}}` |
-| Other nodes sit in between (condition, tool, HITL, etc.) | `{{outputs.variable_name}}` |
-| Reference output from an **earlier** node | `{{outputs.variable_name}}` or `{{nodeId.output}}` |
-| Condition should test an Agent’s output | `{{outputs.variable_name}} != ""` |
-| Read the original user input | `{{inputs.message}}` |
-
-**Rule of thumb:**
-
-- `previous` = last step (chained, adjacent)
-- `outputs` = by name (cross-node, look back)
-
----
-
-## 5. Template syntax
-
-### 4.1 Basic format
-
-```text
-{{path.to.value}}
-```
-
-Allowed characters in paths: letters, digits, underscore, dot, hyphen. Examples:
-
-```text
-{{previous.output}}
-{{outputs.agent_result1}}
-{{inputs.message}}
-{{inputs.conversationId}}
-{{previous.matched}}
-{{node-abc123.output}}
-```
-
-### 4.2 Available paths
-
-| Path | Description |
-|------|-------------|
-| `{{inputs.message}}` | User message (Start node input) |
-| `{{inputs.conversationId}}` | Conversation ID |
-| `{{inputs.projectId}}` | Project ID |
-| `{{previous.output}}` | Primary output of the previous node |
-| `{{previous.matched}}` | Match result of the previous condition node (`true` / `false`) |
-| `{{outputs.variable_name}}` | Named output registered by a node |
-| `{{nodeId.output}}` | `output` field of the node with that ID |
-| `{{previous.kind}}` | Previous node output kind, e.g. `agent` / `tool` / `condition` |
-| `{{previous.status}}` | Previous node status, e.g. `completed` / `failed` / `simulated` |
-
-Node outputs keep compatibility fields such as `output` and `matched`, and also include a structured envelope:
+Response:
 
 ```json
 {
-  "kind": "agent",
-  "node_id": "node-2",
-  "node_type": "agent",
-  "status": "completed",
-  "output": "..."
+  "result": {
+    "graph": {"nodes": [], "edges": [], "config": {}},
+    "meta": {"id": "...", "name": "...", "description": "...", "enabled": true},
+    "generator": "llm",
+    "audit": {
+      "savable": true,
+      "validation": [],
+      "missing_fields": [],
+      "risk_warnings": [],
+      "assumptions": [],
+      "high_risk": false,
+      "needs_hitl": false
+    },
+    "capabilities": [{"label": "portscan", "tool_name": "nmap_scan"}],
+    "stats": {"nodes": 4, "edges": 3}
+  }
 }
 ```
 
-### 4.3 Condition expressions
+Important behavior:
 
-Condition nodes and edge conditions support comparisons, text matching, regex, logical operators, and safe JSONPath/JQ path reads:
-
-```text
-{{outputs.agent_result1}} != ""
-{{previous.output}} == "ok"
-{{outputs.count}} >= 100
-{{previous.output}} contains "success"
-{{previous.output}} matches "^ok"
-{{outputs.risk_score}} >= 8 && {{previous.output}} != ""
-jsonpath({{previous.output}}, "$.status") == "ok"
-jq({{outputs.scan}}, ".severity") == "high"
-```
-
-Rules:
-
-- Operators: `==`, `!=`, `>`, `>=`, `<`, `<=`
-- `contains` checks substrings; `matches` checks regular expressions
-- Simple `&&` / `||` is supported
-- `jsonpath(value, "$.path")` and `jq(value, ".path")` support a **safe path-only subset**; no arbitrary script execution
-- Leading/trailing spaces and quotes are trimmed before comparison
-- Without a comparator, non-empty values that are not `false`, `0`, or `null` are treated as true
-- Expressions, regexes, and JSONPath/JQ paths are statically validated before save
-
-### 4.4 Nested field binding
-
-Field bindings can read ordinary fields such as `output` or `message`, and also JSONPath/JQ-style paths:
-
-| Binding | Meaning |
-|---------|---------|
-| `from=previous, field=$.status` | Read `status` from previous output |
-| `from=outputs, field=$.scan.severity` | Read a nested field from named outputs |
-| `from=node-1, field=.output.items[0]` | Read an array element from a specific node output |
+- The handler **requires a configured platform AI channel** with both
+  `api_key` and `model` set. It calls the LLM generator
+  (`GenerateDraftFromLLM`); there is **no offline heuristic fallback** in the
+  HTTP handler.
+- If no usable AI channel is configured it returns
+  `502 {"error":"large model generation failed: AI channel has no api_key or model configured"}`
+  (or the platform-config-unavailable variant).
+- LLM output is normalized and validated before being returned; unsavable
+  output is rejected as an error.
+- Successful drafts are audited (`workflow` `generate_draft`). The endpoint
+  never stores the result; pass a reviewed graph to `POST /api/workflows` to
+  save it.
+- The Workflows page has no natural-language draft UI; call the endpoint
+  directly.
 
 ---
 
-## 6. Node types and configuration
+## 12. Workflow packages (export, inspect, import)
 
-### 5.1 Start
+Workflow packages are deterministic ZIP archives containing exactly one
+workflow definition. They carry no credentials or executable content.
 
-Workflow entry point; injects user input into `inputs`.
+### Export
 
-| Field | Description | Default |
-|-------|-------------|---------|
-| Input keys | Comma-separated input key names | `message, conversationId, projectId` |
-
-Start node output includes: `output`, `message`, `conversationId`, `projectId`.
-
-### 5.2 Agent
-
-Runs an LLM Agent task. Supports multiple modes.
-
-| Field | Description | Default |
-|-------|-------------|---------|
-| Agent mode | `eino_single` / `deep` / `plan_execute` / `supervisor` | `eino_single` |
-| Input source | Template for upstream data | `{{previous.output}}` |
-| Node instruction | Task description for this node | empty |
-| Output variable name | Key written into `outputs` | `agent_result` |
-| Join strategy | How to build `previous` when multiple upstreams enter this node | `all_merge` |
-
-**Message assembly:**
-
-- Instruction only → send instruction to the Agent  
-- Input source only → “Continue based on upstream output: …”  
-- Both → combined “upstream input + node instruction”
-
-After execution:
-
-- `previous.output` becomes this node’s response text  
-- If **Output variable name** is set, the value is also stored in `outputs[variable_name]`
-- In the Eino graph, the Agent node is split into `prepare → execute → finalize` for clearer trace and future checkpointing
-
-### 5.3 Tool
-
-Calls an enabled MCP tool.
-
-| Field | Description | Default |
-|-------|-------------|---------|
-| MCP tool | Tool name (required) | — |
-| Argument template | JSON with `{{...}}` templates | `{}` |
-| Timeout (seconds) | Optional | empty |
-| Join strategy | How to build `previous` when multiple upstreams enter this node | `all_merge` |
-
-Example argument template:
-
-```json
-{"target": "{{inputs.message}}", "port": "443"}
+```bash
+curl -ks -D headers.txt \
+  https://127.0.0.1:8080/api/workflows/triage-flow/package \
+  -H "Authorization: Bearer $TOKEN" -o triage-flow.csapkg.zip
 ```
 
-If an output variable name is configured, the tool result is written to `outputs`.
+- Response `200`, `Content-Type: application/zip`,
+  `Content-Disposition: attachment; filename="<id>.csapkg.zip"`,
+  `ETag: "<sha256>"`, and `X-Workflow-Package-SHA256: sha256:<hex>`.
+- Archive entries:
+  - `manifest.json`
+  - `checksums.sha256`
+  - `workflows/<id>.json`
+- Uses `zip.Store` with fixed epoch timestamps and canonical JSON, so repeated
+  exports of the same stored definition produce identical bytes.
+- Manifest shape:
 
-### 5.4 Condition
+  ```json
+  {
+    "package_format": "kestrelai.workflow-package",
+    "format_version": "1.0",
+    "package_id": "pkg_<first16ofcontenthash>",
+    "created_at": "<RFC3339>",
+    "items": [
+      {
+        "type": "workflow",
+        "path": "workflows/<id>.json",
+        "source_id": "<id>",
+        "source_revision": 1,
+        "content_hash": "sha256:...",
+        "graph_hash": "sha256:..."
+      }
+    ]
+  }
+  ```
 
-Evaluates an expression and outputs `matched` (`true` / `false`).
+- Requires `workflow:read` on the package route (and existence of the
+  definition; `404 WFPKG_WORKFLOW_NOT_FOUND` if absent).
 
-| Field | Description | Default |
-|-------|-------------|---------|
-| Expression | Supports `{{...}}` and `==` / `!=` | `{{previous.output}} != ""` |
-| Join strategy | How to build `previous` when multiple upstreams enter this node | `all_merge` |
+### Inspect (pre-check)
 
-**Branching rules:**
-
-- The **first outgoing edge** defaults to the **“yes”** branch (`matched == true`)
-- The **second outgoing edge** defaults to the **“no”** branch (`matched == false`)
-- Edge labels such as `yes` / `no` (or `true` / `false`) help identify branches
-- A third or later edge needs a custom **edge condition**
-
-Edge condition examples (select an edge, configure in the right panel):
-
-```text
-{{previous.matched}} == "true"
-{{previous.matched}} == "false"
+```bash
+curl -ks -X POST https://127.0.0.1:8080/api/workflow-package-inspections \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@triage-flow.csapkg.zip"
 ```
 
-### 5.5 HITL (human-in-the-loop)
+- Accepts multipart `file`; archive max 10 MiB, extracted max 20 MiB.
+- Validates ZIP safety (no traversal/absolute paths/symlinks/duplicates/
+  undeclared files), manifest/checksum consistency, single workflow, and graph
+  validation (`WFPKG_WORKFLOW_INVALID` if invalid).
+- Returns `201 {"inspection": {...}}` with:
+  - `id` (`wpi_...`), `status:"ready"`, `expires_at` (30 minutes);
+  - `package`: `package_format`, `format_version`, `package_id`,
+    `package_hash`;
+  - `workflow`: `source_id`, `name`, `description`, `source_revision`,
+    `enabled`, `content_hash`, `graph_hash`, `node_count`, `edge_count`;
+  - `conflict`: `state` (`none` / `identical` / `id_conflict`) and
+    `local_workflow` when a local definition exists;
+  - `warnings: []`.
+- Inspections are actor-scoped and consumed on import.
+- `GET /api/workflow-package-inspections/:inspectionId` returns
+  `{"inspection":...}`; expired inspections return `409`
+  `WFPKG_INSPECTION_EXPIRED`; unknown IDs return `404`.
 
-Human approval checkpoint. The run pauses before this node through Eino interrupt/checkpoint and resumes after approval via API or the monitor panel.
+### Import
 
-| Field | Description | Default |
-|-------|-------------|---------|
-| Prompt | Supports templates | `Please approve before continuing` |
-| Prompt binding | If prompt text is empty, read approval text from a bound field | `previous.output` |
-| Reviewer | `human` / `audit_agent` | `human` |
-| Join strategy | How to build `previous` when multiple upstreams enter this node | `all_merge` |
+```bash
+curl -ks -X POST https://127.0.0.1:8080/api/workflow-package-imports \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "inspection_id": "wpi_...",
+    "resolution": {"action": "create"},
+    "confirm_overwrite": false
+  }'
+```
 
-Pending HITL metadata records:
-
-- `checkpointId`
-- interrupt `beforeNodes`
-- resume target / address / path
-- resume payload schema (`approved`, `comment`)
-
-### 5.6 Output
-
-Writes the final workflow result into `outputs` for summary and chat display.
-
-| Field | Description | Default |
-|-------|-------------|---------|
-| Output variable name | Required key for the final result | `result` |
-| Variable source | Template deciding what to write | `{{previous.output}}` |
-| Static output value | Optional; overrides variable source when set | empty |
-| Join strategy | How to build `previous` when multiple upstreams enter this node | `all_merge` |
-
-**Note:** Output nodes are workflow exits and must not have outgoing edges.
-
-### 5.7 End
-
-Optional node for an end summary template (less common in role-bound flows).
-
-| Field | Description | Default |
-|-------|-------------|---------|
-| Result template | Supports `{{outputs.xxx}}` | `{{outputs.result}}` |
-| Join strategy | How to build `previous` when multiple upstreams enter this node | `all_merge` |
+- `Idempotency-Key` header is required and must be a UUID; replaying the same
+  actor/key with the same request returns the original result with `200` (new
+  successful import returns `201`). Reusing the key with a different request
+  returns `WFPKG_IDEMPOTENCY_KEY_REUSED`.
+- `resolution.action`:
+  - `create`: only when inspection conflict state is `none`; result `created`.
+  - `keep_existing`: when local definition exists; result `kept_existing`
+    (or `skipped_identical` when hashes match).
+  - `overwrite`: when conflict state is `id_conflict` and
+    `confirm_overwrite:true`; result `overwritten` (bumps local version).
+  - `rename`: when conflict state is `id_conflict`; requires
+    `resolution.new_workflow_id`; result `renamed`.
+  - Actions other than `rename` must omit `new_workflow_id`
+    (`WFPKG_INVALID_ACTION`).
+- Response `201 {"import": {...}}` (or `200` replay) includes `id`
+  (`wpii_...`), `inspection_id`, `status:"succeeded"`, `result`, `action`,
+  `source_workflow_id`, `target_workflow_id`, `applied_at`, and the resulting
+  workflow summary (`id`, `version`, `content_hash`, `graph_hash`).
+- `GET /api/workflow-package-imports/:importId` returns `{"import":...}` for
+  the actor.
+- Errors use `{"error":{"code":"WFPKG_...","message":"..."}}` (with optional
+  `details`). Codes include `WFPKG_FILE_REQUIRED`, `WFPKG_FILE_TOO_LARGE`,
+  `WFPKG_INVALID_ARCHIVE`, `WFPKG_UNSUPPORTED_FORMAT`,
+  `WFPKG_MULTIPLE_WORKFLOWS`, `WFPKG_CHECKSUM_MISMATCH`,
+  `WFPKG_INVALID_MANIFEST`, `WFPKG_WORKFLOW_INVALID`,
+  `WFPKG_IDEMPOTENCY_KEY_REQUIRED`, `WFPKG_IDEMPOTENCY_KEY_REUSED`,
+  `WFPKG_INVALID_ACTION`, `WFPKG_INVALID_RENAME_ID`,
+  `WFPKG_INSPECTION_NOT_FOUND`, `WFPKG_INSPECTION_EXPIRED`,
+  `WFPKG_INSPECTION_CONSUMED`, `WFPKG_ID_CONFLICT`,
+  `WFPKG_OVERWRITE_CONFIRMATION_REQUIRED`, `WFPKG_CONFLICT_CHANGED`.
+- Mutations require `workflow:write` and process-global `all` scope; imports
+  invalidate the compiled cache and are audited.
 
 ---
 
-## 7. Edge configuration
+## 13. Permissions and operational notes
 
-Select an **edge** to configure its **condition** in the right panel.
-
-| Scenario | Example |
-|----------|---------|
-| Filter after a normal node | `{{previous.output}} == "ok"` |
-| “Yes” branch from a condition | `{{previous.matched}} == "true"` |
-| “No” branch from a condition | `{{previous.matched}} == "false"` |
-
-If no edge condition is set:
-
-- Non-condition nodes: edge is always allowed  
-- Condition nodes: yes/no branches are assigned by edge order automatically
-
----
-
-## 8. Full example: passing Agent output across a condition
-
-### 7.1 Graph structure
-
-```text
-Start → Agent (initial value) → Condition → Agent (transform) → Output
-                                    ↘ no → Output
-```
-
-### 7.2 Node configuration
-
-**Agent 1**
-
-| Field | Value |
-|-------|-------|
-| Node instruction | Output only `123333333` |
-| Output variable name | `agent_result1` |
-
-**Condition**
-
-| Field | Value |
-|-------|-------|
-| Expression | `{{outputs.agent_result1}} != ""` |
-
-**Agent 2**
-
-| Field | Value |
-|-------|-------|
-| Input source | `{{outputs.agent_result1}}` |
-| Node instruction | Add 100 to the input, then output |
-| Output variable name | `agent_result` |
-
-**Output**
-
-| Field | Value |
-|-------|-------|
-| Output variable name | `result` |
-| Variable source | `{{outputs.agent_result}}` |
-
-### 7.3 Common mistakes
-
-| Wrong config | Why it fails |
-|--------------|--------------|
-| Agent 2 input source = `{{previous.output}}` | `previous` points to the condition node → `true`/`false`, not Agent 1’s text |
-| Agent 1 has no output variable name | `outputs.agent_result1` does not exist → empty downstream |
-| Condition uses `{{previous.output}}` | Tests the wrong upstream value instead of Agent 1’s named output |
-
----
-
-## 9. Bind to a role and run
-
-### 8.1 Bind in Role Management
-
-1. Open **Role Management**, edit or create a role.  
-2. Select the workflow / graph ID to bind.  
-3. Set policy to `auto` (default when `workflow_id` is set).  
-4. Save the role.
-
-You can also configure this in role YAML:
-
-```yaml
-name: workflow-test
-workflow_id: "1233"
-workflow_version: latest
-workflow_policy: auto
-```
-
-### 8.2 Runtime behavior
-
-When a user chats with that role:
-
-1. The engine loads `graph_json` and executes the graph.  
-2. The chat UI shows progress events (`workflow_start`, `workflow_node_start`, Agent reasoning, etc.).  
-3. When finished, a summary lists all named entries in `outputs`.
-
-If no Output node is reached or no branch matches, `outputs` may be empty and the summary will suggest checking the Output node and branches.
-
----
-
-## 10. Debugging, dry-run, and replay
-
-### 9.1 Safe dry-run
-
-Click **Dry run** on the canvas toolbar and enter a test message to simulate the workflow.
-
-Dry-run safety rules:
-
-- `start` / `condition` / `output` / `end` use real logic
-- `tool` does not call MCP; it returns `[dry-run] tool call skipped`
-- `agent` does not call the model; it returns `[dry-run] agent execution skipped`
-- `hitl` does not pause; it simulates approval
-
-API:
-
-```http
-POST /api/workflows/dry-run
-```
-
-Request:
-
-```json
-{
-  "graph": { "nodes": [], "edges": [], "config": {} },
-  "inputs": { "message": "ping" }
-}
-```
-
-Response includes:
-
-- `outputs`
-- `nodeOutputs`
-- `trace`
-- `metrics`
-- `replayScript`
-
-### 9.2 Run details and replay
-
-Query full node execution traces after a run:
-
-```http
-GET /api/workflows/runs/{runId}
-```
-
-The response contains `run` and `nodeRuns`. Each node run records:
-
-- input snapshot
-- output snapshot
-- status / error
-- started_at / finished_at
-- `duration_ms`
-
-Replay API:
-
-```http
-GET /api/workflows/runs/{runId}/replay
-```
-
-This generates replay steps from saved `nodeRuns`; it does not re-execute tools or Agents.
-
-### 9.3 Metrics
-
-The workflow accumulates, when available:
-
-- `node_count`
-- `duration_ms`
-- `tool_call_count`
-- Agent progress usage such as `prompt_tokens` / `completion_tokens` / `total_tokens` / `cost`
-
-Token and cost metrics depend on whether the underlying model/Agent events report usage.
-
----
-
-## 11. Validation before save
-
-On save, the system checks:
-
-| Rule | Description |
-|------|-------------|
-| Start node required | At least one `start` node |
-| Output node required | At least one `output` node with an output variable name |
-| Valid edges | Source and target exist; no self-loops |
-| Start has no incoming edges | Start must not be targeted |
-| Output / End has no outgoing edges | Nothing after Output / End |
-| Non-start nodes must have incoming edges | Prevent orphan nodes |
-| Non-output/end nodes must have outgoing edges | Prevent dead ends |
-| No cycles | Workflow orchestration must be a DAG |
-| Reachability | Every node must be reachable from Start and eventually reach output/end |
-| Tool nodes | MCP tool required; argument JSON must be valid; timeout must be a positive integer |
-| Agent nodes | Must have node instruction or input binding; output variable name required |
-| Condition nodes | Expression required; 1–2 outgoing edges; branches must be yes/no and unique |
-| Edge conditions | Expressions, regexes, and JSONPath/JQ paths must pass static validation |
-| Join strategy | Must be `all_merge` / `last_by_canvas` / `first_non_empty` / `fail_fast` |
-
----
-
-## 12. Troubleshooting
-
-| Symptom | Likely cause | Fix |
-|---------|--------------|-----|
-| Downstream gets empty value | Upstream has no output variable name | Set **Output variable name** on upstream; use `{{outputs.xxx}}` downstream |
-| Downstream gets `true`/`false` | Used `{{previous.output}}` while previous node is a condition | Use `{{outputs.xxx}}` instead |
-| Condition always takes “no” | Expression does not match actual output format | Check Agent output for quotes/newlines; try `!= ""` first |
-| No final output | Output node branch not reached | Verify condition wiring; ensure every path reaches an **Output** node |
-| Role chat does not run workflow | Role not bound or disabled | Check `workflow_id`, `workflow_policy: auto`, workflow `enabled: true` |
-| Tool node fails | Invalid JSON in arguments or tool disabled | Fix argument template; enable the tool in MCP settings |
-| Save fails with invalid branch | Condition outgoing edges are not marked yes/no, or are duplicated | Select the edge and set branch to `true` or `false` |
-| Multi-upstream result is unexpected | Join strategy does not match the workflow | Switch between `all_merge`, `first_non_empty`, `last_by_canvas`, and `fail_fast` |
-| Nested field is empty | JSONPath/JQ path is outside the safe subset | Use `$.a.b[0]` or `.a.b[0]`; avoid wildcards, recursion, or expressions |
-
----
-
-## 13. Best practices
-
-1. **Meaningful names**: Use descriptive output variable names (`scan_result`, `parsed_targets`) instead of reusing `agent_result` everywhere.  
-2. **Prefer `outputs` for cross-node data**: If a condition, tool, or HITL node might sit in between, use named variables.  
-3. **Use `previous` only for direct links**: `A → B` with nothing in between is the ideal case for `{{previous.output}}`.  
-4. **Conditions should reference source data**: When testing Agent output, use `{{outputs.xxx}}` unless the condition immediately follows that Agent.  
-5. **Every path needs an exit**: Ensure both yes and no branches eventually reach an **Output** node (or your intended end).  
-6. **Choose join strategy explicitly for multi-upstream nodes**: Use `all_merge` for aggregation, `first_non_empty` for fallback, and `fail_fast` for critical gates.  
-7. **Use JSONPath/JQ safe paths for nested JSON**: e.g. `jsonpath({{previous.output}}, "$.status") == "ok"`.  
-8. **Dry-run before real execution**: Validate data flow and branches with a simple message before binding the workflow to a role.
+- Endpoint permissions:
+  - definitions and packages: `workflow:read` / `workflow:write` /
+    `workflow:delete` (mutations additionally require `all` scope);
+  - `POST /api/workflows/validate`, `POST /api/workflows/dry-run`, and
+    `POST /api/workflows/runs/:runId/resume`: `workflow:execute`;
+  - `POST /api/workflows/generate-draft`: `workflow:write`;
+  - package inspections/imports: `workflow:write`;
+  - run detail/replay/pending: access via conversation scope or `all` scope.
+- Checkpoints: workflow runs use a file checkpoint store under
+  `data/workflow-checkpoints` relative to the server working directory by
+  default. These files are needed to resume paused HITL runs; do not delete
+  them while runs are awaiting approval. Storage cleanup has a category for
+  workflow checkpoints (default retention 7 days in the example config).
+- Deleting a workflow that a role references is blocked until the role is
+  rebound/removed.
+- Workflow edges and nodes are evaluated with workspace state; no workflow
+  execution is available on the hosted demo beyond its bounded surface.
 
 ---
 
 ## 14. Code references (for developers)
 
-| Module | Path |
-|--------|------|
-| Execution engine | `internal/workflow/runner.go` |
-| Eino compile / checkpoint / HITL | `internal/workflow/eino_compile.go` |
-| Graph validation | `internal/workflow/validation.go` |
-| Expressions / JSONPath / joins | `internal/workflow/expression.go`, `jsonpath.go`, `join.go` |
-| Dry-run / replay data | `internal/workflow/dry_run.go`, `internal/handler/workflow_run.go` |
-| Canvas UI | `web/static/js/workflows.js` |
-| Workflow API | `internal/handler/workflow.go` |
-| Role binding | `internal/config/config.go` (`workflow_id` field) |
+| Area | Files |
+|---|---|
+| HTTP workflow definition/validate/dry-run/draft | `internal/handler/workflow.go` |
+| Runs, replay, pending, resume | `internal/handler/workflow_run.go` |
+| Role-bound chat integration and finalization | `internal/handler/workflow_integration.go` |
+| Role CRUD/validation | `internal/handler/role.go`, `internal/handler/role_validation.go` |
+| Package export/inspect/import handlers | `internal/handler/workflow_package.go`, `internal/workflow/package/{exporter,inspector,manifest}.go` |
+| Graph schema/validation/expressions/bindings | `internal/workflow/{validation,graph_types,state,expression,jsonpath,bindings,join}.go` |
+| Engine, Eino compile, branches, node execution | `internal/workflow/{engine,eino_compile,eino_branch,node_exec,nodes,agent_subgraph,checkpoint_store}.go` |
+| HITL wait/resume | `internal/workflow/{hitl_wait,eino_compile}.go` |
+| Dry run | `internal/workflow/dry_run.go` |
+| Draft generation | `internal/workflow/draft_generator.go` |
+| Persistence | `internal/database/workflow.go`, `internal/database/workflow_package.go` |
+| Console page | `web/src/pages/Workflows.jsx` |
+| Permissions/scope | `internal/security/rbac_middleware.go` |
+
+---
+
+## 15. Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| Workflow card shows **Invalid graph** | Read the `validation_error`; use `POST /api/workflows/validate`; fix node/edge configs |
+| Chat with a bound role runs normal chat instead | Role not found/disabled, empty `workflow_id`, `workflow_policy:"off"`, or workflow disabled/missing |
+| Role save fails with workflow not found | Create/save the workflow first; roles validate `workflow_id` |
+| Workflow delete returns 409 | Find the role referencing it (`GET /api/roles`), rebind/delete the role, then delete the workflow |
+| Dry-run leaves tool/agent steps as `simulated` | Expected: dry-run never calls tools or models |
+| Draft generation returns 502 | Configure an AI channel with `api_key` and `model` in `config.yaml` (or `PUT /api/config`) and apply it |
+| HITL run pause never resumes | Resume with `POST /api/workflows/runs/:runId/resume`; ensure the paused run's conversation/role is still valid and checkpoint files exist |
+| Conditional branches go the wrong way | Check the expression's `previous.matched`/`output`, branch labels (`yes`/`no` or `true`/`false`), and canvas `position` ordering for fallback cases |
+| Multi-upstream node gets unexpected values | Inspect `join_strategy` behavior (default is `all_merge`) and upstream `output` values |
+| Package import rejected with checksum/format error | Export a package from Kestrel; verify the ZIP was not modified; packages must contain exactly the expected three files |
+
+---
+
+## 16. Best practices
+
+- Keep graphs small, explicit, and readable; set `output_key` on every agent
+  and every output node.
+- Put a `condition` before any risky or expensive branch; add a `hitl` node for
+  high-risk or irreversible actions.
+- Use `output` nodes for the final values you want in run results and consult
+  `outputs.<key>` from downstream nodes.
+- Test with `POST /api/workflows/validate` and `POST /api/workflows/dry-run`
+  before binding a role.
+- Bind only reviewed graphs to roles; use `workflow_policy:"off"` to disable
+  automatic routing without removing the binding.
+- Do not delete workflow checkpoint files while a run is awaiting approval.
+- Review generated drafts carefully; draft generation does not save or execute
+  anything and is not a guarantee of safe logic.
+- Use package inspect/import for sharing definitions across instances instead
+  of copying ad-hoc JSON; keep the `Idempotency-Key` stable for retried imports.

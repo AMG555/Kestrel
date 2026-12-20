@@ -6,9 +6,13 @@ LLM/agent ingestion, use [`llms.txt`](../llms.txt) (concise index) or
 [`llms-full.txt`](../llms-full.txt) (all docs concatenated). For the short
 project overview, see the [README](../README.md).
 
+**New here? Start with the [Install and Run Guide](../INSTALL.md)** — verified
+source, prebuilt archive, Docker/Compose, first login, TLS, AI channel and
+upgrade steps.
+
 ## Choose a path
 
-- **Try locally**: [Deployment](deployment.md) → [Configuration](configuration.md) → [Troubleshooting](troubleshooting.md)
+- **Install and run**: [Install and Run Guide](../INSTALL.md) → [Deployment](deployment.md) → [Configuration](configuration.md) → [Troubleshooting](troubleshooting.md)
 - **Try the hosted demo**: [Public demo posture](demo.md)
 - **Run in production**: [Configuration Profiles](configuration-profiles.md) → [Security Hardening](security-hardening.md) → [Runbooks](runbooks.md) → [Audit and Monitoring](audit-and-monitoring.md)
 - **Integrate and automate**: [API Reference](api-reference.md) → [API Recipes](api-recipes.md) → [MCP Federation](mcp-federation.md) → [CLI Reference](cli-reference.md)

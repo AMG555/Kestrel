@@ -7,15 +7,14 @@ Asset management consolidates domains, IP addresses, ports, and services discove
 
 ## Overview
 
-Asset management provides three main views:
+The current React console exposes asset operations in two pages:
 
-- **Overview**: asset totals, IPs, domains, ports, recent changes, scan coverage, and protocol distribution.
-- **Asset inventory**: identity, service details, source, tags, project ownership, responsibility and business metadata, scan history, and risk state.
-- **Reconnaissance**: search FOFA, ZoomEye, Quake, or Shodan and save confirmed results individually or in batches.
+- **Assets** (`/assets`): asset count, keyword search, **Add Asset** (host, IP, port, domain, protocol, service), inline **Delete**, and **Export CSV** of the currently loaded rows.
+- **OSINT Search** (`/osint`): query FOFA, Shodan, ZoomEye, or Quake (optionally translate a natural-language prompt into provider syntax), view results, and **Import All to Assets** into a selected project or the global inventory.
 
-Assets can launch single-target analysis or batch scans. After an Agent records findings and completes the scan callback, the inventory displays related vulnerability counts, risk level, and latest scan time.
+The richer inventory metadata, filtering, statistics, bulk maintenance, merge, and risk-state fields are available through the HTTP API and Agent tools described below; there are no Overview, advanced-filter, saved-view, or bulk-edit screens in the current console.
 
-The overview can show the last 7, 30, or 90 days. It includes added/inactive asset trends, vulnerability discovery trends (including critical/high findings), total and 30-day scan coverage, never-scanned and stale counts, and the top eight protocols. Every statistic is restricted to the current user's accessible assets.
+Assets can be linked to scans and Agent runs. When an Agent records findings and completes a scan callback, the stored asset exposes related vulnerability counts, risk level, and latest scan time through the API and `query_assets`. The API's statistics endpoint supports 7-, 30-, or 90-day windows and respects the caller's accessible assets.
 
 ## Asset fields
 
@@ -38,7 +37,7 @@ At least one of `host`, `ip`, or `domain` is required.
 
 ### Add an asset manually
 
-Go to **Asset Management → Asset Inventory** and select **Add Asset**. Supported target forms include:
+Go to **Assets** (`/assets`) and select **+ Add Asset**. The form creates an asset from host, IP, port, domain, protocol, and service fields. Supported target forms accepted by the server/API include:
 
 ```text
 https://example.com:8443
@@ -47,30 +46,20 @@ example.com
 [2001:db8::1]:443
 ```
 
-The system attempts to identify the URL, domain, IP address, port, and protocol. You can then add a project, tags, title, service fingerprint, location, responsible person, department, business system, environment, criticality, and status.
+The server normalizes URL, domain, IP address, port, and protocol fields. Richer fields (project, tags, title, service fingerprint, location, responsible person, department, business system, environment, criticality, status) can be set through `POST /api/assets/import`, `PUT /api/assets/:id` (or `PUT /api/assets/bulk`), or the agent tools.
 
-### Import from a spreadsheet
+### Import assets programmatically
 
-Go to **Asset Management → Asset Inventory** and select **Bulk Import**:
+There is no bulk-import form in the current Web console. Submit JSON to `POST /api/assets/import` (up to 100,000 assets per request); see [API Reference](api-reference.md#asset-management-and-bulk-import) and [Recipe 11](api-recipes.md#recipe-11-bulk-import-assets). For spreadsheet-driven workflows, map your columns to the JSON fields below in your own client. Each entry in the request's `assets` array accepts these fields:
 
-1. Download the XLSX (recommended) or CSV template.
-2. Enter assets in the `Assets` sheet without changing the header row.
-3. Choose the completed file or drop it onto the upload area.
-4. Review row-level validation. Duplicates, invalid values, and inaccessible projects are marked as errors.
-5. Select **Import valid rows**. Invalid rows are not submitted. When the file contains more than 100 rows, the preview shows the first 100 while submission processes every valid row.
-6. Review the created, updated, and skipped counts.
-
-Template columns:
-
-| Column | Required | Description |
+| JSON field | Required | Description |
 | --- | --- | --- |
-| `target` | Conditional | URL, domain, IPv4, IPv6, or a target with a port; required when `host`, `ip`, and `domain` are all empty |
-| `project` | No | Exact name or ID of an existing project; leave blank for no project |
-| `tags` | No | Comma, semicolon, or pipe-separated; up to 30 tags and 64 characters per tag |
-| `host` | Conditional | Full URL or host; may supplement `target` |
+| `host` | Conditional | Full URL or host; at least one of `host`, `ip`, or `domain` is required |
+| `project_id` | No | ID of an existing project accessible to the caller; leave empty for no project |
+| `tags` | No | JSON array of strings; up to 30 tags and 64 characters per tag |
 | `ip` | Conditional | Valid IPv4 or IPv6 address |
-| `domain` | Conditional | Valid domain; internationalized domains are normalized |
-| `port` | No | `0-65535`; may be inferred from `target` |
+| `domain` | Conditional | Valid domain; internationalized domains are normalized to Punycode |
+| `port` | No | `0-65535`; may be inferred from `host` when it is a URL |
 | `protocol` | No | Such as `http`, `https`, or `ssh`; may be inferred from a URL or common port |
 | `title` | No | Page title, up to 500 characters |
 | `server` | No | Service or product fingerprint |
@@ -82,28 +71,27 @@ Template columns:
 | `criticality` | No | `critical`, `high`, `medium`, or `low` |
 | `status` | No | `active` or `inactive`; defaults to `active` |
 
-The parser recognizes the template's English headers and common Chinese aliases. Environment and criticality columns also accept their corresponding Chinese values. Automated exports should keep the English headers and enum values to avoid ambiguous mappings.
+The endpoint accepts JSON only. It does not parse XLSX/CSV uploads or accept spreadsheet header aliases; automated clients should send the JSON field names and enum values directly.
 
-Limits and behavior:
+Bounds:
 
-- One XLSX/CSV file may contain up to 100,000 rows and be up to 100 MB.
 - One `/api/assets/import` request may contain up to 100,000 assets.
-- Later rows with the same “target + port + protocol” in one file are marked as duplicates and are not submitted.
-- The Web UI parses and previews the file; the server remains responsible for authorization, validation, normalization, deduplication, and transactional writes.
+- Entries in the same request that normalize to the same “target + port + protocol” deduplicate to one record; later entries update that record (counted in `updated`) instead of creating duplicates.
+- The server remains responsible for authorization, validation, normalization, deduplication, and transactional writes.
 - Existing assets receive non-empty incoming fields and a refreshed last-seen time instead of a duplicate record.
 - Bulk import requires `asset:write`. Referenced projects must also be accessible to the current user.
 - Do not remove the server-side row limit. Split larger datasets and import them during a low-traffic window.
 
 ### Import from network-space search
 
-1. Configure the relevant API key in the configuration file or under **System Settings → Asset Management**. Environment variables are also supported: `FOFA_API_KEY`, `ZOOMEYE_API_KEY`, `QUAKE_API_KEY`, and `SHODAN_API_KEY`.
-2. Open **Asset Management → Reconnaissance**.
-3. Select the data source: FOFA, ZoomEye, Quake, or Shodan.
-4. Enter or generate a query for that source and confirm its scope.
-5. Run the query, select results whose ownership has been verified, and choose **Save Selected**.
-6. Review the created, updated, and skipped counts.
+1. Configure the relevant API key in `config.yaml` (`fofa.api_key`, `zoomeye.api_key`, `quake.api_key`, `shodan.api_key`) or via `FOFA_API_KEY`, `ZOOMEYE_API_KEY`, `QUAKE_API_KEY`, and `SHODAN_API_KEY`. The Settings page has no key form.
+2. Open **OSINT Search** (`/osint`) in the sidebar.
+3. Select the data source: FOFA, Shodan, ZoomEye, or Quake.
+4. Enter a query, choose a quick template, or use **Convert to Syntax** to translate a natural-language prompt.
+5. Run the search. Results show host/target, IP, port, protocol, title, server/banner, and country.
+6. Choose a project (or Global Inventory) and click **Import All to Assets**. Review the imported count in the notice.
 
-Internet search results are not automatically your assets. Narrow the query with organization domains, certificates, network ranges, or product fingerprints, then verify authorization before saving results.
+Internet search results are not automatically your assets. Narrow the query with organization domains, certificates, network ranges, or product fingerprints, then verify authorization before importing results. Only results returned in the current search view are imported.
 
 ## Normalization and deduplication
 
@@ -123,33 +111,30 @@ When an existing asset is imported again, non-empty incoming fields and the last
 
 ## Search, filters, and views
 
-Keyword search in the Web UI covers hosts, IP addresses, domains, titles, services, tags, responsible people, departments, and business systems. Status and project are the primary filters; advanced filters can combine:
+The Assets page has a single keyword search box that covers hosts, IP addresses, domains, titles, services, tags, responsible people, departments, and business systems. The HTTP API (`GET /api/assets` and `GET /api/assets/selection`) additionally supports status and project filters plus advanced combinations:
 
-- risk level and minimum vulnerability count;
+- risk level and minimum/maximum vulnerability count;
 - protocol, port, source, and exact tag;
 - scanned, never scanned, or not scanned for 30/60/90 days;
 - country/region, state/province, city, responsible person, department, and business system;
-- environment, criticality, first-seen dates, and last-seen dates;
+- environment, criticality, first-seen and last-seen dates;
 - sorting by last seen, latest scan, risk, vulnerability count, first seen, target name, or port.
 
-Sorting by latest scan time in ascending order places never-scanned assets first, making coverage gaps visible.
-
-Frequently used combinations can be saved as filter views. Saved views use the current browser's `localStorage`; they are not synchronized to the server, other browsers, or other users.
+Sorting by latest scan time in ascending order places never-scanned assets first, making coverage gaps visible. Saved filter views are not implemented in the current console; pass filters directly to the API or agent tools.
 
 The HTTP API and `query_assets` additionally support `max_vulnerabilities`, latest-scan time ranges, and allowlisted creation/update sort fields. HTTP lists allow up to 100 rows per page, while Agent queries allow up to 50.
 
 ## Bulk maintenance and export
 
-After selecting assets, you can act on the current page or select every result matching the current filters. Cross-page selection resolves the filters again on the server and is limited to 10,000 assets; narrow the filters when the result exceeds that limit.
+The Assets page can export the currently loaded rows to CSV (ID, host, IP, port, domain, protocol, service, created time) and delete rows one at a time. Cross-page selection and bulk mutations are available through the HTTP API; `GET /api/assets/selection` resolves the current filters again on the server and is limited to 10,000 assets — narrow the filters when the result exceeds that limit.
 
-Available actions:
+Available API actions:
 
-- **Bind project**: replace the project binding for all selected assets;
-- **Bulk edit**: change status, responsible person, department, business system, environment, and criticality, and add or remove tags;
-- **Create scan task / Send to chat**: apply one prompt template to the selected assets;
-- **Export CSV / XLSX**: export the currently selected rows in the browser, including ownership, risk, vulnerability count, and timestamp fields;
-- **Merge duplicates**: keep the first selected asset as primary, fill its empty fields from the other records, and union their tags;
-- **Batch delete**: permanently delete the selected assets.
+- **Bind project** (`PUT /api/assets/project-binding`): replace the project binding for all selected assets;
+- **Bulk edit** (`PUT /api/assets/bulk`): change status, responsible person, department, business system, environment, and criticality, and add or remove tags;
+- **Scan links** (`POST /api/assets/scan-links`): record conversation/task links for selected assets;
+- **Merge duplicates** (`POST /api/assets/merge`): keep the first selected asset as primary, fill its empty fields from the other records, and union their tags;
+- **Batch delete** (`POST /api/assets/batch-delete`): permanently delete the selected assets.
 
 Bulk edit, project binding, and batch delete are all-or-nothing transactions. If any requested asset is missing or outside the caller's scope, the entire operation fails without a partial update.
 
@@ -159,21 +144,13 @@ Merge is only allowed when every duplicate shares a domain, IP address, or Host 
 
 ### Scan one asset
 
-Select **Scan** from the asset inventory. The system:
-
-1. creates a conversation containing the target and asset ID;
-2. links the conversation to the asset;
-3. prompts the Agent to inspect exposed services and authorized risks;
-4. stores confirmed findings with `record_vulnerability`;
-5. updates scan state with `complete_asset_scan`.
+Starting a scan for an asset creates a conversation containing the target and asset ID, links the conversation to the asset (for example via `POST /api/assets/scan-links` or the API/client flow), prompts the Agent to inspect exposed services and authorized risks, stores confirmed findings with `record_vulnerability`, and updates scan state with `complete_asset_scan`. The current Assets page has no per-row **Scan** button; start the conversation from the Agent page or API and pass the target.
 
 Scan prompts support `{{asset_id}}`, `{{target}}`, `{{host}}`, `{{ip}}`, `{{domain}}`, and `{{port}}`. Adjust scope, ports, test intensity, and validation methods to match the authorization before starting.
 
 ### Batch scans
 
-Select multiple assets and choose **Create Scan Task**. The system creates one subtask per asset and links each asset to its queue and subtask.
-
-The current defaults use manual scheduling, one concurrent task, and Eino single-Agent mode to limit load on targets and the local host. You must still confirm the test window, request rate, permitted validation methods, and approval requirements.
+There is no asset-selection scan launcher in the current React console. Record one subtask queue per asset through the batch task API (or trigger scans from Agent conversations) and link each asset through `POST /api/assets/scan-links`. Batch tasks default to manual scheduling, one concurrent task, and Eino single-Agent mode to limit load on targets and the local host. You must still confirm the test window, request rate, permitted validation methods, and approval requirements.
 
 ### Risk calculation
 

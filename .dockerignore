@@ -1,0 +1,26 @@
+# Keep the Docker build context small and free of local runtime state.
+.git
+.github
+.gitignore
+.dockerignore
+.upgrade-backup
+build
+dist
+web/node_modules
+web/.vite
+config.yaml
+data
+log
+tmp
+scratch
+chat_uploads
+*.log
+kestrel
+kestrel-server
+kestrel.exe
+*.test
+coverage.out
+coverage.html
+venv
+__pycache__
+*.pyc

@@ -1,12 +1,14 @@
 # ============================================
 # Kestrel Configuration File
 # ============================================
-# This configuration file supports visual configuration through the Web interface
-# Click the "Settings" button in the top right corner to modify the configuration
+# Copy this to config.yaml (or let the server create it on first start) and
+# edit it. The Web console's Settings page shows runtime status and examples;
+# changing this file requires a restart unless a section is documented as
+# hot-applied (see docs/configuration.md).
 # ============================================
 
 # ============================================
-# System Settings
+# Runtime defaults and feature switches
 # ============================================
 
 # Version number displayed in the frontend (optional; uses default version if omitted)
@@ -41,7 +43,7 @@ log:
   diagnostic_retention_days: 14 # retention days (including today); omit or <= 0 to use 14 days
   # run_trace_dir: log/runs # optional: give each agent run its own trace file at <dir>/<run-id>.trace.log that every agent of that run appends to; empty (default) disables it
   diagnostic_disabled: false # true disables extra diagnostic logs; restart required after change
-# Platform operation audit (System Settings -> Audit Log; does not record conversation content or individual tool calls)
+# Platform operation audit (Audit Logs page; does not record conversation content or individual tool calls)
 audit:
   enabled: true
   retention_days: 15 # 0 means no automatic cleanup
@@ -57,10 +59,10 @@ audit:
 # MCP status monitoring execution record retention (tool_executions table)
 monitor:
   retention_days: 90 # default 90 if omitted; 0 disables automatic cleanup
-# Runtime workspace garbage cleanup (System Settings -> Storage Cleanup)
+# Runtime workspace garbage cleanup (no console page; use POST /api/storage/cleanup for preview/execute)
 # Overrides retention policy for Agent workspaces, tool output cache, C2 artefacts, conversation uploads, and other disk artefacts.
 # auto_clean is off by default: upgrades will not delete existing data without administrator awareness;
-# when off, you can still manually preview and run cleanup on the Storage Cleanup page.
+# when off, you can still manually preview and run cleanup through POST /api/storage/cleanup.
 storage:
   auto_clean: false # true enables background scheduled cleanup
   interval_minutes: 60 # background cleanup interval (minutes); minimum 5
@@ -102,8 +104,12 @@ storage:
 # Supported API providers:
 #   - OpenAI: https://api.openai.com/v1
 #   - DeepSeek: https://api.deepseek.com/v1
+#   - Local OpenAI-compatible servers (e.g. Ollama's /v1 endpoint, vLLM)
 #   - Other OpenAI-compatible API providers
 # Common models: gpt-4, gpt-3.5-turbo, deepseek-chat, claude-3-opus, etc.
+# The qwen-max entry below is a PLACEHOLDER (api_key: sk-xxxxxxx). Replace its
+# key/model/base_url or add your own channel before running the agent; there is
+# no offline rule-based model fallback. Agent runs require a working channel.
 # provider: options: openai_compatible (default) | claude (Eino native Anthropic Messages API)
 # model may carry a "<provider>:<model-id>" prefix (e.g. claude:claude-sonnet-4-5) to pin the
 # dialect from one string; the recognised prefixes are openai / openai_compatible / claude /
@@ -157,11 +163,11 @@ vision:
 # ============================================
 # Asset management (cyberspace mapping search) configuration (optional)
 # ============================================
-# Used by the "Asset Management → Information Gathering" page to call FOFA / ZoomEye / Quake / Shodan APIs
+# Used by the OSINT Search page to call FOFA / ZoomEye / Quake / Shodan APIs
 # Backend-proxied requests to avoid exposing keys in the frontend; environment variables take higher priority
 fofa:
   base_url: https://fofa.info/api/v1/search/all # optional; leave empty to use the default
-  api_key: "" # FOFA API Key (optional; recommended to fill in System Settings)
+  api_key: "" # FOFA API Key (optional; set here or via FOFA_API_KEY environment variable)
 zoomeye:
   base_url: https://api.zoomeye.ai/v2/search # optional; leave empty to use the default
   api_key: "" # ZoomEye API Key; can also be configured via ZOOMEYE_API_KEY environment variable
@@ -638,7 +644,8 @@ knowledge:
 # Robot / chatbot configuration (WeCom, DingTalk, Feishu/Lark)
 # ============================================
 # Allows interacting with Kestrel on mobile via WeCom/DingTalk/Feishu without deploying to a server.
-# Configurable in System Settings → Robot Settings
+# Configure the platform sections below in config.yaml (or via GET/PUT /api/robots/config for
+# notification fields); channel adapters read enabled/auth/bot settings from this file.
 robots:
   wechat: # WeChat iLink (personal WeChat ClawBot, scan QR to bind)
     enabled: false
@@ -1214,6 +1221,6 @@ dedupe:
 web_search:
   enabled: false
   provider: brave        # brave | tavily
-  api_key: ""            # supports ${ENV_VAR} expansion
+  api_key: "" # never logged or returned; set directly in config.yaml (no console form)
   # base_url: https://api.search.brave.com
   timeout_seconds: 15

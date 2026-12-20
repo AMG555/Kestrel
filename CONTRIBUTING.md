@@ -42,16 +42,18 @@ npm run build  # production build → web/dist/
 
 ### Configuration
 
-Copy `config.example.yaml` to `config.yaml` and adjust. Secrets can be supplied via environment variables using `${VAR_NAME}` syntax in the YAML.
+Copy `config.example.yaml` to `config.yaml` and adjust (the server can also create it on first start with mode `0600`). Secrets are read from specific documented keys/environment paths: `JWT_SECRET` for an empty `auth.jwt_secret`; `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` at request time when a `<provider>:` model prefix selects the dialect and `api_key` is empty; and `${VAR}` expansion only in `external_mcp` string fields and `identity_testing` profile headers. Generic `${VAR}` placeholders are not expanded across arbitrary config fields.
 
 ### Running locally
 
 ```bash
-go run ./cmd/server          # HTTP on :8080
-go run ./cmd/server --https  # HTTPS with self-signed cert on :8080 (same configured port)
+./run.sh                     # build + start; follows config.yaml (shipped default: HTTPS self-signed on :8080)
+go run ./cmd/server          # same config behavior; creates config.yaml if missing
+go run ./cmd/server --http   # plain HTTP on :8080
+go run ./cmd/server --https  # force HTTPS (configured cert/key, else self-signed)
 ```
 
-On first start, the admin credentials are printed to stdout. Change them immediately.
+On first start, the one-time admin credentials are printed to stdout; change them immediately. Flags must precede a bare subcommand (`doctor`, `demo`, `eval`). See [INSTALL.md](INSTALL.md) for the complete startup, TLS, reset-password and Docker guide.
 
 ---
 
@@ -63,7 +65,7 @@ internal/
   app/              — Gin router, TLS, system seeding
   agent/            — single/plan-execute/supervisor runner
   auth/             — JWT + bcrypt + session management
-  config/           — YAML loader with env-var expansion
+  config/           — YAML loader, config-relative paths, scoped ${VAR} expansion
   database/         — SQLite CRUD (WAL mode)
   handler/          — HTTP handlers per domain
   knowledge/        — RAG scaffold (ingest, chunk, search)

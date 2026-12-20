@@ -990,7 +990,7 @@ func (h *RobotHandler) cmdModes(platform, userID string) string {
 	current := h.getAgentMode(platform, userID)
 	multiStatus := "available"
 	if h.config == nil || !h.config.MultiAgent.Enabled {
-		multiStatus = "unavailable (enable Eino multi-agent in system settings)"
+		multiStatus = "unavailable (enable Eino multi-agent in config.yaml / multi_agent.enabled)"
 	}
 	return fmt.Sprintf("[Conversation Mode]\n· Eino Single-Agent — available\n· Deep — %s\n· Plan-Execute — %s\n· Supervisor — %s\n\nCurrent mode: %s\nSwitch example: mode deep", multiStatus, multiStatus, multiStatus, robotAgentModeLabel(current))
 }
@@ -1001,7 +1001,7 @@ func (h *RobotHandler) cmdSwitchMode(platform, userID, input string) string {
 		return fmt.Sprintf("Unsupported conversation mode %q. Send \"modes\" to view available modes.", strings.TrimSpace(input))
 	}
 	if mode != "eino_single" && (h.config == nil || !h.config.MultiAgent.Enabled) {
-		return fmt.Sprintf("Cannot switch to %s: please enable Eino multi-agent in system settings first.", robotAgentModeLabel(mode))
+		return fmt.Sprintf("Cannot switch to %s: please enable Eino multi-agent in config.yaml (multi_agent.enabled) first.", robotAgentModeLabel(mode))
 	}
 	h.setAgentMode(platform, userID, mode)
 	return fmt.Sprintf("Switched conversation mode to: %s\nSubsequent messages and new conversations will use this mode.", robotAgentModeLabel(mode))
