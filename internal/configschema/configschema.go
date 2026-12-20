@@ -227,6 +227,7 @@ func applyConstraints(root *ValueSchema) {
 	setEnum(root, "web_search.provider", "brave", "tavily")
 	setEnum(root, "security.sandbox.backend", "process", "container")
 	setEnum(root, "security.sandbox.container.runtime", "auto", "docker", "podman")
+	setEnum(root, "interception.rules[].action", "allow", "deny")
 
 	setMin(root, "agent.max_iterations", 1)
 	setMin(root, "agent.max_tool_calls", 0)
@@ -240,6 +241,11 @@ func applyConstraints(root *ValueSchema) {
 	setRange(root, "autofix.command_timeout_seconds", 0, 300)
 	setRange(root, "autofix.max_files", 0, 20)
 	setRange(root, "autofix.max_patch_bytes", 0, 1048576)
+	setRange(root, "exploration.max_nodes", 0, 5000)
+	setRange(root, "exploration.max_edges", 0, 10000)
+	setRange(root, "exploration.max_open_intents", 0, 500)
+	setRange(root, "interception.turbo.default_ttl_seconds", 0, 86400)
+	setRange(root, "interception.turbo.max_ttl_seconds", 0, 86400)
 	setRange(root, "mitm.max_body_bytes", 0, 1048576)
 	setRange(root, "mitm.connect_timeout_seconds", 0, 300)
 	setRange(root, "mitm.idle_timeout_seconds", 0, 3600)
@@ -257,7 +263,21 @@ func applyConstraints(root *ValueSchema) {
 func lookup(root *ValueSchema, path string) *ValueSchema {
 	cur := root
 	for _, part := range strings.Split(path, ".") {
-		if cur == nil || cur.Properties == nil {
+		if cur == nil {
+			return nil
+		}
+		if strings.HasSuffix(part, "[]") {
+			if cur.Properties == nil {
+				return nil
+			}
+			cur = cur.Properties[strings.TrimSuffix(part, "[]")]
+			if cur == nil || cur.Items == nil {
+				return nil
+			}
+			cur = cur.Items
+			continue
+		}
+		if cur.Properties == nil {
 			return nil
 		}
 		cur = cur.Properties[part]

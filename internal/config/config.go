@@ -16,6 +16,7 @@ import (
 	"kestrel/internal/apispec"
 	"kestrel/internal/autofix"
 	"kestrel/internal/budget"
+	"kestrel/internal/interception"
 	"kestrel/internal/mitm"
 	"kestrel/internal/pathguard"
 	"kestrel/internal/termout"
@@ -65,6 +66,18 @@ type Config struct {
 	// request is made. The crawler enforces the project scope_json allowlist and
 	// blocks private/IMDS targets unless discovery.allow_private is explicitly set.
 	Discovery DiscoveryConfig `yaml:"discovery,omitempty" json:"discovery,omitempty"`
+	// Exploration gates the opt-in persistent per-task exploration graph and
+	// intent queue. Off by default: with enabled=false no exploration tool is
+	// registered and no graph row is written. Nodes record goals, intents, facts,
+	// findings and hints with lineage edges and anchors to shared project
+	// resources; the graph is coordination metadata, not proof of testing.
+	Exploration ExplorationConfig `yaml:"exploration,omitempty" json:"exploration,omitempty"`
+	// Interception configures the additive approval-policy layer over HITL:
+	// ordered allow/deny rules, a bounded per-task turbo exception and a
+	// project target-scope gate. Off by default; when disabled every HITL
+	// decision behaves exactly as before. Rules are only consulted for a tool
+	// call that already requires approval and never widen the existing guard.
+	Interception interception.Config `yaml:"interception,omitempty" json:"interception,omitempty"`
 	// TechFingerprint gates optional passive, local-only HTTP technology
 	// fingerprinting. Off by default: with enabled=false analyze_http_fingerprint
 	// is not registered and crawl_surface records no technology hints. No
@@ -335,6 +348,11 @@ type TrafficConfig struct {
 	// Enabled turns the recorder on. It is opt-in so an unconfigured build
 	// records nothing and behaves exactly as before.
 	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// IngestEnabled exposes POST /api/traffic/ingest for authenticated callers
+	// (for example a browser capture collector) to submit already-observed
+	// request/response pairs. Off by default and independent of Enabled; every
+	// batch is bounded, redacted and clipped before storage.
+	IngestEnabled bool `yaml:"ingest_enabled,omitempty" json:"ingest_enabled,omitempty"`
 	// MaxBodyBytes bounds each captured request/response body. Zero uses the
 	// package default (64 KiB); the true size is still recorded.
 	MaxBodyBytes int `yaml:"max_body_bytes,omitempty" json:"max_body_bytes,omitempty"`
@@ -572,6 +590,37 @@ func (c DiscoveryConfig) EffectiveTimeoutSeconds() int {
 // EffectiveMaxDurationSeconds returns the total crawl timeout.
 func (c DiscoveryConfig) EffectiveMaxDurationSeconds() int {
 	return boundedInt(c.MaxDurationSeconds, 60, 1, 300)
+}
+
+// ExplorationConfig configures the opt-in persistent per-task exploration
+// graph and intent queue (see internal/exploration). It is off by default. The
+// persisted graph is bounded per project by node, edge and open-intent limits.
+type ExplorationConfig struct {
+	// Enabled registers record_exploration_node, link_exploration_nodes,
+	// add_exploration_intent, claim_exploration_intent,
+	// update_exploration_intent and get_exploration_graph.
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// MaxNodes bounds persisted exploration nodes per project (default 500, hard cap 5000).
+	MaxNodes int `yaml:"max_nodes,omitempty" json:"max_nodes,omitempty"`
+	// MaxEdges bounds persisted exploration edges per project (default 1000, hard cap 10000).
+	MaxEdges int `yaml:"max_edges,omitempty" json:"max_edges,omitempty"`
+	// MaxOpenIntents bounds pending+claimed intents per project (default 50, hard cap 500).
+	MaxOpenIntents int `yaml:"max_open_intents,omitempty" json:"max_open_intents,omitempty"`
+}
+
+// EffectiveMaxNodes returns the bounded persisted graph node limit.
+func (c ExplorationConfig) EffectiveMaxNodes() int {
+	return boundedInt(c.MaxNodes, 500, 10, 5000)
+}
+
+// EffectiveMaxEdges returns the bounded persisted graph edge limit.
+func (c ExplorationConfig) EffectiveMaxEdges() int {
+	return boundedInt(c.MaxEdges, 1000, 10, 10000)
+}
+
+// EffectiveMaxOpenIntents returns the bounded open-intent queue limit.
+func (c ExplorationConfig) EffectiveMaxOpenIntents() int {
+	return boundedInt(c.MaxOpenIntents, 50, 1, 500)
 }
 
 // TechFingerprintConfig configures optional deterministic passive HTTP
@@ -2714,6 +2763,11 @@ func Load(path string) (*Config, error) {
 		if err := mitm.ValidateConfig(cfg.MITM.ToMitmConfig()); err != nil {
 			return nil, fmt.Errorf("mitm config is invalid: %w", err)
 		}
+	}
+	// Interception rules are validated fail-closed even while disabled so a
+	// malformed policy cannot sit dormant and activate on a single boolean flip.
+	if err := interception.ValidateConfig(cfg.Interception); err != nil {
+		return nil, fmt.Errorf("interception config is invalid: %w", err)
 	}
 
 	// The propose-only patch root resolves the same way as the scan root.

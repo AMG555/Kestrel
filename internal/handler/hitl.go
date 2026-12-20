@@ -671,11 +671,6 @@ func (h *AgentHandler) waitHITLApproval(runCtx context.Context, cancelRun contex
 		"auditModel":     auditModel,
 	}
 	payloadRaw, _ := json.Marshal(payload)
-	p, err := h.hitlManager.CreatePendingInterrupt(conversationID, assistantMessageID, cfg.Mode, toolName, toolCallID, string(payloadRaw), cfg.Reviewer)
-	if err != nil {
-		h.logger.Warn("create HITL interrupt failed", zap.Error(err))
-		return nil, err
-	}
 	emitHITL := func(eventType, message string, eventData map[string]interface{}) {
 		clientData := enrichProgressEventData(eventData, conversationID, assistantMessageID)
 		if sendEventFunc != nil {
@@ -686,6 +681,50 @@ func (h *AgentHandler) waitHITLApproval(runCtx context.Context, cancelRun contex
 				h.logger.Warn("save HITL process details failed", zap.Error(err), zap.String("eventType", eventType))
 			}
 		}
+	}
+
+	// The opt-in interception layer only runs after the existing HITL check has
+	// already decided this call needs approval. With interception disabled this
+	// branch is skipped and the original flow below is unchanged.
+	if outcome := h.evaluateHitlInterception(conversationID, toolName, hitlArgumentsForPolicy(payload)); outcome != nil {
+		p, recErr := h.hitlManager.CreateInterceptedInterrupt(conversationID, assistantMessageID, cfg.Mode, toolName, toolCallID, string(payloadRaw), cfg.Reviewer, outcome.Decision, outcome.Reason, outcome.DecidedBy)
+		if recErr != nil {
+			h.logger.Warn("record interception decision failed", zap.Error(recErr))
+			if outcome.Decision != "reject" {
+				return nil, recErr
+			}
+		}
+		interruptID := ""
+		if p != nil {
+			interruptID = p.InterruptID
+		}
+		eventData := map[string]interface{}{
+			"conversationId": conversationID,
+			"interruptId":    interruptID,
+			"toolName":       toolName,
+			"toolCallId":     toolCallID,
+			"mode":           cfg.Mode,
+			"status":         "decided",
+			"decision":       outcome.Decision,
+			"comment":        outcome.Reason,
+			"decidedBy":      outcome.DecidedBy,
+			"reviewer":       cfg.Reviewer,
+		}
+		if outcome.Decision == "reject" {
+			emitHITL("hitl_rejected", "Policy rejected this tool call: "+outcome.Reason, eventData)
+			return &hitlDecision{Decision: "reject", Comment: outcome.Reason}, nil
+		}
+		emitHITL("hitl_resumed", "Policy approved this tool call: "+outcome.Reason, eventData)
+		if p != nil {
+			h.hitlManager.TrackApprovedHitlExecution(p.InterruptID, conversationID, toolName, toolCallID)
+		}
+		return &hitlDecision{Decision: "approve", Comment: outcome.Reason}, nil
+	}
+
+	p, err := h.hitlManager.CreatePendingInterrupt(conversationID, assistantMessageID, cfg.Mode, toolName, toolCallID, string(payloadRaw), cfg.Reviewer)
+	if err != nil {
+		h.logger.Warn("create HITL interrupt failed", zap.Error(err))
+		return nil, err
 	}
 
 	if cfg.Reviewer == "audit_agent" {

@@ -163,6 +163,119 @@ func singleIPNet(ip net.IP) *net.IPNet {
 	return &net.IPNet{IP: ip, Mask: net.CIDRMask(128, 128)}
 }
 
+// CheckTarget statically evaluates one target (URL, hostname, IP or CIDR)
+// against the compiled scope without DNS or network I/O. It applies the same
+// fail-closed allowlist/exclude semantics as CheckURL: metadata endpoints are
+// refused, excludes always win, and only explicitly listed targets match. It is
+// used by the approval scope gate, which must work deterministically offline.
+func (s *Scope) CheckTarget(raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fmt.Errorf("%w: target is empty", ErrOutOfScope)
+	}
+	host := raw
+	var targetNet *net.IPNet
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil || u.Hostname() == "" {
+			return fmt.Errorf("%w: invalid target URL %q", ErrOutOfScope, raw)
+		}
+		scheme := strings.ToLower(u.Scheme)
+		if scheme != "http" && scheme != "https" {
+			return fmt.Errorf("%w: target URL %q must use http or https", ErrOutOfScope, raw)
+		}
+		host = u.Hostname()
+	} else if _, cidr, err := net.ParseCIDR(raw); err == nil {
+		targetNet = cidr
+		host = cidr.IP.String()
+	} else {
+		if h, _, splitErr := net.SplitHostPort(raw); splitErr == nil && h != "" {
+			host = h
+		}
+		host = strings.Trim(host, "[]")
+	}
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return fmt.Errorf("%w: target has no host", ErrOutOfScope)
+	}
+	if toolguard.IsCloudMetadataEndpoint(host) {
+		return fmt.Errorf("%w: refusing cloud metadata endpoint %q", ErrOutOfScope, host)
+	}
+	if s.excludeURLHosts[host] {
+		return fmt.Errorf("%w: host %s matches an excluded scope URL", ErrOutOfScope, host)
+	}
+	for _, pat := range s.policy.OutOfScopeDomains {
+		if toolguard.MatchDomainPattern(host, pat) {
+			return fmt.Errorf("%w: host %s matches excluded scope pattern %s", ErrOutOfScope, host, pat)
+		}
+	}
+	if targetNet != nil {
+		for _, out := range s.policy.OutOfScopeCIDRs {
+			if cidrsOverlap(out, targetNet) {
+				return fmt.Errorf("%w: network %s overlaps excluded scope CIDR %s", ErrOutOfScope, raw, out.String())
+			}
+		}
+		for _, in := range s.policy.InScopeCIDRs {
+			if cidrContainsCIDR(in, targetNet) {
+				return nil
+			}
+		}
+		return fmt.Errorf("%w: network %s is not in the project scope allowlist", ErrOutOfScope, raw)
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		for _, out := range s.policy.OutOfScopeCIDRs {
+			if out.Contains(ip) {
+				return fmt.Errorf("%w: address %s is in excluded scope CIDR %s", ErrOutOfScope, host, out.String())
+			}
+		}
+		for _, in := range s.policy.InScopeCIDRs {
+			if in.Contains(ip) {
+				return nil
+			}
+		}
+		if s.targetURLHosts[host] {
+			return nil
+		}
+		return fmt.Errorf("%w: address %s is not in the project scope allowlist", ErrOutOfScope, host)
+	}
+	if s.targetURLHosts[host] {
+		return nil
+	}
+	for _, pat := range s.targetDomains {
+		if toolguard.MatchDomainPattern(host, pat) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: host %s is not in the project scope allowlist", ErrOutOfScope, host)
+}
+
+func cidrContainsCIDR(outer, inner *net.IPNet) bool {
+	if outer == nil || inner == nil {
+		return false
+	}
+	outerOnes, outerBits := outer.Mask.Size()
+	innerOnes, innerBits := inner.Mask.Size()
+	if outerBits != innerBits || outerOnes > innerOnes {
+		return false
+	}
+	return outer.Contains(inner.IP)
+}
+
+func cidrsOverlap(a, b *net.IPNet) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	aOnes, aBits := a.Mask.Size()
+	bOnes, bBits := b.Mask.Size()
+	if aBits != bBits {
+		return false
+	}
+	if aOnes <= bOnes {
+		return a.Contains(b.IP)
+	}
+	return b.Contains(a.IP)
+}
+
 // MayMatchHost is a cheap pre-check used to reject obviously out-of-scope
 // hosts before any DNS lookup. It is deliberately permissive: it only returns
 // false when no domain/URL rule can match and no CIDR rule could match a

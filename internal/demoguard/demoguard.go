@@ -342,6 +342,7 @@ var deniedPaths = []string{
 	"/traffic",
 	"/fix-proposals",
 	"/mitm",
+	"/hitl/turbo",
 	"/audit",
 	"/profiles",
 	"/retrieval-logs",
@@ -363,6 +364,11 @@ func allowedWrites(path string) bool {
 }
 
 func deniedPath(path string) bool {
+	// Per-project interception scope-gate controls are denied regardless of
+	// project id; the project read/list APIs remain available to the demo.
+	if strings.HasSuffix(path, "/scope-gate") {
+		return true
+	}
 	for _, prefix := range deniedPaths {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {
 			return true

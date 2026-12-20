@@ -290,6 +290,7 @@ func (db *DB) DeleteProject(id string) error {
 	if _, err := db.Exec(`UPDATE c2_listeners SET project_id = NULL WHERE project_id = ?`, id); err != nil {
 		return fmt.Errorf("unlink C2 listener project association failed: %w", err)
 	}
+	_, _ = db.Exec(`DELETE FROM project_scope_gates WHERE project_id = ?`, id)
 	_, err := db.Exec(`DELETE FROM projects WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("delete projectfailed: %w", err)

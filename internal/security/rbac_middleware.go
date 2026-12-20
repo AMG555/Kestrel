@@ -179,6 +179,10 @@ func permissionForRequest(method, fullPath string) string {
 			return "fix_proposal:read"
 		}
 		return "fix_proposal:write"
+	case path == "/traffic/ingest":
+		// Pushing observed exchanges into the log is an audit write, distinct
+		// from a replay (which issues a live request) and from log deletion.
+		return "audit:write"
 	case strings.HasPrefix(path, "/traffic"):
 		// The traffic log is an audit artifact of the platform's own requests;
 		// a replay issues a real outbound request, so it is governed by the

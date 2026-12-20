@@ -304,6 +304,15 @@ func TestFixProposalPermissionMapping(t *testing.T) {
 		{http.MethodHead, "/api/fix-proposals/p1", "fix_proposal:read"},
 		{http.MethodPost, "/api/fix-proposals/p1/approve", "fix_proposal:write"},
 		{http.MethodPost, "/api/fix-proposals/p1/reject", "fix_proposal:write"},
+		{http.MethodPost, "/api/traffic/ingest", "audit:write"},
+		{http.MethodPost, "/api/traffic/ex-1/replay", "mcp:execute"},
+		{http.MethodGet, "/api/hitl/turbo", "hitl:read"},
+		{http.MethodHead, "/api/hitl/turbo", "hitl:read"},
+		{http.MethodPut, "/api/hitl/turbo", "hitl:write"},
+		{http.MethodGet, "/api/projects/p1/scope-gate", "project:read"},
+		{http.MethodHead, "/api/projects/p1/scope-gate", "project:read"},
+		{http.MethodPut, "/api/projects/p1/scope-gate", "project:write"},
+		{http.MethodPost, "/api/projects/p1/scope-gate", "project:write"},
 	}
 	for _, tc := range cases {
 		if got := permissionForRequest(tc.method, tc.path); got != tc.want {

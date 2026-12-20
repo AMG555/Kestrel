@@ -293,6 +293,38 @@ targets unless `allow_private` is set. `list_surface_nodes` and
 machine-observed discovery metadata, not proof of testing or exploitability. See
 [discovery.md](discovery.md).
 
+## Task exploration graph and intent queue
+
+The persistent per-task exploration graph and intent queue are opt-in and off by
+default, separate from the machine-observed [discovery graph](discovery.md):
+
+```yaml
+exploration:
+  enabled: false             # true registers record_exploration_node, link_exploration_nodes,
+                             # add_exploration_intent, claim_exploration_intent,
+                             # update_exploration_intent and get_exploration_graph
+  # max_nodes: 500           # per project, default 500, hard cap 5000
+  # max_edges: 1000          # per project, default 1000, hard cap 10000
+  # max_open_intents: 50     # pending+claimed per project, default 50, hard cap 500
+```
+
+With `exploration.enabled: false` no exploration tool is registered, no graph
+row is written and the default tool count is unchanged (156 on a zero-config
+server). When enabled on a self-hosted deployment, every tool requires the
+current conversation to be bound to a project and authorizes against that
+project (`project:write` for writes and claims, `project:read` for reading the
+graph). Nodes use the closed kinds `goal`, `intent`, `fact`, `finding`, `hint`;
+edges use `spawns`, `derived_from`, `yields`, `proves`; anchors must reference an
+existing asset, finding, discovery surface node or project fact owned by the
+same project. Intent statuses are closed (`pending`, `claimed`, `completed`,
+`failed`, `cancelled`) and claims are atomic across workers. Nodes and anchors
+are scoped to the task (project + conversation), limits and open-intent counts
+are enforced transactionally per project, and deleting a project or conversation
+cascades its graph rows. The graph is agent-stated coordination metadata: never
+proof that a target was tested, never a finding, never coverage, and queued
+intents never widen scope or capability guards. Hosted demo mode never registers
+these tools. See [exploration.md](exploration.md).
+
 ## Passive HTTP technology fingerprinting
 
 Passive, local-only HTTP technology fingerprinting is opt-in and off by default:
@@ -552,6 +584,68 @@ comparison. Profiles reference saved cookie sessions from `kestrel auth login`
 and/or headers with `${VAR}` environment expansion; credential values are never
 returned or logged. The result is a lead generator, not a vulnerability verdict.
 See [identity-testing.md](identity-testing.md).
+
+## Outbound traffic log and ingest
+
+The outbound HTTP traffic recorder and its authenticated ingest API are off by
+default:
+
+```yaml
+traffic:
+  enabled: false             # true installs the recording RoundTripper
+  ingest_enabled: false      # true exposes POST /api/traffic/ingest (audit:write)
+  # max_body_bytes: 65536    # per-body capture bound, hard cap applies
+  # max_exchanges: 5000      # oldest exchanges are dropped beyond this
+  # include_hosts: []        # empty captures every non-excluded host
+  # exclude_hosts: []        # empty uses the model-provider list
+```
+
+`traffic.enabled: false` leaves the process transport untouched. With
+`traffic.ingest_enabled: true` and `traffic.enabled: true`, an authenticated
+caller with `audit:write` can submit bounded batches of observed exchanges to
+`POST /api/traffic/ingest`; each batch is validated atomically, redacted,
+clipped to 256 KiB per body and stored with the caller's source label (default
+`ingest`). The endpoint fails closed (`403`) when disabled or in hosted demo
+mode, rejects malformed or oversized payloads (`400` / `413`), and writes an
+audit row for accepted batches. Ingested records are caller-supplied data, not
+independent observation. See [traffic-log.md](traffic-log.md).
+
+## HITL interception policy, turbo and scope gate
+
+The additive approval-policy layer over the existing HITL flow is opt-in and off
+by default:
+
+```yaml
+interception:
+  enabled: false
+  turbo:
+    enabled: false
+    default_ttl_seconds: 300   # default 300, hard cap 86400
+    max_ttl_seconds: 3600      # default 3600, hard cap 86400
+  rules:
+    - name: deny-metadata
+      action: deny
+      tool: http_request
+      arguments_regex: '(?i)(169\.254\.169\.254|metadata\.google)'
+      reason: cloud metadata endpoints are never allowed
+```
+
+With `interception.enabled: false` every HITL approval behaves exactly as
+before and no new tool is registered. When enabled, rules are consulted only
+for a tool call that already requires approval: matching deny rules always win,
+then the project scope gate (per-project opt-in, static fail-closed check of
+extracted targets against `scope_json`), then the first matching allow rule,
+then a configured per-task turbo exception (bounded TTL, never for the closed
+dangerous-tool list), otherwise the existing human or Audit Agent flow
+continues. Decisions are recorded with `decided_by` provenance
+(`rule:<name>`, `scope_gate`, `turbo`) and use the existing HITL log and event
+vocabulary. Malformed rules or TTL ranges fail configuration loading even while
+disabled. Control endpoints `GET/PUT /api/hitl/turbo` and
+`GET/PUT /api/projects/:id/scope-gate` fail closed (`403`) unless interception
+is enabled, require the existing `hitl:read`/`write` or `project:read`/`write`
+permissions plus resource access, record audited flips (`turbo_toggle`,
+`scope_gate_toggle`) and are denied in hosted demo mode. See
+[interception.md](interception.md).
 
 ## Local MITM interception proxy
 

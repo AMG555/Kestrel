@@ -28,12 +28,16 @@ panel or a standalone viewer.
   egress guards, not by this log.
 - **Not on by default.** With `traffic.enabled: false` (the default) nothing is
   installed and no wrapper exists; the process behaves exactly as before.
+- **Not independent observation.** The optional ingest API stores exchanges a
+  caller says it observed. Those records come with the caller's source label and
+  carry no more trust than the caller; they are not verified by Kestrel.
 
 ## Enabling it
 
 ```yaml
 traffic:
   enabled: true
+  ingest_enabled: false   # true exposes POST /api/traffic/ingest (default off)
   max_body_bytes: 65536   # per-body capture bound (default 64 KiB)
   max_exchanges: 5000     # oldest exchanges are dropped beyond this
   include_hosts: []       # empty captures every non-excluded host
@@ -81,11 +85,63 @@ need `audit:delete`, and a replay needs `mcp:execute`.
 | `DELETE` | `/api/traffic/:id` | Delete one exchange |
 | `DELETE` | `/api/traffic` | Clear the log |
 | `POST` | `/api/traffic/:id/replay` | Re-issue one recorded request |
+| `POST` | `/api/traffic/ingest` | Store an authenticated caller's observed exchanges (`ingest_enabled: true`, `audit:write`) |
 
 `GET /api/traffic` accepts `host`, `method`, `status`, `source`,
 `url_contains`, `body_contains`, `limit` and `offset`, and answers with
 `{enabled, count, exchanges}`. `enabled` reports the recorder's state, so an
 empty result can be told apart from a disabled recorder.
+
+## Ingesting observed traffic
+
+With `traffic.ingest_enabled: true` (default `false`), `POST /api/traffic/ingest`
+accepts already-observed request/response pairs from a browser extension,
+collector or script and stores them in the same traffic log. The route requires
+`audit:write` (so among the built-in roles only an administrator can call it),
+is denied in hosted demo mode, and fails closed with `403` while either
+`traffic.enabled` or `traffic.ingest_enabled` is false. Accepted batches are
+recorded in the append-only audit log.
+
+```json
+{
+  "source": "collector",
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://example.com/api/items?token=...",
+      "status": 200,
+      "duration_ms": 42,
+      "request_headers": {"Accept": "application/json"},
+      "response_headers": {"Content-Type": ["application/json"]},
+      "request_body": "",
+      "response_body": "{\"ok\":true}",
+      "error": "",
+      "created_at": "2026-01-01T00:00:00Z"
+    }
+  ]
+}
+```
+
+Bounds and normalization are enforced before anything is written:
+
+- The request body is capped at 2 MiB, a batch may contain 1–100 exchanges,
+  and the whole batch is validated before any item is stored.
+- `source` defaults to `ingest` and is limited to 64 characters of letters,
+  digits, `.`, `_` or `-`. Server-derived fields (id, host, scheme, body hashes,
+  sizes) are always computed by Kestrel, never taken from the payload.
+- `method` and `url` are required; the URL must be `http` or `https`, at most
+  8 192 characters, and only headers declared as strings or string arrays are
+  accepted (up to 128 headers / 16 KiB per side).
+- Bodies are clipped to 256 KiB per body (keeping the true byte size), URLs and
+  headers are redacted with the same rules as recorded traffic, and
+  `created_at`, when present, must be RFC 3339.
+- The response returns `{ingested, source, ids, truncated, max_batch,
+  max_body_bytes}`. Stored exchanges count toward `max_exchanges` trimming.
+
+An ingest record is caller-supplied data, not proof that Kestrel made the
+request. It can be read, filtered, exported and replayed like any other traffic
+exchange; a replay still skips redacted credentials and goes through the
+existing egress guard.
 
 ### MCP tools
 

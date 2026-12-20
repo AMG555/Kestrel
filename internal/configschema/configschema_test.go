@@ -303,3 +303,47 @@ mitm:
 		t.Fatalf("valid mitm values produced violations: %v", v)
 	}
 }
+
+func TestValidateInterceptionConstraints(t *testing.T) {
+	t.Parallel()
+	doc := []byte(`
+interception:
+  enabled: false
+  turbo:
+    max_ttl_seconds: 90000
+    default_ttl_seconds: -1
+  rules:
+    - name: bad
+      action: audit
+      tool: execute
+`)
+	got := mustValidate(t, doc)
+	want := map[string]bool{
+		"interception.turbo.max_ttl_seconds":     true,
+		"interception.turbo.default_ttl_seconds": true,
+		"interception.rules[0].action":           true,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("violations = %v, want paths %v", got, want)
+	}
+	for _, v := range got {
+		if !want[v.Path] {
+			t.Fatalf("unexpected violation %q (all: %v)", v.Path, got)
+		}
+	}
+	clean := []byte(`
+interception:
+  enabled: true
+  turbo:
+    max_ttl_seconds: 120
+    default_ttl_seconds: 60
+  rules:
+    - action: Allow
+      tool: browser_*
+    - action: DENY
+      tool: execute
+`)
+	if v := mustValidate(t, clean); len(v) != 0 {
+		t.Fatalf("valid interception config flagged: %v", v)
+	}
+}

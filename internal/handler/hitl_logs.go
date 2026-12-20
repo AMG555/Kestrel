@@ -25,16 +25,44 @@ func normalizeHitlReviewer(v string) string {
 }
 
 func normalizeHitlDecidedBy(v string) string {
-	switch strings.ToLower(strings.TrimSpace(v)) {
+	clean := strings.ToLower(strings.TrimSpace(v))
+	switch clean {
 	case "audit_agent", "agent", "ai":
 		return "audit_agent"
 	case "system", "timeout":
 		return "system"
 	case "manual":
 		return "manual"
-	default:
+	case "turbo":
+		return "turbo"
+	case "scope_gate":
+		return "scope_gate"
+	}
+	if strings.HasPrefix(clean, "rule:") {
+		name := strings.TrimSpace(strings.TrimPrefix(clean, "rule:"))
+		if validHitlRuleProvenance(name) {
+			return "rule:" + name
+		}
 		return "human"
 	}
+	return "human"
+}
+
+// validHitlRuleProvenance bounds the rule name embedded in decided_by so a
+// stored or caller-supplied provenance label cannot inject arbitrary text.
+func validHitlRuleProvenance(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for i, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		case i > 0 && (r == '.' || r == '_' || r == '-'):
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (m *HITLManager) migrateHitlSchemaColumns() {
@@ -56,6 +84,7 @@ func hitlInterruptRowToMap(
 	if messageID.Valid {
 		msgID = messageID.String
 	}
+	decidedBy = normalizeHitlDecidedBy(decidedBy)
 	auditBackend, auditModel := hitlAuditBackendFromRecord(decidedBy, comment.String, payload)
 	return map[string]interface{}{
 		"id":             id,

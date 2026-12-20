@@ -33,6 +33,14 @@ const (
 	ToolListSurfaceNodes = "list_surface_nodes"
 	ToolGetSurfaceGraph  = "get_surface_graph"
 
+	// Persistent per-task exploration graph and intent queue (opt-in)
+	ToolRecordExplorationNode   = "record_exploration_node"
+	ToolLinkExplorationNodes    = "link_exploration_nodes"
+	ToolAddExplorationIntent    = "add_exploration_intent"
+	ToolClaimExplorationIntent  = "claim_exploration_intent"
+	ToolUpdateExplorationIntent = "update_exploration_intent"
+	ToolGetExplorationGraph     = "get_exploration_graph"
+
 	// Multi-identity access comparison (opt-in)
 	ToolCompareIdentityAccess = "compare_identity_access"
 
@@ -203,6 +211,12 @@ func IsBuiltinTool(toolName string) bool {
 		ToolCrawlSurface,
 		ToolListSurfaceNodes,
 		ToolGetSurfaceGraph,
+		ToolRecordExplorationNode,
+		ToolLinkExplorationNodes,
+		ToolAddExplorationIntent,
+		ToolClaimExplorationIntent,
+		ToolUpdateExplorationIntent,
+		ToolGetExplorationGraph,
 		ToolAnalyzeHTTPFingerprint,
 		ToolAnalyzeJavaScriptCapture,
 		ToolAnalyzeJWTCapture,
@@ -312,6 +326,12 @@ func GetAllBuiltinTools() []string {
 		ToolCrawlSurface,
 		ToolListSurfaceNodes,
 		ToolGetSurfaceGraph,
+		ToolRecordExplorationNode,
+		ToolLinkExplorationNodes,
+		ToolAddExplorationIntent,
+		ToolClaimExplorationIntent,
+		ToolUpdateExplorationIntent,
+		ToolGetExplorationGraph,
 		ToolAnalyzeHTTPFingerprint,
 		ToolAnalyzeJavaScriptCapture,
 		ToolAnalyzeJWTCapture,

@@ -40,46 +40,62 @@ func (s *TrafficStore) Record(ctx context.Context, e *traffic.Exchange) error {
 	if e == nil {
 		return nil
 	}
-	if strings.TrimSpace(e.ID) == "" {
-		return fmt.Errorf("traffic exchange requires an id")
-	}
-	if e.CreatedAt.IsZero() {
-		e.CreatedAt = time.Now().UTC()
-	}
-	reqHeaders, err := encodeHeader(e.RequestHeaders)
-	if err != nil {
-		return fmt.Errorf("encode request headers: %w", err)
-	}
-	respHeaders, err := encodeHeader(e.ResponseHeaders)
-	if err != nil {
-		return fmt.Errorf("encode response headers: %w", err)
-	}
-
-	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO traffic_exchanges (id, created_at, method, url, host, scheme, status, duration_ms,
-			request_headers, response_headers, request_body, request_body_sha256, request_body_size,
-			response_body, response_body_sha256, response_body_size, error, source, replayed_from)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		e.ID, e.CreatedAt, e.Method, e.URL, e.Host, e.Scheme, e.Status, e.DurationMS,
-		reqHeaders, respHeaders, e.RequestBody, e.RequestBodySHA, e.RequestBodySize,
-		e.ResponseBody, e.ResponseBodySHA, e.ResponseBodySize, e.Error, e.Source, e.ReplayedFrom,
-	); err != nil {
-		return fmt.Errorf("save traffic exchange failed: %w", err)
-	}
-	return s.trim(ctx)
+	return s.RecordBatch(ctx, []*traffic.Exchange{e})
 }
 
-// trim drops the oldest exchanges beyond the cap.
-func (s *TrafficStore) trim(ctx context.Context) error {
-	if s.max <= 0 {
+// RecordBatch writes a set of exchanges atomically and trims the store once. It
+// is used by the authenticated ingest path so a batch is either accepted in
+// full or leaves the store unchanged.
+func (s *TrafficStore) RecordBatch(ctx context.Context, exchanges []*traffic.Exchange) error {
+	if len(exchanges) == 0 {
 		return nil
 	}
-	_, err := s.db.ExecContext(ctx,
-		`DELETE FROM traffic_exchanges WHERE id IN (
-			SELECT id FROM traffic_exchanges ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?
-		)`, s.max)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("trim traffic exchanges failed: %w", err)
+		return fmt.Errorf("begin traffic batch failed: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := time.Now().UTC()
+	for _, e := range exchanges {
+		if e == nil {
+			continue
+		}
+		if strings.TrimSpace(e.ID) == "" {
+			return fmt.Errorf("traffic exchange requires an id")
+		}
+		if e.CreatedAt.IsZero() {
+			e.CreatedAt = now
+		}
+		reqHeaders, err := encodeHeader(e.RequestHeaders)
+		if err != nil {
+			return fmt.Errorf("encode request headers: %w", err)
+		}
+		respHeaders, err := encodeHeader(e.ResponseHeaders)
+		if err != nil {
+			return fmt.Errorf("encode response headers: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO traffic_exchanges (id, created_at, method, url, host, scheme, status, duration_ms,
+				request_headers, response_headers, request_body, request_body_sha256, request_body_size,
+				response_body, response_body_sha256, response_body_size, error, source, replayed_from)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			e.ID, e.CreatedAt, e.Method, e.URL, e.Host, e.Scheme, e.Status, e.DurationMS,
+			reqHeaders, respHeaders, e.RequestBody, e.RequestBodySHA, e.RequestBodySize,
+			e.ResponseBody, e.ResponseBodySHA, e.ResponseBodySize, e.Error, e.Source, e.ReplayedFrom,
+		); err != nil {
+			return fmt.Errorf("save traffic exchange failed: %w", err)
+		}
+	}
+	if s.max > 0 {
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM traffic_exchanges WHERE id IN (
+				SELECT id FROM traffic_exchanges ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?
+			)`, s.max); err != nil {
+			return fmt.Errorf("trim traffic exchanges failed: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit traffic batch failed: %w", err)
 	}
 	return nil
 }

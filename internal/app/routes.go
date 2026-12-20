@@ -200,6 +200,8 @@ func setupRoutes(
 		protected.PUT("/hitl/default-config", agentHandler.UpdateHITLDefaultConfig)
 		protected.GET("/hitl/default-reviewer", agentHandler.GetHITLDefaultReviewer)
 		protected.PUT("/hitl/default-reviewer", agentHandler.UpdateHITLDefaultReviewer)
+		protected.GET("/hitl/turbo", agentHandler.GetHITLTurbo)
+		protected.PUT("/hitl/turbo", agentHandler.UpdateHITLTurbo)
 		protected.GET("/hitl/audit-strategy", agentHandler.GetHITLAuditStrategy)
 		protected.PUT("/hitl/audit-strategy", agentHandler.UpdateHITLAuditStrategy)
 		// Agent Loop cancellation and task list
@@ -358,6 +360,7 @@ func setupRoutes(
 		// recorded outbound HTTP traffic (see internal/traffic); the log is
 		// populated only when cfg.Traffic.Enabled is set
 		if app != nil && app.trafficHandler != nil {
+			protected.POST("/traffic/ingest", security.RequirePermission("audit:write"), app.trafficHandler.Ingest)
 			protected.GET("/traffic", security.RequirePermission("audit:read"), app.trafficHandler.List)
 			protected.GET("/traffic/export", security.RequirePermission("audit:read"), app.trafficHandler.Export)
 			protected.GET("/traffic/:id", security.RequirePermission("audit:read"), app.trafficHandler.Get)
@@ -598,6 +601,8 @@ func setupRoutes(
 		protected.GET("/projects/:id/conversations", projectHandler.ListProjectConversations)
 		protected.GET("/projects/:id", projectHandler.GetProject)
 		protected.PUT("/projects/:id", projectHandler.UpdateProject)
+		protected.GET("/projects/:id/scope-gate", projectHandler.GetProjectScopeGate)
+		protected.PUT("/projects/:id/scope-gate", projectHandler.UpdateProjectScopeGate)
 		protected.DELETE("/projects/:id", projectHandler.DeleteProject)
 		protected.GET("/projects/:id/fact-graph", projectHandler.GetFactGraph)
 		protected.GET("/projects/:id/fact-edges", projectHandler.ListFactEdges)

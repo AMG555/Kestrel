@@ -747,6 +747,9 @@ func (db *DB) DeleteConversation(id string) error {
 
 	projectID, _ := db.GetConversationProjectID(id)
 
+	// HITL tables are created by the handler and are not linked by foreign key.
+	_, _ = db.Exec("DELETE FROM hitl_turbo_states WHERE conversation_id = ?", id)
+
 	// delete conversation (CASCADE foreign key will automatically delete other related data)
 	_, err = db.Exec("DELETE FROM conversations WHERE id = ?", id)
 	if err != nil {

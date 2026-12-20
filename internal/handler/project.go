@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"kestrel/internal/attackchain"
+	"kestrel/internal/audit"
+	"kestrel/internal/config"
 	"kestrel/internal/database"
 	"kestrel/internal/decay"
 	"kestrel/internal/findings"
@@ -42,6 +44,8 @@ type ProjectHandler struct {
 	reliability   modeltier.Policy
 	relevance     decay.Policy
 	scoring       triage.Policy
+	config        *config.Config
+	audit         *audit.Service
 }
 
 // NewProjectHandler creates a project management handler.
@@ -75,6 +79,11 @@ func (h *ProjectHandler) SetScoringPolicy(p triage.Policy) {
 // SetAuthManager injects AuthManager for share token signing.
 func (h *ProjectHandler) SetAuthManager(am *security.AuthManager) {
 	h.authManager = am
+}
+
+// SetAudit wires platform audit logging.
+func (h *ProjectHandler) SetAudit(s *audit.Service) {
+	h.audit = s
 }
 
 type createProjectRequest struct {

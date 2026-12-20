@@ -106,11 +106,11 @@ project overview, see the [README](../README.md).
 
 - [Architecture](architecture.md) · [Security Model](security-model.md) · [RBAC](rbac.md)
 - [Agents and Roles](agent-and-role-guide.md) · [Skills](skills-guide.md) · [Eino Multi-Agent](MULTI_AGENT_EINO.md)
-- [Workflows](workflow-graph.md) · [Tool Execution Governance](tool-execution-governance.md) · [Tool Call Blocking](tool-call-guard.md) · [HITL Best Practices](hitl-best-practices.md)
+- [Workflows](workflow-graph.md) · [Tool Execution Governance](tool-execution-governance.md) · [Tool Call Blocking](tool-call-guard.md) · [HITL Best Practices](hitl-best-practices.md) · [HITL Interception Policy](interception.md)
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Local MITM Proxy](mitm.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Task Exploration Graph](exploration.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Local MITM Proxy](mitm.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Local MITM Proxy](mitm.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -1137,6 +1137,9 @@ This explains why a failure may live in auth, config, model, MCP, HITL, DB, SSE,
 - Findings are read and written through one store interface (`internal/findingstore`). The durable SQLite store is the source of truth; `findings.cache: true` puts an in-process hot backend in front of it for repeated reads, but every write goes to SQLite first and drops the hot backend, and any read whose answer a finding write would not invalidate (a scoped or task-scoped read) is left to the durable store.
 - Each run's tools are given an ephemeral working directory and, on Linux, a read-only filesystem confinement (`internal/toolsandbox`). The per-run `ProcessScope` applies it at the shell choke point by re-executing the server binary as a hidden helper (`__kestrel_tool_sandbox`) that applies a Landlock path-beneath ruleset and `exec`s the real tool in place, so the confinement covers the whole process subtree and the process id is unchanged. Off by default (`security.sandbox.mode`). An optional container backend (`security.sandbox.backend: container`) instead runs each command in a throwaway Docker/Podman container with `--network none`, a read-only root, all capabilities dropped, no-new-privileges, resource limits and a scrubbed environment; `required` mode fails closed at start-up when the runtime is unavailable, while `auto` degrades honestly to the host-process sandbox.
 - An optional local MITM proxy (`internal/mitm`, off by default, self-hosted only) runs on loopback only, fails closed without an allowlist or scope file, validates and pins DNS resolutions, always blocks cloud metadata, generates a local CA with a 0600 private key kept out of APIs/captures, intercepts HTTP/1.1 and HTTP/2, tunnels WebSockets, and records bounded redacted exchanges into the traffic store with source `mitm`. Hosted demo mode refuses to start it and denies its routes.
+- An optional per-task exploration graph (`internal/exploration` pure model + `internal/database/exploration.go` + opt-in `internal/app/exploration_tools.go`, `exploration.enabled` default off) persists agent-stated goal/intent/fact/finding/hint nodes with closed lineage edges and anchors to project-owned resources, scoped to project + conversation with transactional per-project caps and an atomic intent queue. It is coordination metadata only, never proof/findings/coverage, and is not registered in hosted demo mode.
+- An optional interception policy layer (`internal/interception` pure compile/evaluate/scope-check + `internal/handler/hitl_interception.go`, `interception.enabled` default off) runs only after existing HITL already requires approval: deny rules win over allow rules, the per-project scope gate runs before allow/turbo and fails closed, and per-task turbo is TTL-bounded and excludes dangerous tools. Decisions are terminal `hitl_interrupts` rows with `decided_by` provenance; turbo/scope-gate state lives in `hitl_turbo_states`/`project_scope_gates`; control APIs reuse RBAC and resource access, audit every flip and are denied in hosted demo mode.
+- The outbound traffic store has an optional authenticated ingest route (`POST /api/traffic/ingest`, `traffic.ingest_enabled` default off, `audit:write`) backed by `internal/traffic.NormalizeIngest`: bounded atomic batches validated, redacted and clipped before storage, audited, fail-closed when disabled and denied in hosted demo mode.
 
 These are not just pages; they affect many runtime paths.
 
@@ -1166,6 +1169,9 @@ The project uses a single Go service, static frontend, and SQLite to keep deploy
 - Report document (one projection behind every renderer): `internal/report/document.go` (`kestrel.report/v1`)
 - Tool sandbox (ephemeral per-run directory + Landlock read-only confinement): `internal/toolsandbox/`
 - Local MITM proxy (loopback-only, fail-closed guard, local CA, bounded capture): `internal/mitm/`
+- Task exploration graph (pure model + opt-in MCP tools): `internal/exploration/`, `internal/database/exploration.go`, `internal/app/exploration_tools.go`
+- HITL interception policy, turbo and scope gate: `internal/interception/`, `internal/handler/hitl_interception.go`, `internal/database/interception.go`
+- Traffic recorder and authenticated ingest normalization: `internal/traffic/`, `internal/handler/traffic.go`
 
 ---
 
@@ -1482,6 +1488,9 @@ solves the same problem another way on purpose.
 | Host-level coverage ledger with a declared denominator, tested/untested states and a coverage view | `report/surface_coverage.go` derives it from the scope document, recorded executions, assets and findings; `GET /assets/coverage`; the Markdown/JSON/PDF report and the console overview render the same ledger | added (2026-12) |
 | Opt-in agent-reported endpoint/component x risk-area coverage with machine reconciliation | `internal/testcoverage` + `app/test_coverage_tools.go` (`record_test_coverage` / `list_test_coverage`, `test_coverage.enabled` default off); entries always `agent_reported`, reconciled in the canonical report against non-bookkeeping executions and findings while the host-level ledger stays separate | added (2026-12) |
 | Bounded scope-enforced surface crawler and persisted exploration graph | `internal/discovery` (fail-closed `scope_json` parser, bounded GET-only crawler, DNS-pinned transport, HTML/robots/sitemap/OpenAPI/script extraction) + `app/discovery_tools.go` (`crawl_surface` / `list_surface_nodes` / `get_surface_graph`, `discovery.enabled` default off) + `database/discovery.go` per-project runs/nodes/edges; graph records machine-observed surface metadata, not tested or exploitable findings | added (2026-12) |
+| Persistent per-task exploration graph with anchored lineage and an atomic intent queue | `internal/exploration` pure closed-vocabulary model (goal/intent/fact/finding/hint nodes, spawns/derived_from/yields/proves edges, bounded title/body/label/anchors, intent lifecycle validation) + `internal/database/exploration.go` transactional storage in `exploration_nodes`/`exploration_edges`/`exploration_anchors` scoped to project + conversation with project-owned anchor validation and per-project caps + `app/exploration_tools.go` opt-in tools (`exploration.enabled` default off, `project:write`/`read` RBAC, demo-mode refused); agent-stated coordination metadata, not proof, findings or coverage | added (2026-12) |
+| Additive HITL interception policy, per-task turbo and target-scope gate | `internal/interception` pure rule compiler/evaluator (ordered allow/deny, deny precedence, bounded substring/RE2/argv-prefix conditions, closed dangerous-tool list, TTL normalization, static fail-closed scope extraction/check reusing discovery scope semantics) + `internal/handler/hitl_interception.go` integration only after existing HITL requires approval, terminal `hitl_interrupts` provenance (`rule:<name>`, `turbo`, `scope_gate`), `hitl_turbo_states`/`project_scope_gates` persistence, audited `/api/hitl/turbo` and `/api/projects/:id/scope-gate` controls reusing RBAC/resource access, config validation even while disabled, demo refusal | added (2026-12) |
+| Authenticated bounded traffic ingest for observed exchanges | `internal/traffic/ingest.go` validate/normalize/redact/clip batches (1–100 exchanges, 2 MiB request cap, 256 KiB per-body cap, closed header/source/method validation, server-derived fields, default source `ingest`) + `handler/traffic.go` `POST /api/traffic/ingest` behind `traffic.ingest_enabled` (default off), `audit:write` permission, an audit row for each accepted batch, fail-closed while disabled and hosted-demo refusal; caller-supplied data, not independent observation | added (2026-12) |
 | Passive HTTP technology fingerprinting from response metadata | `internal/techfingerprint` deterministic rule engine (headers, `Set-Cookie` names only, bounded body/URL markers; no network; spoofable hints) + `app/tech_fingerprint_tools.go` (`analyze_http_fingerprint`, `tech_fingerprint.enabled` default off) and opt-in crawl enrichment under `attributes.technologies` / crawl `technologies` summary with no extra requests; detects are not proof, not findings and not version-to-CVE claims | added (2026-12) |
 | Passive JavaScript capture analysis for endpoint and secret-candidate leads | `internal/jsanalyze` deterministic local-only text/regex scanner (no execution, no network, 1 MiB prefix cap; reported endpoints strip userinfo/query/fragment and exclude static assets; query parameter names only; source maps listed never fetched; secret candidates report pattern/confidence/location/length only — never matched values) + `app/js_analysis_tools.go` (`analyze_javascript_capture`, `js_analysis.enabled` default off) and opt-in crawl summaries under `attributes.javascript_analysis` / `attributes.inline_javascript_analysis` / crawl `javascript_analysis` with no extra requests; leads are not proof, findings or coverage | added (2026-12) |
 | Passive code diff review for risky added lines | `internal/codereview` deterministic local-only unified-diff parser and regex rule catalog over added lines (no execution, no repository access, no network, 1 MiB prefix cap; secrets-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted; deterministic sorting and lead/file/line caps) + `app/code_review_tools.go` (`review_code_diff`, `code_review.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
@@ -3718,6 +3727,38 @@ targets unless `allow_private` is set. `list_surface_nodes` and
 machine-observed discovery metadata, not proof of testing or exploitability. See
 [discovery.md](discovery.md).
 
+## Task exploration graph and intent queue
+
+The persistent per-task exploration graph and intent queue are opt-in and off by
+default, separate from the machine-observed [discovery graph](discovery.md):
+
+```yaml
+exploration:
+  enabled: false             # true registers record_exploration_node, link_exploration_nodes,
+                             # add_exploration_intent, claim_exploration_intent,
+                             # update_exploration_intent and get_exploration_graph
+  # max_nodes: 500           # per project, default 500, hard cap 5000
+  # max_edges: 1000          # per project, default 1000, hard cap 10000
+  # max_open_intents: 50     # pending+claimed per project, default 50, hard cap 500
+```
+
+With `exploration.enabled: false` no exploration tool is registered, no graph
+row is written and the default tool count is unchanged (156 on a zero-config
+server). When enabled on a self-hosted deployment, every tool requires the
+current conversation to be bound to a project and authorizes against that
+project (`project:write` for writes and claims, `project:read` for reading the
+graph). Nodes use the closed kinds `goal`, `intent`, `fact`, `finding`, `hint`;
+edges use `spawns`, `derived_from`, `yields`, `proves`; anchors must reference an
+existing asset, finding, discovery surface node or project fact owned by the
+same project. Intent statuses are closed (`pending`, `claimed`, `completed`,
+`failed`, `cancelled`) and claims are atomic across workers. Nodes and anchors
+are scoped to the task (project + conversation), limits and open-intent counts
+are enforced transactionally per project, and deleting a project or conversation
+cascades its graph rows. The graph is agent-stated coordination metadata: never
+proof that a target was tested, never a finding, never coverage, and queued
+intents never widen scope or capability guards. Hosted demo mode never registers
+these tools. See [exploration.md](exploration.md).
+
 ## Passive HTTP technology fingerprinting
 
 Passive, local-only HTTP technology fingerprinting is opt-in and off by default:
@@ -3977,6 +4018,68 @@ comparison. Profiles reference saved cookie sessions from `kestrel auth login`
 and/or headers with `${VAR}` environment expansion; credential values are never
 returned or logged. The result is a lead generator, not a vulnerability verdict.
 See [identity-testing.md](identity-testing.md).
+
+## Outbound traffic log and ingest
+
+The outbound HTTP traffic recorder and its authenticated ingest API are off by
+default:
+
+```yaml
+traffic:
+  enabled: false             # true installs the recording RoundTripper
+  ingest_enabled: false      # true exposes POST /api/traffic/ingest (audit:write)
+  # max_body_bytes: 65536    # per-body capture bound, hard cap applies
+  # max_exchanges: 5000      # oldest exchanges are dropped beyond this
+  # include_hosts: []        # empty captures every non-excluded host
+  # exclude_hosts: []        # empty uses the model-provider list
+```
+
+`traffic.enabled: false` leaves the process transport untouched. With
+`traffic.ingest_enabled: true` and `traffic.enabled: true`, an authenticated
+caller with `audit:write` can submit bounded batches of observed exchanges to
+`POST /api/traffic/ingest`; each batch is validated atomically, redacted,
+clipped to 256 KiB per body and stored with the caller's source label (default
+`ingest`). The endpoint fails closed (`403`) when disabled or in hosted demo
+mode, rejects malformed or oversized payloads (`400` / `413`), and writes an
+audit row for accepted batches. Ingested records are caller-supplied data, not
+independent observation. See [traffic-log.md](traffic-log.md).
+
+## HITL interception policy, turbo and scope gate
+
+The additive approval-policy layer over the existing HITL flow is opt-in and off
+by default:
+
+```yaml
+interception:
+  enabled: false
+  turbo:
+    enabled: false
+    default_ttl_seconds: 300   # default 300, hard cap 86400
+    max_ttl_seconds: 3600      # default 3600, hard cap 86400
+  rules:
+    - name: deny-metadata
+      action: deny
+      tool: http_request
+      arguments_regex: '(?i)(169\.254\.169\.254|metadata\.google)'
+      reason: cloud metadata endpoints are never allowed
+```
+
+With `interception.enabled: false` every HITL approval behaves exactly as
+before and no new tool is registered. When enabled, rules are consulted only
+for a tool call that already requires approval: matching deny rules always win,
+then the project scope gate (per-project opt-in, static fail-closed check of
+extracted targets against `scope_json`), then the first matching allow rule,
+then a configured per-task turbo exception (bounded TTL, never for the closed
+dangerous-tool list), otherwise the existing human or Audit Agent flow
+continues. Decisions are recorded with `decided_by` provenance
+(`rule:<name>`, `scope_gate`, `turbo`) and use the existing HITL log and event
+vocabulary. Malformed rules or TTL ranges fail configuration loading even while
+disabled. Control endpoints `GET/PUT /api/hitl/turbo` and
+`GET/PUT /api/projects/:id/scope-gate` fail closed (`403`) unless interception
+is enabled, require the existing `hitl:read`/`write` or `project:read`/`write`
+permissions plus resource access, record audited flips (`turbo_toggle`,
+`scope_gate_toggle`) and are denied in hosted demo mode. See
+[interception.md](interception.md).
 
 ## Local MITM interception proxy
 
@@ -4962,6 +5065,96 @@ which is the same text a real recipient receives.
 
 ---
 
+<!-- source: docs/exploration.md -->
+
+# Task exploration graph and intent queue
+
+The **task exploration graph** is an opt-in, persistent per-conversation record
+of what an agent is trying to achieve, what it plans to do next and what it
+observed, anchored to the shared project surface. It lives alongside the
+[discovery graph](discovery.md): discovery's graph is **machine-observed HTTP
+surface metadata** for a project, while this graph is **agent-stated
+coordination metadata** for one task.
+
+It is opt-in and off by default. With `exploration.enabled: false` none of the
+six tools below are registered, no table row is written and the default tool
+inventory is unchanged.
+
+```yaml
+exploration:
+  enabled: false
+  # max_nodes: 500             # per project, default 500, hard cap 5000
+  # max_edges: 1000            # per project, default 1000, hard cap 10000
+  # max_open_intents: 50       # pending+claimed per project, default 50, hard cap 500
+```
+
+## What it is
+
+When enabled on a self-hosted deployment (hosted demo mode never registers
+these tools), six project-scoped MCP tools are available:
+
+| Tool | Permission | Purpose |
+| --- | --- | --- |
+| `record_exploration_node` | `project:write` | Record a `goal`, `fact`, `finding` or `hint` node, optionally linked from a parent and anchored to project resources. |
+| `link_exploration_nodes` | `project:write` | Add a directed lineage edge (`spawns`, `derived_from`, `yields`, `proves`) between two nodes in the same task graph. Re-linking the same pair and kind is idempotent. |
+| `add_exploration_intent` | `project:write` | Queue a pending `intent` node, optionally linked from a parent (default edge `spawns`). |
+| `claim_exploration_intent` | `project:write` | Atomically claim the oldest pending intent in this task graph for a named worker, or report `claimed: false` when the queue is empty. |
+| `update_exploration_intent` | `project:write` | Finish a claimed intent (`completed` requires a result, `failed`, `cancelled`) or release it back to `pending` with an empty result. The `claimed_by` worker must match the claim. |
+| `get_exploration_graph` | `project:read` | Return a bounded view of nodes, edges, anchors, open-intent count and truncation state, optionally filtered by `kind` and `status`. |
+
+Every call requires the current conversation to be bound to a project. The
+tools authorize against the project with `project:write` or `project:read` on
+the caller's permission scope, so a user cannot read or write another
+project's graph.
+
+## Data model and bounds
+
+Nodes carry a closed kind vocabulary — `goal`, `intent`, `fact`, `finding`,
+`hint` — plus bounded title (200 runes) and body (4000 runes). Only `intent`
+nodes carry a lifecycle status from the closed set `pending`, `claimed`,
+`completed`, `failed`, `cancelled`; other node kinds may not set a status,
+claimant or result.
+
+Edges use a closed vocabulary — `spawns`, `derived_from`, `yields`, `proves` —
+with an optional label of at most 200 runes. Anchors link a node to an existing
+resource owned by the same project: an asset (`asset`), a finding (`finding`), a
+discovered surface node (`surface`) or a project fact (`fact`). Anchors are
+validated in the same transaction as the node insert, so a dangling or
+cross-project reference is refused: an anchor to a missing resource or one owned
+by another project is rejected.
+
+Rows live in `exploration_nodes`, `exploration_edges` and `exploration_anchors`
+in the platform SQLite database, scoped to `(project_id, conversation_id)`.
+Node, edge and open-intent limits are enforced transactionally per project;
+deleting a project or conversation cascades its graph rows. Concurrent claims
+are serialized inside a transaction so two workers cannot claim the same
+pending intent. `get_exploration_graph` caps a single read at 1000 nodes and
+2000 edges and reports `truncated: true` when a smaller limit applies.
+
+## Honest limits
+
+The graph is **agent-stated coordination metadata**, not proof of anything:
+
+- A `fact`, `finding` or `hint` node is what the agent says it observed or
+  suspects. It is not machine-observed evidence, does not create a finding
+  record, and does not enter the [surface coverage](surface-coverage.md) ledger
+  or report proof strength.
+- An `intent` is a plan, not authorization. Claiming or completing an intent
+  never widens scope, bypasses HITL approval, grants capabilities or permits a
+  tool call. All existing scope, egress and capability guards still apply.
+- Anchors prove only that the referenced row exists in the project at write
+  time; they do not make the node's content valid or verified.
+- The graph is for coordination, resumability and operator review. It is not a
+  scanner, crawler or evidence store — use
+  [discovery](discovery.md) for machine-observed HTTP surface metadata and
+  [finding evidence](finding-evidence.md) for proof.
+
+The tools are not registered in hosted demo mode, even if the configuration
+enables exploration. See [Configuration](configuration.md#task-exploration-graph-and-intent-queue)
+for the full key reference.
+
+---
+
 <!-- source: docs/faq.md -->
 
 # Frequently asked questions
@@ -5125,6 +5318,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🔌 **MCP Client Wiring** | `kestrel mcp` install / uninstall / list / print writes the stdio server into Claude Code / Claude Desktop / Cursor configs — idempotent, non-destructive, `doctor`-checked |
 | 🧩 **Consumer Skill Packs** | `kestrel skills` lists / prints / installs embedded `SKILL.md` packs that teach a coding agent to drive Kestrel, gate CI and read a report — idempotent, atomic |
 | ✋ **Human-in-the-Loop** | DB-backed approval queue; agents block on `require_approval` mode until operator decides |
+| 🎯 **HITL Interception Policy, Turbo & Scope Gate** | Opt-in (`interception.enabled`, default off) additive layer consulted only when HITL already requires approval: ordered allow/deny rules over tool name + bounded argument substring/RE2 regex/argv-prefix conditions with deny precedence, per-task turbo exception with bounded TTL that never auto-approves dangerous execution/file-mutation tools, and a per-project static fail-closed target-scope gate against `scope_json`; decisions recorded in the HITL log with `decided_by` provenance (`rule:<name>`, `turbo`, `scope_gate`), flip endpoints fail closed unless enabled, reuse `hitl:*`/`project:*` RBAC + resource access, are audited, register no tools and are refused in hosted demo |
 | 🔐 **RBAC & Auth** | JWT HS256, bcrypt cost=12, forced password change, session revocation, 4 built-in system roles |
 | 📋 **Audit Logging** | Append-only audit table — never modifiable or deletable via any API path; test-object registry records stateful objects created on a target and their teardown status |
 | 📁 **Projects** | Scoped work items with facts, attack chains, stats, and linked vulnerabilities |
@@ -5157,10 +5351,12 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🧭 **API Operation Inventory, Review & Test Planning** | Opt-in (`api_testing.enabled`, default off) `ingest_api_spec` parses an OpenAPI 3.x / Swagger 2.0 file from the confined project workspace (no network, no raw spec stored — metadata and SHA-256 only, bounded operations/params/tags/content types with disclosed truncation and unresolved refs), `list_api_operations` / `get_api_coverage` match declared operations to the agent-reported coverage ledger by exact canonical `METHOD /path` (untested declarations never count as tested), `record_api_operation_test` records verified-declared operation coverage with project-scoped finding links, `review_api_spec` returns deterministic declaration-level attention observations (never findings), and `plan_api_tests` derives a bounded operation-level test plan mapped to ledger risk areas and reconciles closed/open items |
 | 🖥️ **Live Browser & Network Capture** | Operator-visible shared Chromium session (`browser_*` tools, console frame stream, input lease with take-over/hand-back); optional `browser.network_capture` (default off) records bounded request metadata for SPA/XHR/fetch/WebSocket traffic through `browser_network` and `GET /api/browser/:id/network` — redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, cursor polling |
 | 🔒 **Local MITM Interception Proxy** | Opt-in (`mitm.enabled`, default off) loopback-only HTTP/HTTPS proxy with generated local ECDSA P-256 CA (key 0600, never exposed), per-host leaf certs, HTTP/1.1 and HTTP/2 interception, WebSocket tunnel with handshake capture, fail-closed allowlist/`scope_file` + pinned-DNS guard (cloud metadata always blocked; private/loopback denied unless `allow_private`), redacted bounded capture into the traffic log as source `mitm`, and `/api/mitm/status` + `/api/mitm/ca.crt` under `mitm:read`; no MCP tool, refused in hosted demo |
+| 🧭 **Task Exploration Graph & Intent Queue** | Opt-in (`exploration.enabled`, default off) persistent per-conversation graph of agent-stated `goal`/`intent`/`fact`/`finding`/`hint` nodes with closed lineage edges (`spawns`/`derived_from`/`yields`/`proves`), anchors validated against project-owned assets/findings/discovery surface nodes/facts, and an atomic claim/complete/release intent queue (`record_exploration_node`, `link_exploration_nodes`, `add_exploration_intent`, `claim_exploration_intent`, `update_exploration_intent`, `get_exploration_graph`); project-scoped RBAC, transactional per-project node/edge/open-intent caps, cascade cleanup, demo refusal; coordination metadata only — never proof, findings, coverage or widening of guards |
 | 🕸️ **Surface Discovery & Exploration Graph** | Opt-in (`discovery.enabled`, default off) bounded, `GET`-only, fail-closed-scope crawler (`crawl_surface`) plus persisted per-project graph (`list_surface_nodes`, `get_surface_graph`): pages, forms without submission, scripts, assets, robots/sitemaps and OpenAPI/Swagger declared endpoints; DNS-pinned transport, metadata/private-target refusal, hard page/depth/body/time limits; graph data is machine-observed discovery metadata, not proof of testing or exploitability |
 | 🔎 **Passive Technology Fingerprinting** | Opt-in (`tech_fingerprint.enabled`, default off) local-only `analyze_http_fingerprint` tool analyzes a supplied response capture (headers, URL path, bounded body prefix) into deterministic detections with category, optional version, confidence and bounded evidence; no network request, `Set-Cookie` names only (never values), URL query/fragment/credentials ignored, never creates findings; when `discovery.enabled` is also true, `crawl_surface` attaches the same passive hints to already-fetched nodes with no extra requests — spoofable hints, not proof |
 | 📜 **Passive JavaScript Capture Analysis** | Opt-in (`js_analysis.enabled`, default off) local-only `analyze_javascript_capture` tool statically scans a supplied JavaScript capture (max 1 MiB, no execution, no network) for candidate endpoint references (userinfo/query/fragment stripped, static assets excluded), query parameter names only, source-map references (never fetched) and redacted secret-candidate indicators (pattern/confidence/location/length only — never values); results are leads, never findings; when `discovery.enabled` is also true, `crawl_surface` scans already-fetched scripts and inline scripts with no extra requests and stores bounded summaries in node attributes plus a `javascript_analysis` crawl summary |
 | 🔑 **Passive JWT Capture Analysis** | Opt-in (`jwt_analysis.enabled`, default off) local-only `analyze_jwt_capture` tool base64url-decodes a supplied compact JWT/JWS token (max 16 KiB, optional `Bearer ` prefix, never signature-verifies, cracks, fetches keys or makes network requests) to report algorithm family, safe header fields, sanitized registered claims/timestamps, bounded scalar claims with sensitive-named values omitted, top-level duplicate-key detection and deterministic leads (alg none/missing/unknown, empty signature, embedded/remote key references, crit, suspicious kid, expiration/lifetime issues); raw token and signature never returned; leads are not findings or coverage |
+| 📡 **Outbound Traffic Log & Ingest API** | Opt-in recorder (`traffic.enabled`, default off) captures platform HTTP exchanges with redacted URLs/headers and bounded bodies into a searchable/replayable/HAR-exportable log with the model-provider hosts excluded by default; optional `traffic.ingest_enabled` (default off) exposes authenticated `POST /api/traffic/ingest` for bounded, atomically validated, redacted batches from caller-supplied collectors (`audit:write`, default source `ingest`, 1–100 exchanges, 2 MiB request / 256 KiB body caps, audited, fail-closed when disabled and denied in hosted demo) — caller-supplied data, not independent observation |
 | 🧾 **Passive Code Diff Review** | Opt-in (`code_review.enabled`, default off) local-only `review_code_diff` tool deterministically reviews added lines in a caller-supplied unified diff (max 1 MiB, no code execution, no repository read, no network request) against a closed rule catalog (secrets, injection, XSS, weak crypto, unsafe deserialization, SSRF-prone dynamic requests, dynamic file paths, risky configuration); secret-rule excerpts are omitted, other excerpts are bounded and credential-redacted; results are regex-based review leads, never findings or coverage |
 | 🔍 **Passive Source Scan** | Opt-in (`sast.enabled`, default off) deterministic local-only `scan_source` MCP tool and `kestrel sast` CLI scan a configured non-root source tree (or a local file/stdin) without executing code or sending network requests: regular files only, symlinks not followed, credential/vendor/build directories excluded, closed rule catalog across common languages, Dockerfile, YAML, Terraform and config files plus a same-file request-source-to-sink taint-lite pass; secret excerpts omitted, other excerpts redacted; bounded files/bytes/leads; results are review leads, never findings or coverage; hosted demo never registers it |
 | 🩹 **Propose-Only Auto-Fix** | Opt-in (`autofix.enabled`, default off) `propose_fix` MCP tool and `/api/fix-proposals` review API parse a supplied unified diff strictly and apply it only to a disposable bounded copy of the configured non-root source tree (tool sandbox when enabled): relative paths only, traversal/symlink/exclusion/deletion/rename/binary rejection, 5 files/256 KiB diff default caps (20 files/1 MiB hard cap), optional operator-allowlisted test commands run in the copy through a shell with scrubbed env, timeout, process-group kill and bounded credential-redacted output; source tree never mutated, nothing auto-applied/committed/pushed/merged, proposals persisted pending human approve/reject with audit and RBAC (`fix_proposal:read`/`write`), honest `verification_status` (`passed`/`failed`/`not_configured`), hosted demo never registers or enables it |
@@ -5767,6 +5963,180 @@ in output and errors, environment expansion, relative session paths and RBAC:
 ```bash
 go test ./internal/identitytest ./internal/config ./internal/app
 ```
+
+---
+
+<!-- source: docs/interception.md -->
+
+# HITL interception policy, turbo and scope gate
+
+Kestrel's existing human-in-the-loop (HITL) flow decides **whether** a tool call
+needs approval. The optional **interception policy** layer adds deterministic
+rules on top of that decision: it can allow or deny a call that already required
+approval, grant a bounded per-task turbo exception, or enforce a project
+target-scope gate.
+
+It is additive and off by default. With `interception.enabled: false` (the
+default) no rule, turbo toggle or scope gate is consulted; every approval
+behaves exactly as before and the default tool inventory is unchanged. The
+layer registers no new MCP tools and is never available in hosted demo mode.
+
+```yaml
+interception:
+  enabled: false
+  turbo:
+    enabled: false
+    default_ttl_seconds: 300   # default 300, hard cap 86400
+    max_ttl_seconds: 3600      # default 3600, hard cap 86400
+  rules:
+    - name: deny-metadata
+      action: deny
+      tool: http_request
+      arguments_regex: '(?i)(169\.254\.169\.254|metadata\.google)'
+      reason: cloud metadata endpoints are never allowed
+    - name: allow-read-only-browse
+      action: allow
+      tool: browser_*
+      reason: read-only browser inspection
+```
+
+Configuration is validated even while disabled, so a malformed rule (duplicate
+name, invalid action, bad regular expression, oversized condition, invalid TTL
+range) fails configuration loading instead of being silently skipped and later
+enabled by one boolean flip.
+
+## How a decision is made
+
+Rules, the scope gate and turbo are only evaluated **after** the existing HITL
+check has already decided the call requires approval. A tool the existing HITL
+configuration never interrupts is untouched by this layer.
+
+For a call that would otherwise wait for a human or the Audit Agent, the order
+is:
+
+1. **Deny rules.** Every matching deny rule rejects the call. Deny rules always
+   win over allow rules, even if the allow rule is listed first.
+2. **Project scope gate.** If the conversation is bound to a project that has
+   the scope gate enabled, every target extracted from the tool arguments must
+   be inside the project's `scope_json` allowlist and not excluded. A missing
+   or malformed scope, an unreadable project or a call with no extractable
+   target is refused fail closed.
+3. **Allow rules.** The first matching allow rule approves the call.
+4. **Turbo.** If per-task turbo is enabled in configuration, active for this
+   conversation and the tool is not on the closed dangerous-tool list, the call
+   is approved.
+5. Otherwise the normal human or Audit Agent approval flow continues unchanged.
+
+An invalid policy at evaluation time (for example if it could not compile)
+rejects the call with provenance `rule:policy_invalid` rather than failing open.
+Argument inspection is bounded at 1 MiB; arguments above that limit are denied.
+
+### Rules
+
+Each rule has a validated lowercase name, an action (`allow` or `deny`), a tool
+pattern and optional bounded conditions:
+
+- `tool` is an exact name or a trailing wildcard prefix such as `browser_*`.
+- `arguments_contains` requires every listed substring to occur in the raw
+  argument JSON or any decoded string argument value (up to 16 entries, 256
+  characters each).
+- `arguments_regex` is a Go RE2 expression matched against the raw argument JSON
+  or any decoded string argument value (at most 512 bytes).
+- `argv_prefix` matches when a command-bearing string argument parses with the
+  quote-aware command parser into argv tokens beginning with the listed tokens
+  (first token compared by base name, case-insensitively; up to 16 tokens).
+- Conditions inside one rule are ANDed. `reason` is recorded as the approval
+  comment when the rule decides the call.
+
+### Provenance
+
+Every automatic decision is recorded as a terminal row in `hitl_interrupts`
+with `decided_by` set to one of:
+
+- `rule:<name>` — a rule decided the call;
+- `turbo` — the per-task turbo exception approved it;
+- `scope_gate` — the project scope gate refused it.
+
+The HITL log API and console preserve these exact labels (a malformed rule label
+falls back to `human`) so reviewers can tell which mechanism decided a call.
+Process events use the same `hitl_rejected` / `hitl_resumed` vocabulary as a
+human decision. Policy approvals still call the same approved-execution
+tracking path as human approvals.
+
+## Per-task turbo
+
+Turbo is a bounded auto-approval exception for one conversation. It requires
+both `interception.enabled: true` and `interception.turbo.enabled: true`; it
+cannot be turned on by the API alone.
+
+- `GET /api/hitl/turbo?conversationId=<id>` reports the persisted toggle, its
+  read-time effective state, the actor/expiry and the configured TTL bounds.
+- `PUT /api/hitl/turbo` with `{conversationId, enabled, ttlSeconds}` flips it.
+  Enabling requires `ttlSeconds` within the configured default/maximum (0 uses
+  the default; negative or above-cap values are refused; hard cap 86 400 s).
+- Expiry is evaluated at read time, so an idle conversation can never keep an
+  expired exception alive, and disabling clears the expiry.
+- Turbo **never** auto-approves tools on the closed dangerous-tool list:
+  shell/terminal execution, file writes/deletes/patches, WebShell/C2
+  execution and mutation, batch task creation/start, traffic replay, live
+  browser actions and workspace staging. External MCP tools are checked by
+  their final segment after `::`.
+- Each flip is written to the platform audit log (`turbo_toggle`) with the
+  actor, conversation ID, enabled/effective state, TTL and expiry.
+
+## Project target-scope gate
+
+The scope gate is a per-project fail-closed check against the project's stored
+`scope_json`. It reuses the same allowlist/exclude semantics as discovery,
+performed statically without DNS or network I/O.
+
+- Targets are extracted from decoded tool arguments: explicit target-shaped
+  fields (`target`, `host`, `url`, `domain`, `ip`, and similar), embedded
+  `http(s)` URLs and command-bearing string arguments. At most 32 targets are
+  inspected; more fails closed.
+- Every extracted target must pass the scope check. Excludes win. A missing or
+  malformed `scope_json`, or a call from which no target can be extracted, is
+  refused while the gate is enabled.
+- The gate runs before allow rules and turbo, so an out-of-scope call can never
+  be approved by them.
+- `GET /api/projects/:id/scope-gate` reports the persisted toggle; `PUT` with
+  `{enabled}` flips it. Each flip is audited (`scope_gate_toggle`) with the
+  actor and project ID.
+
+## API, permissions and demo mode
+
+Both control endpoints fail closed with `403` when `interception.enabled` is
+false and in hosted demo mode, where the paths are also denied by the demo
+guard. They reuse existing RBAC permissions and resource access:
+
+| Method | Path | Permission | Extra check |
+| --- | --- | --- | --- |
+| `GET` | `/api/hitl/turbo` | `hitl:read` | conversation access |
+| `PUT` | `/api/hitl/turbo` | `hitl:write` | conversation access |
+| `GET` | `/api/projects/:id/scope-gate` | `project:read` | project access |
+| `PUT` | `/api/projects/:id/scope-gate` | `project:write` | project access |
+
+The handler returns `403` when the feature is off, `400` on malformed input or
+out-of-bounds TTL, `404` for an unknown conversation or project, and `403` for
+a caller without access to the resource. All successful flips are recorded in
+the append-only audit log.
+
+## Honest limits
+
+- This layer refines approval only. It is not a sandbox, a scope enforcer for
+  tools that never trigger HITL, or a replacement for command blocking,
+  egress guards and project scope enforcement on tool execution. A tool or
+  argument path that is never inspected by HITL is outside its reach.
+- Rule matching is deterministic pattern matching over a bounded argument view.
+  Obfuscated or dynamically constructed arguments can evade string/regex/argv
+  conditions, so rules are a guardrail and not a proof of safety.
+- Target extraction is heuristic and fail-closed for the gate (unknown calls
+  with no extractable target are refused when the gate is enabled), but it is
+  not a general URL parser for every possible tool schema.
+- Turbo is a convenience exception, bounded in time, actor-recorded and
+  restricted away from dangerous tools; it does not widen scope, bypass RBAC,
+  or turn off the scope gate or deny rules.
+- The hosted demo never exposes these controls.
 
 ---
 
@@ -11557,12 +11927,16 @@ panel or a standalone viewer.
   egress guards, not by this log.
 - **Not on by default.** With `traffic.enabled: false` (the default) nothing is
   installed and no wrapper exists; the process behaves exactly as before.
+- **Not independent observation.** The optional ingest API stores exchanges a
+  caller says it observed. Those records come with the caller's source label and
+  carry no more trust than the caller; they are not verified by Kestrel.
 
 ## Enabling it
 
 ```yaml
 traffic:
   enabled: true
+  ingest_enabled: false   # true exposes POST /api/traffic/ingest (default off)
   max_body_bytes: 65536   # per-body capture bound (default 64 KiB)
   max_exchanges: 5000     # oldest exchanges are dropped beyond this
   include_hosts: []       # empty captures every non-excluded host
@@ -11610,11 +11984,63 @@ need `audit:delete`, and a replay needs `mcp:execute`.
 | `DELETE` | `/api/traffic/:id` | Delete one exchange |
 | `DELETE` | `/api/traffic` | Clear the log |
 | `POST` | `/api/traffic/:id/replay` | Re-issue one recorded request |
+| `POST` | `/api/traffic/ingest` | Store an authenticated caller's observed exchanges (`ingest_enabled: true`, `audit:write`) |
 
 `GET /api/traffic` accepts `host`, `method`, `status`, `source`,
 `url_contains`, `body_contains`, `limit` and `offset`, and answers with
 `{enabled, count, exchanges}`. `enabled` reports the recorder's state, so an
 empty result can be told apart from a disabled recorder.
+
+## Ingesting observed traffic
+
+With `traffic.ingest_enabled: true` (default `false`), `POST /api/traffic/ingest`
+accepts already-observed request/response pairs from a browser extension,
+collector or script and stores them in the same traffic log. The route requires
+`audit:write` (so among the built-in roles only an administrator can call it),
+is denied in hosted demo mode, and fails closed with `403` while either
+`traffic.enabled` or `traffic.ingest_enabled` is false. Accepted batches are
+recorded in the append-only audit log.
+
+```json
+{
+  "source": "collector",
+  "exchanges": [
+    {
+      "method": "GET",
+      "url": "https://example.com/api/items?token=...",
+      "status": 200,
+      "duration_ms": 42,
+      "request_headers": {"Accept": "application/json"},
+      "response_headers": {"Content-Type": ["application/json"]},
+      "request_body": "",
+      "response_body": "{\"ok\":true}",
+      "error": "",
+      "created_at": "2026-01-01T00:00:00Z"
+    }
+  ]
+}
+```
+
+Bounds and normalization are enforced before anything is written:
+
+- The request body is capped at 2 MiB, a batch may contain 1–100 exchanges,
+  and the whole batch is validated before any item is stored.
+- `source` defaults to `ingest` and is limited to 64 characters of letters,
+  digits, `.`, `_` or `-`. Server-derived fields (id, host, scheme, body hashes,
+  sizes) are always computed by Kestrel, never taken from the payload.
+- `method` and `url` are required; the URL must be `http` or `https`, at most
+  8 192 characters, and only headers declared as strings or string arrays are
+  accepted (up to 128 headers / 16 KiB per side).
+- Bodies are clipped to 256 KiB per body (keeping the true byte size), URLs and
+  headers are redacted with the same rules as recorded traffic, and
+  `created_at`, when present, must be RFC 3339.
+- The response returns `{ingested, source, ids, truncated, max_batch,
+  max_body_bytes}`. Stored exchanges count toward `max_exchanges` trimming.
+
+An ingest record is caller-supplied data, not proof that Kestrel made the
+request. It can be read, filtered, exported and replayed like any other traffic
+exchange; a replay still skips redacted credentials and goes through the
+existing egress guard.
 
 ### MCP tools
 

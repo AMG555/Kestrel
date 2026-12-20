@@ -803,6 +803,24 @@ discovery:
   # max_duration_seconds: 60   # whole crawl, hard cap 300
   # allow_private: false       # local lab only; metadata stays blocked
 # ============================================
+# Persistent per-task exploration graph and intent queue (opt-in)
+# ============================================
+# When enabled, the agent can record a bounded per-task graph of goals,
+# intents, facts, findings and hints (record_exploration_node), link them with
+# lineage edges (spawns, derived_from, yields, proves via
+# link_exploration_nodes), queue and atomically claim intents
+# (add_exploration_intent, claim_exploration_intent,
+# update_exploration_intent) and inspect the graph
+# (get_exploration_graph). Nodes can anchor to existing project assets,
+# findings, discovery surface nodes and facts. The graph is agent-stated
+# coordination metadata, never proof of testing or finding validity, and
+# queued intents never widen scope or capability guards.
+exploration:
+  enabled: false
+  # max_nodes: 500             # per project, hard cap 5000
+  # max_edges: 1000            # per project, hard cap 10000
+  # max_open_intents: 50       # pending+claimed per project, hard cap 500
+# ============================================
 # Passive HTTP technology fingerprinting (off by default)
 # ============================================
 # When enabled, registers the local-only analyze_http_fingerprint MCP tool,
@@ -1046,12 +1064,48 @@ findings:
 # the filters requires a restart: the recorder is installed once at start-up.
 traffic:
   enabled: false
+  # ingest_enabled: false      # expose POST /api/traffic/ingest (audit:write); bounded, redacted batches
   # max_body_bytes: 65536      # per-body capture bound; the true size is kept
   # max_exchanges: 5000        # oldest exchanges are dropped beyond this
   # include_hosts: []          # empty captures every non-excluded host
   # exclude_hosts: []          # empty uses the model-provider list below
   #   - api.openai.com         # (override replaces the whole default list)
   #   - api.anthropic.com
+
+# ============================================
+# HITL interception policy, per-task turbo and scope gate (off by default)
+# ============================================
+# Additive approval-policy layer over the existing human-in-the-loop flow. It
+# is only consulted when a tool call already requires HITL approval, so
+# leave enabled: false and every approval behaves exactly as before. Rules are
+# evaluated in order for provenance, but deny always wins over allow. Each rule
+# matches a tool name (exact or trailing wildcard such as browser_*) plus
+# optional bounded argument conditions (all listed substrings, a Go RE2 regex,
+# and/or an argv prefix parsed with the quote-aware command parser). Decisions
+# are recorded in the HITL log with decided_by = rule:<name>, scope_gate or
+# turbo; argument inspection above 1 MiB fails closed. Turbo is a bounded
+# per-conversation exception that can be enabled at runtime through
+# PUT /api/hitl/turbo and never auto-approves execution or file-mutation tools.
+# The per-project scope gate (PUT /api/projects/:id/scope-gate) statically
+# checks extracted targets against the project's scope_json allowlist/exclude
+# rules and fails closed on missing/malformed scope or calls with no target.
+# Never available in hosted demo mode and registers no extra tools.
+interception:
+  enabled: false
+  # turbo:
+  #   enabled: false            # expose the per-task turbo toggle (default_ttl_seconds 300, max 3600)
+  #   default_ttl_seconds: 300  # hard cap 86400
+  #   max_ttl_seconds: 3600     # hard cap 86400
+  # rules:
+  #   - name: deny-metadata
+  #     action: deny
+  #     tool: http_request
+  #     arguments_regex: '(?i)(169\.254\.169\.254|metadata\.google)'
+  #     reason: cloud metadata endpoints are never allowed
+  #   - name: allow-read-only-browse
+  #     action: allow
+  #     tool: browser_*
+  #     reason: read-only browser inspection
 
 # ============================================
 # Local MITM interception proxy (off by default)

@@ -185,7 +185,12 @@ disclosed in the per-run write-ups.
   skill packs.
 - **Pentest workflow** — projects, assets, findings lifecycle, attack-chain DAGs,
   threat models, playbooks, workflows, batch tasks, an opt-in bounded surface
-  crawler with a per-project exploration graph, opt-in passive HTTP technology
+  crawler with a per-project discovery graph, an opt-in persistent per-task
+  exploration graph and atomic intent queue (agent-stated coordination
+  metadata, never proof/coverage), opt-in HITL interception policy with
+  allow/deny argument rules, a bounded per-task turbo exception and a
+  per-project target-scope gate with provenance and audited controls, opt-in
+  passive HTTP technology
   fingerprinting (local-only capture analysis plus optional crawl hints),
   opt-in passive JavaScript capture analysis (redacted endpoint/source-map/
   secret-candidate leads from supplied or crawled scripts, no execution or
@@ -207,8 +212,10 @@ disclosed in the per-run write-ups.
   honestly), opt-in local loopback-only MITM interception proxy
   (`mitm.enabled: false` by default; fail-closed scope guard, local CA key
   0600 never exposed, redacted bounded capture into the traffic log with
-  source `mitm`, no MCP tool, refused in the hosted demo), and bundled local
-  labs.
+  source `mitm`, no MCP tool, refused in the hosted demo), opt-in authenticated
+  bounded traffic ingest for caller-observed exchanges (`traffic.ingest_enabled`
+  default off, `audit:write`, redacted/clipped, audited, refused in demo), and
+  bundled local labs.
 - **Evidence and audit** — SHA-256 finding evidence receipts, append-only
   audit log, external checkpoints, Ed25519 provenance signatures, test-object
   registry and reverse-order cleanup.
@@ -569,11 +576,13 @@ Kestrel/
 │   ├── config/             YAML loader with ${ENV_VAR} expansion
 │   ├── configschema/       Single JSON Schema for the config + value validation
 │   ├── database/           SQLite (WAL) — all domain CRUD
+│   ├── exploration/        Pure per-task exploration graph model (closed kinds/edges/anchors, intent lifecycle, bounds)
 │   ├── dedupe/             Deterministic near-duplicate finding analysis (labels, never suppresses)
 │   ├── einomcp/            Eino ADK MCP bridge
 │   ├── forge/              Advisory → draft chain template, validated + human-reviewed (`kestrel forge`)
 │   ├── gitdiff/            PR changed-files → served target URLs (`diff-scope`)
 │   ├── handler/            HTTP handlers per domain (30+ route groups)
+│   ├── interception/       Pure HITL approval policy rules, dangerous-tool list, TTL bounds and static scope-gate check
 │   ├── hitl/               Human-in-the-loop approval queue and audit agent
 │   ├── knowledge/          RAG pipeline (ingest, chunk, keyword/vector search)
 │   ├── labs/               Bundled vulnerable lab catalog + compose/readiness/scope generation
@@ -824,7 +833,7 @@ posture).
 - [CLI Command Reference](docs/cli-reference.md) — all operator commands and flags
 - [Benchmarks and live evaluation](docs/benchmarks.md) — results, raw data and caveats
 - [Security Model](docs/security-model.md) · [Security Hardening](docs/security-hardening.md) · [Deployment](docs/deployment.md)
-- [Configuration](docs/configuration.md) · [API Reference](docs/api-reference.md) · [API Inventory, Review & Test Planning](docs/api-testing.md) · [Passive Technology Fingerprinting](docs/tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](docs/js-analysis.md) · [Passive JWT Capture Analysis](docs/jwt-analysis.md) · [Passive Code Diff Review](docs/code-review.md) · [Passive Source Scan](docs/sast.md) · [Propose-Only Auto-Fix](docs/autofix.md) · [Local MITM Proxy](docs/mitm.md) · [Lossless Tool-Output Token Optimization](docs/token-optimization.md) · [MCP Federation](docs/mcp-federation.md)
+- [Configuration](docs/configuration.md) · [API Reference](docs/api-reference.md) · [API Inventory, Review & Test Planning](docs/api-testing.md) · [Task Exploration Graph](docs/exploration.md) · [HITL Interception Policy](docs/interception.md) · [Passive Technology Fingerprinting](docs/tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](docs/js-analysis.md) · [Passive JWT Capture Analysis](docs/jwt-analysis.md) · [Passive Code Diff Review](docs/code-review.md) · [Passive Source Scan](docs/sast.md) · [Propose-Only Auto-Fix](docs/autofix.md) · [Local MITM Proxy](docs/mitm.md) · [Lossless Tool-Output Token Optimization](docs/token-optimization.md) · [MCP Federation](docs/mcp-federation.md)
 - [Finding Evidence](docs/finding-evidence.md) · [Architecture](docs/architecture.md) · [Attribution & Licensing](docs/attribution.md)
 - Machine-readable docs: [`llms.txt`](llms.txt) and [`llms-full.txt`](llms-full.txt)
 

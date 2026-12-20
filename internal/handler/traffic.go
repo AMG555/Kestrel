@@ -5,10 +5,15 @@
 package handler
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
+	"kestrel/internal/audit"
 	"kestrel/internal/database"
 	"kestrel/internal/traffic"
 
@@ -18,9 +23,11 @@ import (
 
 // TrafficHandler serves the recorded outbound HTTP traffic API.
 type TrafficHandler struct {
-	store   *database.TrafficStore
-	enabled bool
-	logger  *zap.Logger
+	store         *database.TrafficStore
+	enabled       bool
+	ingestEnabled bool
+	audit         *audit.Service
+	logger        *zap.Logger
 }
 
 // NewTrafficHandler returns a traffic handler over the given store. The store is
@@ -29,6 +36,22 @@ type TrafficHandler struct {
 // caller can explain an empty log.
 func NewTrafficHandler(store *database.TrafficStore, enabled bool, logger *zap.Logger) *TrafficHandler {
 	return &TrafficHandler{store: store, enabled: enabled, logger: logger}
+}
+
+// SetIngestEnabled enables the authenticated ingest endpoint. It is off unless
+// explicitly configured so an unconfigured deployment cannot receive pushed
+// exchanges.
+func (h *TrafficHandler) SetIngestEnabled(enabled bool) {
+	if h != nil {
+		h.ingestEnabled = enabled
+	}
+}
+
+// SetAudit attaches the audit service used to record accepted ingest batches.
+func (h *TrafficHandler) SetAudit(s *audit.Service) {
+	if h != nil {
+		h.audit = s
+	}
 }
 
 func (h *TrafficHandler) available(c *gin.Context) bool {
@@ -67,6 +90,84 @@ func (h *TrafficHandler) List(c *gin.Context) {
 		"enabled":   h.enabled,
 		"count":     len(exchanges),
 		"exchanges": exchanges,
+	})
+}
+
+// Ingest accepts a bounded batch of already-observed HTTP exchanges from an
+// authenticated caller (for example a browser capture collector) and stores
+// them with a caller-supplied source label. Every item is validated, redacted
+// and clipped before storage; malformed batches are rejected as a whole.
+func (h *TrafficHandler) Ingest(c *gin.Context) {
+	if !h.available(c) {
+		return
+	}
+	if !h.ingestEnabled {
+		c.JSON(http.StatusForbidden, gin.H{"error": "traffic ingest is not enabled in this configuration", "enabled": false})
+		return
+	}
+	if c.Request.Body == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "request body is required"})
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, traffic.MaxIngestRequestBytes)
+	decoder := json.NewDecoder(c.Request.Body)
+	var req traffic.IngestRequest
+	if err := decoder.Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "ingest payload exceeds the request size limit", "max_request_bytes": traffic.MaxIngestRequestBytes})
+			return
+		}
+		if errors.Is(err, io.EOF) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "request body is required"})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid ingest payload: " + err.Error()})
+		return
+	}
+	var trailing interface{}
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ingest payload must contain a single JSON object"})
+		return
+	}
+	source, exchanges, err := traffic.NormalizeIngest(req, time.Now().UTC())
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := h.store.RecordBatch(c.Request.Context(), exchanges); err != nil {
+		h.fail(c, "ingest traffic", err)
+		return
+	}
+	truncated := 0
+	ids := make([]string, 0, len(exchanges))
+	for _, ex := range exchanges {
+		ids = append(ids, ex.ID)
+		if ex.RequestBodySize > int64(len(ex.RequestBody)) || ex.ResponseBodySize > int64(len(ex.ResponseBody)) {
+			truncated++
+		}
+	}
+	if h.audit != nil {
+		h.audit.RecordOK(c, "traffic", "ingest", "accepted recorded HTTP traffic batch", "traffic_ingest", source, map[string]interface{}{
+			"source":    source,
+			"ingested":  len(exchanges),
+			"truncated": truncated,
+		})
+	}
+	if h.logger != nil {
+		h.logger.Info("traffic ingest accepted",
+			zap.String("source", source),
+			zap.Int("ingested", len(exchanges)),
+			zap.Int("truncated", truncated),
+		)
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"ingested":       len(exchanges),
+		"source":         source,
+		"ids":            ids,
+		"truncated":      truncated,
+		"max_batch":      traffic.MaxIngestBatch,
+		"max_body_bytes": traffic.MaxIngestBodyBytes,
 	})
 }
 

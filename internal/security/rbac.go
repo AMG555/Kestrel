@@ -72,6 +72,7 @@ var PermissionCatalog = map[string]string{
 	"mitm:read":            "View local MITM proxy status and download its public CA certificate",
 	"mitm:write":           "Control local MITM proxy settings",
 	"audit:read":           "View and export audit logs",
+	"audit:write":          "Ingest recorded HTTP traffic into the audit log",
 	"audit:delete":         "Delete audit logs",
 	"rbac:read":            "View users, platform roles, permissions, and assignments",
 	"rbac:write":           "Manage users, platform roles, permissions, and assignments",

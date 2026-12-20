@@ -1009,6 +1009,51 @@ func (db *DB) initTables() error {
 		FOREIGN KEY (to_node_id) REFERENCES discovery_nodes(id) ON DELETE CASCADE
 	);`
 
+	createExplorationNodesTable := `
+	CREATE TABLE IF NOT EXISTS exploration_nodes (
+		id TEXT PRIMARY KEY,
+		project_id TEXT NOT NULL,
+		conversation_id TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		title TEXT NOT NULL,
+		body TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT '',
+		claimed_by TEXT NOT NULL DEFAULT '',
+		result TEXT NOT NULL DEFAULT '',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+		FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+	);`
+
+	createExplorationEdgesTable := `
+	CREATE TABLE IF NOT EXISTS exploration_edges (
+		id TEXT PRIMARY KEY,
+		project_id TEXT NOT NULL,
+		from_node_id TEXT NOT NULL,
+		to_node_id TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		label TEXT NOT NULL DEFAULT '',
+		created_at DATETIME NOT NULL,
+		UNIQUE(project_id, from_node_id, to_node_id, kind),
+		FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+		FOREIGN KEY (from_node_id) REFERENCES exploration_nodes(id) ON DELETE CASCADE,
+		FOREIGN KEY (to_node_id) REFERENCES exploration_nodes(id) ON DELETE CASCADE
+	);`
+
+	createExplorationAnchorsTable := `
+	CREATE TABLE IF NOT EXISTS exploration_anchors (
+		id TEXT PRIMARY KEY,
+		project_id TEXT NOT NULL,
+		node_id TEXT NOT NULL,
+		resource_type TEXT NOT NULL,
+		resource_id TEXT NOT NULL,
+		created_at DATETIME NOT NULL,
+		UNIQUE(project_id, node_id, resource_type, resource_id),
+		FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+		FOREIGN KEY (node_id) REFERENCES exploration_nodes(id) ON DELETE CASCADE
+	);`
+
 	createAPISpecInventoriesTable := `
 	CREATE TABLE IF NOT EXISTS api_spec_inventories (
 		id TEXT PRIMARY KEY,
@@ -1137,6 +1182,27 @@ func (db *DB) initTables() error {
 		reviewed_at DATETIME
 	);`
 
+	// Durable state for the opt-in HITL interception layer. Turbo is per
+	// conversation with a bounded expiry; the target-scope gate is per project.
+	createHitlTurboStatesTable := `
+	CREATE TABLE IF NOT EXISTS hitl_turbo_states (
+		conversation_id TEXT PRIMARY KEY,
+		enabled INTEGER NOT NULL DEFAULT 0,
+		ttl_seconds INTEGER NOT NULL DEFAULT 0,
+		activated_by TEXT NOT NULL DEFAULT '',
+		activated_at DATETIME,
+		expires_at DATETIME,
+		updated_at DATETIME NOT NULL
+	);`
+
+	createProjectScopeGatesTable := `
+	CREATE TABLE IF NOT EXISTS project_scope_gates (
+		project_id TEXT PRIMARY KEY,
+		enabled INTEGER NOT NULL DEFAULT 0,
+		updated_by TEXT NOT NULL DEFAULT '',
+		updated_at DATETIME NOT NULL
+	);`
+
 	createIndexes := `
 	CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON messages(conversation_id);
 	CREATE INDEX IF NOT EXISTS idx_conversations_updated_at ON conversations(updated_at);
@@ -1256,6 +1322,11 @@ func (db *DB) initTables() error {
 	CREATE INDEX IF NOT EXISTS idx_traffic_exchanges_method ON traffic_exchanges(method);
 	CREATE INDEX IF NOT EXISTS idx_fix_proposals_status ON fix_proposals(status);
 	CREATE INDEX IF NOT EXISTS idx_fix_proposals_created_at ON fix_proposals(created_at);
+	CREATE INDEX IF NOT EXISTS idx_exploration_nodes_project ON exploration_nodes(project_id, conversation_id, created_at);
+	CREATE INDEX IF NOT EXISTS idx_exploration_nodes_intent ON exploration_nodes(project_id, conversation_id, kind, status, created_at);
+	CREATE INDEX IF NOT EXISTS idx_exploration_edges_project ON exploration_edges(project_id, from_node_id, to_node_id);
+	CREATE INDEX IF NOT EXISTS idx_exploration_anchors_node ON exploration_anchors(project_id, node_id);
+	CREATE INDEX IF NOT EXISTS idx_hitl_turbo_states_expires ON hitl_turbo_states(enabled, expires_at);
 	`
 
 	tx, err := db.Begin()
@@ -1322,6 +1393,9 @@ func (db *DB) initTables() error {
 		{"discovery_runs", createDiscoveryRunsTable},
 		{"discovery_nodes", createDiscoveryNodesTable},
 		{"discovery_edges", createDiscoveryEdgesTable},
+		{"exploration_nodes", createExplorationNodesTable},
+		{"exploration_edges", createExplorationEdgesTable},
+		{"exploration_anchors", createExplorationAnchorsTable},
 		{"api_spec_inventories", createAPISpecInventoriesTable},
 		{"api_spec_operations", createAPISpecOperationsTable},
 		{"agent_messages", createAgentMessagesTable},
@@ -1329,6 +1403,8 @@ func (db *DB) initTables() error {
 		{"steering_directives", createSteeringDirectivesTable},
 		{"traffic_exchanges", createTrafficExchangesTable},
 		{"fix_proposals", createFixProposalsTable},
+		{"hitl_turbo_states", createHitlTurboStatesTable},
+		{"project_scope_gates", createProjectScopeGatesTable},
 	}
 
 	for _, item := range tableDDLs {
