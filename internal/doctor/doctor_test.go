@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"kestrel/internal/config"
+	"kestrel/internal/demoguard"
 )
 
 func TestRunDiagnostics(t *testing.T) {
@@ -202,5 +203,46 @@ func TestCheckModelReferences(t *testing.T) {
 	}
 	if res.Remediation == "" {
 		t.Fatal("a warning must carry remediation")
+	}
+}
+
+func TestCheckMITM(t *testing.T) {
+	demoguard.SetGlobal(nil)
+	off := &config.Config{}
+	if res := checkMITM(off); res.Status != StatusOK || !strings.Contains(res.Details, "off") {
+		t.Fatalf("disabled MITM = %+v", res)
+	}
+
+	enabled := &config.Config{}
+	enabled.MITM.Enabled = true
+	enabled.MITM.CADir = t.TempDir()
+	enabled.MITM.AllowedHosts = []string{"example.com", "*.example.org"}
+	if res := checkMITM(enabled); res.Status != StatusOK ||
+		!strings.Contains(res.Details, "loopback") ||
+		!strings.Contains(res.Details, "127.0.0.1:8888") ||
+		!strings.Contains(res.Details, "2 allowed_hosts") {
+		t.Fatalf("valid enabled MITM = %+v", res)
+	}
+
+	badBind := *enabled
+	badBind.MITM.ListenAddr = "0.0.0.0:8888"
+	if res := checkMITM(&badBind); res.Status != StatusFail || res.Remediation == "" {
+		t.Fatalf("non-loopback MITM = %+v", res)
+	}
+	noGuard := *enabled
+	noGuard.MITM.AllowedHosts = nil
+	if res := checkMITM(&noGuard); res.Status != StatusFail {
+		t.Fatalf("MITM without guard = %+v", res)
+	}
+	badScope := *enabled
+	badScope.MITM.ScopeFile = t.TempDir() + "/missing-scope.yaml"
+	if res := checkMITM(&badScope); res.Status != StatusFail || !strings.Contains(res.Details, "scope") {
+		t.Fatalf("MITM with missing scope file = %+v", res)
+	}
+
+	demoguard.SetGlobal(demoguard.New(demoguard.Config{Enabled: true}))
+	defer demoguard.SetGlobal(nil)
+	if res := checkMITM(enabled); res.Status != StatusFail || !strings.Contains(res.Details, "hosted demo") {
+		t.Fatalf("MITM in demo mode = %+v", res)
 	}
 }

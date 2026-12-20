@@ -341,6 +341,7 @@ var deniedPaths = []string{
 	"/chat-uploads",
 	"/traffic",
 	"/fix-proposals",
+	"/mitm",
 	"/audit",
 	"/profiles",
 	"/retrieval-logs",

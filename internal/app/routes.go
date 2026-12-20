@@ -366,6 +366,14 @@ func setupRoutes(
 			protected.POST("/traffic/:id/replay", security.RequirePermission("mcp:execute"), app.trafficHandler.Replay)
 		}
 
+		// local MITM proxy status and public CA certificate (see internal/mitm);
+		// the handler refuses in demo mode and never returns the CA private key.
+		// Captured exchanges are read through /api/traffic?source=mitm.
+		if app != nil && app.mitmHandler != nil {
+			protected.GET("/mitm/status", security.RequirePermission("mitm:read"), app.mitmHandler.Status)
+			protected.GET("/mitm/ca.crt", security.RequirePermission("mitm:read"), app.mitmHandler.CA)
+		}
+
 		// propose-only auto-fix proposal review records (see internal/autofix);
 		// the handler refuses in demo mode and when autofix is disabled, and a
 		// decision never applies a patch to any source tree

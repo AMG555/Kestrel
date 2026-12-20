@@ -270,3 +270,36 @@ security:
 		}
 	}
 }
+
+func TestValidateCatchesMITMMistakes(t *testing.T) {
+	t.Parallel()
+	doc := []byte(`
+mitm:
+  max_body_bytes: -1
+  connect_timeout_seconds: 999
+  idle_timeout_seconds: 9999
+  ca_valid_days: 99999
+  ca_rotate_before_days: 999
+  max_connections: 999999
+`)
+	got := mustValidate(t, doc)
+	want := map[string]bool{
+		"mitm.max_body_bytes":          true,
+		"mitm.connect_timeout_seconds": true,
+		"mitm.idle_timeout_seconds":    true,
+		"mitm.ca_valid_days":           true,
+		"mitm.ca_rotate_before_days":   true,
+		"mitm.max_connections":         true,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("violations = %v, want %d", got, len(want))
+	}
+	for _, v := range got {
+		if !want[v.Path] {
+			t.Fatalf("unexpected violation %q (all: %v)", v.Path, got)
+		}
+	}
+	if v := mustValidate(t, []byte("mitm:\n  max_body_bytes: 65536\n  max_connections: 128\n")); len(v) != 0 {
+		t.Fatalf("valid mitm values produced violations: %v", v)
+	}
+}

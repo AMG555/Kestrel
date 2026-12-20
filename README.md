@@ -204,7 +204,11 @@ disclosed in the per-run write-ups.
   optional container-backed per-run tool sandbox (`security.sandbox.backend:
   container`: `--network none`, read-only root, dropped capabilities,
   resource limits, scrubbed env; `required` fails closed, `auto` degrades
-  honestly), and bundled local labs.
+  honestly), opt-in local loopback-only MITM interception proxy
+  (`mitm.enabled: false` by default; fail-closed scope guard, local CA key
+  0600 never exposed, redacted bounded capture into the traffic log with
+  source `mitm`, no MCP tool, refused in the hosted demo), and bundled local
+  labs.
 - **Evidence and audit** — SHA-256 finding evidence receipts, append-only
   audit log, external checkpoints, Ed25519 provenance signatures, test-object
   registry and reverse-order cleanup.
@@ -580,6 +584,7 @@ Kestrel/
 │   ├── mcp/                Tool registry + built-in management tools + external federation
 │   ├── mcpinstall/         MCP client config wiring (Claude Code/Desktop, Cursor)
 │   ├── middleware/         Auth, audit context, security headers, rate-limit
+│   ├── mitm/               Opt-in loopback-only HTTPS interception proxy with fail-closed guard and local CA
 │   ├── monitor/            Run monitor, telemetry, task progress tracking
 │   ├── multiagent/         Plan-Execute / Supervisor orchestration via Eino ADK; provider-failure classification
 │   ├── netpace/            Outbound politeness governor (per-host token bucket, in-flight caps, 429 backoff)
@@ -819,7 +824,7 @@ posture).
 - [CLI Command Reference](docs/cli-reference.md) — all operator commands and flags
 - [Benchmarks and live evaluation](docs/benchmarks.md) — results, raw data and caveats
 - [Security Model](docs/security-model.md) · [Security Hardening](docs/security-hardening.md) · [Deployment](docs/deployment.md)
-- [Configuration](docs/configuration.md) · [API Reference](docs/api-reference.md) · [API Inventory, Review & Test Planning](docs/api-testing.md) · [Passive Technology Fingerprinting](docs/tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](docs/js-analysis.md) · [Passive JWT Capture Analysis](docs/jwt-analysis.md) · [Passive Code Diff Review](docs/code-review.md) · [Passive Source Scan](docs/sast.md) · [Propose-Only Auto-Fix](docs/autofix.md) · [Lossless Tool-Output Token Optimization](docs/token-optimization.md) · [MCP Federation](docs/mcp-federation.md)
+- [Configuration](docs/configuration.md) · [API Reference](docs/api-reference.md) · [API Inventory, Review & Test Planning](docs/api-testing.md) · [Passive Technology Fingerprinting](docs/tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](docs/js-analysis.md) · [Passive JWT Capture Analysis](docs/jwt-analysis.md) · [Passive Code Diff Review](docs/code-review.md) · [Passive Source Scan](docs/sast.md) · [Propose-Only Auto-Fix](docs/autofix.md) · [Local MITM Proxy](docs/mitm.md) · [Lossless Tool-Output Token Optimization](docs/token-optimization.md) · [MCP Federation](docs/mcp-federation.md)
 - [Finding Evidence](docs/finding-evidence.md) · [Architecture](docs/architecture.md) · [Attribution & Licensing](docs/attribution.md)
 - Machine-readable docs: [`llms.txt`](llms.txt) and [`llms-full.txt`](llms-full.txt)
 

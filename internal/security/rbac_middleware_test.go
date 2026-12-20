@@ -274,6 +274,26 @@ func TestAssignedScopeCannotMutateProcessGlobalAssets(t *testing.T) {
 	}
 }
 
+func TestMITMPermissionMapping(t *testing.T) {
+	cases := []struct {
+		method string
+		path   string
+		want   string
+	}{
+		{http.MethodGet, "/api/mitm/status", "mitm:read"},
+		{http.MethodHead, "/api/mitm/ca.crt", "mitm:read"},
+		{http.MethodPost, "/api/mitm/status", "mitm:write"},
+	}
+	for _, tc := range cases {
+		if got := permissionForRequest(tc.method, tc.path); got != tc.want {
+			t.Errorf("%s %s -> %q, want %q", tc.method, tc.path, got, tc.want)
+		}
+		if _, ok := PermissionCatalog[tc.want]; !ok {
+			t.Errorf("permission %q missing from catalog", tc.want)
+		}
+	}
+}
+
 func TestFixProposalPermissionMapping(t *testing.T) {
 	cases := []struct {
 		method string

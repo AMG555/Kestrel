@@ -109,6 +109,34 @@ applies the configured backend at the shell choke point:
 Neither backend makes an external CLI or MCP server scope-compliant on its own;
 combine the sandbox with scoped, authorized containers or network policy.
 
+## Local MITM Interception Proxy
+
+The traffic recorder observes only Kestrel's own HTTP transport; it is not a
+proxy. For a client or external tool that cannot be routed through that
+transport, the operator can opt in to a **local, loopback-only interception
+proxy** (`mitm.enabled: true`, default off, self-hosted only):
+
+- **Fail-closed guard.** The proxy refuses to start without `allowed_hosts` or a
+  valid `scope_file`, accepts only loopback listen addresses, validates every
+  DNS-resolved address before pinning one for the outbound dial, denies private/
+  loopback/link-local/CGNAT/multicast destinations unless `allow_private: true`,
+  and always denies cloud metadata. Requests whose CONNECT target, SNI or Host
+  disagree are rejected before reaching upstream.
+- **Bounded, redacted capture.** Captured exchanges go through the same traffic
+  redaction and body bounds as the recorder and are stored with source `mitm`.
+  The listen address is verified loopback after bind; concurrent connections are
+  capped; tracked outbound connections are closed on shutdown.
+- **Local CA handling.** The root CA is generated under `ca_dir` with its private
+  key at mode 0600 (directory 0700), rotated before expiry, and never returned by
+  any API or capture. Only the public certificate is downloadable via
+  `GET /api/mitm/ca.crt` (`mitm:read`); status is at `GET /api/mitm/status`.
+  Leaf certificates are issued on demand from a bounded cache.
+- **Hosted demo refusal.** Demo mode rejects startup when MITM is enabled and
+  denies `/api/mitm*` in both directions. No MCP tool is added.
+- **Scope is still the operator's duty.** A proxy guard does not prove
+  authorization; pair it with scope files/receipts and only point test clients
+  at targets you are permitted to test. See [mitm.md](mitm.md).
+
 ## Engagement Authorization
 
 Scope is enforced in Kestrel's Go HTTP transports (with DNS pinning and

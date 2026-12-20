@@ -553,6 +553,43 @@ and/or headers with `${VAR}` environment expansion; credential values are never
 returned or logged. The result is a lead generator, not a vulnerability verdict.
 See [identity-testing.md](identity-testing.md).
 
+## Local MITM interception proxy
+
+Opt-in, local, loopback-only HTTP/HTTPS interception for clients that do not use
+the platform's own transport. It is off by default, self-hosted only and
+refused in the hosted demo:
+
+```yaml
+mitm:
+  enabled: false             # true starts a loopback proxy (fails closed without a guard)
+  listen_addr: 127.0.0.1:8888   # loopback only (127.0.0.0/8, ::1 or localhost)
+  ca_dir: data/mitm-ca          # default beside this config file; key is 0600
+  allowed_hosts: []             # exact domains, *.subdomains, IPs or CIDRs
+  scope_file: ""                # optional toolguard scope.yaml; every host must satisfy both
+  allow_private: false          # local lab only; cloud metadata remains blocked
+  max_body_bytes: 65536         # per captured body, default 64 KiB, hard cap 1 MiB
+  connect_timeout_seconds: 10   # hard cap 300
+  idle_timeout_seconds: 120     # hard cap 3600
+  ca_valid_days: 3650
+  ca_rotate_before_days: 30
+  max_connections: 128          # hard cap 4096
+```
+
+With `mitm.enabled: false` no listener, CA or tool is created and the default
+tool count is unchanged. When enabled, startup fails closed without a non-empty
+`allowed_hosts` or a valid `scope_file`, and a non-loopback `listen_addr` is
+rejected. The guard validates DNS-resolved addresses, always blocks cloud
+metadata, refuses private/loopback/link-local destinations unless
+`allow_private: true`, and pins a validated address for the outbound dial.
+HTTPS HTTP/1.1 and HTTP/2 are intercepted with per-host leaf certificates
+issued from a local ECDSA P-256 root CA; WebSocket upgrades are tunnelled and
+only the handshake is recorded. Captured exchanges are bounded, redacted and
+stored in the traffic log with source `mitm` (readable at
+`/api/traffic?source=mitm`); the CA private key is stored 0600 and never
+exposed. `GET /api/mitm/status` and `GET /api/mitm/ca.crt` require `mitm:read`;
+hosted demo startup refuses an enabled MITM proxy and its routes are denied. See
+[mitm.md](mitm.md).
+
 ## Live browser and network capture
 
 The operator-visible browser and its optional network capture are separate

@@ -22,6 +22,7 @@ import (
 	"kestrel/internal/config"
 	"kestrel/internal/database"
 	"kestrel/internal/decay"
+	"kestrel/internal/demoguard"
 	"kestrel/internal/einoobserve"
 	"kestrel/internal/findingstore"
 	"kestrel/internal/handler"
@@ -30,6 +31,7 @@ import (
 	"kestrel/internal/livebrowser"
 	"kestrel/internal/logger"
 	"kestrel/internal/mcp"
+	"kestrel/internal/mitm"
 	"kestrel/internal/modeltier"
 	"kestrel/internal/monitor"
 	"kestrel/internal/multiagent"
@@ -83,6 +85,8 @@ type App struct {
 	auditSvc           *audit.Service
 	trafficStore       *database.TrafficStore  // recorded outbound HTTP exchanges
 	trafficHandler     *handler.TrafficHandler // traffic log API
+	mitmServer         *mitm.Server            // optional local scope-guarded interception proxy
+	mitmHandler        *handler.MITMHandler    // local proxy status and public CA certificate API
 	autofixHandler     *handler.AutofixHandler // propose-only fix proposal review API
 	browserManager     *livebrowser.Manager    // operator-visible live browser sessions
 	browserHandler     *handler.BrowserHandler // live browser API and frame stream
@@ -90,6 +94,12 @@ type App struct {
 
 // New creates a new application instance
 func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error) {
+	// Hosted demo mode is a bounded showcase. Arbitrary proxy/CA interception is
+	// never enabled there, and refusing at construction is fail-closed even if a
+	// deployment's config file is accidentally reused in demo mode.
+	if demoguard.Global().Enabled() && cfg.MITM.Enabled {
+		return nil, mitm.ErrDemoDisabled
+	}
 	toolGuard, err := toolguard.NewManager(cfg.EffectiveToolGuard())
 	if err != nil {
 		return nil, fmt.Errorf("initializing call interception rules: %w", err)
@@ -152,6 +162,23 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 				zap.Int("max_exchanges", cfg.Traffic.EffectiveMaxExchanges()),
 				zap.Int("max_body_bytes", cfg.Traffic.EffectiveMaxBodyBytes()),
 			)
+		}
+	}
+
+	// Local MITM proxy: opt-in, loopback-only, scope-guarded HTTPS interception
+	// with a local CA. It is constructed before routes so the status/CA handler
+	// exists, and the listener starts only after all other initialization has
+	// succeeded. Hosted demo mode is refused above and again in mitm.New.
+	var mitmServer *mitm.Server
+	if cfg.MITM.Enabled {
+		mitmServer, err = mitm.New(cfg.MITM.ToMitmConfig(), mitm.Options{
+			Store:  trafficStore,
+			Logger: log.Logger,
+			Demo:   demoguard.Global().Enabled(),
+		})
+		if err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("initializing local MITM proxy: %w", err)
 		}
 	}
 
@@ -712,6 +739,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	})
 	openAPIHandler := handler.NewOpenAPIHandler(db, log.Logger, conversationHandler, agentHandler)
 	trafficHandler := handler.NewTrafficHandler(trafficStore, cfg.Traffic.Enabled, log.Logger)
+	mitmHandler := handler.NewMITMHandler(mitmServer, cfg, log.Logger)
 	autofixHandler := handler.NewAutofixHandler(db, cfg, log.Logger)
 	autofixHandler.SetAudit(auditSvc)
 	browserHandler := handler.NewBrowserHandler(browserManager, log.Logger)
@@ -742,6 +770,8 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		auditSvc:           auditSvc,
 		trafficStore:       trafficStore,
 		trafficHandler:     trafficHandler,
+		mitmServer:         mitmServer,
+		mitmHandler:        mitmHandler,
 		autofixHandler:     autofixHandler,
 		browserManager:     browserManager,
 		browserHandler:     browserHandler,
@@ -888,6 +918,19 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		authManager,
 		openAPIHandler,
 	)
+
+	if mitmServer != nil {
+		if err := mitmServer.Start(); err != nil {
+			app.Shutdown()
+			return nil, fmt.Errorf("starting local MITM proxy: %w", err)
+		}
+		log.Logger.Info("local MITM proxy enabled",
+			zap.String("addr", mitmServer.Addr()),
+			zap.Int("allowed_hosts", len(cfg.MITM.AllowedHosts)),
+			zap.String("scope_file", cfg.MITM.ScopeFile),
+			zap.Bool("allow_private", cfg.MITM.AllowPrivate),
+		)
+	}
 
 	return app, nil
 
@@ -1064,6 +1107,12 @@ func (a *App) Shutdown() {
 	// close every live browser session and its browser process
 	if a.browserManager != nil {
 		a.browserManager.Close()
+	}
+
+	// stop the local MITM proxy and close any active client connections while
+	// the traffic store/database is still open, so in-flight captures can finish
+	if a.mitmServer != nil {
+		a.mitmServer.Close()
 	}
 
 	// stop all external MCP clients

@@ -1054,6 +1054,35 @@ traffic:
   #   - api.anthropic.com
 
 # ============================================
+# Local MITM interception proxy (off by default)
+# ============================================
+# Opt-in, loopback-only HTTP proxy with CONNECT/TLS interception, a generated
+# local root CA (private key stored 0600 and never exposed through any API or
+# capture) and bounded, redacted capture into the traffic log (source "mitm",
+# readable via /api/traffic?source=mitm). HTTPS HTTP/1.1 and HTTP/2 are
+# intercepted; WebSocket upgrades are tunnelled (handshake recorded). The guard
+# is fail-closed: allowed_hosts and/or scope_file must be set, cloud metadata
+# endpoints are always refused, and private/loopback/link-local destinations
+# are refused unless allow_private is set for a local lab. The listener may
+# only bind loopback. Trust the downloaded CA certificate (GET /api/mitm/ca.crt)
+# in a test client, then point the client's HTTP/HTTPS proxy at listen_addr.
+# Never available in the hosted public demo, and the default-off zero-config
+# server registers no extra tools.
+mitm:
+  enabled: false
+  # listen_addr: 127.0.0.1:8888   # must be loopback (127.0.0.1, ::1 or localhost)
+  # ca_dir: data/mitm-ca          # default beside this config when omitted; key is 0600
+  # allowed_hosts: []             # explicit domains/*.example.com, IPs or CIDRs
+  # scope_file: ""                # optional toolguard scope.yaml; every host must satisfy it
+  # allow_private: false          # local lab only; cloud metadata stays blocked
+  # max_body_bytes: 65536         # per captured body, hard cap 1 MiB
+  # connect_timeout_seconds: 10   # connect/TLS handshake/header timeout, hard cap 300
+  # idle_timeout_seconds: 120     # idle client connection timeout, hard cap 3600
+  # ca_valid_days: 3650           # root CA lifetime; rotated before expiry
+  # ca_rotate_before_days: 30     # rotate when less than this remains
+  # max_connections: 128          # concurrent proxy connections, hard cap 4096
+
+# ============================================
 # Live browser (off by default)
 # ============================================
 # An operator-visible Chromium session: the agent opens and reads a page through

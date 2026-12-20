@@ -16,10 +16,13 @@ panel or a standalone viewer.
 
 ## What it is not
 
-- **Not a proxy and not a MITM.** There is no certificate authority, no
-  listener and no socket interception. Only requests the process makes through
-  its shared transport are recorded, because only those pass through a
-  `RoundTripper` the process controls.
+- **Not a proxy and not a MITM by itself.** There is no certificate authority,
+  no listener and no socket interception in the default traffic recorder. Only
+  requests the process makes through its shared transport are recorded, because
+  only those pass through a `RoundTripper` the process controls. A separately
+  enabled local MITM proxy (`mitm.enabled: true`, self-hosted only) records its
+  own captured exchanges into the same store with source `"mitm"`; see
+  [mitm.md](mitm.md).
 - **Not a capture of a tool's traffic.** A scanner, a browser or a shell tool
   started by a run opens its own sockets. Those are governed by the scope and
   egress guards, not by this log.

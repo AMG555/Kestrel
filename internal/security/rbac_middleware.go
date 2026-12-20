@@ -162,6 +162,14 @@ func permissionForRequest(method, fullPath string) string {
 			return "browser:read"
 		}
 		return "browser:control"
+	case strings.HasPrefix(path, "/mitm"):
+		// The local proxy status and public CA certificate are operator reads;
+		// no write endpoint exists, but map non-read methods to write so a
+		// future control route cannot inherit the read permission.
+		if method == http.MethodGet || method == http.MethodHead {
+			return "mitm:read"
+		}
+		return "mitm:write"
 	case strings.HasPrefix(path, "/audit"):
 		return crudPermission(method, "audit")
 	case strings.HasPrefix(path, "/fix-proposals"):

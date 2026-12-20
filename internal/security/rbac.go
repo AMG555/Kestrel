@@ -69,6 +69,8 @@ var PermissionCatalog = map[string]string{
 	"terminal:execute":     "Run terminal commands",
 	"browser:read":         "View live browser sessions and their frame stream",
 	"browser:control":      "Start, drive and close live browser sessions",
+	"mitm:read":            "View local MITM proxy status and download its public CA certificate",
+	"mitm:write":           "Control local MITM proxy settings",
 	"audit:read":           "View and export audit logs",
 	"audit:delete":         "Delete audit logs",
 	"rbac:read":            "View users, platform roles, permissions, and assignments",

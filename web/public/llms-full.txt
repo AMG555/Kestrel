@@ -110,8 +110,8 @@ project overview, see the [README](../README.md).
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
-- [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Local MITM Proxy](mitm.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Local MITM Proxy](mitm.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
 
@@ -1136,6 +1136,7 @@ This explains why a failure may live in auth, config, model, MCP, HITL, DB, SSE,
 - Every report renderer (Markdown, SARIF, HTML share, printable PDF, evidence bundle) reads one canonical document (`internal/report/document.go`), so a severity count or verdict cannot differ between formats.
 - Findings are read and written through one store interface (`internal/findingstore`). The durable SQLite store is the source of truth; `findings.cache: true` puts an in-process hot backend in front of it for repeated reads, but every write goes to SQLite first and drops the hot backend, and any read whose answer a finding write would not invalidate (a scoped or task-scoped read) is left to the durable store.
 - Each run's tools are given an ephemeral working directory and, on Linux, a read-only filesystem confinement (`internal/toolsandbox`). The per-run `ProcessScope` applies it at the shell choke point by re-executing the server binary as a hidden helper (`__kestrel_tool_sandbox`) that applies a Landlock path-beneath ruleset and `exec`s the real tool in place, so the confinement covers the whole process subtree and the process id is unchanged. Off by default (`security.sandbox.mode`). An optional container backend (`security.sandbox.backend: container`) instead runs each command in a throwaway Docker/Podman container with `--network none`, a read-only root, all capabilities dropped, no-new-privileges, resource limits and a scrubbed environment; `required` mode fails closed at start-up when the runtime is unavailable, while `auto` degrades honestly to the host-process sandbox.
+- An optional local MITM proxy (`internal/mitm`, off by default, self-hosted only) runs on loopback only, fails closed without an allowlist or scope file, validates and pins DNS resolutions, always blocks cloud metadata, generates a local CA with a 0600 private key kept out of APIs/captures, intercepts HTTP/1.1 and HTTP/2, tunnels WebSockets, and records bounded redacted exchanges into the traffic store with source `mitm`. Hosted demo mode refuses to start it and denies its routes.
 
 These are not just pages; they affect many runtime paths.
 
@@ -1164,6 +1165,7 @@ The project uses a single Go service, static frontend, and SQLite to keep deploy
 - DB: `internal/database/`
 - Report document (one projection behind every renderer): `internal/report/document.go` (`kestrel.report/v1`)
 - Tool sandbox (ephemeral per-run directory + Landlock read-only confinement): `internal/toolsandbox/`
+- Local MITM proxy (loopback-only, fail-closed guard, local CA, bounded capture): `internal/mitm/`
 
 ---
 
@@ -1486,6 +1488,7 @@ solves the same problem another way on purpose.
 | Passive source-tree scanning with bounded rules and same-file taint-lite | `internal/sast` deterministic local-only scanner (regular files only, no symlink following, credential/vendor/build directory exclusions, root-confined `ScanUnder`, closed rule catalog across 11 language families plus Dockerfile/YAML/Terraform/config, conservative same-file request-source-to-sink assignments, secret-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted, file/byte/finding/line caps) + `app/sast_tools.go` (`scan_source`, `sast.enabled` default off, demo-mode refused) and `kestrel sast` CLI; leads are not proof, findings or coverage | added (2026-12) |
 | Optional per-run container tool sandbox | `toolsandbox.ContainerPolicy` and `internal/toolsandbox/container.go` add a Docker/Podman CLI container backend behind `security.sandbox.backend: container` (off by default): `--pull=never`, `--network none`, `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges:true`, `--memory`/`--cpus`/`--pids-limit`, bounded `/tmp` tmpfs, ephemeral `/work` bind mount, read-only outside workdir, scrubbed allowlisted container env and runtime CLI env, explicit `--entrypoint`, and `rm -f` + ephemeral dir cleanup; `required` fails closed when the runtime is absent, `auto` degrades to the host-process backend and reports the actual level; doctor/config/schema updated with tests using a scriptable fake runtime and an opt-in real-runtime integration test | added (2026-12) |
 | Propose-only auto-fix patching with disposable copy and allowlisted verification | `internal/autofix` strict unified-diff parser/applicator (relative paths only; absolute/traversal/backslash/drive/symlink/excluded/deletion/rename/binary/combined refusal; bounded files/hunks/lines/bytes; copy into disposable `toolsandbox` or private temp dir; never writes source root) + credential redaction and scrubbed-env process-group-bounded allowlisted test runner + `database/fix_proposals.go` (`fix_proposals` pending/approved/rejected records, pending-only decision) + `app/autofix_tools.go` (`propose_fix`, `autofix.enabled` default off, demo-mode refused) + `handler/autofix.go` (`/api/fix-proposals` review endpoints with audit and `fix_proposal:read`/`write` RBAC); proposal-only, never auto-applied, committed, pushed or merged; verification reports only commands actually run | added (2026-12) |
+| Opt-in local loopback-only MITM interception proxy | `internal/mitm` (fail-closed allowlist/`scope_file` guard with strict domain matching, pinned validated DNS dialing, metadata always blocked, private/loopback denied unless `allow_private`; loopback-only bind verified; local ECDSA CA with 0600 key, rotation and bounded leaf cache; HTTP/1.1 + HTTP/2 interception, WebSocket tunnel, bounded redacted capture into `traffic.Store` source `"mitm"`) + `app`/`handler`/`config`/`doctor`/`demoguard`/`security` wiring (`/api/mitm/status`, `/api/mitm/ca.crt`, `mitm:read`/`write`, demo refusal, default-off, no MCP tool) | added (2026-12) |
 | Passive JWT capture inspection for header/claim structure and lifetime/key-reference leads | `internal/jwtanalyze` deterministic local-only compact JWS decoder (base64url header/payload JSON only; no network, no signature verification, no cracking, no key-URL fetch; 16 KiB cap; raw token/signature never returned; sensitive-named claim values omitted; URL-like values strip userinfo/query/fragment; top-level duplicate-key detection; bounded deterministic leads) + `app/jwt_analysis_tools.go` (`analyze_jwt_capture`, `jwt_analysis.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
 | Lossless model-facing tool-output token optimization | `internal/multiagent/tool_output_optimizer_middleware.go` deterministic middleware on both classic and agentic Eino tail pipelines (opt-in `multi_agent.eino_middleware.token_optimize_enable`, default off): strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results, collapses earlier exact duplicates at/above configured threshold to a hash marker while retaining the latest occurrence; skips `tool_search`, preserves untrusted-output frames, idempotent for prompt cache stability, byte/count logs only; stored output/evidence untouched | added (2026-12) |
 | Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
@@ -3975,6 +3978,43 @@ and/or headers with `${VAR}` environment expansion; credential values are never
 returned or logged. The result is a lead generator, not a vulnerability verdict.
 See [identity-testing.md](identity-testing.md).
 
+## Local MITM interception proxy
+
+Opt-in, local, loopback-only HTTP/HTTPS interception for clients that do not use
+the platform's own transport. It is off by default, self-hosted only and
+refused in the hosted demo:
+
+```yaml
+mitm:
+  enabled: false             # true starts a loopback proxy (fails closed without a guard)
+  listen_addr: 127.0.0.1:8888   # loopback only (127.0.0.0/8, ::1 or localhost)
+  ca_dir: data/mitm-ca          # default beside this config file; key is 0600
+  allowed_hosts: []             # exact domains, *.subdomains, IPs or CIDRs
+  scope_file: ""                # optional toolguard scope.yaml; every host must satisfy both
+  allow_private: false          # local lab only; cloud metadata remains blocked
+  max_body_bytes: 65536         # per captured body, default 64 KiB, hard cap 1 MiB
+  connect_timeout_seconds: 10   # hard cap 300
+  idle_timeout_seconds: 120     # hard cap 3600
+  ca_valid_days: 3650
+  ca_rotate_before_days: 30
+  max_connections: 128          # hard cap 4096
+```
+
+With `mitm.enabled: false` no listener, CA or tool is created and the default
+tool count is unchanged. When enabled, startup fails closed without a non-empty
+`allowed_hosts` or a valid `scope_file`, and a non-loopback `listen_addr` is
+rejected. The guard validates DNS-resolved addresses, always blocks cloud
+metadata, refuses private/loopback/link-local destinations unless
+`allow_private: true`, and pins a validated address for the outbound dial.
+HTTPS HTTP/1.1 and HTTP/2 are intercepted with per-host leaf certificates
+issued from a local ECDSA P-256 root CA; WebSocket upgrades are tunnelled and
+only the handshake is recorded. Captured exchanges are bounded, redacted and
+stored in the traffic log with source `mitm` (readable at
+`/api/traffic?source=mitm`); the CA private key is stored 0600 and never
+exposed. `GET /api/mitm/status` and `GET /api/mitm/ca.crt` require `mitm:read`;
+hosted demo startup refuses an enabled MITM proxy and its routes are denied. See
+[mitm.md](mitm.md).
+
 ## Live browser and network capture
 
 The operator-visible browser and its optional network capture are separate
@@ -4249,6 +4289,9 @@ which model, which vendor or which endpoint:
   configure-only local execution tools such as auto-fix are not available in
   the demo: the auto-fix tool is never registered and the review API is refused
   with `403`.
+- The local MITM interception proxy is never available in the demo: enabling it
+  fails startup closed, and `/api/mitm/status` and `/api/mitm/ca.crt` are denied
+  with `403` (arbitrary proxy/container execution stays self-hosted).
 - `GET /api/monitor/status` returns a reduced demo-safe document — health,
   uptime and the registered tool-recipe count — with runtime internals, storage
   counts, provider diagnostics and run-budget state trimmed on the server.
@@ -5113,6 +5156,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🗺️ **Agent-Reported Test Coverage** | Opt-in (`test_coverage.enabled`, default off) endpoint/component x risk-area ledger via `record_test_coverage` / `list_test_coverage`, persisted per project with closed risk-area and outcome vocabularies; always labelled `agent_reported` and reconciled in the canonical report against machine-observed executions and findings, while the host-level Surface Coverage ledger stays machine-derived and separate |
 | 🧭 **API Operation Inventory, Review & Test Planning** | Opt-in (`api_testing.enabled`, default off) `ingest_api_spec` parses an OpenAPI 3.x / Swagger 2.0 file from the confined project workspace (no network, no raw spec stored — metadata and SHA-256 only, bounded operations/params/tags/content types with disclosed truncation and unresolved refs), `list_api_operations` / `get_api_coverage` match declared operations to the agent-reported coverage ledger by exact canonical `METHOD /path` (untested declarations never count as tested), `record_api_operation_test` records verified-declared operation coverage with project-scoped finding links, `review_api_spec` returns deterministic declaration-level attention observations (never findings), and `plan_api_tests` derives a bounded operation-level test plan mapped to ledger risk areas and reconciles closed/open items |
 | 🖥️ **Live Browser & Network Capture** | Operator-visible shared Chromium session (`browser_*` tools, console frame stream, input lease with take-over/hand-back); optional `browser.network_capture` (default off) records bounded request metadata for SPA/XHR/fetch/WebSocket traffic through `browser_network` and `GET /api/browser/:id/network` — redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, cursor polling |
+| 🔒 **Local MITM Interception Proxy** | Opt-in (`mitm.enabled`, default off) loopback-only HTTP/HTTPS proxy with generated local ECDSA P-256 CA (key 0600, never exposed), per-host leaf certs, HTTP/1.1 and HTTP/2 interception, WebSocket tunnel with handshake capture, fail-closed allowlist/`scope_file` + pinned-DNS guard (cloud metadata always blocked; private/loopback denied unless `allow_private`), redacted bounded capture into the traffic log as source `mitm`, and `/api/mitm/status` + `/api/mitm/ca.crt` under `mitm:read`; no MCP tool, refused in hosted demo |
 | 🕸️ **Surface Discovery & Exploration Graph** | Opt-in (`discovery.enabled`, default off) bounded, `GET`-only, fail-closed-scope crawler (`crawl_surface`) plus persisted per-project graph (`list_surface_nodes`, `get_surface_graph`): pages, forms without submission, scripts, assets, robots/sitemaps and OpenAPI/Swagger declared endpoints; DNS-pinned transport, metadata/private-target refusal, hard page/depth/body/time limits; graph data is machine-observed discovery metadata, not proof of testing or exploitability |
 | 🔎 **Passive Technology Fingerprinting** | Opt-in (`tech_fingerprint.enabled`, default off) local-only `analyze_http_fingerprint` tool analyzes a supplied response capture (headers, URL path, bounded body prefix) into deterministic detections with category, optional version, confidence and bounded evidence; no network request, `Set-Cookie` names only (never values), URL query/fragment/credentials ignored, never creates findings; when `discovery.enabled` is also true, `crawl_surface` attaches the same passive hints to already-fetched nodes with no extra requests — spoofable hints, not proof |
 | 📜 **Passive JavaScript Capture Analysis** | Opt-in (`js_analysis.enabled`, default off) local-only `analyze_javascript_capture` tool statically scans a supplied JavaScript capture (max 1 MiB, no execution, no network) for candidate endpoint references (userinfo/query/fragment stripped, static assets excluded), query parameter names only, source-map references (never fetched) and redacted secret-candidate indicators (pattern/confidence/location/length only — never values); results are leads, never findings; when `discovery.enabled` is also true, `crawl_surface` scans already-fetched scripts and inline scripts with no extra requests and stores bounded summaries in node attributes plus a `javascript_analysis` crawl summary |
@@ -8319,6 +8363,140 @@ Before connecting an external MCP, ask:
 
 ---
 
+<!-- source: docs/mitm.md -->
+
+# Local MITM interception proxy
+
+Kestrel can run an **opt-in, loopback-only HTTP/HTTPS interception proxy** for
+capturing traffic from a test client or tool that does not go through the
+platform's own HTTP transport. It is off by default, self-hosted only, and
+refused in the hosted public demo.
+
+This is an operator aid for authorized testing. It is not a vulnerability
+detector, does not create findings or coverage, and does not make an external
+client scope-compliant by itself.
+
+## Enabling it
+
+```yaml
+mitm:
+  enabled: true
+  listen_addr: 127.0.0.1:8888   # loopback only (127.0.0.0/8, ::1 or localhost)
+  ca_dir: data/mitm-ca          # default beside the config file; key is 0600
+  allowed_hosts:
+    - example.test
+    - "*.example.test"          # subdomains only; not the apex
+  # scope_file: scope.yaml      # optional toolguard scope file; hosts must satisfy both
+  allow_private: false          # true only for a local lab; cloud metadata stays blocked
+  max_body_bytes: 65536         # per captured body, hard cap 1 MiB
+  connect_timeout_seconds: 10   # connect/TLS/header timeout, hard cap 300
+  idle_timeout_seconds: 120     # idle client timeout, hard cap 3600
+  ca_valid_days: 3650           # root CA lifetime
+  ca_rotate_before_days: 30     # rotate before expiry
+  max_connections: 128          # concurrent proxy connections, hard cap 4096
+```
+
+The settings are read at startup. With `enabled: false` (or omitted) no
+listener is started, no certificate authority is generated or loaded, and no
+MCP tool is registered; the default tool count is unchanged.
+
+## Fail-closed scope guard
+
+The proxy will not start without a non-empty `allowed_hosts` or a readable
+`scope_file`. Every destination is checked before Kestrel dials it:
+
+- **`allowed_hosts`** accepts exact domains (no implicit subdomains), `*.domain`
+  patterns (subdomains only, never the apex or a lookalike suffix), IP
+  addresses and CIDRs. Ambiguous forms such as a scheme, path, port or userinfo
+  inside a pattern are rejected at load time.
+- **`scope_file`** accepts the same `scope.yaml` format used by the tool guard.
+  When both are configured, a host must satisfy both the allowlist and the
+  scope file.
+- **Cloud metadata** endpoints are always denied, even when explicitly
+  allowlisted and `allow_private: true`.
+- **Private, loopback, link-local, CGNAT, multicast and unspecified addresses**
+  are denied unless `allow_private: true`. `allow_private` never re-enables
+  cloud metadata.
+- DNS is resolved and **all** resolved addresses are validated before the proxy
+  pins and dials one of the validated addresses. Resolution failures fail
+  closed. Environment proxy variables are not consulted for outbound dials.
+
+A denied or malformed CONNECT/request is answered locally and counted; it never
+reaches the upstream. A TLS handshake whose SNI does not match the CONNECT
+target is rejected, and an HTTP request inside a tunnel whose `Host` differs
+from the CONNECT target is answered with `421 Misdirected Request`.
+
+## Certificate authority
+
+On first start Kestrel generates an ECDSA P-256 root CA under `ca_dir`:
+
+- `kestrel-mitm-ca.crt` — public certificate (0644)
+- `kestrel-mitm-ca.key` — private key (0600, directory 0700)
+
+Files are written atomically and a symlinked or non-directory `ca_dir` is
+refused. The CA is regenerated when it is missing, corrupt, mismatched or within
+`ca_rotate_before_days` of expiry. Per-host leaf certificates are issued on
+demand from a bounded in-memory cache. The private key is never returned by any
+API, captured exchange, status document, log line or doctor check.
+
+Download the public certificate from `GET /api/mitm/ca.crt` (requires
+`mitm:read`) and trust it only in the client you intend to test. Do not install
+it into a shared system trust store.
+
+## What is proxied
+
+- **HTTPS over CONNECT** — HTTP/1.1 and HTTP/2 (ALPN `h2` / `http/1.1`) are
+  intercepted with dynamically issued leaf certificates.
+- **Plain HTTP** — absolute-form `http://` proxy requests are forwarded and
+  recorded.
+- **WebSocket upgrades** — the handshake (including `101 Switching Protocols`)
+  is recorded with redacted URL/headers, then bytes are relayed bidirectionally.
+  Frames are not inspected or captured.
+
+For each exchange the proxy streams the body to the client while retaining at
+most `max_body_bytes` for capture. The recorded exchange stores the bounded
+body, its SHA-256 and the true body size (so truncation is visible), redacted
+URLs and credential-bearing headers, status, duration and any transport error.
+Exchanges are recorded into the existing traffic store with source `"mitm"` and
+can be read with `GET /api/traffic?source=mitm` (or the traffic MCP tools and
+CLI). A store failure drops the capture record and never fails the proxied
+request.
+
+## Endpoints and RBAC
+
+No agent MCP tool is registered. The operator API adds:
+
+| Method | Path | Permission | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/mitm/status` | `mitm:read` | Listener state, guard summary, counters and CA public metadata (never the key) |
+| `GET` | `/api/mitm/ca.crt` | `mitm:read` | Download the public CA certificate PEM (`Cache-Control: no-store`) |
+
+`mitm:write` is reserved for any future control-plane mutation; the current API
+is read-only. Captured exchanges use the traffic endpoints and their existing
+RBAC (`audit:read`, `audit:delete`, `mcp:execute` for replay).
+
+## Honest limits
+
+- **Loopback only.** `listen_addr` must be a loopback address and the bound
+  address is verified after listen; non-loopback bindings are rejected at
+  configuration time and at startup.
+- **Hosted demo refused.** `mitm.enabled: true` makes demo startup fail closed
+  with `mitm.ErrDemoDisabled`; `/api/mitm*` is also on the demo deny list.
+- **Explicit interception only.** A client must be configured to use the proxy
+  and trust the CA. Kestrel does not transparently capture other processes.
+- **Inspection is bounded.** HTTP/2 and HTTP/1.1 headers are subject to Go
+  HTTP server limits; bodies are clipped for capture; WebSocket frames are
+  relayed blind; certificate pinning in the client will make interception fail
+  (as intended).
+- **Not proof of testing.** Captured requests are observations. They do not by
+  themselves prove a vulnerability, coverage or authorization; use the scope
+  guard and authorization receipts for the engagement itself.
+- **Trust the host.** The CA private key and running Kestrel process are as
+  sensitive as any other operator credential; restrict file permissions and API
+  access accordingly.
+
+---
+
 <!-- source: docs/plugin-development.md -->
 
 # Plugin Development
@@ -8536,6 +8714,7 @@ Permissions use `module:action`. Common actions are `read`, `write`, `delete`, a
 | Network-space search / Reconnaissance | `fofa:execute` |
 | OpenAPI | `openapi:read` |
 | Monitor | `monitor:read`, `monitor:write`, `monitor:delete` |
+| Local MITM proxy | `mitm:read`, `mitm:write` |
 
 Important distinctions:
 
@@ -10209,6 +10388,34 @@ applies the configured backend at the shell choke point:
 Neither backend makes an external CLI or MCP server scope-compliant on its own;
 combine the sandbox with scoped, authorized containers or network policy.
 
+## Local MITM Interception Proxy
+
+The traffic recorder observes only Kestrel's own HTTP transport; it is not a
+proxy. For a client or external tool that cannot be routed through that
+transport, the operator can opt in to a **local, loopback-only interception
+proxy** (`mitm.enabled: true`, default off, self-hosted only):
+
+- **Fail-closed guard.** The proxy refuses to start without `allowed_hosts` or a
+  valid `scope_file`, accepts only loopback listen addresses, validates every
+  DNS-resolved address before pinning one for the outbound dial, denies private/
+  loopback/link-local/CGNAT/multicast destinations unless `allow_private: true`,
+  and always denies cloud metadata. Requests whose CONNECT target, SNI or Host
+  disagree are rejected before reaching upstream.
+- **Bounded, redacted capture.** Captured exchanges go through the same traffic
+  redaction and body bounds as the recorder and are stored with source `mitm`.
+  The listen address is verified loopback after bind; concurrent connections are
+  capped; tracked outbound connections are closed on shutdown.
+- **Local CA handling.** The root CA is generated under `ca_dir` with its private
+  key at mode 0600 (directory 0700), rotated before expiry, and never returned by
+  any API or capture. Only the public certificate is downloadable via
+  `GET /api/mitm/ca.crt` (`mitm:read`); status is at `GET /api/mitm/status`.
+  Leaf certificates are issued on demand from a bounded cache.
+- **Hosted demo refusal.** Demo mode rejects startup when MITM is enabled and
+  denies `/api/mitm*` in both directions. No MCP tool is added.
+- **Scope is still the operator's duty.** A proxy guard does not prove
+  authorization; pair it with scope files/receipts and only point test clients
+  at targets you are permitted to test. See [mitm.md](mitm.md).
+
 ## Engagement Authorization
 
 Scope is enforced in Kestrel's Go HTTP transports (with DNS pinning and
@@ -11338,10 +11545,13 @@ panel or a standalone viewer.
 
 ## What it is not
 
-- **Not a proxy and not a MITM.** There is no certificate authority, no
-  listener and no socket interception. Only requests the process makes through
-  its shared transport are recorded, because only those pass through a
-  `RoundTripper` the process controls.
+- **Not a proxy and not a MITM by itself.** There is no certificate authority,
+  no listener and no socket interception in the default traffic recorder. Only
+  requests the process makes through its shared transport are recorded, because
+  only those pass through a `RoundTripper` the process controls. A separately
+  enabled local MITM proxy (`mitm.enabled: true`, self-hosted only) records its
+  own captured exchanges into the same store with source `"mitm"`; see
+  [mitm.md](mitm.md).
 - **Not a capture of a tool's traffic.** A scanner, a browser or a shell tool
   started by a run opens its own sockets. Those are governed by the scope and
   egress guards, not by this log.

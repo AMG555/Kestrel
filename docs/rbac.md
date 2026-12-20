@@ -89,6 +89,7 @@ Permissions use `module:action`. Common actions are `read`, `write`, `delete`, a
 | Network-space search / Reconnaissance | `fofa:execute` |
 | OpenAPI | `openapi:read` |
 | Monitor | `monitor:read`, `monitor:write`, `monitor:delete` |
+| Local MITM proxy | `mitm:read`, `mitm:write` |
 
 Important distinctions:
 

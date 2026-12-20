@@ -59,6 +59,9 @@ which model, which vendor or which endpoint:
   configure-only local execution tools such as auto-fix are not available in
   the demo: the auto-fix tool is never registered and the review API is refused
   with `403`.
+- The local MITM interception proxy is never available in the demo: enabling it
+  fails startup closed, and `/api/mitm/status` and `/api/mitm/ca.crt` are denied
+  with `403` (arbitrary proxy/container execution stays self-hosted).
 - `GET /api/monitor/status` returns a reduced demo-safe document — health,
   uptime and the registered tool-recipe count — with runtime internals, storage
   counts, provider diagnostics and run-budget state trimmed on the server.

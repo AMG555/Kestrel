@@ -16,6 +16,7 @@ import (
 	"kestrel/internal/apispec"
 	"kestrel/internal/autofix"
 	"kestrel/internal/budget"
+	"kestrel/internal/mitm"
 	"kestrel/internal/pathguard"
 	"kestrel/internal/termout"
 	"kestrel/internal/toolguard"
@@ -163,6 +164,11 @@ type Config struct {
 	// inspection, search, replay and HAR export. Off by default; see
 	// internal/traffic.
 	Traffic TrafficConfig `yaml:"traffic,omitempty" json:"traffic,omitempty"`
+	// MITM configures the optional local HTTP interception proxy: a
+	// loopback-only CONNECT/TLS proxy with its own local CA, an explicit
+	// allowlist/scope guard and bounded, redacted capture into the traffic
+	// store. Off by default and refused in hosted demo mode; see internal/mitm.
+	MITM MITMConfig `yaml:"mitm,omitempty" json:"mitm,omitempty"`
 	// Browser configures the operator-visible live browser: a Chromium session
 	// the console streams as frames and an operator can take over, with the
 	// agent driving the same page through its own tools. Off by default; see
@@ -381,6 +387,97 @@ func (c TrafficConfig) EffectiveExcludeHosts() []string {
 		return c.ExcludeHosts
 	}
 	return defaultTrafficExcludeHosts
+}
+
+// MITMConfig configures the opt-in local HTTP interception proxy (see
+// internal/mitm). It is off by default, binds to loopback only, requires an
+// explicit allowed_hosts allowlist and/or scope_file policy, and is refused in
+// hosted demo mode. The local CA private key stays on disk with mode 0600 and
+// is never exposed through an API or captured traffic.
+type MITMConfig struct {
+	// Enabled starts the local proxy and its status/CA endpoints. Off by
+	// default.
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// ListenAddr is the loopback host:port the proxy binds. Empty uses
+	// 127.0.0.1:8888; non-loopback addresses are refused.
+	ListenAddr string `yaml:"listen_addr,omitempty" json:"listen_addr,omitempty"`
+	// CADir stores the generated root CA certificate and private key (0600).
+	// Empty uses data/mitm-ca relative to the config file.
+	CADir string `yaml:"ca_dir,omitempty" json:"ca_dir,omitempty"`
+	// AllowedHosts is the explicit allowlist of domains, wildcard domains
+	// (*.example.com), IP addresses or CIDRs the proxy may reach. At least one
+	// of allowed_hosts or scope_file is required when enabled.
+	AllowedHosts []string `yaml:"allowed_hosts,omitempty" json:"allowed_hosts,omitempty"`
+	// ScopeFile is an optional toolguard scope.yaml file; when set every
+	// destination must also satisfy it. A relative path resolves against the
+	// config file directory.
+	ScopeFile string `yaml:"scope_file,omitempty" json:"scope_file,omitempty"`
+	// AllowPrivate permits loopback/private/link-local destinations for a local
+	// lab. Cloud metadata endpoints remain blocked either way.
+	AllowPrivate bool `yaml:"allow_private,omitempty" json:"allow_private,omitempty"`
+	// MaxBodyBytes bounds each captured request/response body (default 64 KiB,
+	// hard cap 1 MiB); the true byte size is still recorded.
+	MaxBodyBytes int `yaml:"max_body_bytes,omitempty" json:"max_body_bytes,omitempty"`
+	// ConnectTimeoutSeconds bounds connect and TLS handshake operations
+	// (default 10, hard cap 300).
+	ConnectTimeoutSeconds int `yaml:"connect_timeout_seconds,omitempty" json:"connect_timeout_seconds,omitempty"`
+	// IdleTimeoutSeconds closes idle proxy client connections (default 120,
+	// hard cap 3600).
+	IdleTimeoutSeconds int `yaml:"idle_timeout_seconds,omitempty" json:"idle_timeout_seconds,omitempty"`
+	// CAValidDays is the lifetime of a newly generated root CA (default 3650).
+	CAValidDays int `yaml:"ca_valid_days,omitempty" json:"ca_valid_days,omitempty"`
+	// CARotateBeforeDays rotates an existing root CA when less than this many
+	// days remain (default 30).
+	CARotateBeforeDays int `yaml:"ca_rotate_before_days,omitempty" json:"ca_rotate_before_days,omitempty"`
+	// MaxConnections bounds concurrent proxy connections (default 128, hard cap
+	// 4096).
+	MaxConnections int `yaml:"max_connections,omitempty" json:"max_connections,omitempty"`
+}
+
+// ToMitmConfig converts the YAML configuration into the proxy package's
+// effective configuration. Durations are converted without integer overflow
+// and validated by mitm.ValidateConfig.
+func (c MITMConfig) ToMitmConfig() mitm.Config {
+	return mitm.Config{
+		ListenAddr:     c.ListenAddr,
+		CADir:          c.CADir,
+		AllowedHosts:   append([]string(nil), c.AllowedHosts...),
+		ScopeFile:      c.ScopeFile,
+		AllowPrivate:   c.AllowPrivate,
+		MaxBodyBytes:   c.MaxBodyBytes,
+		ConnectTimeout: secondsDuration(c.ConnectTimeoutSeconds),
+		IdleTimeout:    secondsDuration(c.IdleTimeoutSeconds),
+		CAValidFor:     daysDuration(c.CAValidDays),
+		CARotateBefore: daysDuration(c.CARotateBeforeDays),
+		MaxConnections: c.MaxConnections,
+	}
+}
+
+func secondsDuration(seconds int) time.Duration {
+	if seconds < 0 {
+		return -time.Second
+	}
+	if seconds == 0 {
+		return 0
+	}
+	if seconds > int(mitm.MaxIdleTimeout/time.Second)+1 {
+		return mitm.MaxIdleTimeout + time.Second
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+func daysDuration(days int) time.Duration {
+	if days < 0 {
+		return -24 * time.Hour
+	}
+	if days == 0 {
+		return 0
+	}
+	const maxDays = int(mitm.MaxCAValidFor / (24 * time.Hour))
+	if days > maxDays+1 {
+		return mitm.MaxCAValidFor + 24*time.Hour
+	}
+	return time.Duration(days) * 24 * time.Hour
 }
 
 // FindingsConfig configures the findings store (see internal/findingstore).
@@ -2598,6 +2695,25 @@ func Load(path string) (*Config, error) {
 	// other configured directories.
 	if p := strings.TrimSpace(cfg.SAST.Root); p != "" && !filepath.IsAbs(p) {
 		cfg.SAST.Root = filepath.Join(filepath.Dir(path), p)
+	}
+
+	// The local MITM proxy resolves its CA directory and optional scope file
+	// against the config file directory. When enabled with no ca_dir it uses
+	// data/mitm-ca beside the config file, then the whole block is validated
+	// fail-closed (loopback listener, explicit allowlist/scope, bounds).
+	if cfg.MITM.CADir == "" && cfg.MITM.Enabled {
+		cfg.MITM.CADir = filepath.Join(filepath.Dir(path), "data", "mitm-ca")
+	}
+	if p := strings.TrimSpace(cfg.MITM.CADir); p != "" && !filepath.IsAbs(p) {
+		cfg.MITM.CADir = filepath.Join(filepath.Dir(path), p)
+	}
+	if p := strings.TrimSpace(cfg.MITM.ScopeFile); p != "" && !filepath.IsAbs(p) {
+		cfg.MITM.ScopeFile = filepath.Join(filepath.Dir(path), p)
+	}
+	if cfg.MITM.Enabled {
+		if err := mitm.ValidateConfig(cfg.MITM.ToMitmConfig()); err != nil {
+			return nil, fmt.Errorf("mitm config is invalid: %w", err)
+		}
 	}
 
 	// The propose-only patch root resolves the same way as the scan root.

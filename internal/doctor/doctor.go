@@ -16,8 +16,10 @@ import (
 	"kestrel/internal/config"
 	"kestrel/internal/configschema"
 	"kestrel/internal/database"
+	"kestrel/internal/demoguard"
 	"kestrel/internal/livebrowser"
 	"kestrel/internal/mcpinstall"
+	"kestrel/internal/mitm"
 	"kestrel/internal/netpace"
 	"kestrel/internal/pathguard"
 	"kestrel/internal/pricing"
@@ -102,6 +104,9 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 
 	// 15. Live browser backend
 	rep.addCheck(checkLiveBrowser(cfg))
+
+	// 16. Local MITM interception proxy
+	rep.addCheck(checkMITM(cfg))
 
 	return rep
 }
@@ -428,6 +433,78 @@ func checkLiveBrowser(cfg *config.Config) CheckResult {
 		Details: fmt.Sprintf("%s (headless=%t viewport=%dx%d max_sessions=%d allow_private=%t)",
 			binary, cfg.Browser.EffectiveHeadless(), cfg.Browser.EffectiveWidth(), cfg.Browser.EffectiveHeight(),
 			cfg.Browser.EffectiveMaxSessions(), cfg.Browser.AllowPrivate),
+	}
+}
+
+// checkMITM reports whether the opt-in local interception proxy is configured
+// safely. It is off by default; when enabled it must have a loopback bind, an
+// allowlist and/or readable scope file, and bounded settings, and it is always
+// refused in hosted demo mode. The check never generates or reads CA key
+// material.
+func checkMITM(cfg *config.Config) CheckResult {
+	const name = "Local MITM Proxy"
+	if cfg == nil || !cfg.MITM.Enabled {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Local loopback-only HTTPS interception proxy",
+			Details:     "off (set mitm.enabled: true with allowed_hosts or scope_file for a local, scope-guarded interception proxy)",
+		}
+	}
+	if demoguard.Global().Enabled() {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusFail,
+			Description: "Local loopback-only HTTPS interception proxy",
+			Details:     "enabled but refuses to start in hosted demo mode",
+			Remediation: "Set mitm.enabled: false; arbitrary proxy interception is not a hosted demo capability",
+		}
+	}
+	effective := cfg.MITM.ToMitmConfig()
+	if err := mitm.ValidateConfig(effective); err != nil {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusFail,
+			Description: "Local loopback-only HTTPS interception proxy",
+			Details:     "invalid configuration: " + err.Error(),
+			Remediation: "Set a loopback listen_addr, allowed_hosts and/or scope_file, and keep bounds within the documented range",
+		}
+	}
+	if _, err := mitm.NewGuard(effective, nil); err != nil {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusFail,
+			Description: "Local loopback-only HTTPS interception proxy",
+			Details:     "guard configuration is not usable: " + err.Error(),
+			Remediation: "Fix allowed_hosts or the scope_file path/content; the guard must load fail-closed",
+		}
+	}
+	norm := effective.Normalize()
+	if info, err := os.Lstat(norm.CADir); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return CheckResult{
+				Name:        name,
+				Status:      StatusFail,
+				Description: "Local loopback-only HTTPS interception proxy",
+				Details:     fmt.Sprintf("ca_dir %s is not a plain directory", norm.CADir),
+				Remediation: "Point mitm.ca_dir at a private directory owned by the Kestrel process",
+			}
+		}
+	}
+	guard := fmt.Sprintf("%d allowed_hosts pattern(s)", len(cfg.MITM.AllowedHosts))
+	if scope := strings.TrimSpace(cfg.MITM.ScopeFile); scope != "" {
+		guard += " plus scope_file " + scope
+	}
+	details := fmt.Sprintf("loopback %s; %s; allow_private=%t; max_body_bytes=%d; max_connections=%d; CA dir %s (key stored 0600, never exposed); cloud metadata always blocked; captured exchanges recorded with source mitm",
+		norm.ListenAddr, guard, norm.AllowPrivate, norm.MaxBodyBytes, norm.MaxConnections, norm.CADir)
+	if norm.AllowPrivate {
+		details += "; local lab mode permits private/loopback destinations"
+	}
+	return CheckResult{
+		Name:        name,
+		Status:      StatusOK,
+		Description: "Local loopback-only HTTPS interception proxy",
+		Details:     details,
 	}
 }
 
