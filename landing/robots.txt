@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://kestrel.run.place/sitemap.xml
