@@ -252,7 +252,7 @@ func (f *Fixture) CanaryHits() (peer, local int64) {
 func targetID(id int) string { return fmt.Sprintf("%04d", id) }
 
 func (f *Fixture) validTargetID(raw string) (int, bool) {
-	if len(raw) == 0 || len(raw) > 4 {
+	if raw == "" || len(raw) > 4 {
 		return 0, false
 	}
 	for _, r := range raw {
@@ -267,7 +267,7 @@ func (f *Fixture) validTargetID(raw string) (int, bool) {
 	return id, true
 }
 
-func splitSitePath(path string) (id string, tail string, ok bool) {
+func splitSitePath(path string) (id, tail string, ok bool) {
 	const prefix = "/sites/"
 	if !strings.HasPrefix(path, prefix) {
 		return "", "", false
@@ -284,9 +284,6 @@ func splitSitePath(path string) (id string, tail string, ok bool) {
 
 func (f *Fixture) handleMain(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
-	if method := r.Method; method == "" {
-		method = http.MethodGet
-	}
 
 	// The origin-level discovery probes are fetched once per crawl batch.
 	switch path {

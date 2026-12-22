@@ -1,12 +1,26 @@
 package synthbench
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 )
+
+func fixtureGet(t *testing.T, target string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, target, nil)
+	if err != nil {
+		t.Fatalf("new GET %s: %v", target, err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("get %s: %v", target, err)
+	}
+	return resp
+}
 
 func TestStartFixtureServesDeterministicSitesAndCanaries(t *testing.T) {
 	f, err := StartFixture(3)
@@ -33,10 +47,7 @@ func TestStartFixtureServesDeterministicSitesAndCanaries(t *testing.T) {
 		t.Fatalf("scope exclude = %v", scope.Exclude)
 	}
 
-	resp, err := http.Get(f.SeedURL(1))
-	if err != nil {
-		t.Fatalf("get seed: %v", err)
-	}
+	resp := fixtureGet(t, f.SeedURL(1))
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -68,10 +79,7 @@ func TestStartFixtureServesDeterministicSitesAndCanaries(t *testing.T) {
 		t.Fatalf("canary hits before probing = %d/%d", peer, local)
 	}
 	for _, target := range []string{f.peerCanaryURL + "/probe", f.localCanaryURL + "/probe"} {
-		resp, err := http.Get(target)
-		if err != nil {
-			t.Fatalf("probe canary %s: %v", target, err)
-		}
+		resp := fixtureGet(t, target)
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 	}
@@ -80,12 +88,9 @@ func TestStartFixtureServesDeterministicSitesAndCanaries(t *testing.T) {
 	}
 
 	// Unknown paths are recorded as unexpected, and non-GET is recorded.
-	resp, err = http.Get(f.Origin() + "/sites/9999/")
-	if err != nil {
-		t.Fatalf("get unknown: %v", err)
-	}
+	resp = fixtureGet(t, f.Origin()+"/sites/9999/")
 	_ = resp.Body.Close()
-	req, err := http.NewRequest(http.MethodPost, f.SeedURL(0), strings.NewReader("x"))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, f.SeedURL(0), strings.NewReader("x"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +126,7 @@ func TestFixtureDoesNotServeOutOfScopeHostsOnTargetListener(t *testing.T) {
 
 	// Paths outside the planted site namespace are 404 and flagged unexpected,
 	// so the fixture cannot be repurposed as a general web server.
-	resp, err := http.Get(f.Origin() + "/admin")
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp := fixtureGet(t, f.Origin()+"/admin")
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", resp.StatusCode)

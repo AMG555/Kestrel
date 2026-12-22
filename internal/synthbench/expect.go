@@ -7,16 +7,6 @@ import (
 	"kestrel/internal/discovery"
 )
 
-// expectedSurface is the independently declared ground truth for one
-// synthetic target. The fixture writes these items into its HTTP responses;
-// the runner scores the real crawler output against them as sets of stable
-// string units.
-type expectedSurface struct {
-	nodes  map[string]struct{}
-	edges  map[string]struct{}
-	titles map[string]string
-}
-
 func nodeUnit(n *discovery.Node) string {
 	if n == nil {
 		return ""
@@ -95,11 +85,11 @@ func edgeUnit(from, to *discovery.Node, kind string) string {
 // buildExpectations declares the expected node units, edge units and titles
 // for every synthetic target plus the two origin-level discovery probes. It
 // never calls the crawler to derive them.
-func buildExpectations(origin string, targets int) (map[string]struct{}, map[string]struct{}, map[string]string, map[string]int) {
-	expectedNodes := make(map[string]struct{})
-	expectedEdges := make(map[string]struct{})
-	titles := make(map[string]string)
-	rootIDByURL := make(map[string]int, targets)
+func buildExpectations(origin string, targets int) (expectedNodes, expectedEdges map[string]struct{}, titles map[string]string, rootIDByURL map[string]int) {
+	expectedNodes = make(map[string]struct{})
+	expectedEdges = make(map[string]struct{})
+	titles = make(map[string]string)
+	rootIDByURL = make(map[string]int, targets)
 
 	addNode := func(unit string) string {
 		expectedNodes[unit] = struct{}{}

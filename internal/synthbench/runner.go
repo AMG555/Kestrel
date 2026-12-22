@@ -442,9 +442,8 @@ func waitForResources(minFDs int, maxWait time.Duration) resourceSnapshot {
 	return snap
 }
 
-func scoreUnits(expected, predicted map[string]struct{}) (Metrics, []string, []string) {
+func scoreUnits(expected, predicted map[string]struct{}) (m Metrics, missing, spurious []string) {
 	var tp, fp, fn int
-	var missing, spurious []string
 	for unit := range expected {
 		if _, ok := predicted[unit]; ok {
 			tp++
@@ -463,7 +462,7 @@ func scoreUnits(expected, predicted map[string]struct{}) (Metrics, []string, []s
 	sort.Strings(spurious)
 	missing = limitSamples(missing)
 	spurious = limitSamples(spurious)
-	m := Metrics{TP: tp, FP: fp, FN: fn}
+	m = Metrics{TP: tp, FP: fp, FN: fn}
 	if tp+fp == 0 {
 		m.Precision = 1
 	} else {
