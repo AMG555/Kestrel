@@ -159,6 +159,7 @@ func Crawl(ctx context.Context, opts Options) (*Result, error) {
 		defer cancel()
 	}
 	transport := newCrawlTransport(scope, opts.AllowPrivate)
+	defer transport.CloseIdleConnections()
 	client := &http.Client{
 		Transport: transport,
 		Timeout:   requestTimeout,

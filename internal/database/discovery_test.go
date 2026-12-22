@@ -269,3 +269,132 @@ func TestDiscoverySaveValidation(t *testing.T) {
 		t.Fatal("blank project id graph accepted")
 	}
 }
+
+func TestDiscoverySaveResolvesEdgesAgainstExistingGraph(t *testing.T) {
+	db := newCoverageTestDB(t)
+	proj, err := db.CreateProject(&Project{Name: "Cross-run edges"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootKey := "url:http://existing.test/"
+	assetKey := "url:http://existing.test/app.css"
+	first := &discovery.Result{
+		Seeds: []string{"http://existing.test/"},
+		Nodes: []*discovery.Node{
+			{NodeKey: rootKey, Kind: discovery.KindPage, URL: "http://existing.test/", Host: "existing.test", StatusCode: 200},
+			{NodeKey: assetKey, Kind: discovery.KindAsset, URL: "http://existing.test/app.css", Host: "existing.test"},
+		},
+		Edges: []*discovery.Edge{{FromKey: rootKey, ToKey: assetKey, Kind: discovery.EdgeAsset}},
+	}
+	if _, err := db.SaveDiscoveryResult(proj.ID, "", first); err != nil {
+		t.Fatal(err)
+	}
+	assetID := ""
+	nodes, _, err := db.ListDiscoveryNodes(proj.ID, discovery.NodeFilter{Kind: discovery.KindAsset}, 0)
+	if err != nil || len(nodes) != 1 {
+		t.Fatalf("asset node = %v err=%v", nodes, err)
+	}
+	assetID = nodes[0].ID
+
+	// The second result omits the earlier nodes from result.Nodes but still
+	// references them by key and by direct node ID.
+	nextKey := "url:http://existing.test/next"
+	second := &discovery.Result{
+		Seeds: []string{"http://existing.test/next"},
+		Nodes: []*discovery.Node{
+			{NodeKey: nextKey, Kind: discovery.KindPage, URL: "http://existing.test/next", Host: "existing.test", StatusCode: 200},
+			{NodeKey: "url:http://existing.test/logo.png", Kind: discovery.KindAsset, URL: "http://existing.test/logo.png", Host: "existing.test"},
+		},
+		Edges: []*discovery.Edge{
+			{FromKey: rootKey, ToKey: nextKey, Kind: discovery.EdgeLink},
+			{FromKey: nextKey, ToNodeID: assetID, ToKey: assetKey, Kind: discovery.EdgeLink},
+		},
+	}
+	if _, err := db.SaveDiscoveryResult(proj.ID, "", second); err != nil {
+		t.Fatalf("save with pre-existing endpoints: %v", err)
+	}
+	edges, _, err := db.ListDiscoveryEdges(proj.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(edges) != 3 {
+		t.Fatalf("edges = %d, want 3", len(edges))
+	}
+	foundCross := false
+	for _, edge := range edges {
+		if edge.FromKey == rootKey && edge.ToKey == nextKey && edge.Kind == discovery.EdgeLink {
+			foundCross = true
+		}
+	}
+	if !foundCross {
+		t.Fatalf("cross-run edge missing: %+v", edges)
+	}
+
+	// A bad cross-result edge still rolls the whole save back.
+	badKey := "url:http://existing.test/bad"
+	bad := &discovery.Result{
+		Nodes: []*discovery.Node{{NodeKey: badKey, Kind: discovery.KindPage, URL: "http://existing.test/bad", Host: "existing.test"}},
+		Edges: []*discovery.Edge{{FromNodeID: "missing-node-id", ToKey: badKey, Kind: discovery.EdgeLink}},
+	}
+	if _, err := db.SaveDiscoveryResult(proj.ID, "", bad); err == nil {
+		t.Fatal("edge referencing unknown direct node ID accepted")
+	}
+	allNodes, _, err := db.ListDiscoveryNodes(proj.ID, discovery.NodeFilter{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range allNodes {
+		if n.NodeKey == badKey {
+			t.Fatalf("failed save left node %s behind", badKey)
+		}
+	}
+}
+
+func TestDiscoverySaveHandlesLargeIncomingBatches(t *testing.T) {
+	db := newCoverageTestDB(t)
+	proj, err := db.CreateProject(&Project{Name: "Bulk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const count = 450
+	res := &discovery.Result{StartedAt: time.Now().UTC(), FinishedAt: time.Now().UTC()}
+	rootKey := "url:http://bulk.test/"
+	res.Nodes = append(res.Nodes, &discovery.Node{NodeKey: rootKey, Kind: discovery.KindPage, URL: "http://bulk.test/", Host: "bulk.test"})
+	for i := 0; i < count-1; i++ {
+		url := "http://bulk.test/item/" + string(rune('a'+i%26)) + "-" + itoaTest(i)
+		key := "url:" + url
+		res.Nodes = append(res.Nodes, &discovery.Node{NodeKey: key, Kind: discovery.KindPage, URL: url, Host: "bulk.test"})
+		res.Edges = append(res.Edges, &discovery.Edge{FromKey: rootKey, ToKey: key, Kind: discovery.EdgeLink})
+	}
+	// Duplicate node and edge within one result must upsert rather than fail.
+	res.Nodes = append(res.Nodes, &discovery.Node{NodeKey: rootKey, Kind: discovery.KindPage, URL: "http://bulk.test/", Host: "bulk.test", Title: "Updated"})
+	res.Edges = append(res.Edges, &discovery.Edge{FromKey: rootKey, ToKey: res.Nodes[1].NodeKey, Kind: discovery.EdgeLink, Label: "dup"})
+	if _, err := db.SaveDiscoveryResult(proj.ID, "", res); err != nil {
+		t.Fatal(err)
+	}
+	nodes, _, err := db.ListDiscoveryNodes(proj.ID, discovery.NodeFilter{}, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edges, _, err := db.ListDiscoveryEdges(proj.ID, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nodes) != count || len(edges) != count-1 {
+		t.Fatalf("nodes=%d edges=%d, want %d/%d", len(nodes), len(edges), count, count-1)
+	}
+}
+
+func itoaTest(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
+}

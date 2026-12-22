@@ -747,6 +747,8 @@ func main() {
 	var benchToleranceFlag = flag.Float64("bench-tolerance", 0, "Metric drop tolerated before `bench compare` reports a regression")
 	var benchJSONFlag = flag.Bool("bench-json", false, "Emit benchmark output as JSON")
 	var benchMarkdownFlag = flag.Bool("bench-markdown", false, "Emit the `bench run` aggregate as a Markdown table")
+	var benchTargetsFlag = flag.Int("bench-targets", 0, "Number of local synthetic mini-sites for `bench synthetic` (1..2000; default 2000)")
+	var benchBatchFlag = flag.Int("bench-batch", 0, "Seeds per crawl batch for `bench synthetic` (1..20; default 20)")
 	var oobServerFlag = flag.String("oob-server", "", "Interactsh server host or base URL for OOB sessions (default oast.pro)")
 	var oobTokenFlag = flag.String("oob-token", "", "Bearer token for a private Interactsh server (with `oob`)")
 	var oobStateFlag = flag.String("oob-state", "", "Path to the OOB session file (default oob-session.json, with `oob`)")
@@ -999,6 +1001,8 @@ func main() {
 			JSON:      *benchJSONFlag,
 			Markdown:  *benchMarkdownFlag,
 			Out:       *benchOutFlag,
+			Targets:   *benchTargetsFlag,
+			BatchSize: *benchBatchFlag,
 		}
 		if err := runBenchCommand(os.Stdout, opts); err != nil {
 			code := clierr.CodeOf(err)

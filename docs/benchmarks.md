@@ -1,6 +1,6 @@
 # Benchmarks and live evaluation
 
-Kestrel's benchmark record separates three different questions instead of
+Kestrel's benchmark record separates four different questions instead of
 blending them into one marketing number:
 
 1. **Does the agent find real, reproducible vulnerabilities on live applications?**
@@ -11,6 +11,11 @@ blending them into one marketing number:
 3. **Do the deterministic stages behave as specified?** Measured by the shipped
    capability corpus (`kestrel bench`) over scanner import and near-duplicate
    grouping. That corpus is deliberately **not** a detection benchmark.
+4. **Does the real discovery crawler and SQLite persistence handle a known local
+   surface safely and at the configured synthetic scale?** Measured by
+   `kestrel bench synthetic`, a loopback-only fixture with 2,000 planted
+   mini-sites, out-of-scope loopback canaries and a cloud-metadata trap. It is
+   deliberately **not** a vulnerability-detection or live-site benchmark.
 
 All results below are bounded, single-run records with the prompts, findings,
 evidence hashes and scorer committed. Nothing here claims parity with a human
@@ -28,6 +33,7 @@ tester or with another product.
 | 100-target read-only sweep | 2026-12-16 | 100 URLs on 95 hostnames | 210 findings, 100/100 runs completed, 210/210 captures re-hashed |
 | 200-target read-only sweep | 2026-12-17 | 200 URLs on 195 hostnames | **382 findings** (14 critical, 63 high, 230 medium, 62 low, 13 informational), 200/200 runs completed, 382/382 captures re-hashed |
 | Deterministic capability corpus | current | Fixed in-repo import and dedupe fixtures | Precision/recall/F1 tracked against `benchmarks/baseline.json`; not a detection claim |
+| Local synthetic lab benchmark | 2026-12-22 | 2,000 loopback-only synthetic mini-sites (100 batches x 20 seeds), no external hosts | 16/16 checks: 2,000/2,000 targets covered, planted node/edge P/R/F1 1.0, 0 canary/non-GET/duplicate requests, 26,002 persisted nodes and 26,001 edges; local lab fidelity/performance only, **not a detection claim** |
 
 The 2026-12-18 head-to-head is one blind bounded run per tool under a shared
 prompt, target, model channel, reasoning effort and stated budget; its protocol,
@@ -63,6 +69,7 @@ during the evaluation is disclosed in the run write-ups.
 | [100-target evaluation](live-evaluation-100-targets.md) | Read-only sweep with server-enforced tool-call cap |
 | [200-target evaluation](live-evaluation-200-targets.md) | Final read-only sweep with calibration gates and full rerun disclosure |
 | [Capability benchmark results](../benchmarks/RESULTS.md) | Fixed deterministic import/dedupe cases and tracked baseline |
+| [Synthetic local lab results](../benchmarks/synthetic-local.md) | Loopback-only discovery fixture, scope denials, persistence integrity and local timings |
 
 ## How to reproduce
 
@@ -82,6 +89,26 @@ go run ./cmd/server bench list
 go run ./cmd/server bench run
 go run ./cmd/server bench compare
 ```
+
+The local synthetic benchmark runs the real discovery crawler against a loopback
+fixture and persists its graph to an ephemeral SQLite database:
+
+```bash
+go run ./cmd/server bench synthetic                       # default: 2,000 targets, 100 batches of 20 seeds
+go run ./cmd/server bench synthetic -bench-targets 200 -bench-json
+go run ./cmd/server bench synthetic -bench-out /tmp/kestrel-synthetic.json
+```
+
+`bench synthetic` binds only loopback aliases: the fixture on `127.0.0.2`, canary
+listeners on `127.0.0.3` and `127.0.0.1`, and a fail-closed scope that allowlists
+only `127.0.0.2/32` and excludes `127.0.0.3/32`; the loopback fixture is reachable
+only through the explicit `allow_private` option, and `localhost`/`127.0.0.1` are
+not blanket allowances. The planted pages also link to the
+loopback canaries and to `169.254.169.254`; a run passes only when both canaries
+receive zero requests, the metadata/private links are counted as denied, and the
+fixture sees only the expected GET requests. It never contacts a real or
+production site. Targets are capped at 2,000 and seeds per crawl batch at 20, and
+a failed invariant exits with `benchmark_regression` (exit 2).
 
 Live evaluation requires a model credential supplied outside the repository, a
 throwaway database and a fail-closed scope file. The exact procedure, prompts,
@@ -104,6 +131,13 @@ per-sweep documents linked above.
   unsupported file-read claim to what the evidence actually showed (internal and
   external entity processing, with outbound HTTP(S) callbacks observed at a
   controlled collector; parameter entities refused; no file content obtained).
+- **The synthetic lab benchmark is not a detection or scale claim.** It measures
+  how faithfully the crawler extracts a fixed planted surface, whether
+  fail-closed scope and request hygiene hold, whether SQLite persistence keeps
+  the graph exact, and how the local pipeline performs on one machine. It says
+  nothing about real-world page diversity, vulnerability detection, target
+  authorization or Internet-scale concurrency, and its timings are
+  machine-dependent.
 - **The hosted demo and the benchmarks are not the full tool.** See
   [Public demo](demo.md) for the demo's limits and
   [Documentation home](README.md) for the complete docs map.

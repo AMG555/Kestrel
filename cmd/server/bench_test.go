@@ -10,6 +10,7 @@ import (
 
 	"kestrel/internal/bench"
 	"kestrel/internal/clierr"
+	"kestrel/internal/synthbench"
 )
 
 func TestRunBenchListShowsCorpora(t *testing.T) {
@@ -148,5 +149,83 @@ func TestRunBenchErrors(t *testing.T) {
 	}
 	if err := runBenchCommand(&out, benchCommandOptions{Action: "compare", Baseline: bad}); err == nil || clierr.CodeOf(err) != clierr.CodeConfig {
 		t.Fatalf("foreign schema: want config, got %v", err)
+	}
+}
+
+func TestRunBenchSyntheticSmall(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	if err := runBenchCommand(&out, benchCommandOptions{Action: "synthetic", Targets: 2, BatchSize: 2}); err != nil {
+		t.Fatalf("synthetic text: %v", err)
+	}
+	if !strings.Contains(out.String(), "KESTREL LOCAL SYNTHETIC LAB BENCHMARK") {
+		t.Fatalf("synthetic text missing header:\n%s", out.String())
+	}
+
+	out.Reset()
+	if err := runBenchCommand(&out, benchCommandOptions{Action: "synthetic", Targets: 2, BatchSize: 2, JSON: true}); err != nil {
+		t.Fatalf("synthetic json: %v", err)
+	}
+	var rep synthbench.Report
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatalf("decode synthetic report: %v", err)
+	}
+	if rep.Schema != synthbench.Schema || !rep.Passed || rep.Options.Targets != 2 || rep.Quality.TargetsCovered != 2 {
+		t.Fatalf("synthetic report = %+v", rep)
+	}
+
+	out.Reset()
+	if err := runBenchCommand(&out, benchCommandOptions{Action: "lab", Targets: 2, BatchSize: 2, Markdown: true}); err != nil {
+		t.Fatalf("synthetic markdown: %v", err)
+	}
+	if !strings.Contains(out.String(), "| Synthetic local lab benchmark | Result |") {
+		t.Fatalf("synthetic markdown missing header:\n%s", out.String())
+	}
+
+	dest := filepath.Join(t.TempDir(), "synthetic.json")
+	out.Reset()
+	if err := runBenchCommand(&out, benchCommandOptions{Action: "synthetic", Targets: 2, BatchSize: 2, Out: dest}); err != nil {
+		t.Fatalf("synthetic out: %v", err)
+	}
+	data, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatalf("read synthetic out: %v", err)
+	}
+	var written synthbench.Report
+	if err := json.Unmarshal(data, &written); err != nil {
+		t.Fatalf("decode written report: %v", err)
+	}
+	if !written.Passed || written.Schema != synthbench.Schema {
+		t.Fatalf("written synthetic report = %+v", written)
+	}
+	if !strings.Contains(out.String(), dest) {
+		t.Fatalf("synthetic out should mention path:\n%s", out.String())
+	}
+}
+
+func TestRunBenchSyntheticRejectsInvalidFlags(t *testing.T) {
+	t.Parallel()
+	cases := []benchCommandOptions{
+		{Action: "synthetic", Targets: -1, BatchSize: 1},
+		{Action: "synthetic", Targets: synthbench.MaxTargets + 1, BatchSize: 1},
+		{Action: "synthetic", Targets: 1, BatchSize: -1},
+		{Action: "synthetic", Targets: 1, BatchSize: synthbench.MaxBatchSize + 1},
+	}
+	for _, opts := range cases {
+		var out bytes.Buffer
+		err := runBenchCommand(&out, opts)
+		if err == nil || clierr.CodeOf(err) != clierr.CodeUsage {
+			t.Fatalf("opts %+v: want usage, got %v", opts, err)
+		}
+	}
+}
+
+func TestRunBenchSyntheticOutWriteFailureIsConfig(t *testing.T) {
+	t.Parallel()
+	dest := filepath.Join(t.TempDir(), "missing-dir", "synthetic.json")
+	var out bytes.Buffer
+	err := runBenchCommand(&out, benchCommandOptions{Action: "synthetic", Targets: 1, BatchSize: 1, Out: dest})
+	if err == nil || clierr.CodeOf(err) != clierr.CodeConfig {
+		t.Fatalf("write failure: want config, got %v", err)
 	}
 }

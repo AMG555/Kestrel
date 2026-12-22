@@ -312,8 +312,9 @@ is in [docs/features.md](docs/features.md).
 - **CI and automation.** `kestrel diff-scope` maps pull-request changes to
   served URLs and an enforced scope file; the composite GitHub Action and GitLab
   CI pipeline export SARIF; `kestrel bench` tracks deterministic import/dedupe
-  fixtures against a committed baseline; `kestrel runs` verifies exported run
-  bundles offline.
+  fixtures against a committed baseline and `kestrel bench synthetic` runs a
+  bounded loopback-only discovery/safety/performance lab; `kestrel runs` verifies
+  exported run bundles offline.
 
 ### Web testing and optional local analysis
 
@@ -439,6 +440,7 @@ method, caveats and raw files in [docs/benchmarks.md](docs/benchmarks.md).
 | [200-target read-only sweep](docs/live-evaluation-200-targets.md) | 200 production training URLs on 195 hostnames | **382 findings** — 14 critical, 63 high, 230 medium, 62 low, 13 informational; 382/382 captures re-hashed |
 | [Ten-target breadth run](docs/live-evaluation-10-sites.md) | 10 published test apps, 20-call budget each | 33 findings across 10 targets; 2 critical, 11 high |
 | [Deterministic capability corpus](docs/cli-reference.md#65-capability-benchmark-kestrel-bench) | Fixed in-repo import/dedupe fixtures | Precision/recall/F1 tracked against baseline; explicitly not a detection claim |
+| [Local synthetic lab benchmark](benchmarks/synthetic-local.md) | 2,000 loopback-only synthetic mini-sites, 100 batches x 20 seeds | **16/16 checks** — 2,000/2,000 target coverage, planted node/edge P/R/F1 1.0, 0 canary/non-GET/duplicate requests, exact persisted graph; local fidelity/performance only, not a detection or live-target claim |
 
 **Read the numbers honestly:** the 8/22 blind baseline is the recall figure to
 quote when candidate classes are not given; the 21/22 run was prompted toward the

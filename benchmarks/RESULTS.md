@@ -16,6 +16,11 @@ No model runs, no target is contacted, and the ground truth comes from the input
 itself — never from a model's opinion. A high number here says Kestrel handles
 known input faithfully, not that it can find a vulnerability on a live target.
 
+For the separate local loopback-only discovery/safety/persistence lab benchmark
+(`kestrel bench synthetic`, 2,000 synthetic mini-sites; also **not** a
+vulnerability-detection or live-target claim), see
+[`synthetic-local.md`](synthetic-local.md).
+
 ## Current results
 
 | Corpus | Version | Cases | TP | FP | FN | Precision | Recall | F1 |

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 
 	"kestrel/internal/bench"
 	"kestrel/internal/clierr"
+	"kestrel/internal/synthbench"
 )
 
 // defaultBenchBaseline is the tracked baseline shipped in the repository, so
@@ -24,11 +26,16 @@ type benchCommandOptions struct {
 	JSON      bool
 	Markdown  bool
 	Out       string
+	// Targets and BatchSize configure `bench synthetic` (local loopback-only
+	// fixture); zero selects the synthetic benchmark defaults.
+	Targets   int
+	BatchSize int
 }
 
-// runBenchCommand dispatches the `bench` sub-actions. The benchmark is fully
-// deterministic and needs no configuration, datastore or network, so — like
-// `runs` — it runs before the server loads and is usable from CI.
+// runBenchCommand dispatches the `bench` sub-actions. The deterministic corpus
+// needs no configuration, datastore or network; `synthetic` starts only a
+// loopback fixture and an ephemeral SQLite file. Both run before the server
+// loads and are usable from CI.
 func runBenchCommand(out io.Writer, opts benchCommandOptions) error {
 	action := strings.ToLower(strings.TrimSpace(opts.Action))
 	if action == "" {
@@ -41,8 +48,10 @@ func runBenchCommand(out io.Writer, opts benchCommandOptions) error {
 		return runBenchRun(out, opts)
 	case "compare", "gate":
 		return runBenchCompare(out, opts)
+	case "synthetic", "synth", "lab":
+		return runBenchSynthetic(out, opts)
 	default:
-		return clierr.New(clierr.CodeUsage, fmt.Sprintf("unknown bench action %q (want: list, run, compare)", opts.Action))
+		return clierr.New(clierr.CodeUsage, fmt.Sprintf("unknown bench action %q (want: list, run, compare, synthetic)", opts.Action))
 	}
 }
 
@@ -142,6 +151,56 @@ func runBenchCompare(out io.Writer, opts benchCommandOptions) error {
 	if cmp.Regressed() {
 		return clierr.New(clierr.CodeBenchmarkRegression,
 			fmt.Sprintf("%d benchmark metric(s) fell below the baseline", len(cmp.Regressions)))
+	}
+	return nil
+}
+
+func runBenchSynthetic(out io.Writer, opts benchCommandOptions) error {
+	if opts.Targets < 0 || opts.Targets > synthbench.MaxTargets {
+		return clierr.New(clierr.CodeUsage, fmt.Sprintf("bench synthetic targets must be between 1 and %d, got %d", synthbench.MaxTargets, opts.Targets))
+	}
+	if opts.BatchSize < 0 || opts.BatchSize > synthbench.MaxBatchSize {
+		return clierr.New(clierr.CodeUsage, fmt.Sprintf("bench synthetic batch size must be between 1 and %d, got %d", synthbench.MaxBatchSize, opts.BatchSize))
+	}
+	rep, err := synthbench.Run(context.Background(), synthbench.Options{
+		Targets:   opts.Targets,
+		BatchSize: opts.BatchSize,
+	})
+	if err != nil {
+		return clierr.Wrap(clierr.CodeRuntime, err)
+	}
+
+	if dest := strings.TrimSpace(opts.Out); dest != "" {
+		data, merr := synthbench.MarshalJSONReport(rep)
+		if merr != nil {
+			return clierr.Wrap(clierr.CodeRuntime, merr)
+		}
+		if werr := os.WriteFile(dest, data, 0o644); werr != nil {
+			return clierr.Wrap(clierr.CodeConfig, fmt.Errorf("write synthetic benchmark report: %w", werr))
+		}
+	}
+
+	switch {
+	case opts.JSON:
+		if err := synthbench.WriteJSON(out, rep); err != nil {
+			return clierr.Wrap(clierr.CodeRuntime, err)
+		}
+	case opts.Markdown:
+		fmt.Fprint(out, rep.Markdown())
+	default:
+		synthbench.WriteText(out, rep)
+	}
+
+	if dest := strings.TrimSpace(opts.Out); dest != "" {
+		fmt.Fprintf(out, "Wrote synthetic benchmark report to %s.\n", dest)
+	}
+	if failed := rep.FailedChecks(); len(failed) > 0 {
+		names := make([]string, 0, len(failed))
+		for _, c := range failed {
+			names = append(names, c.Name)
+		}
+		return clierr.New(clierr.CodeBenchmarkRegression,
+			fmt.Sprintf("synthetic benchmark failed %d check(s): %s", len(failed), strings.Join(names, ", ")))
 	}
 	return nil
 }

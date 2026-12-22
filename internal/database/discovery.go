@@ -36,6 +36,14 @@ func (db *DB) SaveDiscoveryResult(projectID, conversationID string, result *disc
 	if result == nil {
 		return nil, fmt.Errorf("discovery result is nil")
 	}
+	for _, node := range result.Nodes {
+		if node == nil {
+			continue
+		}
+		if err := validateDiscoveryNode(node); err != nil {
+			return nil, err
+		}
+	}
 	now := time.Now().UTC()
 	run := &discovery.Run{
 		ID:                 uuid.New().String(),
@@ -110,32 +118,90 @@ func (db *DB) SaveDiscoveryResult(projectID, conversationID string, result *disc
 	}
 	existingNodes := make(map[string]existingNode)
 	nodeIDs := make(map[string]string)
-	rows, err := tx.Query(`SELECT node_key, id, COALESCE(first_run_id,''), created_at FROM discovery_nodes WHERE project_id = ?`, projectID)
-	if err != nil {
-		return nil, fmt.Errorf("load existing discovery nodes failed: %w", err)
-	}
-	for rows.Next() {
-		var key string
-		var existing existingNode
-		if err := rows.Scan(&key, &existing.id, &existing.firstRunID, &existing.createdAt); err != nil {
-			_ = rows.Close()
-			return nil, fmt.Errorf("scan existing discovery node failed: %w", err)
+
+	// Load only the existing nodes this result references instead of scanning
+	// the whole project graph on every save. A growing graph would otherwise
+	// make each crawl batch progressively slower.
+	nodeKeys := make([]string, 0, len(result.Nodes))
+	seenNodeKeys := make(map[string]bool, len(result.Nodes))
+	for _, node := range result.Nodes {
+		if node == nil || seenNodeKeys[node.NodeKey] {
+			continue
 		}
-		existingNodes[key] = existing
-		nodeIDs[key] = existing.id
+		seenNodeKeys[node.NodeKey] = true
+		nodeKeys = append(nodeKeys, node.NodeKey)
 	}
-	if err := rows.Err(); err != nil {
+	const nodeKeyChunk = 400
+	for start := 0; start < len(nodeKeys); start += nodeKeyChunk {
+		end := start + nodeKeyChunk
+		if end > len(nodeKeys) {
+			end = len(nodeKeys)
+		}
+		chunk := nodeKeys[start:end]
+		args := make([]interface{}, 0, len(chunk)+1)
+		args = append(args, projectID)
+		placeholders := make([]string, len(chunk))
+		for i, key := range chunk {
+			placeholders[i] = "?"
+			args = append(args, key)
+		}
+		rows, err := tx.Query(
+			`SELECT node_key, id, COALESCE(first_run_id,''), created_at FROM discovery_nodes WHERE project_id = ? AND node_key IN (`+strings.Join(placeholders, ",")+`)`,
+			args...,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("load existing discovery nodes failed: %w", err)
+		}
+		for rows.Next() {
+			var key string
+			var existing existingNode
+			if err := rows.Scan(&key, &existing.id, &existing.firstRunID, &existing.createdAt); err != nil {
+				_ = rows.Close()
+				return nil, fmt.Errorf("scan existing discovery node failed: %w", err)
+			}
+			existingNodes[key] = existing
+			nodeIDs[key] = existing.id
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("iterate existing discovery nodes failed: %w", err)
+		}
 		_ = rows.Close()
-		return nil, fmt.Errorf("iterate existing discovery nodes failed: %w", err)
 	}
-	_ = rows.Close()
+
+	insertNodeStmt, err := tx.Prepare(`INSERT INTO discovery_nodes
+		(id, project_id, node_key, kind, url, host, method, status_code, content_type, title,
+		 depth, discovered_from, attributes_json, first_run_id, last_run_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return nil, fmt.Errorf("prepare discovery node insert failed: %w", err)
+	}
+	defer insertNodeStmt.Close()
+	updateNodeStmt, err := tx.Prepare(`UPDATE discovery_nodes SET
+		kind = ?, url = ?,
+		host = CASE WHEN ? != '' THEN ? ELSE host END,
+		method = CASE WHEN ? != '' THEN ? ELSE method END,
+		status_code = CASE WHEN ? != 0 THEN ? ELSE status_code END,
+		content_type = CASE WHEN ? != '' THEN ? ELSE content_type END,
+		title = CASE WHEN ? != '' THEN ? ELSE title END,
+		depth = MIN(depth, ?),
+		discovered_from = CASE WHEN discovered_from = '' THEN ? ELSE discovered_from END,
+		attributes_json = CASE WHEN ? != '{}' THEN ? ELSE attributes_json END,
+		last_run_id = ?, updated_at = ?
+		WHERE id = ? AND project_id = ?`)
+	if err != nil {
+		return nil, fmt.Errorf("prepare discovery node update failed: %w", err)
+	}
+	defer updateNodeStmt.Close()
+
+	knownNodeIDs := make(map[string]bool, len(nodeIDs))
+	for _, id := range nodeIDs {
+		knownNodeIDs[id] = true
+	}
 
 	for _, node := range result.Nodes {
 		if node == nil {
 			continue
-		}
-		if err := validateDiscoveryNode(node); err != nil {
-			return nil, err
 		}
 		attrsJSON := "{}"
 		if len(node.Attributes) > 0 {
@@ -149,11 +215,7 @@ func (db *DB) SaveDiscoveryResult(projectID, conversationID string, result *disc
 		var nodeID string
 		if !exists {
 			nodeID = uuid.New().String()
-			if _, err := tx.Exec(
-				`INSERT INTO discovery_nodes
-					(id, project_id, node_key, kind, url, host, method, status_code, content_type, title,
-					 depth, discovered_from, attributes_json, first_run_id, last_run_id, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			if _, err := insertNodeStmt.Exec(
 				nodeID, projectID, node.NodeKey, node.Kind, node.URL, node.Host, node.Method,
 				node.StatusCode, node.ContentType, node.Title, node.Depth, node.DiscoveredFrom,
 				attrsJSON, run.ID, run.ID, now, now,
@@ -162,19 +224,7 @@ func (db *DB) SaveDiscoveryResult(projectID, conversationID string, result *disc
 			}
 		} else {
 			nodeID = existing.id
-			if _, err := tx.Exec(
-				`UPDATE discovery_nodes SET
-					kind = ?, url = ?,
-					host = CASE WHEN ? != '' THEN ? ELSE host END,
-					method = CASE WHEN ? != '' THEN ? ELSE method END,
-					status_code = CASE WHEN ? != 0 THEN ? ELSE status_code END,
-					content_type = CASE WHEN ? != '' THEN ? ELSE content_type END,
-					title = CASE WHEN ? != '' THEN ? ELSE title END,
-					depth = MIN(depth, ?),
-					discovered_from = CASE WHEN discovered_from = '' THEN ? ELSE discovered_from END,
-					attributes_json = CASE WHEN ? != '{}' THEN ? ELSE attributes_json END,
-					last_run_id = ?, updated_at = ?
-				 WHERE id = ? AND project_id = ?`,
+			if _, err := updateNodeStmt.Exec(
 				node.Kind, node.URL,
 				node.Host, node.Host,
 				node.Method, node.Method,
@@ -206,84 +256,200 @@ func (db *DB) SaveDiscoveryResult(projectID, conversationID string, result *disc
 		}
 		existingNodes[node.NodeKey] = existingNode{id: nodeID, firstRunID: node.FirstRunID, createdAt: node.CreatedAt}
 		nodeIDs[node.NodeKey] = nodeID
+		knownNodeIDs[nodeID] = true
 	}
 
-	type existingEdge struct {
-		id        string
-		createdAt time.Time
-	}
-	validNodeIDs := make(map[string]bool, len(nodeIDs))
-	for _, id := range nodeIDs {
-		validNodeIDs[id] = true
-	}
-	existingEdges := make(map[string]existingEdge)
-	edgeRows, err := tx.Query(`SELECT from_node_id, to_node_id, kind, id, created_at FROM discovery_edges WHERE project_id = ?`, projectID)
-	if err != nil {
-		return nil, fmt.Errorf("load existing discovery edges failed: %w", err)
-	}
-	for edgeRows.Next() {
-		var fromID, toID, kind string
-		var existing existingEdge
-		if err := edgeRows.Scan(&fromID, &toID, &kind, &existing.id, &existing.createdAt); err != nil {
-			_ = edgeRows.Close()
-			return nil, fmt.Errorf("scan existing discovery edge failed: %w", err)
+	// resolveNodeID resolves an edge endpoint without loading the full graph:
+	// direct IDs are verified on demand and keys fall back to a targeted lookup
+	// for nodes persisted by an earlier run.
+	resolveNodeID := func(rawID, rawKey string) (string, error) {
+		id := strings.TrimSpace(rawID)
+		if id != "" {
+			if knownNodeIDs[id] {
+				return id, nil
+			}
+			var exists int
+			err := tx.QueryRow(`SELECT 1 FROM discovery_nodes WHERE id = ? AND project_id = ?`, id, projectID).Scan(&exists)
+			if errors.Is(err, sql.ErrNoRows) {
+				return "", nil
+			}
+			if err != nil {
+				return "", fmt.Errorf("lookup discovery node id %s failed: %w", id, err)
+			}
+			knownNodeIDs[id] = true
+			return id, nil
 		}
-		existingEdges[fromID+"\x00"+toID+"\x00"+kind] = existing
+		key := strings.TrimSpace(rawKey)
+		if key == "" {
+			return "", nil
+		}
+		if id := nodeIDs[key]; id != "" {
+			return id, nil
+		}
+		var existingID string
+		err := tx.QueryRow(`SELECT id FROM discovery_nodes WHERE project_id = ? AND node_key = ?`, projectID, key).Scan(&existingID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("lookup discovery node %s failed: %w", key, err)
+		}
+		nodeIDs[key] = existingID
+		knownNodeIDs[existingID] = true
+		return existingID, nil
 	}
-	if err := edgeRows.Err(); err != nil {
-		_ = edgeRows.Close()
-		return nil, fmt.Errorf("iterate existing discovery edges failed: %w", err)
-	}
-	_ = edgeRows.Close()
 
+	type incomingEdge struct {
+		edge   *discovery.Edge
+		fromID string
+		toID   string
+		key    string
+	}
+	type edgeTriple struct {
+		fromID string
+		toID   string
+		kind   string
+	}
+	incomingEdges := make([]incomingEdge, 0, len(result.Edges))
+	triples := make([]edgeTriple, 0, len(result.Edges))
+	seenTriples := make(map[string]bool, len(result.Edges))
 	for _, edge := range result.Edges {
 		if edge == nil {
 			continue
 		}
-		fromID := strings.TrimSpace(edge.FromNodeID)
-		if fromID == "" {
-			fromID = nodeIDs[edge.FromKey]
+		fromID, err := resolveNodeID(edge.FromNodeID, edge.FromKey)
+		if err != nil {
+			return nil, err
 		}
-		toID := strings.TrimSpace(edge.ToNodeID)
-		if toID == "" {
-			toID = nodeIDs[edge.ToKey]
+		toID, err := resolveNodeID(edge.ToNodeID, edge.ToKey)
+		if err != nil {
+			return nil, err
 		}
-		if fromID == "" || toID == "" || !validNodeIDs[fromID] || !validNodeIDs[toID] {
+		if fromID == "" || toID == "" || !knownNodeIDs[fromID] || !knownNodeIDs[toID] {
 			return nil, fmt.Errorf("discovery edge %q -> %q (%s) references an unknown node in this project", edge.FromKey, edge.ToKey, edge.Kind)
 		}
 		if strings.TrimSpace(edge.Kind) == "" {
 			return nil, fmt.Errorf("discovery edge is missing kind")
 		}
 		key := fromID + "\x00" + toID + "\x00" + edge.Kind
-		if existing, exists := existingEdges[key]; exists {
-			edgeID := existing.id
-			edge.ID = edgeID
-			if _, err := tx.Exec(
-				`UPDATE discovery_edges SET label = CASE WHEN ? != '' THEN ? ELSE label END, updated_at = ?
-				 WHERE id = ? AND project_id = ?`,
-				edge.Label, edge.Label, now, edgeID, projectID,
+		incomingEdges = append(incomingEdges, incomingEdge{edge: edge, fromID: fromID, toID: toID, key: key})
+		if !seenTriples[key] {
+			seenTriples[key] = true
+			triples = append(triples, edgeTriple{fromID: fromID, toID: toID, kind: edge.Kind})
+		}
+	}
+
+	type existingEdge struct {
+		id        string
+		createdAt time.Time
+	}
+	existingEdges := make(map[string]existingEdge)
+	if len(triples) > 0 {
+		// Resolve existing edges through a temp table join so SQLite can use the
+		// unique (project_id, from_node_id, to_node_id, kind) index for each
+		// probe, instead of scanning a growing project edge set per batch.
+		if _, err := tx.Exec(`DROP TABLE IF EXISTS temp._kestrel_discovery_edge_keys`); err != nil {
+			return nil, fmt.Errorf("reset discovery edge lookup table failed: %w", err)
+		}
+		if _, err := tx.Exec(`CREATE TEMP TABLE _kestrel_discovery_edge_keys (
+			from_node_id TEXT NOT NULL,
+			to_node_id TEXT NOT NULL,
+			kind TEXT NOT NULL
+		)`); err != nil {
+			return nil, fmt.Errorf("create discovery edge lookup table failed: %w", err)
+		}
+		const edgeTripleChunk = 200
+		for start := 0; start < len(triples); start += edgeTripleChunk {
+			end := start + edgeTripleChunk
+			if end > len(triples) {
+				end = len(triples)
+			}
+			chunk := triples[start:end]
+			var values strings.Builder
+			values.WriteString(`INSERT INTO temp._kestrel_discovery_edge_keys (from_node_id, to_node_id, kind) VALUES `)
+			args := make([]interface{}, 0, len(chunk)*3)
+			for i, triple := range chunk {
+				if i > 0 {
+					values.WriteString(",")
+				}
+				values.WriteString("(?, ?, ?)")
+				args = append(args, triple.fromID, triple.toID, triple.kind)
+			}
+			if _, err := tx.Exec(values.String(), args...); err != nil {
+				return nil, fmt.Errorf("populate discovery edge lookup table failed: %w", err)
+			}
+		}
+		edgeRows, err := tx.Query(
+			`SELECT e.from_node_id, e.to_node_id, e.kind, e.id, e.created_at
+			 FROM temp._kestrel_discovery_edge_keys k
+			 JOIN discovery_edges e
+			   ON e.project_id = ? AND e.from_node_id = k.from_node_id
+			  AND e.to_node_id = k.to_node_id AND e.kind = k.kind`,
+			projectID,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("load existing discovery edges failed: %w", err)
+		}
+		for edgeRows.Next() {
+			var fromID, toID, kind string
+			var existing existingEdge
+			if err := edgeRows.Scan(&fromID, &toID, &kind, &existing.id, &existing.createdAt); err != nil {
+				_ = edgeRows.Close()
+				return nil, fmt.Errorf("scan existing discovery edge failed: %w", err)
+			}
+			existingEdges[fromID+"\x00"+toID+"\x00"+kind] = existing
+		}
+		if err := edgeRows.Err(); err != nil {
+			_ = edgeRows.Close()
+			return nil, fmt.Errorf("iterate existing discovery edges failed: %w", err)
+		}
+		_ = edgeRows.Close()
+		if _, err := tx.Exec(`DROP TABLE IF EXISTS temp._kestrel_discovery_edge_keys`); err != nil {
+			return nil, fmt.Errorf("drop discovery edge lookup table failed: %w", err)
+		}
+	}
+
+	insertEdgeStmt, err := tx.Prepare(`INSERT INTO discovery_edges
+		(id, project_id, from_node_id, to_node_id, kind, label, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return nil, fmt.Errorf("prepare discovery edge insert failed: %w", err)
+	}
+	defer insertEdgeStmt.Close()
+	updateEdgeStmt, err := tx.Prepare(`UPDATE discovery_edges SET label = CASE WHEN ? != '' THEN ? ELSE label END, updated_at = ?
+		WHERE id = ? AND project_id = ?`)
+	if err != nil {
+		return nil, fmt.Errorf("prepare discovery edge update failed: %w", err)
+	}
+	defer updateEdgeStmt.Close()
+
+	for _, incoming := range incomingEdges {
+		edge := incoming.edge
+		existing, exists := existingEdges[incoming.key]
+		if exists {
+			edge.ID = existing.id
+			if _, err := updateEdgeStmt.Exec(
+				edge.Label, edge.Label, now, existing.id, projectID,
 			); err != nil {
 				return nil, fmt.Errorf("update discovery edge failed: %w", err)
 			}
 		} else {
 			edgeID := uuid.New().String()
 			edge.ID = edgeID
-			if _, err := tx.Exec(
-				`INSERT INTO discovery_edges
-					(id, project_id, from_node_id, to_node_id, kind, label, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-				edgeID, projectID, fromID, toID, edge.Kind, edge.Label, now, now,
+			if _, err := insertEdgeStmt.Exec(
+				edgeID, projectID, incoming.fromID, incoming.toID, edge.Kind, edge.Label, now, now,
 			); err != nil {
 				return nil, fmt.Errorf("insert discovery edge failed: %w", err)
 			}
-			existingEdges[key] = existingEdge{id: edgeID, createdAt: now}
+			existingEdges[incoming.key] = existingEdge{id: edgeID, createdAt: now}
+			existing = existingEdges[incoming.key]
 		}
 		edge.ProjectID = projectID
-		edge.FromNodeID = fromID
-		edge.ToNodeID = toID
+		edge.FromNodeID = incoming.fromID
+		edge.ToNodeID = incoming.toID
 		edge.CreatedAt = now
 		edge.UpdatedAt = now
-		if existing, exists := existingEdges[key]; exists && !existing.createdAt.IsZero() {
+		if !existing.createdAt.IsZero() {
 			edge.CreatedAt = existing.createdAt
 		}
 	}

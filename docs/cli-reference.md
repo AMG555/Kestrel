@@ -822,6 +822,49 @@ A case is scored as a set of string **units**: the stage predicts a set, the cas
 
 `kestrel bench run` writes a byte-stable, deterministic JSON report (`benchmarks/baseline.json` is the tracked one), and `kestrel bench compare` reports every metric that fell below its baseline (`benchmark_regression`, exit 2). A corpus the baseline tracked but a run no longer produces is a full regression, so a dropped corpus cannot silently stop tracking; a tolerance absorbs a rounding wobble but a real loss is never hidden. The tracked baseline is also pinned by a test, so it cannot go stale unnoticed.
 
+#### Local synthetic lab benchmark (`kestrel bench synthetic`)
+
+The deterministic corpus above never touches the network. The separate
+`synthetic` action (aliases `synth` and `lab`) exercises the real discovery
+crawler and SQLite persistence against a bounded, local-only fixture so
+discovery fidelity, scope enforcement and batch performance can be checked
+without contacting any real target:
+
+```bash
+./kestrel bench synthetic                              # 2,000 synthetic mini-sites, 20 seeds per crawl
+./kestrel bench synthetic -bench-targets 200 -bench-batch 10
+./kestrel bench synthetic -bench-json                  # machine-readable report (schema kestrel-synthbench/1)
+./kestrel bench synthetic -bench-markdown              # compact Markdown summary
+./kestrel bench synthetic -bench-out /tmp/synthetic.json
+```
+
+The fixture binds one HTTP listener on `127.0.0.2` (ephemeral port) and serves a
+configurable number of deterministic mini-sites (default and maximum **2,000**)
+under `/sites/{id}/`. Each site plants pages, a form that must never be
+submitted, a stylesheet, a script, API-spec endpoints, a redirect, inline-script
+references and deliberately forbidden links to canary listeners on `127.0.0.3`
+and `127.0.0.1` plus the cloud-metadata address `169.254.169.254`. The crawl uses
+a fail-closed scope allowlisting only `127.0.0.2/32` with `127.0.0.3/32` excluded
+and local-private crawling allowed only for that explicit fixture; `localhost` and
+`127.0.0.1` are not blanket allowances.
+
+Targets are crawled in batches of up to **20** seeds (matching the
+`crawl_surface` seed cap; flag `-bench-batch`, default 20) using the real
+`internal/discovery.Crawl` pipeline, and every batch is persisted through
+`SaveDiscoveryResult` into an ephemeral SQLite database that is removed when the
+command exits. The report scores target coverage, node/edge precision/recall/F1
+against independently declared ground truth, title mismatches, fixture request
+methods/paths/duplicates, canary hits, out-of-scope and unsafe denials, persisted
+graph counts/duplicates/SQLite integrity, batch latency percentiles, throughput
+and resource deltas. `-bench-out` writes the JSON report before the gate is
+evaluated. Any failed check returns `benchmark_regression` (exit 2).
+
+This is deliberately **not a vulnerability-detection benchmark and not a live or
+production-target test**. Its numbers describe planted-surface fidelity, scope
+and request hygiene, persistence correctness and local machine-dependent
+performance on a fixed synthetic shape; they are not a claim about real sites,
+exploit detection or Internet-scale concurrency.
+
 ### 66. Bundled Vulnerable Labs (`kestrel labs`)
 
 Onboarding, a demo and an integration test all want the same thing: a target that is deliberately vulnerable, local, and known to be in scope. `kestrel labs` ships a small catalog of named lab **profiles** and drives their lifecycle.
