@@ -76,7 +76,7 @@ export default function LoginPage() {
         </div>
 
         <div>
-          <h1>The pentest workbench<br />that keeps the receipts.</h1>
+          <h1>Authorized AI pentesting.<br />Every claim checkable.</h1>
           <p className="lead">
             Run the tools you already trust, capture what came back, and hand
             over a report whose every claim can be re-checked.
@@ -106,7 +106,7 @@ export default function LoginPage() {
               <div className="name">Kestrel</div>
               <span className="auth-license">AGPL-3.0</span>
             </div>
-            <h1>The pentest workbench that keeps the receipts.</h1>
+            <h1>Authorized AI pentesting.<br />Every claim checkable.</h1>
             <p>
               Open-source, self-hosted AI pentest workbench: evidence-bound findings,
               fail-closed scope, audit trail and SARIF reports.
