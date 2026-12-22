@@ -234,7 +234,11 @@ func (db *DB) LinkExplorationNodes(projectID, conversationID, fromID, toID, kind
 
 // ClaimExplorationIntent atomically moves the oldest pending intent in the
 // task graph to claimed. It returns nil, nil when no pending intent exists.
-func (db *DB) ClaimExplorationIntent(projectID, conversationID, claimedBy string) (*exploration.Node, error) {
+// When an optional lease duration is positive, claimed intents whose updated_at
+// is older than the lease are first returned to pending inside the same
+// transaction, so a crashed worker does not hold an intent forever. With no
+// lease (the default) claims never expire automatically.
+func (db *DB) ClaimExplorationIntent(projectID, conversationID, claimedBy string, lease ...time.Duration) (*exploration.Node, error) {
 	projectID = strings.TrimSpace(projectID)
 	conversationID = strings.TrimSpace(conversationID)
 	if projectID == "" || conversationID == "" {
@@ -244,6 +248,13 @@ func (db *DB) ClaimExplorationIntent(projectID, conversationID, claimedBy string
 	if err != nil {
 		return nil, err
 	}
+	var claimLease time.Duration
+	if len(lease) > 0 && lease[0] > 0 {
+		claimLease = lease[0]
+		if claimLease > 24*time.Hour {
+			claimLease = 24 * time.Hour
+		}
+	}
 	for attempt := 0; attempt < 5; attempt++ {
 		tx, err := db.Begin()
 		if err != nil {
@@ -252,6 +263,19 @@ func (db *DB) ClaimExplorationIntent(projectID, conversationID, claimedBy string
 		if err := validateConversationProjectTx(tx, projectID, conversationID); err != nil {
 			_ = tx.Rollback()
 			return nil, err
+		}
+		now := time.Now().UTC()
+		if claimLease > 0 {
+			cutoff := now.Add(-claimLease)
+			if _, err := tx.Exec(
+				`UPDATE exploration_nodes SET status = ?, claimed_by = '', result = '', updated_at = ?
+				 WHERE project_id = ? AND conversation_id = ? AND kind = ? AND status = ? AND updated_at <= ?`,
+				exploration.StatusPending, now, projectID, conversationID,
+				exploration.KindIntent, exploration.StatusClaimed, cutoff,
+			); err != nil {
+				_ = tx.Rollback()
+				return nil, fmt.Errorf("reclaim expired exploration intents failed: %w", err)
+			}
 		}
 		var id string
 		err = tx.QueryRow(
@@ -268,7 +292,6 @@ func (db *DB) ClaimExplorationIntent(projectID, conversationID, claimedBy string
 			_ = tx.Rollback()
 			return nil, fmt.Errorf("select pending exploration intent failed: %w", err)
 		}
-		now := time.Now().UTC()
 		res, err := tx.Exec(
 			`UPDATE exploration_nodes SET status = ?, claimed_by = ?, result = '', updated_at = ?
 			 WHERE id = ? AND project_id = ? AND conversation_id = ? AND kind = ? AND status = ?`,

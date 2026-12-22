@@ -78,6 +78,13 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			// what a page loaded, but does not drive anything, so viewing is
 			// enough.
 			return require("browser:read")
+		case builtin.ToolBrowserExportNetwork:
+			// Export writes into the audit-visible traffic log, so it needs both
+			// browser control and the traffic-log write permission.
+			if err := require("browser:control"); err != nil {
+				return err
+			}
+			return require("audit:write")
 		case builtin.ToolBrowserOpen, builtin.ToolBrowserSnapshot, builtin.ToolBrowserAct, builtin.ToolBrowserClose:
 			// Driving a browser is a tool-execution action on a live session.
 			return require("browser:control")

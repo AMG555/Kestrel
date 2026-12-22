@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"kestrel/internal/authctx"
 	"kestrel/internal/config"
@@ -332,5 +333,40 @@ func TestExplorationToolsRefuseHostedDemoMode(t *testing.T) {
 	server, _, _, _, _ := newExplorationToolEnv(t, true, nil)
 	if server.ToolExists(builtin.ToolRecordExplorationNode) || server.ToolExists(builtin.ToolGetExplorationGraph) {
 		t.Fatal("exploration tools registered in hosted demo mode")
+	}
+}
+
+func TestExplorationToolsClaimLeaseReclaimsExpiredClaim(t *testing.T) {
+	server, ctx, db, _, _ := newExplorationToolEnv(t, true, func(cfg *config.Config) {
+		cfg.Exploration.ClaimLeaseSeconds = 60
+	})
+	intentID := callExplorationTool(t, server, ctx, builtin.ToolAddExplorationIntent, map[string]interface{}{
+		"title": "Long running probe",
+	})["intent"].(map[string]interface{})["id"].(string)
+
+	first := callExplorationTool(t, server, ctx, builtin.ToolClaimExplorationIntent, map[string]interface{}{"claimed_by": "worker-a"})
+	if first["claimed"] != true || first["lease_seconds"].(float64) != 60 {
+		t.Fatalf("first claim = %#v", first)
+	}
+	if _, err := db.Exec(`UPDATE exploration_nodes SET updated_at = ? WHERE id = ?`,
+		time.Now().UTC().Add(-2*time.Minute), intentID); err != nil {
+		t.Fatal(err)
+	}
+	second := callExplorationTool(t, server, ctx, builtin.ToolClaimExplorationIntent, map[string]interface{}{"claimed_by": "worker-b"})
+	if second["claimed"] != true {
+		t.Fatalf("second claim = %#v", second)
+	}
+	reclaimed := second["intent"].(map[string]interface{})
+	if reclaimed["id"] != intentID || reclaimed["claimed_by"] != "worker-b" {
+		t.Fatalf("reclaimed intent = %#v", reclaimed)
+	}
+	explorationToolError(t, server, ctx, builtin.ToolUpdateExplorationIntent, map[string]interface{}{
+		"intent_id": intentID, "claimed_by": "worker-a", "status": "completed", "result": "stale",
+	}, "different worker")
+	done := callExplorationTool(t, server, ctx, builtin.ToolUpdateExplorationIntent, map[string]interface{}{
+		"intent_id": intentID, "claimed_by": "worker-b", "status": "completed", "result": "reclaimed and finished",
+	})
+	if done["intent"].(map[string]interface{})["status"] != exploration.StatusCompleted {
+		t.Fatalf("completed = %#v", done)
 	}
 }

@@ -16,6 +16,8 @@ import (
 
 var ErrProcessScopeClosed = errors.New("task is ending; new processes are not allowed")
 var ErrBackgroundNeedsTask = errors.New("background commands require a managed task")
+var ErrSandboxNeedsTask = errors.New("tool sandbox mode is required; commands must run in a managed task")
+var ErrSandboxInactive = errors.New("tool sandbox mode is required but the task has no active sandbox")
 
 type processScopeKey struct{}
 
@@ -91,6 +93,20 @@ func startShellSessionContext(ctx context.Context, cmd *exec.Cmd, start func() e
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	// Required mode is fail-closed at the shell choke point too: the per-run
+	// sandbox lives on ProcessScope, so a command started without one cannot be
+	// confined and must be refused instead of running on the host.
+	if toolsandbox.Required() {
+		if scope == nil {
+			return nil, ErrSandboxNeedsTask
+		}
+		if scope.sandboxErr != nil {
+			return nil, scope.sandboxErr
+		}
+		if scope.sandbox == nil || scope.sandbox.Level() == toolsandbox.LevelNone {
+			return nil, ErrSandboxInactive
+		}
 	}
 	if err := prepareShellCmdSession(cmd); err != nil {
 		return nil, err

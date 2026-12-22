@@ -6,11 +6,15 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
+	"kestrel/internal/database"
+	"kestrel/internal/demoguard"
 	"kestrel/internal/livebrowser"
+	"kestrel/internal/traffic"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -428,5 +432,114 @@ func TestBrowserHandler_NetworkCaptureDisabled(t *testing.T) {
 	}
 	if snap.Enabled || snap.Reason == "" || snap.Count != 0 || snap.Entries == nil || len(snap.Entries) != 0 {
 		t.Fatalf("disabled network snapshot = %+v", snap)
+	}
+}
+
+func TestBrowserHandler_NetworkExportToTraffic(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	fake := newBrowserFakeCDP(t)
+	manager := livebrowser.NewManager(livebrowser.Options{Enabled: true, RemoteURL: fake.server.URL, NetworkCapture: true})
+	t.Cleanup(manager.Close)
+
+	db, err := database.NewDB(filepath.Join(t.TempDir(), "browser-export.db"), zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	store := database.NewTrafficStore(db, 0)
+
+	h := NewBrowserHandler(manager, zap.NewNop())
+	h.SetTrafficStore(store)
+	h.SetNetworkCaptureToTraffic(true)
+	router := gin.New()
+	router.POST("/browser", h.Create)
+	router.POST("/browser/:id/navigate", h.Navigate)
+	router.POST("/browser/:id/network/export", h.NetworkExport)
+
+	w := doJSON(t, router, http.MethodPost, "/browser", "")
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create = %d: %s", w.Code, w.Body.String())
+	}
+	var created livebrowser.Status
+	_ = json.Unmarshal(w.Body.Bytes(), &created)
+	w = doJSON(t, router, http.MethodPost, "/browser/"+created.ID+"/navigate", `{"url":"https://example.com/app"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("navigate = %d: %s", w.Code, w.Body.String())
+	}
+
+	w = doJSON(t, router, http.MethodPost, "/browser/"+created.ID+"/network/export", `{}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("export = %d: %s", w.Code, w.Body.String())
+	}
+	var exported struct {
+		Source         string   `json:"source"`
+		Ingested       int      `json:"ingested"`
+		SkippedPending int      `json:"skipped_pending"`
+		Matched        int      `json:"matched"`
+		NextSequence   int64    `json:"next_sequence"`
+		IDs            []string `json:"ids"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &exported); err != nil {
+		t.Fatal(err)
+	}
+	if exported.Source != livebrowser.TrafficSourceBrowser || exported.Ingested != 1 ||
+		exported.SkippedPending != 0 || exported.Matched != 1 || exported.NextSequence != 1 || len(exported.IDs) != 1 {
+		t.Fatalf("export response = %+v", exported)
+	}
+
+	stored, err := store.List(t.Context(), traffic.Filter{Source: livebrowser.TrafficSourceBrowser})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 1 {
+		t.Fatalf("stored browser traffic = %d", len(stored))
+	}
+	ex := stored[0]
+	if ex.Method != "GET" || ex.Status != 200 || strings.Contains(ex.URL, "secret") ||
+		!strings.Contains(ex.URL, "token=") || ex.Host != "example.com" || ex.Scheme != "https" {
+		t.Fatalf("stored exchange = %+v", ex)
+	}
+	if len(ex.RequestHeaders) != 0 || len(ex.ResponseHeaders) != 0 || ex.RequestBody != "" || ex.ResponseBody != "" {
+		t.Fatalf("stored exchange invented headers/body: %+v", ex)
+	}
+
+	// Exporting again after the returned cursor adds no duplicate.
+	w = doJSON(t, router, http.MethodPost, "/browser/"+created.ID+"/network/export",
+		fmt.Sprintf(`{"since_sequence":%d}`, exported.NextSequence))
+	if w.Code != http.StatusOK {
+		t.Fatalf("cursor export = %d: %s", w.Code, w.Body.String())
+	}
+	var again struct {
+		Ingested int `json:"ingested"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &again)
+	if again.Ingested != 0 {
+		t.Fatalf("cursor export ingested %d", again.Ingested)
+	}
+	stored, _ = store.List(t.Context(), traffic.Filter{Source: livebrowser.TrafficSourceBrowser})
+	if len(stored) != 1 {
+		t.Fatalf("cursor export duplicated records: %d", len(stored))
+	}
+
+	// Pending filters are refused rather than silently exporting nothing.
+	w = doJSON(t, router, http.MethodPost, "/browser/"+created.ID+"/network/export", `{"state":"pending"}`)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("pending export = %d: %s", w.Code, w.Body.String())
+	}
+
+	// Default-off config refuses even though the store is attached.
+	h.SetNetworkCaptureToTraffic(false)
+	w = doJSON(t, router, http.MethodPost, "/browser/"+created.ID+"/network/export", `{}`)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("default-off export = %d: %s", w.Code, w.Body.String())
+	}
+
+	// Hosted demo mode refuses the export outright.
+	h.SetNetworkCaptureToTraffic(true)
+	demoguard.SetGlobal(demoguard.New(demoguard.Config{Enabled: true}))
+	defer demoguard.SetGlobal(nil)
+	w = doJSON(t, router, http.MethodPost, "/browser/"+created.ID+"/network/export", `{}`)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "demo") {
+		t.Fatalf("demo export = %d: %s", w.Code, w.Body.String())
 	}
 }

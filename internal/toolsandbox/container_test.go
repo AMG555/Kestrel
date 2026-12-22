@@ -168,14 +168,27 @@ func TestConfigureContainerRequiredFailsClosedAndAutoFallsBack(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	writeFakeRuntime(t, dir, "docker", filepath.Join(dir, "log"))
+	logPath := filepath.Join(dir, "log")
+	writeFakeRuntime(t, dir, "docker", logPath)
 	setPath(t, dir)
+	t.Setenv("KESTREL_TEST_SECRET", "probe-must-not-leak")
 	// The container backend does not require host Landlock or uid/gid privilege.
 	remap := base
 	remap.UID = 65534
 	remap.GID = 65534
 	if err := Configure(remap); err != nil {
-		t.Fatalf("required container with runtime refused: %v", err)
+		t.Fatalf("required container with runtime and local image refused: %v", err)
+	}
+	logged, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logText := string(logged)
+	if !strings.Contains(logText, "CALL\timage\tinspect\tsandbox:test") {
+		t.Fatalf("required container configure did not probe the local image:\n%s", logText)
+	}
+	if strings.Contains(logText, "probe-must-not-leak") {
+		t.Fatalf("image probe inherited a host secret:\n%s", logText)
 	}
 	sb, err = New("container-run")
 	if err != nil {
@@ -192,6 +205,82 @@ func TestConfigureContainerRequiredFailsClosedAndAutoFallsBack(t *testing.T) {
 	}
 	if err := sb.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestConfigureContainerRequiredVerifiesLocalImageAndDaemon(t *testing.T) {
+	t.Cleanup(func() { _ = Configure(Policy{}) })
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "log")
+	script := `#!/bin/sh
+log=` + shellQuote(logPath) + `
+{
+  printf 'CALL'
+  for a in "$@"; do printf '\t%s' "$a"; done
+  printf '\n'
+  printf 'SECRET=%s\n' "${KESTREL_TEST_SECRET:-}"
+} >> "$log"
+if [ "$1" = "image" ] && [ "$2" = "inspect" ]; then
+  echo 'Error response from daemon: No such image: sandbox:missing' >&2
+  exit 1
+fi
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	setPath(t, dir)
+	t.Setenv("KESTREL_TEST_SECRET", "probe-must-not-leak")
+	policy := Policy{
+		Mode:    "required",
+		Backend: "container",
+		Root:    t.TempDir(),
+		Container: ContainerPolicy{
+			Image: "sandbox:missing",
+		},
+	}
+	err := Configure(policy)
+	if err == nil {
+		t.Fatal("required container with a missing/unverifiable image was accepted")
+	}
+	for _, want := range []string{"runtime docker", "image", "sandbox:missing", "daemon unreachable or image missing"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("missing-image error %q lacks %q", err, want)
+		}
+	}
+	logged, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logText := string(logged)
+	if !strings.Contains(logText, "CALL\timage\tinspect\tsandbox:missing") {
+		t.Fatalf("runtime was not asked to inspect the image:\n%s", logText)
+	}
+	if strings.Contains(logText, "probe-must-not-leak") {
+		t.Fatalf("image probe inherited a host secret:\n%s", logText)
+	}
+
+	// Auto mode starts even when the daemon/image probe fails; the doctor check
+	// reports the warning instead of refusing start-up.
+	auto := policy
+	auto.Mode = "auto"
+	if err := Configure(auto); err != nil {
+		t.Fatalf("auto container start-up was refused by image probe: %v", err)
+	}
+	if _, err := ProbeContainerRuntime(auto); err == nil {
+		t.Fatal("ProbeContainerRuntime accepted a missing image")
+	}
+
+	// An unreachable daemon (non-zero exit with no output) is also fail-closed
+	// in required mode.
+	deadDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(deadDir, "docker"), []byte("#!/bin/sh\necho 'Cannot connect to the Docker daemon' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	setPath(t, deadDir)
+	policy.Container.Image = "sandbox:test"
+	if err := Configure(policy); err == nil || !strings.Contains(err.Error(), "daemon unreachable") {
+		t.Fatalf("required container with an unreachable daemon = %v, want fail-closed", err)
 	}
 }
 

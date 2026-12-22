@@ -25,7 +25,9 @@ panel or a standalone viewer.
   [mitm.md](mitm.md).
 - **Not a capture of a tool's traffic.** A scanner, a browser or a shell tool
   started by a run opens its own sockets. Those are governed by the scope and
-  egress guards, not by this log.
+  egress guards, not by this log. The live browser has a separate default-off
+  metadata export opt-in (see below) for explicitly copying its observations
+  into this log; it does not capture headers or bodies.
 - **Not on by default.** With `traffic.enabled: false` (the default) nothing is
   installed and no wrapper exists; the process behaves exactly as before.
 - **Not independent observation.** The optional ingest API stores exchanges a
@@ -91,6 +93,19 @@ need `audit:delete`, and a replay needs `mcp:execute`.
 `url_contains`, `body_contains`, `limit` and `offset`, and answers with
 `{enabled, count, exchanges}`. `enabled` reports the recorder's state, so an
 empty result can be told apart from a disabled recorder.
+
+## Browser metadata export
+
+When `browser.enabled`, `browser.network_capture` and
+`browser.network_capture_to_traffic` are all true, an operator or agent can
+explicitly copy bounded captured browser request metadata into this log with
+source `"browser"` through `POST /api/browser/:id/network/export` or the
+`browser_export_network` MCP tool. It requires `browser:control` and
+`audit:write`, is denied in hosted demo mode, and only stores completed or
+failed `http(s)` observations (method, redacted URL, host/scheme, status,
+duration and failure text); pending requests and non-`http(s)` schemes are
+reported as skipped and no headers, cookies, bodies or network requests are
+involved. See [live-browser.md](live-browser.md).
 
 ## Ingesting observed traffic
 

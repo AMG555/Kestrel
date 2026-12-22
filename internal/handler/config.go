@@ -1926,7 +1926,7 @@ func (h *ConfigHandler) saveConfig() error {
 		return fmt.Errorf("failed to read configuration file: %w", err)
 	}
 
-	if err := os.WriteFile(h.configPath+".backup", data, 0644); err != nil {
+	if err := backupConfigFile(h.configPath, data); err != nil {
 		h.logger.Warn("failed to create config backup", zap.Error(err))
 	}
 
@@ -2043,7 +2043,7 @@ func writeYAMLDocument(path string, doc *yaml.Node) error {
 	if err := encoder.Close(); err != nil {
 		return err
 	}
-	return os.WriteFile(path, buf.Bytes(), 0644)
+	return writeConfigFile(path, buf.Bytes())
 }
 
 func updateAgentConfig(doc *yaml.Node, agent config.AgentConfig) {

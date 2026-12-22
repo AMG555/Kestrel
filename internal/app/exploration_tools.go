@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"kestrel/internal/config"
 	"kestrel/internal/database"
@@ -41,6 +42,7 @@ func registerExplorationTools(mcpServer *mcp.Server, db *database.DB, cfg *confi
 		MaxEdges:       cfg.Exploration.EffectiveMaxEdges(),
 		MaxOpenIntents: cfg.Exploration.EffectiveMaxOpenIntents(),
 	}
+	claimLease := cfg.Exploration.ClaimLeaseDuration()
 
 	recordTool := mcp.Tool{
 		Name: builtin.ToolRecordExplorationNode,
@@ -204,7 +206,7 @@ func registerExplorationTools(mcpServer *mcp.Server, db *database.DB, cfg *confi
 
 	claimTool := mcp.Tool{
 		Name:             builtin.ToolClaimExplorationIntent,
-		Description:      "Atomically claim the oldest pending intent in the current task's exploration graph for a named worker. Returns claimed=false when no pending intent is queued. The claim is recorded with status=claimed and claimed_by; finish or release it with update_exploration_intent.",
+		Description:      "Atomically claim the oldest pending intent in the current task's exploration graph for a named worker. Returns claimed=false when no pending intent is queued. The claim is recorded with status=claimed and claimed_by; finish or release it with update_exploration_intent. When exploration.claim_lease_seconds is configured, claims older than that lease are first returned to pending for another worker.",
 		ShortDescription: "Claim the oldest pending exploration intent for a worker",
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -222,16 +224,18 @@ func registerExplorationTools(mcpServer *mcp.Server, db *database.DB, cfg *confi
 		if worker == "" {
 			worker = "worker"
 		}
-		intent, err := db.ClaimExplorationIntent(projectID, convID, worker)
+		intent, err := db.ClaimExplorationIntent(projectID, convID, worker, claimLease)
 		if err != nil {
 			return textResult("error: "+err.Error(), true), nil
 		}
+		leaseSeconds := int(claimLease / time.Second)
 		if intent == nil {
 			return jsonResult(map[string]interface{}{
 				"project_id":      projectID,
 				"conversation_id": convID,
 				"claimed":         false,
 				"intent":          nil,
+				"lease_seconds":   leaseSeconds,
 				"note":            "No pending intent is queued in this task graph.",
 			}, false), nil
 		}
@@ -240,6 +244,7 @@ func registerExplorationTools(mcpServer *mcp.Server, db *database.DB, cfg *confi
 			"conversation_id": convID,
 			"claimed":         true,
 			"intent":          intent,
+			"lease_seconds":   leaseSeconds,
 		}, false), nil
 	})
 

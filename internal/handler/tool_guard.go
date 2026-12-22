@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 
 	"kestrel/internal/toolguard"
@@ -120,7 +119,8 @@ func (h *ConfigHandler) TestToolGuard(c *gin.Context) {
 }
 
 // saveToolGuardConfig changes only this YAML section, preserving unrelated
-// settings/comments and file permissions. Rename makes the write atomic.
+// settings/comments. Replacement is atomic and owner-only, like every
+// secret-bearing config write.
 // h.mu protects the runtime configuration; configFileMu also covers independent
 // writers such as ExternalMCPHandler.
 func (h *ConfigHandler) saveToolGuardConfig(cfg toolguard.Config) error {
@@ -149,27 +149,5 @@ func (h *ConfigHandler) saveToolGuardConfig(cfg toolguard.Config) error {
 	if err := encoder.Close(); err != nil {
 		return err
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tool-guard-*.yaml")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
-	if err := tmp.Chmod(info.Mode().Perm()); err != nil {
-		return err
-	}
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return writeConfigFile(path, buf.Bytes())
 }

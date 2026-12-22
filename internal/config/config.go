@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"kestrel/internal/apispec"
+	"kestrel/internal/atomicfile"
 	"kestrel/internal/autofix"
 	"kestrel/internal/budget"
 	"kestrel/internal/interception"
@@ -288,6 +288,12 @@ type BrowserConfig struct {
 	// and GET /api/browser/:id/network. Off by default; request/response
 	// headers, cookies and bodies are never captured.
 	NetworkCapture bool `yaml:"network_capture,omitempty" json:"network_capture,omitempty"`
+	// NetworkCaptureToTraffic allows explicit export of the captured request
+	// metadata into the durable traffic log (source "browser") through
+	// POST /api/browser/:id/network/export and browser_export_network. Off by
+	// default and ineffective unless NetworkCapture is also true; only
+	// metadata is stored and no headers, cookies or bodies are invented.
+	NetworkCaptureToTraffic bool `yaml:"network_capture_to_traffic,omitempty" json:"network_capture_to_traffic,omitempty"`
 	// Width and Height are the captured viewport in CSS pixels.
 	Width  int `yaml:"width,omitempty" json:"width,omitempty"`
 	Height int `yaml:"height,omitempty" json:"height,omitempty"`
@@ -606,6 +612,24 @@ type ExplorationConfig struct {
 	MaxEdges int `yaml:"max_edges,omitempty" json:"max_edges,omitempty"`
 	// MaxOpenIntents bounds pending+claimed intents per project (default 50, hard cap 500).
 	MaxOpenIntents int `yaml:"max_open_intents,omitempty" json:"max_open_intents,omitempty"`
+	// ClaimLeaseSeconds controls how long a worker's claim stays exclusive
+	// before the next claim may return it to pending. 0 (default) disables
+	// lease expiry, so a crashed worker's claim stays held until explicitly
+	// released. Hard cap 86400 (24 hours).
+	ClaimLeaseSeconds int `yaml:"claim_lease_seconds,omitempty" json:"claim_lease_seconds,omitempty"`
+}
+
+// ClaimLeaseDuration returns the bounded exclusive-claim lease. Zero means
+// claims never expire automatically.
+func (c ExplorationConfig) ClaimLeaseDuration() time.Duration {
+	if c.ClaimLeaseSeconds <= 0 {
+		return 0
+	}
+	seconds := c.ClaimLeaseSeconds
+	if seconds > 86400 {
+		seconds = 86400
+	}
+	return time.Duration(seconds) * time.Second
 }
 
 // EffectiveMaxNodes returns the bounded persisted graph node limit.
@@ -2906,7 +2930,7 @@ func EnsureLocalConfig(path string) (EnsureLocalConfigResult, error) {
 			return EnsureLocalConfigResult{}, fmt.Errorf("create config directory failed: %w", err)
 		}
 	}
-	if err := os.WriteFile(path, data, fs.FileMode(0600)); err != nil {
+	if err := writeConfigFile(path, data); err != nil {
 		return EnsureLocalConfigResult{}, fmt.Errorf("createconfiguration filefailed: %w", err)
 	}
 
@@ -2927,6 +2951,17 @@ func generateRandomToken() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b), nil
+}
+
+// writeConfigFile atomically replaces a secret-bearing configuration file with
+// owner-only permissions. An existing symlink is resolved first so the link is
+// preserved and its target updated.
+func writeConfigFile(path string, data []byte) error {
+	target := path
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		target = resolved
+	}
+	return atomicfile.WriteFile(target, data, 0o600)
 }
 
 // persistMCPAuth writes the MCP auth_header / auth_header_value back to the configuration file
@@ -2983,7 +3018,7 @@ func persistMCPAuth(path string, mcp *MCPConfig) error {
 		}
 	}
 
-	return os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0644)
+	return writeConfigFile(path, []byte(strings.Join(lines, "\n")))
 }
 
 // EnsureJWTSecret ensures auth.jwt_secret is populated with a strong secret and persisted with 0600 permissions.
@@ -3047,7 +3082,7 @@ func persistJWTSecret(path string, secret string) error {
 			}
 		}
 	}
-	return os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0600)
+	return writeConfigFile(path, []byte(strings.Join(lines, "\n")))
 }
 
 // EnsureMCPAuth only provisions the privileged static service credential when

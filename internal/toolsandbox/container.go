@@ -106,7 +106,7 @@ func containerEnv() []string {
 // runtimeCLIEnv scrubs the environment of the container runtime client itself
 // down to the variables it needs to locate its daemon/socket and temporary
 // files. Host secrets are not inherited by the runtime CLI or the container.
-func (s *Sandbox) runtimeCLIEnv() []string {
+func runtimeCLIEnv(dir string) []string {
 	host := make(map[string]string)
 	for _, kv := range os.Environ() {
 		if i := strings.IndexByte(kv, '='); i > 0 {
@@ -124,10 +124,76 @@ func (s *Sandbox) runtimeCLIEnv() []string {
 	add("XDG_RUNTIME_DIR")
 	add("DOCKER_HOST")
 	add("CONTAINER_HOST")
-	if s.dir != "" {
-		env = append(env, "TMPDIR="+s.dir)
+	if dir != "" {
+		env = append(env, "TMPDIR="+dir)
 	}
 	return env
+}
+
+func (s *Sandbox) runtimeCLIEnv() []string {
+	return runtimeCLIEnv(s.dir)
+}
+
+const containerProbeTimeout = 10 * time.Second
+
+// ProbeContainerRuntime resolves the configured OCI runtime, confirms that it
+// can be reached and that the configured image is already present locally. It
+// uses the same scrubbed runtime-client environment and a bounded timeout as
+// real command preparation, so a missing daemon or a pull-less image mistake is
+// caught before a required-mode deployment claims it is sandboxed. The returned
+// name is the logical runtime ("docker" or "podman").
+func ProbeContainerRuntime(policy Policy) (string, error) {
+	p, err := normalize(policy)
+	if err != nil {
+		return "", err
+	}
+	if p.Backend != "container" {
+		return "", errors.New("container sandbox backend is not selected")
+	}
+	runtime, err := resolveForSandbox(p)
+	if err != nil {
+		return "", err
+	}
+	tmpDir := ""
+	if info, statErr := os.Stat(p.Root); statErr == nil && info.IsDir() {
+		tmpDir = p.Root
+	}
+	if err := inspectContainerImage(runtime, p.Container.Image, tmpDir); err != nil {
+		return "", err
+	}
+	return runtime.name, nil
+}
+
+// inspectContainerImage verifies that the configured local image exists and
+// that the runtime daemon answers. The runtime is invoked with the scrubbed
+// client environment and never gets a chance to pull.
+func inspectContainerImage(runtime containerRuntime, image, tmpDir string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), containerProbeTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, runtime.path, "image", "inspect", image)
+	cmd.Env = runtimeCLIEnv(tmpDir)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("container runtime %s timed out checking local image %q", runtime.name, image)
+		}
+		detail := boundedProbeOutput(out)
+		if detail != "" {
+			return fmt.Errorf("container runtime %s could not verify local image %q (daemon unreachable or image missing): %s", runtime.name, image, detail)
+		}
+		return fmt.Errorf("container runtime %s could not verify local image %q (daemon unreachable or image missing)", runtime.name, image)
+	}
+	return nil
+}
+
+// boundedProbeOutput turns runtime diagnostics into a single short line for an
+// error or doctor detail.
+func boundedProbeOutput(out []byte) string {
+	s := strings.Join(strings.Fields(string(out)), " ")
+	if r := []rune(s); len(r) > 240 {
+		s = string(r[:240]) + "..."
+	}
+	return s
 }
 
 // prepareContainer rewrites a command to execute through the container runtime

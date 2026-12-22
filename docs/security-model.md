@@ -102,9 +102,13 @@ applies the configured backend at the shell choke point:
   and the runtime is asked to force-remove containers at task cleanup. The
   operator must still trust the container image and runtime daemon; the image
   must contain any tools the command expects. `required` fails start-up when
-  the runtime is unavailable; `auto` degrades to the host-process backend and
-  the `Tool Sandbox` doctor check reports the actual posture. Hosted demo mode
-  does not expose arbitrary local command execution.
+  the runtime or its daemon is unreachable or the configured image is not
+  present locally (start-up runs `image inspect` with a scrubbed environment and
+  bounded timeout), and refuses shell starts outside a managed task's
+  `ProcessScope` at the choke point so a command cannot bypass the sandbox;
+  `auto` degrades to the host-process backend and the `Tool Sandbox` doctor
+  check reports the actual posture, including a missing daemon or image.
+  Hosted demo mode does not expose arbitrary local command execution.
 
 Neither backend makes an external CLI or MCP server scope-compliant on its own;
 combine the sandbox with scoped, authorized containers or network policy.

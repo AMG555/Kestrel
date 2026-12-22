@@ -464,9 +464,11 @@ security:
   #   # the run's ephemeral directory bind-mounted at /work, an allowlisted
   #   # environment (host credentials are not forwarded) and pull disabled, so
   #   # the image must already exist locally. required mode fails start-up when
-  #   # the runtime is missing; auto degrades to the host-process sandbox. The
-  #   # hosted demo never exposes arbitrary local execution. The image must
-  #   # contain the tools the agent is expected to run.
+  #   # the runtime or daemon is unreachable or the local image is missing (it
+  #   # probes with image inspect), and also refuses commands started outside a
+  #   # managed task; auto degrades to the host-process sandbox. The hosted demo
+  #   # never exposes arbitrary local execution. The image must contain the tools
+  #   # the agent is expected to run.
   #   container:
   #     runtime: auto # auto (docker then podman) | docker | podman
   #     image: kestrel-sandbox:latest
@@ -827,6 +829,7 @@ exploration:
   # max_nodes: 500             # per project, hard cap 5000
   # max_edges: 1000            # per project, hard cap 10000
   # max_open_intents: 50       # pending+claimed per project, hard cap 500
+  # claim_lease_seconds: 0     # 0 = claims never expire; hard cap 86400 (24h)
 # ============================================
 # Passive HTTP technology fingerprinting (off by default)
 # ============================================
@@ -1163,6 +1166,7 @@ browser:
   # no_sandbox: false             # some containers require true
   # allow_private: false          # a local lab target; metadata stays blocked
   # network_capture: false        # bounded browser request metadata (no headers/cookies/bodies)
+  # network_capture_to_traffic: false # opt-in export of captured metadata to traffic log (source "browser")
   # width: 1280
   # height: 800
   # idle_timeout_seconds: 600     # a session no viewer or actor touches

@@ -20,6 +20,7 @@ browser:
   # no_sandbox: false            # some containers require true
   # allow_private: false         # a local lab target; metadata stays blocked
   # network_capture: false       # bounded request metadata for browser_network
+  # network_capture_to_traffic: false # explicit export of captured metadata to traffic log
   width: 1280
   height: 800
   idle_timeout_seconds: 600
@@ -65,6 +66,7 @@ Six MCP tools:
 | `browser_list` | List the live sessions with their ids, conversations, URLs, controllers and idle seconds, so an agent can recover a lost id. |
 | `browser_close` | Close the session and its throwaway profile. |
 | `browser_network` | Read bounded captured request metadata when `browser.network_capture` is enabled: XHR/fetch API calls, documents, scripts, assets and WebSockets with method, redacted URL, resource type, status, MIME type, timing, redirect and failure state. |
+| `browser_export_network` | When `browser.network_capture_to_traffic` is also enabled, copy completed/failed `http(s)` captured metadata from one session into the durable traffic log with source `browser`; pending and non-`http(s)` entries are reported as skipped, and no headers, cookies, bodies or network requests are involved. |
 
 The snapshot also lists the interactive elements — links, buttons, inputs,
 selects, `[role=button]`, `[onclick]`, `contenteditable` — each with `x`, `y`,
@@ -112,6 +114,24 @@ Capture is deliberately metadata-only and bounded:
   vulnerable. The capture does not replay or resend requests and does not
   replace a class-aware verification run.
 
+### Exporting captured metadata into the traffic log
+
+A third, independent opt-in (`browser.network_capture_to_traffic`, default
+`false`) lets an operator or agent copy captured browser metadata into the
+durable traffic log with source `"browser"` for unified review, HAR export and
+filtering. It is ineffective unless `browser.network_capture` is also true, is
+unavailable in hosted demo mode, and requires both `browser:control` and
+`audit:write` (the MCP tool is registered only when both config flags are on).
+Each call inspects at most 100 entries matching the same filters as
+`browser_network`; only completed or failed `http`/`https` entries are stored,
+while pending requests and non-`http(s)` schemes such as `wss:` are counted as
+`skipped_pending` and `skipped_scheme` rather than silently dropped. Export
+performs no network request, invents no headers or bodies (the stored exchange
+has method, redacted URL, host/scheme, status, duration and failure text only),
+and reports `next_sequence` so callers can advance a cursor without duplicates.
+An export is an observation copied from the browser capture, not proof of
+testing or a replay.
+
 ## HTTP API
 
 All routes require a session and are permission-checked: reading needs
@@ -126,6 +146,7 @@ All routes require a session and are permission-checked: reading needs
 | `POST /api/browser/:id/navigate` | Open a URL. |
 | `GET /api/browser/:id/snapshot` | URL, title, bounded text, and interactive elements with x/y/width/height. |
 | `GET /api/browser/:id/network` | Bounded captured request metadata (`resource_type`, `method`, `state`, `contains`, `since_sequence`, `limit` query parameters); reports `enabled: false` when `browser.network_capture` is off. |
+| `POST /api/browser/:id/network/export` | Copy bounded captured metadata into the traffic log as source `browser` (default-off `browser.network_capture_to_traffic`; requires `browser:control` + `audit:write`; JSON body supports the same filters plus `since_sequence` and `limit`; refuses `state: pending`). |
 | `GET /api/browser/:id/frame` | One JPEG of the viewport. |
 | `GET /api/browser/:id/stream` | `multipart/x-mixed-replace` frame stream for a client that can send the auth header. |
 | `POST /api/browser/:id/control` | `{"controller":"operator"}` or `"agent"`. |
@@ -158,7 +179,8 @@ image URL.
 - **Network capture is opt-in metadata, not a wiretap.** It is off unless
   `browser.network_capture` is true, sends no extra Network command when off,
   and never reads headers, cookies, post data or bodies even when on; URLs pass
-  through the shared redaction helper.
+  through the shared redaction helper. Export to the traffic log is a separate
+  default-off opt-in and still stores metadata only.
 
 ## What it is not
 
@@ -172,8 +194,11 @@ image URL.
 - **Not multi-tab.** One session is one page target. Opening a second page
   needs a second session (`browser.max_sessions`).
 - **Not a substitute for the traffic log.** A browser's own requests do not pass
-  through the platform's HTTP transport, so they are not in
-  [the outbound traffic log](traffic-log.md); optional browser network capture
-  is session-scoped metadata, not the platform's outbound request receipt.
+  through the platform's HTTP transport, so by default they are not in
+  [the outbound traffic log](traffic-log.md). With
+  `browser.network_capture_to_traffic: true` an explicit export copies the
+  session's metadata-only observations into that log with source `browser`;
+  that copy is still browser metadata, not the platform's outbound request
+  receipt or a replayable request/response capture.
 - **Not a full proxy or HAR capture.** It does not read bodies, replay captured
   requests, intercept TLS, capture WebSocket frames or store a HAR file.

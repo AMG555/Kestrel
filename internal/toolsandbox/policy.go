@@ -336,7 +336,7 @@ func Configure(p Policy) error {
 	}
 	if p.required() {
 		if p.enabled() && p.Backend == "container" {
-			if _, _, err := ResolveContainerRuntime(p.Container.Runtime); err != nil {
+			if _, err := ProbeContainerRuntime(p); err != nil {
 				return fmt.Errorf("tool sandbox: mode required but %w", err)
 			}
 		} else {
@@ -360,4 +360,13 @@ func Configured() Policy {
 	configured.RLock()
 	defer configured.RUnlock()
 	return configured.policy
+}
+
+// Required reports whether the process-wide configured policy is in required
+// mode, so shell choke points can refuse commands they cannot sandbox rather
+// than running them outside a managed run.
+func Required() bool {
+	configured.RLock()
+	defer configured.RUnlock()
+	return configured.policy.required()
 }

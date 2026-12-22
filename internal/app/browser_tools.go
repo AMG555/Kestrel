@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"kestrel/internal/database"
 	"kestrel/internal/livebrowser"
 	"kestrel/internal/mcp"
 	"kestrel/internal/mcp/builtin"
@@ -348,4 +349,81 @@ func browserIntArg(args map[string]interface{}, key string) int {
 		}
 	}
 	return 0
+}
+
+// registerBrowserTrafficExportTool registers browser_export_network only when
+// browser.network_capture_to_traffic is enabled. It copies bounded captured
+// request metadata from a live browser session into the durable traffic log
+// (source "browser") without making any network request and without inventing
+// headers, cookies or bodies. Pending and non-http(s) entries are reported as
+// skipped.
+func registerBrowserTrafficExportTool(mcpServer *mcp.Server, manager *livebrowser.Manager, store *database.TrafficStore, logger *zap.Logger) {
+	if mcpServer == nil || manager == nil || store == nil {
+		return
+	}
+	mcpServer.RegisterTool(mcp.Tool{
+		Name:             builtin.ToolBrowserExportNetwork,
+		ShortDescription: "Export captured browser request metadata to the traffic log",
+		Description: "Copy bounded captured request metadata from a live browser session into the durable traffic log with source \"browser\". " +
+			"Requires browser.network_capture: true and browser.network_capture_to_traffic: true in the server config. Only completed or failed " +
+			"http/https observations are stored (method, redacted URL, status, duration, failure text); pending entries and non-http(s) URLs are " +
+			"counted as skipped. Request/response headers, cookies and bodies are never captured or stored. This performs no network request and " +
+			"does not verify or replay anything; exported records are observations, not proof of testing. Use since_sequence to avoid exporting the " +
+			"same entries twice; limit is bounded to 100 per call.",
+		InputSchema: map[string]interface{}{
+			"type":     "object",
+			"required": []string{"session_id"},
+			"properties": map[string]interface{}{
+				"session_id":     map[string]interface{}{"type": "string", "description": "Session id from browser_open."},
+				"resource_type":  map[string]interface{}{"type": "string", "description": "Optional resource type filter (e.g. xhr, fetch, document, script, websocket)."},
+				"method":         map[string]interface{}{"type": "string", "description": "Optional HTTP method filter (e.g. GET, POST)."},
+				"state":          map[string]interface{}{"type": "string", "description": "Optional state filter: completed or failed (pending entries cannot be exported)."},
+				"contains":       map[string]interface{}{"type": "string", "description": "Optional case-insensitive substring match over the redacted URL."},
+				"since_sequence": map[string]interface{}{"type": "integer", "description": "Only export entries with sequence greater than this value."},
+				"limit":          map[string]interface{}{"type": "integer", "description": "Maximum entries to inspect (default 100, max 100)."},
+			},
+		},
+	}, func(ctx context.Context, args map[string]interface{}) (*mcp.ToolResult, error) {
+		session, errResult := browserSession(manager, args)
+		if errResult != nil {
+			return errResult, nil
+		}
+		if !session.NetworkEnabled() {
+			return textResult("browser network capture is disabled (set browser.network_capture: true)", true), nil
+		}
+		state := browserStringArg(args, "state")
+		if strings.EqualFold(strings.TrimSpace(state), livebrowser.NetworkStatePending) {
+			return textResult("pending network entries cannot be exported; wait until they complete or fail", true), nil
+		}
+		result, err := livebrowser.ExportNetworkToTraffic(ctx, session, livebrowser.NetworkQuery{
+			ResourceType:  browserStringArg(args, "resource_type"),
+			Method:        browserStringArg(args, "method"),
+			State:         state,
+			URLContains:   browserStringArg(args, "contains"),
+			SinceSequence: browserInt64Arg(args, "since_sequence"),
+			Limit:         browserIntArg(args, "limit"),
+		}, store, time.Now().UTC())
+		if err != nil {
+			return textResult("error: "+err.Error(), true), nil
+		}
+		if logger != nil {
+			logger.Info("browser network metadata exported",
+				zap.String("session_id", session.ID),
+				zap.Int("ingested", result.Ingested),
+			)
+		}
+		return jsonResult(map[string]interface{}{
+			"session_id":      result.SessionID,
+			"source":          result.Source,
+			"ingested":        result.Ingested,
+			"skipped_pending": result.SkippedPending,
+			"skipped_scheme":  result.SkippedScheme,
+			"matched":         result.Matched,
+			"truncated":       result.Truncated,
+			"latest_sequence": result.LatestSequence,
+			"next_sequence":   result.NextSequence,
+			"ids":             result.IDs,
+			"note":            "Metadata-only observations from the browser capture; no headers, cookies or bodies were captured or stored, and nothing was replayed or verified.",
+		}, false), nil
+	})
 }

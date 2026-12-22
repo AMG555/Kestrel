@@ -12,6 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"kestrel/internal/audit"
+	"kestrel/internal/database"
+	"kestrel/internal/demoguard"
 	"kestrel/internal/livebrowser"
 
 	"github.com/gin-gonic/gin"
@@ -20,8 +23,11 @@ import (
 
 // BrowserHandler serves the live browser API.
 type BrowserHandler struct {
-	manager *livebrowser.Manager
-	logger  *zap.Logger
+	manager      *livebrowser.Manager
+	logger       *zap.Logger
+	trafficStore *database.TrafficStore
+	toTraffic    bool
+	audit        *audit.Service
 }
 
 // NewBrowserHandler returns a handler over the manager. A nil or disabled
@@ -29,6 +35,29 @@ type BrowserHandler struct {
 // of dereferencing anything.
 func NewBrowserHandler(manager *livebrowser.Manager, logger *zap.Logger) *BrowserHandler {
 	return &BrowserHandler{manager: manager, logger: logger}
+}
+
+// SetTrafficStore attaches the durable traffic log that NetworkExport may
+// append captured browser metadata to.
+func (h *BrowserHandler) SetTrafficStore(store *database.TrafficStore) {
+	if h != nil {
+		h.trafficStore = store
+	}
+}
+
+// SetNetworkCaptureToTraffic enables the explicit browser-metadata export
+// endpoint. It is off unless browser.network_capture_to_traffic is true.
+func (h *BrowserHandler) SetNetworkCaptureToTraffic(enabled bool) {
+	if h != nil {
+		h.toTraffic = enabled
+	}
+}
+
+// SetAudit attaches platform audit logging for successful exports.
+func (h *BrowserHandler) SetAudit(s *audit.Service) {
+	if h != nil {
+		h.audit = s
+	}
 }
 
 // availability reports whether a session could start, and why not.
@@ -220,6 +249,97 @@ func (h *BrowserHandler) Network(c *gin.Context) {
 		Limit:         intQuery(c, "limit"),
 	})
 	c.JSON(http.StatusOK, snap)
+}
+
+// NetworkExport copies bounded captured request metadata for one session into
+// the durable traffic log with source "browser". It is default-off: the
+// endpoint refuses unless browser.network_capture_to_traffic is true and the
+// session itself captures network metadata. No headers, cookies or bodies are
+// stored, only the metadata the capture already retained; pending entries and
+// non-http(s) URLs are reported as skipped rather than silently dropped.
+func (h *BrowserHandler) NetworkExport(c *gin.Context) {
+	if demoguard.Global().Enabled() {
+		c.JSON(http.StatusForbidden, gin.H{"error": "browser network export is unavailable in hosted demo mode", "demo": true})
+		return
+	}
+	if !h.availability(c) {
+		return
+	}
+	if h == nil || !h.toTraffic {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error":   "browser network export is not enabled in this configuration",
+			"enabled": false,
+		})
+		return
+	}
+	if h.trafficStore == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "traffic store unavailable"})
+		return
+	}
+	s, ok := h.session(c)
+	if !ok {
+		return
+	}
+	if !s.NetworkEnabled() {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error":   "browser network capture is disabled (set browser.network_capture: true)",
+			"enabled": false,
+		})
+		return
+	}
+	var body struct {
+		SinceSequence int64  `json:"since_sequence"`
+		Limit         int    `json:"limit"`
+		ResourceType  string `json:"resource_type"`
+		Method        string `json:"method"`
+		State         string `json:"state"`
+		Contains      string `json:"contains"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil && err != io.EOF {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body: " + err.Error()})
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(body.State), livebrowser.NetworkStatePending) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "pending network entries cannot be exported; wait until they complete or fail"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+	result, err := livebrowser.ExportNetworkToTraffic(ctx, s, livebrowser.NetworkQuery{
+		ResourceType:  body.ResourceType,
+		Method:        body.Method,
+		State:         body.State,
+		URLContains:   body.Contains,
+		SinceSequence: body.SinceSequence,
+		Limit:         body.Limit,
+	}, h.trafficStore, time.Now().UTC())
+	if err != nil {
+		h.fail(c, "network export", err)
+		return
+	}
+	if h.audit != nil {
+		h.audit.RecordOK(c, "browser", "export_network", "exported captured browser request metadata to traffic log", "browser_session", s.ID, map[string]interface{}{
+			"source":          result.Source,
+			"ingested":        result.Ingested,
+			"skipped_pending": result.SkippedPending,
+			"skipped_scheme":  result.SkippedScheme,
+			"latest_sequence": result.LatestSequence,
+			"next_sequence":   result.NextSequence,
+		})
+	}
+	c.JSON(http.StatusOK, map[string]interface{}{
+		"session_id":      result.SessionID,
+		"source":          result.Source,
+		"ingested":        result.Ingested,
+		"skipped_pending": result.SkippedPending,
+		"skipped_scheme":  result.SkippedScheme,
+		"matched":         result.Matched,
+		"truncated":       result.Truncated,
+		"latest_sequence": result.LatestSequence,
+		"next_sequence":   result.NextSequence,
+		"ids":             result.IDs,
+		"note":            "Metadata-only observations from the browser capture; no headers, cookies or bodies were captured or stored.",
+	})
 }
 
 // Frame writes the current viewport as one JPEG.

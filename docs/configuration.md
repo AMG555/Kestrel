@@ -314,6 +314,7 @@ exploration:
   # max_nodes: 500           # per project, default 500, hard cap 5000
   # max_edges: 1000          # per project, default 1000, hard cap 10000
   # max_open_intents: 50     # pending+claimed per project, default 50, hard cap 500
+  # claim_lease_seconds: 0   # 0 = claim never expires automatically; hard cap 86400 (24h)
 ```
 
 With `exploration.enabled: false` no exploration tool is registered, no graph
@@ -325,7 +326,11 @@ graph). Nodes use the closed kinds `goal`, `intent`, `fact`, `finding`, `hint`;
 edges use `spawns`, `derived_from`, `yields`, `proves`; anchors must reference an
 existing asset, finding, discovery surface node or project fact owned by the
 same project. Intent statuses are closed (`pending`, `claimed`, `completed`,
-`failed`, `cancelled`) and claims are atomic across workers. Nodes and anchors
+`failed`, `cancelled`) and claims are atomic across workers. With
+`claim_lease_seconds` greater than zero, the next claim atomically returns a
+claimed intent whose `updated_at` is older than the lease to pending before
+selecting work, so a crashed worker cannot hold an intent forever; `0` keeps
+claims exclusive until a worker releases or finishes them. Nodes and anchors
 are scoped to the task (project + conversation), limits and open-intent counts
 are enforced transactionally per project, and deleting a project or conversation
 cascades its graph rows. The graph is agent-stated coordination metadata: never
@@ -553,17 +558,23 @@ On completion the runtime is asked to force-remove every container the run
 created (`rm -f`, alongside `--rm`) and the ephemeral directory is deleted.
 
 `required` mode fails start-up when the configured runtime executable is
-unavailable; `auto` degrades to the host-process sandbox and reports that
-honestly in the run's sandbox level and the `Tool Sandbox` doctor check. The
-image must already exist locally (pull is disabled) and must contain the tools
-the agent is expected to execute. Container isolation is self-hosted only: the
-hosted demo does not expose arbitrary local tool execution. The process-only
-`read_only`, `uid` and `gid` fields are ignored by the container backend, which
-always uses a read-only root. Container state is not a substitute for the
-separate process guard: the runtime client is still contained by the per-task
-process guard, while the container has no network, a read-only root, dropped
-capabilities and resource limits. See `security.sandbox` in
-`config.example.yaml` and the [security model](security-model.md).
+unavailable, its daemon cannot answer, or the configured image is not present
+locally (start-up probes the image with `image inspect` using the same scrubbed
+runtime-client environment and a bounded timeout). It also refuses at the shell
+choke point any command started outside a managed task's `ProcessScope`, so a
+direct tool path cannot bypass the per-run sandbox. `auto` degrades to the
+host-process sandbox and reports that honestly in the run's sandbox level; the
+`Tool Sandbox` doctor check reports the actual posture and warns when the
+runtime, daemon or local image is unavailable. The image must already exist
+locally (pull is disabled) and must contain the tools the agent is expected to
+execute. Container isolation is self-hosted only: the hosted demo does not
+expose arbitrary local tool execution. The process-only `read_only`, `uid` and
+`gid` fields are ignored by the container backend, which always uses a
+read-only root. Container state is not a substitute for the separate process
+guard: the runtime client is still contained by the per-task process guard,
+while the container has no network, a read-only root, dropped capabilities and
+resource limits. See `security.sandbox` in `config.example.yaml` and the
+[security model](security-model.md).
 
 ## Multi-identity access comparison
 
@@ -701,6 +712,7 @@ opt-ins, both off by default:
 browser:
   enabled: false          # true launches/attaches a live browser session
   # network_capture: false # true records bounded request metadata (no headers/cookies/bodies)
+  # network_capture_to_traffic: false # true allows explicit export of captured metadata to the traffic log
   # allow_private: false   # local lab only; cloud metadata stays blocked
   # max_sessions: 4
 ```
@@ -712,7 +724,14 @@ when the browser is enabled) no DevTools Network command is sent and
 an empty list. When enabled, capture retains at most 500 request-metadata
 entries per session, redacts sensitive URL query values and never captures
 headers, cookies, post data or bodies; evictions are counted in `dropped`.
-`browser.*` is read at start-up. See [live-browser.md](live-browser.md).
+`browser.network_capture_to_traffic` is a third opt-in (default `false`) that
+exposes `POST /api/browser/:id/network/export` and the `browser_export_network`
+MCP tool for explicit export of the captured metadata into the traffic log as
+source `browser`; it is ineffective without `browser.network_capture`, requires
+`browser:control` + `audit:write`, is denied in hosted demo mode, and still
+stores metadata only (pending and non-`http(s)` entries are reported as
+skipped). `browser.*` is read at start-up. See
+[live-browser.md](live-browser.md).
 
 ## Recommended Values
 

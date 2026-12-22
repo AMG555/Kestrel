@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"kestrel/internal/exploration"
 
@@ -209,5 +210,55 @@ func TestExplorationGraphScopingAndValidation(t *testing.T) {
 	}
 	if _, err := db.GetExplorationGraph(projectID, convID, exploration.NodeFilter{Status: "bogus"}, 100, 100); err == nil {
 		t.Fatal("invalid status filter accepted")
+	}
+}
+
+func TestExplorationClaimLeaseReclaimsExpiredOnlyWhenConfigured(t *testing.T) {
+	db, projectID, convID := newExplorationDB(t)
+	intent, err := db.SaveExplorationNode(projectID, convID, &exploration.Node{
+		Kind: exploration.KindIntent, Title: "Lease holder",
+	}, "", "", exploration.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := db.ClaimExplorationIntent(projectID, convID, "worker-a")
+	if err != nil || claimed == nil || claimed.ID != intent.ID {
+		t.Fatalf("initial claim = %#v err=%v", claimed, err)
+	}
+	// Age the claim past the lease we will test with.
+	if _, err := db.Exec(`UPDATE exploration_nodes SET updated_at = ? WHERE id = ?`,
+		time.Now().UTC().Add(-2*time.Minute), intent.ID); err != nil {
+		t.Fatal(err)
+	}
+	// With no configured lease, an old claim is still exclusive.
+	if got, err := db.ClaimExplorationIntent(projectID, convID, "worker-b"); err != nil || got != nil {
+		t.Fatalf("unleased claim reclaimed old claim: %#v err=%v", got, err)
+	}
+	reclaimed, err := db.ClaimExplorationIntent(projectID, convID, "worker-b", 30*time.Second)
+	if err != nil || reclaimed == nil || reclaimed.ID != intent.ID || reclaimed.ClaimedBy != "worker-b" || reclaimed.Status != exploration.StatusClaimed {
+		t.Fatalf("leased reclaim = %#v err=%v", reclaimed, err)
+	}
+	if _, err := db.UpdateExplorationIntent(projectID, convID, intent.ID, "worker-a", exploration.StatusCompleted, "stale"); err == nil {
+		t.Fatal("stale worker completed a reclaimed intent")
+	}
+	if _, err := db.UpdateExplorationIntent(projectID, convID, intent.ID, "worker-b", exploration.StatusCompleted, "fresh"); err != nil {
+		t.Fatalf("new worker could not complete: %v", err)
+	}
+
+	// A fresh claim within its lease is not reclaimed by another worker.
+	second, err := db.SaveExplorationNode(projectID, convID, &exploration.Node{
+		Kind: exploration.KindIntent, Title: "Fresh lease",
+	}, "", "", exploration.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ClaimExplorationIntent(projectID, convID, "worker-c", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.ClaimExplorationIntent(projectID, convID, "worker-d", time.Hour); err != nil || got != nil {
+		t.Fatalf("fresh lease reclaimed: %#v err=%v", got, err)
+	}
+	if got, err := db.ClaimExplorationIntent(projectID, convID, "worker-d", 0); err != nil || got != nil || second.ID == "" {
+		t.Fatalf("zero lease reclaimed fresh claim: %#v err=%v", got, err)
 	}
 }

@@ -5,13 +5,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"kestrel/internal/authctx"
+	"kestrel/internal/database"
 	"kestrel/internal/livebrowser"
 	"kestrel/internal/mcp"
 	"kestrel/internal/mcp/builtin"
+	"kestrel/internal/traffic"
 
 	"github.com/gorilla/websocket"
 	"go.uber.org/zap"
@@ -145,5 +148,77 @@ func TestBrowserNetworkToolAndAuthorization(t *testing.T) {
 	other := authctx.WithPrincipal(context.Background(), authctx.NewPrincipal("u2", "other", "all", map[string]bool{"project:read": true}))
 	if err := authorize(other, builtin.ToolBrowserNetwork, map[string]interface{}{"session_id": session.ID}); err == nil {
 		t.Fatal("principal without browser:read allowed browser_network")
+	}
+}
+
+func TestBrowserExportNetworkToolAndAuthorization(t *testing.T) {
+	fake := newBrowserToolFakeCDP(t)
+	manager := livebrowser.NewManager(livebrowser.Options{Enabled: true, RemoteURL: fake.URL, NetworkCapture: true})
+	t.Cleanup(manager.Close)
+	session, err := manager.Create(context.Background(), "conv-export")
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	db, err := database.NewDB(filepath.Join(t.TempDir(), "browser-export-tool.db"), zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	store := database.NewTrafficStore(db, 0)
+	server := mcp.NewServer(zap.NewNop())
+	registerBrowserTrafficExportTool(server, manager, store, zap.NewNop())
+	if !server.ToolExists(builtin.ToolBrowserExportNetwork) {
+		t.Fatal("browser_export_network tool not registered")
+	}
+
+	result, _, err := server.CallTool(context.Background(), builtin.ToolBrowserExportNetwork, map[string]interface{}{
+		"session_id": session.ID,
+	})
+	if err != nil || result == nil || result.IsError {
+		t.Fatalf("browser_export_network result=%#v err=%v", result, err)
+	}
+	var out struct {
+		SessionID      string   `json:"session_id"`
+		Source         string   `json:"source"`
+		Ingested       int      `json:"ingested"`
+		SkippedPending int      `json:"skipped_pending"`
+		NextSequence   int64    `json:"next_sequence"`
+		IDs            []string `json:"ids"`
+	}
+	if err := json.Unmarshal([]byte(toolResultText(result)), &out); err != nil {
+		t.Fatalf("decode browser_export_network output: %v", err)
+	}
+	if out.SessionID != session.ID || out.Source != livebrowser.TrafficSourceBrowser || out.Ingested != 1 ||
+		out.SkippedPending != 0 || out.NextSequence != 1 || len(out.IDs) != 1 {
+		t.Fatalf("browser_export_network output = %+v", out)
+	}
+	stored, err := store.List(context.Background(), traffic.Filter{Source: livebrowser.TrafficSourceBrowser})
+	if err != nil || len(stored) != 1 {
+		t.Fatalf("stored browser traffic = %d err=%v", len(stored), err)
+	}
+	if ex := stored[0]; ex.Status != 200 || !strings.Contains(ex.URL, "token=") || strings.Contains(ex.URL, "secret") ||
+		len(ex.RequestHeaders) != 0 || len(ex.ResponseHeaders) != 0 || ex.RequestBody != "" || ex.ResponseBody != "" {
+		t.Fatalf("stored exchange = %+v", ex)
+	}
+
+	authorize := mcpToolAuthorizer(nil)
+	allowed := authctx.WithPrincipal(context.Background(), authctx.NewPrincipal("u1", "operator", "all", map[string]bool{
+		"browser:control": true, "audit:write": true,
+	}))
+	if err := authorize(allowed, builtin.ToolBrowserExportNetwork, map[string]interface{}{"session_id": session.ID}); err != nil {
+		t.Fatalf("browser:control+audit:write denied: %v", err)
+	}
+	onlyControl := authctx.WithPrincipal(context.Background(), authctx.NewPrincipal("u2", "control", "all", map[string]bool{
+		"browser:control": true,
+	}))
+	if err := authorize(onlyControl, builtin.ToolBrowserExportNetwork, map[string]interface{}{"session_id": session.ID}); err == nil {
+		t.Fatal("principal without audit:write allowed browser_export_network")
+	}
+	onlyRead := authctx.WithPrincipal(context.Background(), authctx.NewPrincipal("u3", "reader", "all", map[string]bool{
+		"browser:read": true, "audit:write": true,
+	}))
+	if err := authorize(onlyRead, builtin.ToolBrowserExportNetwork, map[string]interface{}{"session_id": session.ID}); err == nil {
+		t.Fatal("principal without browser:control allowed browser_export_network")
 	}
 }

@@ -1842,11 +1842,11 @@ This explains why a failure may live in auth, config, model, MCP, HITL, DB, SSE,
 - Tool search controls what tools the model can currently see.
 - Every report renderer (Markdown, SARIF, HTML share, printable PDF, evidence bundle) reads one canonical document (`internal/report/document.go`), so a severity count or verdict cannot differ between formats.
 - Findings are read and written through one store interface (`internal/findingstore`). The durable SQLite store is the source of truth; `findings.cache: true` puts an in-process hot backend in front of it for repeated reads, but every write goes to SQLite first and drops the hot backend, and any read whose answer a finding write would not invalidate (a scoped or task-scoped read) is left to the durable store.
-- Each run's tools are given an ephemeral working directory and, on Linux, a read-only filesystem confinement (`internal/toolsandbox`). The per-run `ProcessScope` applies it at the shell choke point by re-executing the server binary as a hidden helper (`__kestrel_tool_sandbox`) that applies a Landlock path-beneath ruleset and `exec`s the real tool in place, so the confinement covers the whole process subtree and the process id is unchanged. Off by default (`security.sandbox.mode`). An optional container backend (`security.sandbox.backend: container`) instead runs each command in a throwaway Docker/Podman container with `--network none`, a read-only root, all capabilities dropped, no-new-privileges, resource limits and a scrubbed environment; `required` mode fails closed at start-up when the runtime is unavailable, while `auto` degrades honestly to the host-process sandbox.
+- Each run's tools are given an ephemeral working directory and, on Linux, a read-only filesystem confinement (`internal/toolsandbox`). The per-run `ProcessScope` applies it at the shell choke point by re-executing the server binary as a hidden helper (`__kestrel_tool_sandbox`) that applies a Landlock path-beneath ruleset and `exec`s the real tool in place, so the confinement covers the whole process subtree and the process id is unchanged. Off by default (`security.sandbox.mode`). An optional container backend (`security.sandbox.backend: container`) instead runs each command in a throwaway Docker/Podman container with `--network none`, a read-only root, all capabilities dropped, no-new-privileges, resource limits and a scrubbed environment; `required` mode fails closed at start-up when the runtime or daemon is unavailable or the local image is missing (start-up probes `image inspect`) and refuses commands started outside a managed per-run `ProcessScope`, while `auto` degrades honestly to the host-process sandbox.
 - An optional local MITM proxy (`internal/mitm`, off by default, self-hosted only) runs on loopback only, fails closed without an allowlist or scope file, validates and pins DNS resolutions, always blocks cloud metadata, generates a local CA with a 0600 private key kept out of APIs/captures, intercepts HTTP/1.1 and HTTP/2, tunnels WebSockets, and records bounded redacted exchanges into the traffic store with source `mitm`. Hosted demo mode refuses to start it and denies its routes.
-- An optional per-task exploration graph (`internal/exploration` pure model + `internal/database/exploration.go` + opt-in `internal/app/exploration_tools.go`, `exploration.enabled` default off) persists agent-stated goal/intent/fact/finding/hint nodes with closed lineage edges and anchors to project-owned resources, scoped to project + conversation with transactional per-project caps and an atomic intent queue. It is coordination metadata only, never proof/findings/coverage, and is not registered in hosted demo mode.
+- An optional per-task exploration graph (`internal/exploration` pure model + `internal/database/exploration.go` + opt-in `internal/app/exploration_tools.go`, `exploration.enabled` default off) persists agent-stated goal/intent/fact/finding/hint nodes with closed lineage edges and anchors to project-owned resources, scoped to project + conversation with transactional per-project caps, an atomic claim/complete/release intent queue and optional claim lease expiry (`exploration.claim_lease_seconds`, default 0 off). It is coordination metadata only, never proof/findings/coverage, and is not registered in hosted demo mode.
 - An optional interception policy layer (`internal/interception` pure compile/evaluate/scope-check + `internal/handler/hitl_interception.go`, `interception.enabled` default off) runs only after existing HITL already requires approval: deny rules win over allow rules, the per-project scope gate runs before allow/turbo and fails closed, and per-task turbo is TTL-bounded and excludes dangerous tools. Decisions are terminal `hitl_interrupts` rows with `decided_by` provenance; turbo/scope-gate state lives in `hitl_turbo_states`/`project_scope_gates`; control APIs reuse RBAC and resource access, audit every flip and are denied in hosted demo mode.
-- The outbound traffic store has an optional authenticated ingest route (`POST /api/traffic/ingest`, `traffic.ingest_enabled` default off, `audit:write`) backed by `internal/traffic.NormalizeIngest`: bounded atomic batches validated, redacted and clipped before storage, audited, fail-closed when disabled and denied in hosted demo mode.
+- The outbound traffic store has an optional authenticated ingest route (`POST /api/traffic/ingest`, `traffic.ingest_enabled` default off, `audit:write`) backed by `internal/traffic.NormalizeIngest`: bounded atomic batches validated, redacted and clipped before storage, audited, fail-closed when disabled and denied in hosted demo mode. A separate default-off browser bridge (`browser.network_capture_to_traffic`) explicitly copies completed/failed captured browser metadata into the same store with source `browser` through `browser_export_network` and `POST /api/browser/:id/network/export` (`browser:control` + `audit:write`, metadata only, demo refused); it never captures headers/bodies or replays requests.
 
 These are not just pages; they affect many runtime paths.
 
@@ -2172,14 +2172,15 @@ solves the same problem another way on purpose.
 | Host-level coverage ledger with a declared denominator, tested/untested states and a coverage view | `report/surface_coverage.go` derives it from the scope document, recorded executions, assets and findings; `GET /assets/coverage`; the Markdown/JSON/PDF report and the console overview render the same ledger | added (2026-12) |
 | Opt-in agent-reported endpoint/component x risk-area coverage with machine reconciliation | `internal/testcoverage` + `app/test_coverage_tools.go` (`record_test_coverage` / `list_test_coverage`, `test_coverage.enabled` default off); entries always `agent_reported`, reconciled in the canonical report against non-bookkeeping executions and findings while the host-level ledger stays separate | added (2026-12) |
 | Bounded scope-enforced surface crawler and persisted exploration graph | `internal/discovery` (fail-closed `scope_json` parser, bounded GET-only crawler, DNS-pinned transport, HTML/robots/sitemap/OpenAPI/script extraction) + `app/discovery_tools.go` (`crawl_surface` / `list_surface_nodes` / `get_surface_graph`, `discovery.enabled` default off) + `database/discovery.go` per-project runs/nodes/edges; graph records machine-observed surface metadata, not tested or exploitable findings | added (2026-12) |
-| Persistent per-task exploration graph with anchored lineage and an atomic intent queue | `internal/exploration` pure closed-vocabulary model (goal/intent/fact/finding/hint nodes, spawns/derived_from/yields/proves edges, bounded title/body/label/anchors, intent lifecycle validation) + `internal/database/exploration.go` transactional storage in `exploration_nodes`/`exploration_edges`/`exploration_anchors` scoped to project + conversation with project-owned anchor validation and per-project caps + `app/exploration_tools.go` opt-in tools (`exploration.enabled` default off, `project:write`/`read` RBAC, demo-mode refused); agent-stated coordination metadata, not proof, findings or coverage | added (2026-12) |
+| Persistent per-task exploration graph with anchored lineage, atomic intent queue and optional claim lease | `internal/exploration` pure closed-vocabulary model (goal/intent/fact/finding/hint nodes, spawns/derived_from/yields/proves edges, bounded title/body/label/anchors, intent lifecycle validation) + `internal/database/exploration.go` transactional storage in `exploration_nodes`/`exploration_edges`/`exploration_anchors` scoped to project + conversation with project-owned anchor validation, per-project caps and optional `exploration.claim_lease_seconds` (default 0 off; hard cap 24h) atomically returning expired claims to pending on the next claim + `app/exploration_tools.go` opt-in tools (`exploration.enabled` default off, `project:write`/`read` RBAC, demo-mode refused); agent-stated coordination metadata, not proof, findings or coverage | added (2026-12) |
 | Additive HITL interception policy, per-task turbo and target-scope gate | `internal/interception` pure rule compiler/evaluator (ordered allow/deny, deny precedence, bounded substring/RE2/argv-prefix conditions, closed dangerous-tool list, TTL normalization, static fail-closed scope extraction/check reusing discovery scope semantics) + `internal/handler/hitl_interception.go` integration only after existing HITL requires approval, terminal `hitl_interrupts` provenance (`rule:<name>`, `turbo`, `scope_gate`), `hitl_turbo_states`/`project_scope_gates` persistence, audited `/api/hitl/turbo` and `/api/projects/:id/scope-gate` controls reusing RBAC/resource access, config validation even while disabled, demo refusal | added (2026-12) |
 | Authenticated bounded traffic ingest for observed exchanges | `internal/traffic/ingest.go` validate/normalize/redact/clip batches (1–100 exchanges, 2 MiB request cap, 256 KiB per-body cap, closed header/source/method validation, server-derived fields, default source `ingest`) + `handler/traffic.go` `POST /api/traffic/ingest` behind `traffic.ingest_enabled` (default off), `audit:write` permission, an audit row for each accepted batch, fail-closed while disabled and hosted-demo refusal; caller-supplied data, not independent observation | added (2026-12) |
 | Passive HTTP technology fingerprinting from response metadata | `internal/techfingerprint` deterministic rule engine (headers, `Set-Cookie` names only, bounded body/URL markers; no network; spoofable hints) + `app/tech_fingerprint_tools.go` (`analyze_http_fingerprint`, `tech_fingerprint.enabled` default off) and opt-in crawl enrichment under `attributes.technologies` / crawl `technologies` summary with no extra requests; detects are not proof, not findings and not version-to-CVE claims | added (2026-12) |
 | Passive JavaScript capture analysis for endpoint and secret-candidate leads | `internal/jsanalyze` deterministic local-only text/regex scanner (no execution, no network, 1 MiB prefix cap; reported endpoints strip userinfo/query/fragment and exclude static assets; query parameter names only; source maps listed never fetched; secret candidates report pattern/confidence/location/length only — never matched values) + `app/js_analysis_tools.go` (`analyze_javascript_capture`, `js_analysis.enabled` default off) and opt-in crawl summaries under `attributes.javascript_analysis` / `attributes.inline_javascript_analysis` / crawl `javascript_analysis` with no extra requests; leads are not proof, findings or coverage | added (2026-12) |
 | Passive code diff review for risky added lines | `internal/codereview` deterministic local-only unified-diff parser and regex rule catalog over added lines (no execution, no repository access, no network, 1 MiB prefix cap; secrets-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted; deterministic sorting and lead/file/line caps) + `app/code_review_tools.go` (`review_code_diff`, `code_review.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
 | Passive source-tree scanning with bounded rules and same-file taint-lite | `internal/sast` deterministic local-only scanner (regular files only, no symlink following, credential/vendor/build directory exclusions, root-confined `ScanUnder`, closed rule catalog across 11 language families plus Dockerfile/YAML/Terraform/config, conservative same-file request-source-to-sink assignments, secret-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted, file/byte/finding/line caps) + `app/sast_tools.go` (`scan_source`, `sast.enabled` default off, demo-mode refused) and `kestrel sast` CLI; leads are not proof, findings or coverage | added (2026-12) |
-| Optional per-run container tool sandbox | `toolsandbox.ContainerPolicy` and `internal/toolsandbox/container.go` add a Docker/Podman CLI container backend behind `security.sandbox.backend: container` (off by default): `--pull=never`, `--network none`, `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges:true`, `--memory`/`--cpus`/`--pids-limit`, bounded `/tmp` tmpfs, ephemeral `/work` bind mount, read-only outside workdir, scrubbed allowlisted container env and runtime CLI env, explicit `--entrypoint`, and `rm -f` + ephemeral dir cleanup; `required` fails closed when the runtime is absent, `auto` degrades to the host-process backend and reports the actual level; doctor/config/schema updated with tests using a scriptable fake runtime and an opt-in real-runtime integration test | added (2026-12) |
+| Optional per-run container tool sandbox | `toolsandbox.ContainerPolicy` and `internal/toolsandbox/container.go` add a Docker/Podman CLI container backend behind `security.sandbox.backend: container` (off by default): `--pull=never`, `--network none`, `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges:true`, `--memory`/`--cpus`/`--pids-limit`, bounded `/tmp` tmpfs, ephemeral `/work` bind mount, read-only outside workdir, scrubbed allowlisted container env and runtime CLI env, explicit `--entrypoint`, and `rm -f` + ephemeral dir cleanup; `required` fails closed when the runtime/daemon is absent or the local image is missing (start-up `image inspect` probe with scrubbed env) and refuses shell starts outside a managed `ProcessScope` at the choke point, `auto` degrades to the host-process backend and reports the actual level; doctor/config/schema updated with tests using a scriptable fake runtime and an opt-in real-runtime integration test | added (2026-12) |
+| Owner-only atomic config persistence | `internal/atomicfile` + `handler/config_file.go` and `config/config.go` route config settings saves, tool-guard saves, external MCP auth updates, generated JWT/MCP secrets and `.backup` copies through atomic replacement with `0600` permissions, resolving symlink targets so the real file is updated rather than the link replaced | added (2026-12) |
 | Propose-only auto-fix patching with disposable copy and allowlisted verification | `internal/autofix` strict unified-diff parser/applicator (relative paths only; absolute/traversal/backslash/drive/symlink/excluded/deletion/rename/binary/combined refusal; bounded files/hunks/lines/bytes; copy into disposable `toolsandbox` or private temp dir; never writes source root) + credential redaction and scrubbed-env process-group-bounded allowlisted test runner + `database/fix_proposals.go` (`fix_proposals` pending/approved/rejected records, pending-only decision) + `app/autofix_tools.go` (`propose_fix`, `autofix.enabled` default off, demo-mode refused) + `handler/autofix.go` (`/api/fix-proposals` review endpoints with audit and `fix_proposal:read`/`write` RBAC); proposal-only, never auto-applied, committed, pushed or merged; verification reports only commands actually run | added (2026-12) |
 | Opt-in local loopback-only MITM interception proxy | `internal/mitm` (fail-closed allowlist/`scope_file` guard with strict domain matching, pinned validated DNS dialing, metadata always blocked, private/loopback denied unless `allow_private`; loopback-only bind verified; local ECDSA CA with 0600 key, rotation and bounded leaf cache; HTTP/1.1 + HTTP/2 interception, WebSocket tunnel, bounded redacted capture into `traffic.Store` source `"mitm"`) + `app`/`handler`/`config`/`doctor`/`demoguard`/`security` wiring (`/api/mitm/status`, `/api/mitm/ca.crt`, `mitm:read`/`write`, demo refusal, default-off, no MCP tool) | added (2026-12) |
 | Passive JWT capture inspection for header/claim structure and lifetime/key-reference leads | `internal/jwtanalyze` deterministic local-only compact JWS decoder (base64url header/payload JSON only; no network, no signature verification, no cracking, no key-URL fetch; 16 KiB cap; raw token/signature never returned; sensitive-named claim values omitted; URL-like values strip userinfo/query/fragment; top-level duplicate-key detection; bounded deterministic leads) + `app/jwt_analysis_tools.go` (`analyze_jwt_capture`, `jwt_analysis.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
@@ -2198,7 +2199,7 @@ solves the same problem another way on purpose.
 | Live browser with operator hand-off | `browser_*` tools, shared browser, console control | present |
 | Operation-level OpenAPI/Swagger declared inventory tied to testing coverage, with declaration review and deterministic test planning | `internal/apispec` operation parser (OpenAPI 3.x / Swagger 2.0 local `$ref`, parameter merge, security semantics, deterministic bounded operation metadata), declaration review rules (`review.go`) and declaration-derived risk-area test planning (`plan.go`) + `app/api_testing_tools.go` (`ingest_api_spec` / `list_api_operations` / `record_api_operation_test` / `get_api_coverage` / `review_api_spec` / `plan_api_tests`, `api_testing.enabled` default off) + `database/api_inventory.go` per-project inventories with no raw specification persisted; exact canonical `METHOD /path` match to the agent-reported coverage ledger, untested declarations never counted as tested; review observations and plan items are local declaration metadata, not findings or proof | added (2026-12) |
 | Multi-identity access comparison for broken-access-control leads | `internal/identitytest` (bounded read-only GET/HEAD comparison through fail-closed project scope + DNS-pinned transport, secret-free observations) + `app/identity_tools.go` (`compare_identity_access`, `identity_testing.enabled` default off) using `authsession` cookie sessions and `${VAR}`-expanded profile headers; descriptive observations, not a vulnerability verdict | added (2026-12) |
-| Optional live-browser network capture | `browser.network_capture` default-off bounded request metadata (`browser_network`, `GET /api/browser/:id/network`); redacted URLs, no headers/cookies/bodies, curl-able filters and cursor polling; observations only, not testing or replay | added (2026-12) |
+| Optional live-browser network capture and explicit traffic-log export | `internal/livebrowser/network.go` default-off bounded request metadata (`browser_network`, `GET /api/browser/:id/network`; redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, filters and cursor polling) + `network_export.go` explicit metadata-only copy into `database.TrafficStore` with source `browser` via `browser_export_network` / `POST /api/browser/:id/network/export` behind separate default-off `browser.network_capture_to_traffic`, `browser:control` + `audit:write`, pending/non-http(s) skipped counters, cursor and demo refusal; observations only, not testing or replay | added (2026-12) |
 | Traffic replay | `replay` command over recorded tool executions | present |
 | Prompt-injection handling | Tool output treated as data; provenance gate checks claims against output; `internal/eval/safety.go` cases | different (no injected banner in every tool result) |
 | Reports and exports | Markdown, PDF, SARIF 2.1.0, JSON, CEF, STIX, bundle | present |
@@ -4442,6 +4443,7 @@ exploration:
   # max_nodes: 500           # per project, default 500, hard cap 5000
   # max_edges: 1000          # per project, default 1000, hard cap 10000
   # max_open_intents: 50     # pending+claimed per project, default 50, hard cap 500
+  # claim_lease_seconds: 0   # 0 = claim never expires automatically; hard cap 86400 (24h)
 ```
 
 With `exploration.enabled: false` no exploration tool is registered, no graph
@@ -4453,7 +4455,11 @@ graph). Nodes use the closed kinds `goal`, `intent`, `fact`, `finding`, `hint`;
 edges use `spawns`, `derived_from`, `yields`, `proves`; anchors must reference an
 existing asset, finding, discovery surface node or project fact owned by the
 same project. Intent statuses are closed (`pending`, `claimed`, `completed`,
-`failed`, `cancelled`) and claims are atomic across workers. Nodes and anchors
+`failed`, `cancelled`) and claims are atomic across workers. With
+`claim_lease_seconds` greater than zero, the next claim atomically returns a
+claimed intent whose `updated_at` is older than the lease to pending before
+selecting work, so a crashed worker cannot hold an intent forever; `0` keeps
+claims exclusive until a worker releases or finishes them. Nodes and anchors
 are scoped to the task (project + conversation), limits and open-intent counts
 are enforced transactionally per project, and deleting a project or conversation
 cascades its graph rows. The graph is agent-stated coordination metadata: never
@@ -4681,17 +4687,23 @@ On completion the runtime is asked to force-remove every container the run
 created (`rm -f`, alongside `--rm`) and the ephemeral directory is deleted.
 
 `required` mode fails start-up when the configured runtime executable is
-unavailable; `auto` degrades to the host-process sandbox and reports that
-honestly in the run's sandbox level and the `Tool Sandbox` doctor check. The
-image must already exist locally (pull is disabled) and must contain the tools
-the agent is expected to execute. Container isolation is self-hosted only: the
-hosted demo does not expose arbitrary local tool execution. The process-only
-`read_only`, `uid` and `gid` fields are ignored by the container backend, which
-always uses a read-only root. Container state is not a substitute for the
-separate process guard: the runtime client is still contained by the per-task
-process guard, while the container has no network, a read-only root, dropped
-capabilities and resource limits. See `security.sandbox` in
-`config.example.yaml` and the [security model](security-model.md).
+unavailable, its daemon cannot answer, or the configured image is not present
+locally (start-up probes the image with `image inspect` using the same scrubbed
+runtime-client environment and a bounded timeout). It also refuses at the shell
+choke point any command started outside a managed task's `ProcessScope`, so a
+direct tool path cannot bypass the per-run sandbox. `auto` degrades to the
+host-process sandbox and reports that honestly in the run's sandbox level; the
+`Tool Sandbox` doctor check reports the actual posture and warns when the
+runtime, daemon or local image is unavailable. The image must already exist
+locally (pull is disabled) and must contain the tools the agent is expected to
+execute. Container isolation is self-hosted only: the hosted demo does not
+expose arbitrary local tool execution. The process-only `read_only`, `uid` and
+`gid` fields are ignored by the container backend, which always uses a
+read-only root. Container state is not a substitute for the separate process
+guard: the runtime client is still contained by the per-task process guard,
+while the container has no network, a read-only root, dropped capabilities and
+resource limits. See `security.sandbox` in `config.example.yaml` and the
+[security model](security-model.md).
 
 ## Multi-identity access comparison
 
@@ -4829,6 +4841,7 @@ opt-ins, both off by default:
 browser:
   enabled: false          # true launches/attaches a live browser session
   # network_capture: false # true records bounded request metadata (no headers/cookies/bodies)
+  # network_capture_to_traffic: false # true allows explicit export of captured metadata to the traffic log
   # allow_private: false   # local lab only; cloud metadata stays blocked
   # max_sessions: 4
 ```
@@ -4840,7 +4853,14 @@ when the browser is enabled) no DevTools Network command is sent and
 an empty list. When enabled, capture retains at most 500 request-metadata
 entries per session, redacts sensitive URL query values and never captures
 headers, cookies, post data or bodies; evictions are counted in `dropped`.
-`browser.*` is read at start-up. See [live-browser.md](live-browser.md).
+`browser.network_capture_to_traffic` is a third opt-in (default `false`) that
+exposes `POST /api/browser/:id/network/export` and the `browser_export_network`
+MCP tool for explicit export of the captured metadata into the traffic log as
+source `browser`; it is ineffective without `browser.network_capture`, requires
+`browser:control` + `audit:write`, is denied in hosted demo mode, and still
+stores metadata only (pending and non-`http(s)` entries are reported as
+skipped). `browser.*` is read at start-up. See
+[live-browser.md](live-browser.md).
 
 ## Recommended Values
 
@@ -5808,6 +5828,7 @@ exploration:
   # max_nodes: 500             # per project, default 500, hard cap 5000
   # max_edges: 1000            # per project, default 1000, hard cap 10000
   # max_open_intents: 50       # pending+claimed per project, default 50, hard cap 500
+  # claim_lease_seconds: 0     # 0 = claims never expire automatically; hard cap 86400 (24h)
 ```
 
 ## What it is
@@ -5820,7 +5841,7 @@ these tools), six project-scoped MCP tools are available:
 | `record_exploration_node` | `project:write` | Record a `goal`, `fact`, `finding` or `hint` node, optionally linked from a parent and anchored to project resources. |
 | `link_exploration_nodes` | `project:write` | Add a directed lineage edge (`spawns`, `derived_from`, `yields`, `proves`) between two nodes in the same task graph. Re-linking the same pair and kind is idempotent. |
 | `add_exploration_intent` | `project:write` | Queue a pending `intent` node, optionally linked from a parent (default edge `spawns`). |
-| `claim_exploration_intent` | `project:write` | Atomically claim the oldest pending intent in this task graph for a named worker, or report `claimed: false` when the queue is empty. |
+| `claim_exploration_intent` | `project:write` | Atomically claim the oldest pending intent in this task graph for a named worker, or report `claimed: false` when the queue is empty. When `exploration.claim_lease_seconds` is set, claims older than the lease are returned to pending first and the response includes `lease_seconds`. |
 | `update_exploration_intent` | `project:write` | Finish a claimed intent (`completed` requires a result, `failed`, `cancelled`) or release it back to `pending` with an empty result. The `claimed_by` worker must match the claim. |
 | `get_exploration_graph` | `project:read` | Return a bounded view of nodes, edges, anchors, open-intent count and truncation state, optionally filtered by `kind` and `status`. |
 
@@ -5850,7 +5871,13 @@ in the platform SQLite database, scoped to `(project_id, conversation_id)`.
 Node, edge and open-intent limits are enforced transactionally per project;
 deleting a project or conversation cascades its graph rows. Concurrent claims
 are serialized inside a transaction so two workers cannot claim the same
-pending intent. `get_exploration_graph` caps a single read at 1000 nodes and
+pending intent. With `claim_lease_seconds` greater than zero (default `0`,
+disabled, hard cap 86400), the claim transaction first returns claimed intents
+whose `updated_at` is older than the lease to pending, so a crashed worker does
+not block the queue forever; the old worker's later update is then refused
+because the claim belongs to another worker (or is free). A lease does not
+renew itself; finish or release an intent before the lease ends if the work is
+still running. `get_exploration_graph` caps a single read at 1000 nodes and
 2000 edges and reports `truncated: true` when a smaller limit applies.
 
 ## Honest limits
@@ -6077,9 +6104,9 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering; optional server-validated `cwe`/`cve`/`cvss_vector` fields with CVSS v3.1 base score calculation and persistence; expanding a finding shows its re-hashed evidence receipt and latest non-LLM oracle verdict, and self-hosted consoles can run the conservative verification recipe from the row |
 | 🗺️ **Agent-Reported Test Coverage** | Opt-in (`test_coverage.enabled`, default off) endpoint/component x risk-area ledger via `record_test_coverage` / `list_test_coverage`, persisted per project with closed risk-area and outcome vocabularies; always labelled `agent_reported` and reconciled in the canonical report against machine-observed executions and findings, while the host-level Surface Coverage ledger stays machine-derived and separate |
 | 🧭 **API Operation Inventory, Review & Test Planning** | Opt-in (`api_testing.enabled`, default off) `ingest_api_spec` parses an OpenAPI 3.x / Swagger 2.0 file from the confined project workspace (no network, no raw spec stored — metadata and SHA-256 only, bounded operations/params/tags/content types with disclosed truncation and unresolved refs), `list_api_operations` / `get_api_coverage` match declared operations to the agent-reported coverage ledger by exact canonical `METHOD /path` (untested declarations never count as tested), `record_api_operation_test` records verified-declared operation coverage with project-scoped finding links, `review_api_spec` returns deterministic declaration-level attention observations (never findings), and `plan_api_tests` derives a bounded operation-level test plan mapped to ledger risk areas and reconciles closed/open items |
-| 🖥️ **Live Browser & Network Capture** | Operator-visible shared Chromium session (`browser_*` tools, console frame stream, input lease with take-over/hand-back); optional `browser.network_capture` (default off) records bounded request metadata for SPA/XHR/fetch/WebSocket traffic through `browser_network` and `GET /api/browser/:id/network` — redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, cursor polling |
+| 🖥️ **Live Browser & Network Capture** | Operator-visible shared Chromium session (`browser_*` tools, console frame stream, input lease with take-over/hand-back); optional `browser.network_capture` (default off) records bounded request metadata for SPA/XHR/fetch/WebSocket traffic through `browser_network` and `GET /api/browser/:id/network` — redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, cursor polling; separate default-off `browser.network_capture_to_traffic` lets `browser_export_network` / `POST /api/browser/:id/network/export` explicitly copy completed/failed http(s) metadata into the traffic log as source `browser` (`browser:control` + `audit:write`, pending/non-http(s) counted as skipped, demo refused, still metadata only) |
 | 🔒 **Local MITM Interception Proxy** | Opt-in (`mitm.enabled`, default off) loopback-only HTTP/HTTPS proxy with generated local ECDSA P-256 CA (key 0600, never exposed), per-host leaf certs, HTTP/1.1 and HTTP/2 interception, WebSocket tunnel with handshake capture, fail-closed allowlist/`scope_file` + pinned-DNS guard (cloud metadata always blocked; private/loopback denied unless `allow_private`), redacted bounded capture into the traffic log as source `mitm`, and `/api/mitm/status` + `/api/mitm/ca.crt` under `mitm:read`; no MCP tool, refused in hosted demo |
-| 🧭 **Task Exploration Graph & Intent Queue** | Opt-in (`exploration.enabled`, default off) persistent per-conversation graph of agent-stated `goal`/`intent`/`fact`/`finding`/`hint` nodes with closed lineage edges (`spawns`/`derived_from`/`yields`/`proves`), anchors validated against project-owned assets/findings/discovery surface nodes/facts, and an atomic claim/complete/release intent queue (`record_exploration_node`, `link_exploration_nodes`, `add_exploration_intent`, `claim_exploration_intent`, `update_exploration_intent`, `get_exploration_graph`); project-scoped RBAC, transactional per-project node/edge/open-intent caps, cascade cleanup, demo refusal; coordination metadata only — never proof, findings, coverage or widening of guards |
+| 🧭 **Task Exploration Graph & Intent Queue** | Opt-in (`exploration.enabled`, default off) persistent per-conversation graph of agent-stated `goal`/`intent`/`fact`/`finding`/`hint` nodes with closed lineage edges (`spawns`/`derived_from`/`yields`/`proves`), anchors validated against project-owned assets/findings/discovery surface nodes/facts, and an atomic claim/complete/release intent queue (`record_exploration_node`, `link_exploration_nodes`, `add_exploration_intent`, `claim_exploration_intent`, `update_exploration_intent`, `get_exploration_graph`) with optional `exploration.claim_lease_seconds` (default 0 off; hard cap 24h) so expired worker claims return to pending on the next claim; project-scoped RBAC, transactional per-project node/edge/open-intent caps, cascade cleanup, demo refusal; coordination metadata only — never proof, findings, coverage or widening of guards |
 | 🕸️ **Surface Discovery & Exploration Graph** | Opt-in (`discovery.enabled`, default off) bounded, `GET`-only, fail-closed-scope crawler (`crawl_surface`) plus persisted per-project graph (`list_surface_nodes`, `get_surface_graph`): pages, forms without submission, scripts, assets, robots/sitemaps and OpenAPI/Swagger declared endpoints; DNS-pinned transport, metadata/private-target refusal, hard page/depth/body/time limits; graph data is machine-observed discovery metadata, not proof of testing or exploitability |
 | 🔎 **Passive Technology Fingerprinting** | Opt-in (`tech_fingerprint.enabled`, default off) local-only `analyze_http_fingerprint` tool analyzes a supplied response capture (headers, URL path, bounded body prefix) into deterministic detections with category, optional version, confidence and bounded evidence; no network request, `Set-Cookie` names only (never values), URL query/fragment/credentials ignored, never creates findings; when `discovery.enabled` is also true, `crawl_surface` attaches the same passive hints to already-fetched nodes with no extra requests — spoofable hints, not proof |
 | 📜 **Passive JavaScript Capture Analysis** | Opt-in (`js_analysis.enabled`, default off) local-only `analyze_javascript_capture` tool statically scans a supplied JavaScript capture (max 1 MiB, no execution, no network) for candidate endpoint references (userinfo/query/fragment stripped, static assets excluded), query parameter names only, source-map references (never fetched) and redacted secret-candidate indicators (pattern/confidence/location/length only — never values); results are leads, never findings; when `discovery.enabled` is also true, `crawl_surface` scans already-fetched scripts and inline scripts with no extra requests and stores bounded summaries in node attributes plus a `javascript_analysis` crawl summary |
@@ -6090,7 +6117,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🩹 **Propose-Only Auto-Fix** | Opt-in (`autofix.enabled`, default off) `propose_fix` MCP tool and `/api/fix-proposals` review API parse a supplied unified diff strictly and apply it only to a disposable bounded copy of the configured non-root source tree (tool sandbox when enabled): relative paths only, traversal/symlink/exclusion/deletion/rename/binary rejection, 5 files/256 KiB diff default caps (20 files/1 MiB hard cap), optional operator-allowlisted test commands run in the copy through a shell with scrubbed env, timeout, process-group kill and bounded credential-redacted output; source tree never mutated, nothing auto-applied/committed/pushed/merged, proposals persisted pending human approve/reject with audit and RBAC (`fix_proposal:read`/`write`), honest `verification_status` (`passed`/`failed`/`not_configured`), hosted demo never registers or enables it |
 | 🪶 **Lossless Tool-Output Token Optimization** | Opt-in (`multi_agent.eino_middleware.token_optimize_enable`, default off) deterministic middleware on both classic and agentic Eino tail pipelines rewrites only the model-facing tool-result copy: strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results (preserving strings/key order/numbers), and collapses earlier exact duplicates at/above `token_optimize_min_dedup_bytes` (default 256, floor 64) to a short hash marker while keeping the latest occurrence verbatim; skips `tool_search`, preserves untrusted frames, idempotent and prompt-cache stable, logs byte/count stats only, no network/execution, stored tool output and evidence untouched |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
-| 🧱 **Container Tool Sandbox** | Opt-in (`security.sandbox.mode` + `security.sandbox.backend: container`, off by default) per-run tool execution in a throwaway Docker/Podman container: `--network none`, read-only root filesystem, `--cap-drop ALL`, `no-new-privileges`, memory/CPU/pid limits, bounded `/tmp` tmpfs, ephemeral `/work` bind mount, read-only extra workdir, scrubbed allowlisted env, pull disabled and post-run `rm -f` + directory cleanup; `required` fails start-up when the runtime is unavailable, `auto` degrades honestly to the host-process sandbox, `doctor` reports actual availability, and hosted demo never exposes arbitrary local execution |
+| 🧱 **Container Tool Sandbox** | Opt-in (`security.sandbox.mode` + `security.sandbox.backend: container`, off by default) per-run tool execution in a throwaway Docker/Podman container: `--network none`, read-only root filesystem, `--cap-drop ALL`, `no-new-privileges`, memory/CPU/pid limits, bounded `/tmp` tmpfs, ephemeral `/work` bind mount, read-only extra workdir, scrubbed allowlisted env, pull disabled and post-run `rm -f` + directory cleanup; `required` fails start-up when the runtime/daemon is unavailable or the local image is missing (start-up `image inspect` probe with scrubbed env) and refuses shell starts outside a managed `ProcessScope`, `auto` degrades honestly to the host-process sandbox, `doctor` reports actual availability including missing daemon/image, and hosted demo never exposes arbitrary local execution |
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop with closed outcomes (`fixed`, `still_reproducible`, `cannot_confirm`), optional conditions/fixed-version context, persisted retest history that preserves original evidence and report fields, and validated status moves; findings support access-scoped bulk lifecycle status updates with per-ID skip reporting and audit history |
@@ -7431,6 +7458,7 @@ browser:
   # no_sandbox: false            # some containers require true
   # allow_private: false         # a local lab target; metadata stays blocked
   # network_capture: false       # bounded request metadata for browser_network
+  # network_capture_to_traffic: false # explicit export of captured metadata to traffic log
   width: 1280
   height: 800
   idle_timeout_seconds: 600
@@ -7476,6 +7504,7 @@ Six MCP tools:
 | `browser_list` | List the live sessions with their ids, conversations, URLs, controllers and idle seconds, so an agent can recover a lost id. |
 | `browser_close` | Close the session and its throwaway profile. |
 | `browser_network` | Read bounded captured request metadata when `browser.network_capture` is enabled: XHR/fetch API calls, documents, scripts, assets and WebSockets with method, redacted URL, resource type, status, MIME type, timing, redirect and failure state. |
+| `browser_export_network` | When `browser.network_capture_to_traffic` is also enabled, copy completed/failed `http(s)` captured metadata from one session into the durable traffic log with source `browser`; pending and non-`http(s)` entries are reported as skipped, and no headers, cookies, bodies or network requests are involved. |
 
 The snapshot also lists the interactive elements — links, buttons, inputs,
 selects, `[role=button]`, `[onclick]`, `contenteditable` — each with `x`, `y`,
@@ -7523,6 +7552,24 @@ Capture is deliberately metadata-only and bounded:
   vulnerable. The capture does not replay or resend requests and does not
   replace a class-aware verification run.
 
+### Exporting captured metadata into the traffic log
+
+A third, independent opt-in (`browser.network_capture_to_traffic`, default
+`false`) lets an operator or agent copy captured browser metadata into the
+durable traffic log with source `"browser"` for unified review, HAR export and
+filtering. It is ineffective unless `browser.network_capture` is also true, is
+unavailable in hosted demo mode, and requires both `browser:control` and
+`audit:write` (the MCP tool is registered only when both config flags are on).
+Each call inspects at most 100 entries matching the same filters as
+`browser_network`; only completed or failed `http`/`https` entries are stored,
+while pending requests and non-`http(s)` schemes such as `wss:` are counted as
+`skipped_pending` and `skipped_scheme` rather than silently dropped. Export
+performs no network request, invents no headers or bodies (the stored exchange
+has method, redacted URL, host/scheme, status, duration and failure text only),
+and reports `next_sequence` so callers can advance a cursor without duplicates.
+An export is an observation copied from the browser capture, not proof of
+testing or a replay.
+
 ## HTTP API
 
 All routes require a session and are permission-checked: reading needs
@@ -7537,6 +7584,7 @@ All routes require a session and are permission-checked: reading needs
 | `POST /api/browser/:id/navigate` | Open a URL. |
 | `GET /api/browser/:id/snapshot` | URL, title, bounded text, and interactive elements with x/y/width/height. |
 | `GET /api/browser/:id/network` | Bounded captured request metadata (`resource_type`, `method`, `state`, `contains`, `since_sequence`, `limit` query parameters); reports `enabled: false` when `browser.network_capture` is off. |
+| `POST /api/browser/:id/network/export` | Copy bounded captured metadata into the traffic log as source `browser` (default-off `browser.network_capture_to_traffic`; requires `browser:control` + `audit:write`; JSON body supports the same filters plus `since_sequence` and `limit`; refuses `state: pending`). |
 | `GET /api/browser/:id/frame` | One JPEG of the viewport. |
 | `GET /api/browser/:id/stream` | `multipart/x-mixed-replace` frame stream for a client that can send the auth header. |
 | `POST /api/browser/:id/control` | `{"controller":"operator"}` or `"agent"`. |
@@ -7569,7 +7617,8 @@ image URL.
 - **Network capture is opt-in metadata, not a wiretap.** It is off unless
   `browser.network_capture` is true, sends no extra Network command when off,
   and never reads headers, cookies, post data or bodies even when on; URLs pass
-  through the shared redaction helper.
+  through the shared redaction helper. Export to the traffic log is a separate
+  default-off opt-in and still stores metadata only.
 
 ## What it is not
 
@@ -7583,9 +7632,12 @@ image URL.
 - **Not multi-tab.** One session is one page target. Opening a second page
   needs a second session (`browser.max_sessions`).
 - **Not a substitute for the traffic log.** A browser's own requests do not pass
-  through the platform's HTTP transport, so they are not in
-  [the outbound traffic log](traffic-log.md); optional browser network capture
-  is session-scoped metadata, not the platform's outbound request receipt.
+  through the platform's HTTP transport, so by default they are not in
+  [the outbound traffic log](traffic-log.md). With
+  `browser.network_capture_to_traffic: true` an explicit export copies the
+  session's metadata-only observations into that log with source `browser`;
+  that copy is still browser metadata, not the platform's outbound request
+  receipt or a replayable request/response capture.
 - **Not a full proxy or HAR capture.** It does not read bodies, replay captured
   requests, intercept TLS, capture WebSocket frames or store a HAR file.
 
@@ -11385,6 +11437,16 @@ chmod 700 data
 
 Run under a dedicated OS user. Avoid root unless explicitly required.
 
+Kestrel rewrites `config.yaml` (and its `.backup` copy) atomically with
+owner-only `0600` permissions, resolving a symlink so the real file is updated
+rather than the link replaced. That covers settings saves, tool-guard saves,
+external MCP auth updates and generated JWT/MCP secrets. Existing files that
+were created before this boundary may still be world-readable until the next
+save; run the `chmod` above once anyway. Treat `config.yaml.backup` as secret
+material too, because it contains the previous credentials and tokens. Backups
+inherit the same `0600` permissions, but an older `.backup` file may need a
+manual `chmod 600 config.yaml.backup`.
+
 ## External MCP Review
 
 Before connecting:
@@ -11582,9 +11644,13 @@ applies the configured backend at the shell choke point:
   and the runtime is asked to force-remove containers at task cleanup. The
   operator must still trust the container image and runtime daemon; the image
   must contain any tools the command expects. `required` fails start-up when
-  the runtime is unavailable; `auto` degrades to the host-process backend and
-  the `Tool Sandbox` doctor check reports the actual posture. Hosted demo mode
-  does not expose arbitrary local command execution.
+  the runtime or its daemon is unreachable or the configured image is not
+  present locally (start-up runs `image inspect` with a scrubbed environment and
+  bounded timeout), and refuses shell starts outside a managed task's
+  `ProcessScope` at the choke point so a command cannot bypass the sandbox;
+  `auto` degrades to the host-process backend and the `Tool Sandbox` doctor
+  check reports the actual posture, including a missing daemon or image.
+  Hosted demo mode does not expose arbitrary local command execution.
 
 Neither backend makes an external CLI or MCP server scope-compliant on its own;
 combine the sandbox with scoped, authorized containers or network policy.
@@ -12799,7 +12865,9 @@ panel or a standalone viewer.
   [mitm.md](mitm.md).
 - **Not a capture of a tool's traffic.** A scanner, a browser or a shell tool
   started by a run opens its own sockets. Those are governed by the scope and
-  egress guards, not by this log.
+  egress guards, not by this log. The live browser has a separate default-off
+  metadata export opt-in (see below) for explicitly copying its observations
+  into this log; it does not capture headers or bodies.
 - **Not on by default.** With `traffic.enabled: false` (the default) nothing is
   installed and no wrapper exists; the process behaves exactly as before.
 - **Not independent observation.** The optional ingest API stores exchanges a
@@ -12865,6 +12933,19 @@ need `audit:delete`, and a replay needs `mcp:execute`.
 `url_contains`, `body_contains`, `limit` and `offset`, and answers with
 `{enabled, count, exchanges}`. `enabled` reports the recorder's state, so an
 empty result can be told apart from a disabled recorder.
+
+## Browser metadata export
+
+When `browser.enabled`, `browser.network_capture` and
+`browser.network_capture_to_traffic` are all true, an operator or agent can
+explicitly copy bounded captured browser request metadata into this log with
+source `"browser"` through `POST /api/browser/:id/network/export` or the
+`browser_export_network` MCP tool. It requires `browser:control` and
+`audit:write`, is denied in hosted demo mode, and only stores completed or
+failed `http(s)` observations (method, redacted URL, host/scheme, status,
+duration and failure text); pending requests and non-`http(s)` schemes are
+reported as skipped and no headers, cookies, bodies or network requests are
+involved. See [live-browser.md](live-browser.md).
 
 ## Ingesting observed traffic
 

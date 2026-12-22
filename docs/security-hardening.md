@@ -65,6 +65,16 @@ chmod 700 data
 
 Run under a dedicated OS user. Avoid root unless explicitly required.
 
+Kestrel rewrites `config.yaml` (and its `.backup` copy) atomically with
+owner-only `0600` permissions, resolving a symlink so the real file is updated
+rather than the link replaced. That covers settings saves, tool-guard saves,
+external MCP auth updates and generated JWT/MCP secrets. Existing files that
+were created before this boundary may still be world-readable until the next
+save; run the `chmod` above once anyway. Treat `config.yaml.backup` as secret
+material too, because it contains the previous credentials and tokens. Backups
+inherit the same `0600` permissions, but an older `.backup` file may need a
+manual `chmod 600 config.yaml.backup`.
+
 ## External MCP Review
 
 Before connecting:

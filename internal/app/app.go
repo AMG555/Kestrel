@@ -369,6 +369,9 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	registerVisionTools(mcpServer, cfg, log.Logger)
 	registerTrafficTools(mcpServer, trafficStore, log.Logger)
 	registerBrowserTools(mcpServer, browserManager, log.Logger)
+	if cfg.Browser.NetworkCaptureToTraffic && !demoguard.Global().Enabled() {
+		registerBrowserTrafficExportTool(mcpServer, browserManager, trafficStore, log.Logger)
+	}
 	registerWordlistTools(mcpServer, wordlistLibrary, log.Logger)
 
 	// create external MCP manager (using same storage as internal MCP server)
@@ -759,6 +762,9 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	autofixHandler := handler.NewAutofixHandler(db, cfg, log.Logger)
 	autofixHandler.SetAudit(auditSvc)
 	browserHandler := handler.NewBrowserHandler(browserManager, log.Logger)
+	browserHandler.SetTrafficStore(trafficStore)
+	browserHandler.SetNetworkCaptureToTraffic(cfg.Browser.NetworkCaptureToTraffic)
+	browserHandler.SetAudit(auditSvc)
 
 	// create App instance (some fields populated later)
 	app := &App{
@@ -830,6 +836,9 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		registerVisionTools(mcpServer, cfg, log.Logger)
 		registerTrafficTools(mcpServer, trafficStore, log.Logger)
 		registerBrowserTools(mcpServer, browserManager, log.Logger)
+		if cfg.Browser.NetworkCaptureToTraffic && !demoguard.Global().Enabled() {
+			registerBrowserTrafficExportTool(mcpServer, browserManager, trafficStore, log.Logger)
+		}
 		registerWordlistTools(mcpServer, wordlistLibrary, log.Logger)
 		return nil
 	}

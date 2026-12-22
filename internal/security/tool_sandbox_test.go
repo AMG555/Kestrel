@@ -3,6 +3,7 @@ package security
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,6 +67,56 @@ func TestProcessScopeSpawnsToolsInEphemeralSandbox(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("the ephemeral sandbox survived the run: %v", err)
+	}
+}
+
+// TestProcessScopeRequiredModeRefusesUnmanagedStarts is the fail-closed half:
+// in required mode a shell started without a managed task cannot be confined
+// and must be refused rather than running directly on the host. With a managed
+// scope the same command starts inside the run's sandbox.
+func TestProcessScopeRequiredModeRefusesUnmanagedStarts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("posix shell")
+	}
+	readOnly := false
+	t.Cleanup(func() { _ = toolsandbox.Configure(toolsandbox.Policy{}) })
+	if err := toolsandbox.Configure(toolsandbox.Policy{
+		Mode:     "required",
+		Root:     t.TempDir(),
+		ReadOnly: &readOnly,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command("sh", "-c", "true")
+	if _, err := StartShellSessionContext(context.Background(), cmd); !errors.Is(err, ErrSandboxNeedsTask) {
+		t.Fatalf("unmanaged start in required mode = %v, want ErrSandboxNeedsTask", err)
+	}
+
+	// A managed task whose sandbox handle is missing is refused too.
+	broken := &ProcessScope{ID: "broken", sessions: map[*ShellSession]struct{}{}}
+	brokenCmd := exec.Command("sh", "-c", "true")
+	if _, err := StartShellSessionContext(WithProcessScope(context.Background(), broken), brokenCmd); !errors.Is(err, ErrSandboxInactive) {
+		t.Fatalf("start with missing sandbox handle = %v, want ErrSandboxInactive", err)
+	}
+
+	scope := NewProcessScope()
+	ctx := WithProcessScope(context.Background(), scope)
+	managedCmd := exec.Command("sh", "-c", "pwd")
+	var out bytes.Buffer
+	managedCmd.Stdout = &out
+	session, err := StartShellSessionContext(ctx, managedCmd)
+	if err != nil {
+		t.Fatalf("managed start in required mode: %v", err)
+	}
+	if err := session.Wait(); err != nil {
+		t.Fatalf("wait: %v", err)
+	}
+	if got := strings.TrimSpace(out.String()); got != scope.sandbox.Dir() {
+		t.Fatalf("managed command ran in %q, want sandbox %q", got, scope.sandbox.Dir())
+	}
+	if err := scope.Close(); err != nil {
+		t.Fatalf("close: %v", err)
 	}
 }
 

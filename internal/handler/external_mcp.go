@@ -390,7 +390,7 @@ func (h *ExternalMCPHandler) saveConfig() error {
 		return fmt.Errorf("failed to read configuration file: %w", err)
 	}
 
-	if err := os.WriteFile(h.configPath+".backup", data, 0644); err != nil {
+	if err := backupConfigFile(h.configPath, data); err != nil {
 		h.logger.Warn("failed to create config backup", zap.Error(err))
 	}
 

@@ -219,6 +219,28 @@ func TestConfigureRecordsPolicy(t *testing.T) {
 	}
 }
 
+func TestRequiredReflectsConfiguredMode(t *testing.T) {
+	t.Cleanup(func() { _ = Configure(Policy{}) })
+	if err := Configure(Policy{}); err != nil {
+		t.Fatal(err)
+	}
+	if Required() {
+		t.Fatal("required reported true with the sandbox off")
+	}
+	if err := Configure(Policy{Mode: "auto", Root: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if Required() {
+		t.Fatal("required reported true in auto mode")
+	}
+	if err := Configure(Policy{Mode: "required", Root: t.TempDir(), ReadOnly: boolPtr(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if !Required() {
+		t.Fatal("required reported false in required mode")
+	}
+}
+
 func envHas(env []string, want string) bool {
 	for _, e := range env {
 		if e == want {

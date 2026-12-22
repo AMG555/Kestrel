@@ -165,12 +165,13 @@ const (
 	ToolReplayTraffic = "replay_traffic"
 
 	// Live operator-visible browser (see internal/livebrowser)
-	ToolBrowserOpen     = "browser_open"
-	ToolBrowserSnapshot = "browser_snapshot"
-	ToolBrowserAct      = "browser_act"
-	ToolBrowserClose    = "browser_close"
-	ToolBrowserList     = "browser_list"
-	ToolBrowserNetwork  = "browser_network"
+	ToolBrowserOpen          = "browser_open"
+	ToolBrowserSnapshot      = "browser_snapshot"
+	ToolBrowserAct           = "browser_act"
+	ToolBrowserClose         = "browser_close"
+	ToolBrowserList          = "browser_list"
+	ToolBrowserNetwork       = "browser_network"
+	ToolBrowserExportNetwork = "browser_export_network"
 
 	// Bundled wordlists (see internal/wordlist)
 	ToolWordlistList = "wordlist_list"
@@ -284,6 +285,7 @@ func IsBuiltinTool(toolName string) bool {
 		ToolBrowserClose,
 		ToolBrowserList,
 		ToolBrowserNetwork,
+		ToolBrowserExportNetwork,
 		ToolWordlistList,
 		ToolWordlistGet:
 		return true
@@ -401,6 +403,7 @@ func GetAllBuiltinTools() []string {
 		ToolBrowserClose,
 		ToolBrowserList,
 		ToolBrowserNetwork,
+		ToolBrowserExportNetwork,
 		// Bundled wordlists
 		ToolWordlistList,
 		ToolWordlistGet,

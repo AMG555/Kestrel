@@ -17,6 +17,7 @@ exploration:
   # max_nodes: 500             # per project, default 500, hard cap 5000
   # max_edges: 1000            # per project, default 1000, hard cap 10000
   # max_open_intents: 50       # pending+claimed per project, default 50, hard cap 500
+  # claim_lease_seconds: 0     # 0 = claims never expire automatically; hard cap 86400 (24h)
 ```
 
 ## What it is
@@ -29,7 +30,7 @@ these tools), six project-scoped MCP tools are available:
 | `record_exploration_node` | `project:write` | Record a `goal`, `fact`, `finding` or `hint` node, optionally linked from a parent and anchored to project resources. |
 | `link_exploration_nodes` | `project:write` | Add a directed lineage edge (`spawns`, `derived_from`, `yields`, `proves`) between two nodes in the same task graph. Re-linking the same pair and kind is idempotent. |
 | `add_exploration_intent` | `project:write` | Queue a pending `intent` node, optionally linked from a parent (default edge `spawns`). |
-| `claim_exploration_intent` | `project:write` | Atomically claim the oldest pending intent in this task graph for a named worker, or report `claimed: false` when the queue is empty. |
+| `claim_exploration_intent` | `project:write` | Atomically claim the oldest pending intent in this task graph for a named worker, or report `claimed: false` when the queue is empty. When `exploration.claim_lease_seconds` is set, claims older than the lease are returned to pending first and the response includes `lease_seconds`. |
 | `update_exploration_intent` | `project:write` | Finish a claimed intent (`completed` requires a result, `failed`, `cancelled`) or release it back to `pending` with an empty result. The `claimed_by` worker must match the claim. |
 | `get_exploration_graph` | `project:read` | Return a bounded view of nodes, edges, anchors, open-intent count and truncation state, optionally filtered by `kind` and `status`. |
 
@@ -59,7 +60,13 @@ in the platform SQLite database, scoped to `(project_id, conversation_id)`.
 Node, edge and open-intent limits are enforced transactionally per project;
 deleting a project or conversation cascades its graph rows. Concurrent claims
 are serialized inside a transaction so two workers cannot claim the same
-pending intent. `get_exploration_graph` caps a single read at 1000 nodes and
+pending intent. With `claim_lease_seconds` greater than zero (default `0`,
+disabled, hard cap 86400), the claim transaction first returns claimed intents
+whose `updated_at` is older than the lease to pending, so a crashed worker does
+not block the queue forever; the old worker's later update is then refused
+because the claim belongs to another worker (or is free). A lease does not
+renew itself; finish or release an intent before the lease ends if the work is
+still running. `get_exploration_graph` caps a single read at 1000 nodes and
 2000 edges and reports `truncated: true` when a smaller limit applies.
 
 ## Honest limits

@@ -276,16 +276,33 @@ func checkToolSandbox(cfg *config.Config) CheckResult {
 	if strings.ToLower(strings.TrimSpace(sb.Backend)) == "container" {
 		details := fmt.Sprintf("mode %s; backend container; image %q", mode, sb.Container.Image)
 		unmet := false
-		if runtimeName, _, err := toolsandbox.ResolveContainerRuntime(sb.Container.Runtime); err != nil {
-			details += "; container runtime unavailable"
+		runtimeName, probeErr := toolsandbox.ProbeContainerRuntime(toolsandbox.Policy{
+			Mode:         sb.Mode,
+			Backend:      "container",
+			Root:         sb.Root,
+			WritableDirs: sb.WritableDirs,
+			ReadOnly:     sb.ReadOnly,
+			UID:          sb.UID,
+			GID:          sb.GID,
+			Container: toolsandbox.ContainerPolicy{
+				Runtime:   sb.Container.Runtime,
+				Image:     sb.Container.Image,
+				MemoryMB:  sb.Container.MemoryMB,
+				CPUs:      sb.Container.CPUs,
+				PidsLimit: sb.Container.PidsLimit,
+				User:      sb.Container.User,
+			},
+		})
+		if probeErr != nil {
+			details += "; " + probeErr.Error()
 			unmet = true
 			if mode == "required" {
-				details += " (required mode fails start-up)"
+				details += " (required mode fails start-up and refuses commands outside a managed task)"
 			} else {
 				details += " (auto degrades to the host-process sandbox)"
 			}
 		} else {
-			details += fmt.Sprintf("; runtime %s available", runtimeName)
+			details += fmt.Sprintf("; runtime %s available and image present locally", runtimeName)
 		}
 		details += "; enforces --network none, read-only root, cap-drop ALL, no-new-privileges, resource limits and scrubbed env"
 		status := StatusOK
