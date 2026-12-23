@@ -319,11 +319,11 @@ func familyFromCWE(cweText string) Family {
 // product from the finding id. The product is not present in the probe text,
 // so a response only contains it when a template engine evaluated the
 // expression; the benign control still catches accidental collisions.
-func sstiArithmetic(id string) (string, string) {
+func sstiArithmetic(id string) (a, b string) {
 	sum := sha256.Sum256([]byte("kestrel-ssti:" + id))
-	a := 100 + int(binary.BigEndian.Uint16(sum[0:2]))%900
-	b := 100 + int(binary.BigEndian.Uint16(sum[2:4]))%900
-	return strconv.Itoa(a), strconv.Itoa(b)
+	ai := 100 + int(binary.BigEndian.Uint16(sum[0:2]))%900
+	bi := 100 + int(binary.BigEndian.Uint16(sum[2:4]))%900
+	return strconv.Itoa(ai), strconv.Itoa(bi)
 }
 
 func sstiExpression(id string) string {
