@@ -28,6 +28,17 @@ the finding claims, so arguments alone are not enough. The target host must also
 appear in a tool call, so a finding cannot be recorded against a host the
 session never touched.
 
+Quoted response-header claims are checked individually, so one real line cannot
+carry an invented one beside it. A line such as `x-frame-options: ALLOWALL` is
+compared against the headers present in the conversation's tool output (case
+and whitespace normalized); request-block headers and explicit absence
+statements are handled separately, and URL/path-only prose is not accepted as
+proof of response bytes. If the claimed header value was not observed, the
+record is refused even when another quoted body or header line is genuine. The
+same bounded placeholder rule applies to optional identifiers: a bare `None`,
+`N/A`, `null`, `nil` or `-` in an optional CWE/CVE field is treated as omitted,
+while a mixed list containing a placeholder still fails closed.
+
 Compressed response bodies are handled without weakening the gate. If a tool
 prints a gzip, zlib-wrapped deflate or raw deflate body directly, as base64 or
 as a `\xHH` byte-escape string, the gate makes bounded decoding attempts (at

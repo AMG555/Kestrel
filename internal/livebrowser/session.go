@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -75,6 +76,7 @@ type Session struct {
 	cdp          *cdpConn
 	cleanup      func()
 	allowPrivate bool
+	navTimeout   time.Duration
 	idle         time.Duration
 	now          func() time.Time
 	network      *networkCapture
@@ -111,6 +113,7 @@ func newSession(id, conversationID string, cdp *cdpConn, cleanup func(), version
 		cdp:            cdp,
 		cleanup:        cleanup,
 		allowPrivate:   opts.AllowPrivate,
+		navTimeout:     opts.navigateTimeout(),
 		idle:           idle,
 		now:            now,
 		controller:     ControllerAgent,
@@ -183,8 +186,20 @@ func (s *Session) TakeOver(who Controller) (Status, error) {
 	return s.Status(), nil
 }
 
+// Bounds for the smaller DevTools calls made during navigation. They are
+// variables so the package tests can shorten them; production values keep one
+// stalled page or evaluate from pinning a tool call until its outer deadline.
+var (
+	readyWaitTimeout    = 10 * time.Second
+	evaluateCallTimeout = 2 * time.Second
+	refreshCallTimeout  = 2 * time.Second
+)
+
 // Navigate opens url in the session, waits for the page to finish loading and
 // refreshes the observed URL and title. The URL passes CheckNavigation first.
+// Page.navigate is bounded by the session's NavigateTimeout; when it times out
+// the page may still be loading, so the error says so and browser_snapshot can
+// read whatever loaded instead of the call hanging for the whole outer timeout.
 func (s *Session) Navigate(ctx context.Context, rawURL string) (Status, error) {
 	u, err := CheckNavigation(ctx, rawURL, s.allowPrivate)
 	if err != nil {
@@ -193,34 +208,64 @@ func (s *Session) Navigate(ctx context.Context, rawURL string) (Status, error) {
 	s.navMu.Lock()
 	defer s.navMu.Unlock()
 
+	navTimeout := s.navTimeout
+	if navTimeout <= 0 {
+		navTimeout = DefaultNavigateTimeout
+	}
+	navCtx, cancel := context.WithTimeout(ctx, navTimeout)
+	defer cancel()
+
 	var res struct {
 		FrameID   string `json:"frameId"`
 		ErrorText string `json:"errorText"`
 	}
-	if err := s.cdp.Call(ctx, "Page.navigate", map[string]interface{}{"url": u.String()}, &res); err != nil {
+	if err := s.cdp.Call(navCtx, "Page.navigate", map[string]interface{}{"url": u.String()}, &res); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			s.refreshBestEffort(ctx)
+			return s.Status(), fmt.Errorf("navigation to %s did not complete within %s; the page may still be loading, so call browser_snapshot to read the current page: %w", u.String(), navTimeout, err)
+		}
 		return s.Status(), err
 	}
 	if res.ErrorText != "" {
 		return s.Status(), fmt.Errorf("navigation failed: %s", res.ErrorText)
 	}
 	s.waitReady(ctx)
-	_ = s.refresh(ctx)
+	s.refreshBestEffort(ctx)
 	return s.Status(), nil
+}
+
+// refreshBestEffort re-reads URL and title under a short independent bound, so
+// a stalled page cannot hold up navigation or a tool response.
+func (s *Session) refreshBestEffort(ctx context.Context) {
+	refreshCtx, cancel := context.WithTimeout(ctx, refreshCallTimeout)
+	defer cancel()
+	_ = s.refresh(refreshCtx)
 }
 
 // waitReady polls the document until it has finished loading, so a screenshot
 // taken right after a navigation shows the page and not its blank predecessor.
+// Each poll is bounded independently of the outer context: when the page's main
+// thread stalls, Runtime.evaluate stops answering, and waiting on the outer
+// deadline would defeat the overall ready-wait budget.
 func (s *Session) waitReady(ctx context.Context) {
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(readyWaitTimeout)
 	for {
-		var out evalResult
-		expr := "document.readyState"
-		if err := s.cdp.Call(ctx, "Runtime.evaluate", map[string]interface{}{
-			"expression": expr, "returnByValue": true,
-		}, &out); err == nil && out.String() == "complete" {
+		if ctx.Err() != nil || time.Now().After(deadline) {
 			return
 		}
-		if time.Now().After(deadline) {
+		remaining := time.Until(deadline)
+		callTimeout := evaluateCallTimeout
+		if callTimeout <= 0 || remaining < callTimeout {
+			callTimeout = remaining
+		}
+		callCtx, cancel := context.WithTimeout(ctx, callTimeout)
+		var out evalResult
+		expr := "document.readyState"
+		err := s.cdp.Call(callCtx, "Runtime.evaluate", map[string]interface{}{
+			"expression": expr, "returnByValue": true,
+		}, &out)
+		cancel()
+		if err == nil && out.String() == "complete" {
 			return
 		}
 		select {

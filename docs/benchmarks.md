@@ -32,6 +32,7 @@ tester or with another product.
 | 65-target read-only sweep | 2026-12-16 | 65 URLs on 60 hostnames | 144 findings, 65/65 runs completed, 144/144 captures re-hashed |
 | 100-target read-only sweep | 2026-12-16 | 100 URLs on 95 hostnames | 210 findings, 100/100 runs completed, 210/210 captures re-hashed |
 | 200-target read-only sweep | 2026-12-17 | 200 URLs on 195 hostnames | **382 findings** (14 critical, 63 high, 230 medium, 62 low, 13 informational), 200/200 runs completed, 382/382 captures re-hashed |
+| Multi-target IBM Bob deep run | 2026-12-23 | 6 public training locations + local Juice Shop; before-fix and fixed reruns | Before fixes exposed fingerprint, provenance and placeholder gaps; fixed reruns on `xss-game` (7 stored, 3 refusals corrected), `firing-range` (11 stored, no fabricated header), Pentest Ground (22 stored, no duplicates) and local Juice Shop (6 stored, live spot-checks confirmed); post-fix runs validated bounded browser fallback and no-duplicate reporting, while an updated-prompt local rerun exposed method-prefixed-target duplicate rows and drove a target-normalization fix |
 | Deterministic capability corpus | current | Fixed in-repo import and dedupe fixtures | Precision/recall/F1 tracked against `benchmarks/baseline.json`; not a detection claim |
 | Local synthetic lab benchmark | 2026-12-22 | 2,000 loopback-only synthetic mini-sites (100 batches x 20 seeds), no external hosts | 16/16 checks: 2,000/2,000 targets covered, planted node/edge P/R/F1 1.0, 0 canary/non-GET/duplicate requests, 26,002 persisted nodes and 26,001 edges; local lab fidelity/performance only, **not a detection claim** |
 
@@ -62,7 +63,8 @@ during the evaluation is disclosed in the run write-ups.
 
 | Document | What it records |
 | --- | --- |
-| [Live evaluation](live-evaluation.md) | Deep answer-key benchmark on public training targets, prompt iterations, severity-gate lessons and the 2026-12-17 gap-closure result |
+| [Live evaluation](live-evaluation.md) | Deep answer-key benchmark on public training targets, prompt iterations, severity-gate lessons, the 2026-12-17 gap-closure result and the 2026-12-23 multi-target output fixes |
+| [`benchmarks/live-2026-12-23-ibm-bob/`](../benchmarks/live-2026-12-23-ibm-bob/README.md) | Prompts, before-fix findings, fixed-rerun findings, summaries, metadata and reports for the multi-target IBM Bob deep run |
 | [`benchmarks/ginandjuice/`](../benchmarks/ginandjuice/README.md) | Prompts, raw findings, per-finding mapping and scorer for all Gin & Juice runs, including the 2026-12-18 blind head-to-head against the anonymized reference agent |
 | [Ten-target evaluation](live-evaluation-10-sites.md) | First breadth pass across ten published applications |
 | [65-target evaluation](live-evaluation-65-targets.md) | Read-only breadth and evidence measurement |

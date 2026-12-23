@@ -71,17 +71,45 @@ func TestCompareIgnoresCaseWhitespaceAndAnsi(t *testing.T) {
 
 func TestNormalizeTarget(t *testing.T) {
 	cases := map[string]string{
-		"https://App.Example.test:443/path/?x=1": "app.example.test/path",
-		"http://app.example.test/path":           "app.example.test/path",
-		"https://example.test":                   "example.test",
-		"https://example.test/":                  "example.test",
-		"https://example.test/a (all pages)":     "example.test/a",
-		"https://example.test/a and /b":          "example.test/a",
-		"":                                       "",
+		"https://App.Example.test:443/path/?x=1":          "app.example.test/path",
+		"http://app.example.test/path":                    "app.example.test/path",
+		"https://example.test":                            "example.test",
+		"https://example.test/":                           "example.test",
+		"https://example.test/a (all pages)":              "example.test/a",
+		"https://example.test/a and /b":                   "example.test/a",
+		"GET /api/Feedbacks":                              "/api/feedbacks",
+		"POST /rest/user/login - email parameter":         "/rest/user/login",
+		"GET /rest/products/search?q= (parameter: q)":     "/rest/products/search",
+		"GET /ftp/package.json.bak - null byte injection": "/ftp/package.json.bak",
+		"PUT /api/items/1/":                               "/api/items/1",
+		"Multiple endpoints - error responses":            "",
+		"":                                                "",
 	}
 	for in, want := range cases {
 		if got := NormalizeTarget(in); got != want {
 			t.Errorf("NormalizeTarget(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestTargetsRelatedMatchesRelativeEndpointToAbsoluteURL(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"http://127.0.0.1:13000/api/Feedbacks", "GET /api/Feedbacks", true},
+		{"http://127.0.0.1:13000/rest/user/login", "POST /rest/user/login - email parameter", true},
+		{"https://app.example.test/catalog?q=1", "GET /catalog - q parameter", true},
+		{"http://127.0.0.1:13000/rest/products/search?q=", "GET /rest/captcha", false},
+		{"http://127.0.0.1:13000/rest/captcha", "GET /rest/captcha", true},
+		{"http://127.0.0.1:13000/api/Feedbacks", "GET /api/feedbacks - lowercase path", true},
+		{"http://127.0.0.1:13000/foo/api/Feedbacks", "GET /api/Feedbacks", false},
+		{"https://app.example.test/one", "https://app.example.test/two", false},
+		{"Multiple endpoints - errors", "All error endpoints - errors", false},
+	}
+	for _, tc := range cases {
+		if got := TargetsRelated(tc.a, tc.b); got != tc.want {
+			t.Errorf("TargetsRelated(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
 		}
 	}
 }
@@ -121,5 +149,38 @@ func TestCompareIgnoresVolatileDateHeader(t *testing.T) {
 	}
 	if res.Shared != 3 {
 		t.Fatalf("Shared = %d, want 3 (Date lines excluded), %+v", res.Shared, res)
+	}
+}
+
+func TestCompareTreatsQualifiedAndAliasedTypesAsSameClass(t *testing.T) {
+	evidence := "HTTP/1.1 200 OK\nset-cookie: search=test';alert(1)//; Path=/\nvar searchText = 'test\\';alert(1)//';\ndocument.getElementById('searchBar').value = searchText;"
+	cases := []struct {
+		name  string
+		a     string
+		b     string
+		match bool
+	}{
+		{name: "xss abbreviation and qualifier", a: "Cross-Site Scripting (XSS)", b: "Cross-Site Scripting (Reflected XSS)", match: true},
+		{name: "sqli qualifier", a: "SQL Injection", b: "SQL Injection (Boolean-Based Blind)", match: true},
+		{name: "alias spelling", a: "XSS", b: "Cross Site Scripting", match: true},
+		{name: "distinct classes", a: "Clickjacking", b: "Information Disclosure", match: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := Compare(
+				Candidate{Title: "one", Type: tc.a, Target: "https://app.example.test/catalog?q=1", Evidence: evidence},
+				Candidate{Title: "two", Type: tc.b, Target: "https://app.example.test/catalog?q=2", Evidence: evidence},
+				0, 0,
+			)
+			if res.Match != tc.match {
+				t.Fatalf("Compare(%q, %q) match = %v, want %v (%+v)", tc.a, tc.b, res.Match, tc.match, res)
+			}
+		})
+	}
+	if !TypesCompatible("Cross-Site Scripting (XSS)", "XSS") {
+		t.Fatal("TypesCompatible rejected an abbreviation alias")
+	}
+	if TypesCompatible("Clickjacking", "Security Misconfiguration") {
+		t.Fatal("TypesCompatible accepted two distinct classes")
 	}
 }

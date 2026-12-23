@@ -103,3 +103,29 @@ func TestRecordVulnerabilityRejectsMalformedStructuredFields(t *testing.T) {
 		})
 	}
 }
+
+func TestRecordVulnerabilityTreatsPlaceholderTaxonomyAsOmitted(t *testing.T) {
+	for _, tc := range []struct{ name, key, value string }{
+		{name: "cve none", key: "cve", value: "None"},
+		{name: "cwe na", key: "cwe", value: "N/A"},
+		{name: "cve null", key: "cve", value: "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, ctx, db, conv := newRecordVulnerabilityEnv(t)
+			seedStructuredObservation(t, db, conv)
+			args := recordArgs("https://target.test/search",
+				"Response headers from https://target.test/search:\n- server: Apache-Coyote/1.1\n- content-type: text/html;charset=ISO-8859-1")
+			args[tc.key] = tc.value
+			result, _, err := server.CallTool(ctx, builtin.ToolRecordVulnerability, args)
+			if err != nil {
+				t.Fatalf("call error: %v", err)
+			}
+			if result == nil || result.IsError {
+				t.Fatalf("placeholder %s %q rejected the finding: %s", tc.key, tc.value, toolResultText(result))
+			}
+			if got := countRecorded(t, db); got != 1 {
+				t.Fatalf("recorded %d findings, want 1", got)
+			}
+		})
+	}
+}

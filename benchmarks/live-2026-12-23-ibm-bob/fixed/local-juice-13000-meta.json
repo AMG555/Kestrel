@@ -1,0 +1,14 @@
+{
+  "conversationId": "4c021ad8-3e86-47ea-8a28-d5c3069af7fc",
+  "assistantMessageId": null,
+  "agentMode": null,
+  "status": "completed",
+  "completionReason": "verified",
+  "finalizable": true,
+  "finalized": true,
+  "evidenceVerified": true,
+  "project": "ce54d4e4-f06b-45cf-8bc1-5ffaa605c95c",
+  "http": 200,
+  "elapsed_seconds": 335.4,
+  "target": "http://127.0.0.1:13000"
+}

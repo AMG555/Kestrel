@@ -278,3 +278,116 @@ manually reproduced every step. The files are
 `mapping-2026-12-17.json`, `score-2026-12-17.json` and the prompts under
 `benchmarks/ginandjuice/prompts-2026-12-17/`.
 
+## Multi-target deep run and output fixes: 2026-12-23
+
+A throwaway self-hosted instance on loopback, configured with a real
+OpenAI-compatible IBM Bob model channel (`ibm-bob`) and a fail-closed scope
+file, ran one blind deep assessment per target against seven different
+locations: `ginandjuice.shop`, `public-firing-range.appspot.com`,
+`xss-game.appspot.com`, `demo.testfire.net`, `juice-shop.github.io`,
+`pentest-ground.com`, and a local Juice Shop container at
+`http://127.0.0.1:13000/`. The prompts, raw findings, summaries, metadata and
+reports are in
+[`benchmarks/live-2026-12-23-ibm-bob/`](../benchmarks/live-2026-12-23-ibm-bob/README.md).
+
+The first pass exposed three output gaps that were fixed before the validation
+reruns:
+
+- **Exact fingerprint collisions:** the fingerprint included only `type|target`,
+  so distinct issues on the same endpoint (for example `X-XSS-Protection: 0`
+  and missing CSP on the same root URL) could collapse into one row. The
+  fingerprint is now `type|title|target`, distinct same-class/same-target titles
+  stay separate, and an exact repeat returns the refreshed stored record instead
+  of echoing incoming title/severity values that were never saved.
+- **Fabricated response headers riding along genuine evidence:** one matching
+  line was enough to accept a whole evidence block, so a firing-range
+  clickjacking record could quote `x-frame-options: ALLOWALL` beside real
+  headers. Quoted response-header claims are now validated individually against
+  recorded tool output; request headers, absence statements and target-locator
+  prose are handled separately.
+- **Placeholder identifiers:** an optional CVE/CWE spelled `None` (Pentest
+  Ground) was rejected as an invalid identifier. Bare case-insensitive
+  `none`/`n/a`/`na`/`null`/`nil`/`-` values are now treated as omitted, while
+  mixed lists still fail closed.
+
+After those fixes, the reruns on `xss-game`, `firing-range`, Pentest Ground and
+the local Juice Shop produced:
+
+| Target | Before (stored / HTTP / model calls) | Fixed | What the fixed run changed |
+| --- | --- | --- | --- |
+| `xss-game.appspot.com` | 7 stored, 34 HTTP, 25 model calls | 7 stored, 31 HTTP, 37 model calls | 3 unconfirmed high records refused and re-recorded honestly at medium; missing headers stayed separate from `X-XSS-Protection: 0` |
+| `public-firing-range.appspot.com` | 13 stored, 52 HTTP, 29 model calls | 11 stored, 38 HTTP + 6 exec, 22 model calls | No fabricated clickjacking header record; redirect, leaked-cookie and HSTS claims spot-checked live |
+| `pentest-ground.com` | 5 stored, 79 HTTP, 60 model calls | 22 stored, 112 HTTP, 119 model calls | No duplicates, no `None` CVE failure; 12/34 record attempts refused and corrected or downgraded; stored severities 4 critical / 10 high / 8 medium |
+| local Juice Shop (`127.0.0.1:13000`) | — | 6 stored, 33 HTTP, 26 model calls | Live spot-checks confirmed `/ftp` null-byte bypass, login SQLi auth bypass and product-search SQL error; 4/10 record attempts refused then corrected or dropped |
+| `demo.testfire.net` | 3 stored, 41 HTTP, 28 model calls | 5 stored, 110 HTTP, 70 model calls | 5/10 high records accepted after critical-impact refusals; report listed all 5 but estimated ~96 requests / ~20 minutes against 560 s |
+| `ginandjuice.shop` (first fixed run) | 5 stored (duplicate `/admin`) | 5 stored, 105 HTTP, 88 model calls | Exposed duplicate variant rows (2 SQLi, 2 XSS), three ~60 s browser timeouts, report listing only 3 of 5 findings and wrong metrics; motivated phase-two changes |
+
+A second round of changes addressed what the first fixed reruns exposed:
+qualified/alias vulnerability-type normalization for near-duplicate merges, a
+related-finding note on `record_vulnerability`, bounded live-browser navigation
+(20 s `Page.navigate`, separate 5 s snapshot fallback), and
+reporting/duplicate/sensitive-data guidance in both the single-agent and
+shipped multi-agent prompts. Three post-fix validation runs followed. The first
+local Juice Shop run used the phase-two server before the prompt files were
+refreshed; the `ginandjuice.shop` run and a second local Juice Shop run used the
+restarted server with the updated multi-agent prompts:
+
+| Target | Stage | Stored findings | Result |
+| --- | --- | ---: | --- |
+| local Juice Shop (`127.0.0.1:13000`) | phase two, pre-prompt-refresh | 7 (1 critical, 5 high, 1 medium) | 43 HTTP calls, 28 model calls, 287 s; 7/16 record attempts accepted after provenance/critical-impact refusals; report matched all 7 stored rows, though it still estimated ~50 requests / ~18 minutes |
+| `ginandjuice.shop` | updated prompts | 6 (5 high, 1 medium) | 69 HTTP calls, 45 model calls, 390 s; `browser_open` returned in 30.6 s with `navigate_error` and `snapshot_error`, the agent closed the session instead of retrying, and `list_vulnerabilities`/`dedupe_findings` were called; no duplicate rows; report matched all 6 stored findings but still estimated ~70-75 requests / ~20 minutes |
+| local Juice Shop (`127.0.0.1:13000`) | updated prompts | 14 (7 unique issues, each stored twice) | 97 HTTP calls, 56 model calls, 548 s; 14/19 record attempts accepted; `list_vulnerabilities` called twice, `dedupe_findings` never called; report listed the 7 unique issues but its metrics contradicted itself (2 critical / 4 high / 3 medium / 2 low vs 7 rows and 14 stored; ~70 requests / ~20 minutes) |
+
+The post-fix `ginandjuice.shop` findings were DOM XSS (`transport_url`),
+reflected XSS (`searchTerm`), TrackingId cookie SQL injection/unsafe
+deserialization, XXE on the stock check, HTTP response header injection
+(`category`) and a medium open redirect (`back`). The updated-prompt local Juice
+Shop run re-recorded the same endpoints with method-prefixed targets (`GET
+/...`, `POST /...`) and changed titles/types after its first records, producing
+two rows for each of the 7 issues. `findingmerge.NormalizeTarget` had taken the
+first token of such a target (so every `GET /...` became `get`), preventing both
+the related-finding note and the merge comparison from matching the existing
+absolute-URL record; the provenance gate's `targetHost` had the same
+first-token assumption. A phase-three fix strips HTTP-method prefixes and
+normalizes relative endpoint paths, matches relative endpoints to absolute URLs
+for the advisory (same-class candidates first, then same-endpoint records with
+another class), and asks for a canonical absolute URL in the `record_vulnerability`
+schema. That fix is covered by unit tests; the updated-prompt live run above
+predates it and is retained as the regression evidence. The `ginandjuice.shop`
+run happened not to create duplicate rows, so live merge behavior is still not
+demonstrated by a live merged pair; `crawl_surface` and
+`analyze_javascript_capture` were enabled but were not invoked by the model in
+these runs. Browser rendering still timed out in the sandbox, so what is
+verified live is the bounded navigation with partial-page fallback and the
+agent's single attempt followed by direct HTTP, not successful browser page
+loads.
+
+The local Juice Shop result is the actual application check:
+`juice-shop.github.io` in the first pass served static project documentation,
+not the vulnerable app, and the run honestly reported that mismatch. The
+`ginandjuice.shop` and `demo.testfire.net` before-fix runs are retained in the
+record: the former showed the duplicate `/admin` fingerprint and report/DB
+mismatch, and the latter showed the expected critical SQL-injection refusals.
+
+Caveats are part of the result:
+
+- These are bounded single runs, not answer-key recall scores; no parity claim
+  is made. Evidence provenance proves quoted bytes came from tool output, not
+  that every severity or interpretation is perfect.
+- Spot-checks covered representative claims, not every stored row. One fixed
+  firing-range record calls an AngularJS client-side expression reflection
+  "Server-side Angular template injection"; the quoted response exists, but the
+  class label is imprecise.
+- The free-form model report still misstates wall time, request counts and
+  sometimes severity arithmetic even with the prompt guidance (for example
+  "~18 minutes" against 335 s on the first local Juice Shop run, or a Pentest
+  Ground severity table that disagrees with its own rows; the post-fix
+  `ginandjuice.shop` report estimated ~20 minutes after a 390 s run, and the
+  updated-prompt local Juice Shop report estimated ~70 requests / ~20 minutes
+  after 97 HTTP calls / 548 s while its severity counts summed to 11 against 7
+  rows and 14 stored records). Use the recorded `*-summary.json`,
+  `*-meta.json` and exported findings for metrics, not the prose summary.
+- The fixed Pentest Ground run recorded 112 HTTP tool calls across agent phases;
+  the server cap fired in the penetration phase at its configured limit of 100.
+  The cap applies per agent execution, not as one conversation-wide total.
+

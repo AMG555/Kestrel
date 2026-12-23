@@ -25,6 +25,9 @@ const (
 	// DefaultWidth and DefaultHeight are the captured viewport in CSS pixels.
 	DefaultWidth  = 1280
 	DefaultHeight = 800
+	// DefaultNavigateTimeout bounds one page navigation so a stalled request
+	// cannot pin a tool call for the whole session or open timeout.
+	DefaultNavigateTimeout = 20 * time.Second
 )
 
 // Options configures a Manager.
@@ -48,6 +51,9 @@ type Options struct {
 	// own network traffic (XHR/fetch, scripts, documents and WebSockets). Off
 	// by default: no Network domain command is sent and nothing is retained.
 	NetworkCapture bool
+	// NavigateTimeout bounds one page navigation; zero uses
+	// DefaultNavigateTimeout.
+	NavigateTimeout time.Duration
 	// IdleTimeout is how long a session with no activity is kept open.
 	IdleTimeout time.Duration
 	// MaxSessions bounds concurrent sessions.
@@ -72,6 +78,13 @@ func (o Options) idle() time.Duration {
 		return o.IdleTimeout
 	}
 	return DefaultIdleTimeout
+}
+
+func (o Options) navigateTimeout() time.Duration {
+	if o.NavigateTimeout > 0 {
+		return o.NavigateTimeout
+	}
+	return DefaultNavigateTimeout
 }
 
 func (o Options) maxSessions() int {
@@ -177,10 +190,11 @@ func (m *Manager) Create(ctx context.Context, conversationID string) (*Session, 
 		return nil, err
 	}
 	session := newSession(id, conversationID, launched.cdp, launched.cleanup, launched.version, width, height, Options{
-		AllowPrivate:   m.opts.AllowPrivate,
-		NetworkCapture: m.opts.NetworkCapture,
-		IdleTimeout:    m.opts.idle(),
-		Now:            m.opts.Now,
+		AllowPrivate:    m.opts.AllowPrivate,
+		NetworkCapture:  m.opts.NetworkCapture,
+		NavigateTimeout: m.opts.NavigateTimeout,
+		IdleTimeout:     m.opts.idle(),
+		Now:             m.opts.Now,
 	})
 	if err := session.startNetworkCapture(launchCtx); err != nil {
 		session.Close()

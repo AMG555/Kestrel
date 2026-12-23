@@ -98,15 +98,17 @@ type fakeCDP struct {
 	server   *httptest.Server
 	upgrader websocket.Upgrader
 
-	mu         sync.Mutex
-	calls      []string
-	pageURL    string
-	title      string
-	shotJPEG   []byte
-	missingEl  bool
-	lastMouseX int
-	lastMouseY int
-	closed     chan struct{}
+	mu            sync.Mutex
+	calls         []string
+	pageURL       string
+	title         string
+	shotJPEG      []byte
+	missingEl     bool
+	lastMouseX    int
+	lastMouseY    int
+	stallNavigate bool
+	stallEvaluate bool
+	closed        chan struct{}
 
 	writeMu sync.Mutex
 	conns   []*websocket.Conn
@@ -166,7 +168,14 @@ func (f *fakeCDP) servePage(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Lock()
 		f.calls = append(f.calls, msg.Method)
+		stallNavigate, stallEvaluate := f.stallNavigate, f.stallEvaluate
 		f.mu.Unlock()
+		if msg.Method == "Page.navigate" && stallNavigate {
+			continue
+		}
+		if msg.Method == "Runtime.evaluate" && stallEvaluate {
+			continue
+		}
 
 		result := map[string]interface{}{}
 		switch msg.Method {

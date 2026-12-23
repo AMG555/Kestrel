@@ -1,0 +1,14 @@
+{
+  "conversationId": "378cedf8-cf66-418e-851b-0dc0a0dfc078",
+  "assistantMessageId": null,
+  "agentMode": null,
+  "status": "completed",
+  "completionReason": "verified",
+  "finalizable": true,
+  "finalized": true,
+  "evidenceVerified": true,
+  "project": "d32acccc-5cd4-41d2-9bbf-ad36231e2e19",
+  "http": 200,
+  "elapsed_seconds": 559.8,
+  "target": "http://demo.testfire.net"
+}

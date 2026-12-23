@@ -12,6 +12,7 @@ the same thing.
 | [`baseline.json`](baseline.json) | Tracked precision/recall/F1 baseline for that deterministic corpus | A drop below baseline fails `kestrel bench compare` |
 | [`ginandjuice/`](ginandjuice/README.md) | Answer-key live evaluation against Gin & Juice Shop's published vulnerability table | Four recorded rows: **8/22 blind baseline**, **21/22 targeted gap-closure** (prompted toward the gap list), and one 2026-12-18 **blind head-to-head** (Kestrel 6/22 vs. anonymized reference agent 3/22), with raw prompts, findings, mapping and scorer |
 | [`live-2026-12/`](live-2026-12/run.json) | Ten-target public training-application run | Breadth and evidence capture across ten published vulnerable apps |
+| [`live-2026-12-23-ibm-bob/`](live-2026-12-23-ibm-bob/README.md) | Multi-target IBM Bob deep run with before-fix findings and fixed-binary reruns | Output-quality record: fingerprint, provenance and placeholder gaps, fixed-rerun findings and caveats; bounded single runs, not answer-key recall |
 | `live-2026-12-broad/`, `live-2026-12-65-targets/`, `live-2026-12-100-targets/`, `live-2026-12-200-targets/` | Bounded read-only sweeps over published training targets | Breadth, evidence-capture and calibration measurements; not precision claims against a complete answer key |
 
 The human-readable summary, caveats and links are in

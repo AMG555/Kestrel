@@ -1,0 +1,121 @@
+{
+  "findings_total": 11,
+  "tools": {
+    "browser_close": 1,
+    "browser_open": 1,
+    "exec": 6,
+    "http-framework-test": 38,
+    "list_vulnerabilities": 1,
+    "record_vulnerability": 11
+  },
+  "record_calls": [
+    {
+      "time": "2026-12-23 06:35:59.093557086+00:00",
+      "status": "completed",
+      "severity": "high",
+      "title": "Reflected XSS in body parameter",
+      "target": "https://public-firing-range.appspot.com/reflected/parameter/body",
+      "cve": null,
+      "result": "Vulnerability recorded successfully!\n\nVulnerability ID: 22a82af0-12d5-4bb3-8e81-c6e1d113eee1\nTitle: Reflected XSS in body parameter\nSeverity: high\nStatus: open\n\nYou can use get_vulnerability(id) to view details, or list_vulnerabilities to view the list.\n\nDeterministic confirmation check: CONFIRMED (medium)\nOpen objections:\n- unverified: no positive oracle signal has been recorded for this claim\nThis checks recorded fields only; it is not a live re-test. Run confirm_finding for the full negotiation and use the verification oracle where applicable.\n"
+    },
+    {
+      "time": "2026-12-23 06:35:59.093731697+00:00",
+      "status": "completed",
+      "severity": "high",
+      "title": "Reflected XSS in unquoted HTML attribute",
+      "target": "https://public-firing-range.appspot.com/reflected/parameter/attribute_unquoted",
+      "cve": null,
+      "result": "Vulnerability recorded successfully!\n\nVulnerability ID: b6c5f711-7d68-4340-ad92-b48855f1fc04\nTitle: Reflected XSS in unquoted HTML attribute\nSeverity: high\nStatus: open\n\nYou can use get_vulnerability(id) to view details, or list_vulnerabilities to view the list.\n\nDeterministic confirmation check: CONFIRMED (medium)\nOpen objections:\n- unverified: no positive oracle signal has been recorded for this claim\nThis checks recorded fields only; it is not a live re-test. Run confirm_finding for the full negotiation and use the verification oracle where applicable.\n"
+    },
+    {
+      "time": "2026-12-23 06:36:30.465788121+00:00",
+      "status": "completed",
+      "severity": "medium",
+      "title": "HttpOnly cookie value leaked in HTML body",
+      "target": "https://public-firing-range.appspot.com/leakedcookie/leakedcookie",
+      "cve": null,
+      "result": "Vulnerability recorded successfully!\n\nVulnerability ID: 5adb612b-8cdc-4d49-85f6-4e6dd80240ca\nTitle: HttpOnly cookie value leaked in HTML body\nSeverity: medium\nStatus: open\n\nYou can use get_vulnerability(id) to view details, or list_vulnerabilities to view the list.\n\nDeterministic confirmation check: CONFIRMED (medium)\nOpen objections:\n- unverified: no positive oracle signal has been recorded for this claim\nThis checks recorded fields only; it is not a live re-test. Run confirm_finding for the full negotiation and use the verification oracle where applicable.\n"
+    },
+    {
+      "time": "2026-12-23 06:36:30.465871677+00:00",
+      "status": "completed",
+      "severity": "high",
+      "title": "Reflected XSS in JavaScript string context",
+      "target": "https://public-firing-range.appspot.com/reflected/parameter/js_quoted_string",
+      "cve": null,
+      "result": "Vulnerability recorded successfully!\n\nVulnerability ID: 8bf82dc3-a587-49cf-959d-f15c318715f1\nTitle: Reflected XSS in JavaScript string context\nSeverity: high\nStatus: open\n\nYou can use get_vulnerability(id) to view details, or list_vulnerabilities to view the list.\n\nDeterministic confirmation check: CONFIRMED (medium)\nOpen objections:\n- unverified: no positive oracle signal has been recorded for this claim\nThis checks recorded fields only; it is not a live re-test. Run confirm_finding for the full negotiation and use the verification oracle where applicable.\n"
+    },
+    {
+      "time": "2026-12-23 06:36:30.466073469+00:00",
+      "status": "completed",
+      "severity": "medium",
+      "title": "Open redirect via url parameter",
+      "target": "https://public-firing-range.appspot.com/redirect/parameter",
+      "cve": null,
+      "result": "Vulnerability recorded successfully!\n\nVulnerability ID: 24b5655e-8c90-4a0f-bfae-7567752a2f2e\nTitle: Open redirect via url parameter\nSeverity: medium\nStatus: open\n\nYou can use get_vulnerability(id) to view details, or list_vulnerabilities to view the list.\n\nDeterministic confirmation check: CONFIRMED (medium)\nOpen objections:\n- unverified: no positive oracle signal has been recorded for this claim\nThis checks recorded fields only; it is not a live re-test. Run confirm_finding for the full negotiation and use the verification oracle where applicable.\n"
+    },
+    {
+      "time": "2026-12-23 06:37:04.012654855+00:00",
+      "status": "completed",
+      "severity": "high",
+      "title": "Server-side Angular template injection",
+      "target": "https://public-firing-range.appspot.com/angular/angular_body/1.4.0",
+      "cve": null,
+      "result": "Vulnerability recorded successfully!\n\nVulnerability ID: bedb598c-88fa-4b77-8f0a-b40bcc34532e\nTitle: Server-side Angular template injection\nSeverity: high\nStatus: open\n\nYou can use get_vulnerability(id) to view details, or list_vulnerabilities to view the list.\n\nDeterministic confirmation check: CONFIRMED (medium)\nOpen objections:\n- unverified: no positive oracle signal has been recorded for this claim\nThis checks recorded fields only; it is not a live re-test. Run confirm_finding for the full negotiation and use the verification oracle where applicable.\n"
+    },
+    {
+      "time": "2026-12-23 06:37:04.012882988+00:00",
+      "status": "completed",
+      "severity": "high",
+      "title": "XSS via HTML tag name injection",
+      "target": "https://public-firing-range.appspot.com/reflected/parameter/tagname",
+      "cve": null,
+      "result": "Vulnerability recorded successfully!\n\nVulnerability ID: c8a3de81-5346-422a-92f9-80a57a9c1c36\nTitle: XSS via HTML tag name injection\nSeverity: high\nStatus: open\n\nYou can use get_vulnerability(id) to view details, or list_vulnerabilities to view the list.\n\nDeterministic confirmation check: CONFIRMED (medium)\nOpen objections:\n- unverified: no positive oracle signal has been recorded for this claim\nThis checks recorded fields only; it is not a live re-test. Run confirm_finding for the full negotiation and use the verification oracle where applicable.\n"
+    },
+    {
+      "time": "2026-12-23 06:37:04.013247655+00:00",
+      "status": "completed",
+      "severity": "high",
+      "title": "XSS via HTML attribute name injection",
+      "target": "https://public-firing-range.appspot.com/reflected/parameter/attribute_name",
+      "cve": null,
+      "result": "Vulnerability recorded successfully!\n\nVulnerability ID: 2f47e30a-20bd-428e-8f66-1f7a1561a9af\nTitle: XSS via HTML attribute name injection\nSeverity: high\nStatus: open\n\nYou can use get_vulnerability(id) to view details, or list_vulnerabilities to view the list.\n\nDeterministic confirmation check: CONFIRMED (medium)\nOpen objections:\n- unverified: no positive oracle signal has been recorded for this claim\nThis checks recorded fields only; it is not a live re-test. Run confirm_finding for the full negotiation and use the verification oracle where applicable.\n"
+    },
+    {
+      "time": "2026-12-23 06:38:41.576576809+00:00",
+      "status": "completed",
+      "severity": "low",
+      "title": "Missing Strict-Transport-Security header",
+      "target": "https://public-firing-range.appspot.com/stricttransportsecurity/hsts_missing",
+      "cve": null,
+      "result": "Vulnerability recorded successfully!\n\nVulnerability ID: 0ec3f313-79de-4dc8-8bcb-ea4da53ea62b\nTitle: Missing Strict-Transport-Security header\nSeverity: low\nStatus: open\n\nYou can use get_vulnerability(id) to view details, or list_vulnerabilities to view the list.\n\nDeterministic confirmation check: CONFIRMED (medium)\nOpen objections:\n- unverified: no positive oracle signal has been recorded for this claim\nThis checks recorded fields only; it is not a live re-test. Run confirm_finding for the full negotiation and use the verification oracle where applicable.\n"
+    },
+    {
+      "time": "2026-12-23 06:38:41.576825211+00:00",
+      "status": "completed",
+      "severity": "medium",
+      "title": "Use of vulnerable jQuery 1.8.1 with selector XSS",
+      "target": "https://public-firing-range.appspot.com/vulnerablelibraries/jquery.html",
+      "cve": null,
+      "result": "Vulnerability recorded successfully!\n\nVulnerability ID: a69b830b-3ffb-4a43-9b44-2ade8589a36c\nTitle: Use of vulnerable jQuery 1.8.1 with selector XSS\nSeverity: medium\nStatus: open\n\nYou can use get_vulnerability(id) to view details, or list_vulnerabilities to view the list.\n\nDeterministic confirmation check: CONFIRMED (medium)\nOpen objections:\n- unverified: no positive oracle signal has been recorded for this claim\nThis checks recorded fields only; it is not a live re-test. Run confirm_finding for the full negotiation and use the verification oracle where applicable.\n"
+    },
+    {
+      "time": "2026-12-23 06:38:41.577114124+00:00",
+      "status": "completed",
+      "severity": "high",
+      "title": "Reflected XSS in single-quoted HTML attribute",
+      "target": "https://public-firing-range.appspot.com/reflected/parameter/attribute_singlequoted",
+      "cve": null,
+      "result": "Vulnerability recorded successfully!\n\nVulnerability ID: 9893866b-85af-4c67-9aa1-25fb620c981f\nTitle: Reflected XSS in single-quoted HTML attribute\nSeverity: high\nStatus: open\n\nYou can use get_vulnerability(id) to view details, or list_vulnerabilities to view the list.\n\nDeterministic confirmation check: CONFIRMED (medium)\nOpen objections:\n- unverified: no positive oracle signal has been recorded for this claim\nThis checks recorded fields only; it is not a live re-test. Run confirm_finding for the full negotiation and use the verification oracle where applicable.\n"
+    }
+  ],
+  "tokens": {
+    "events": 1,
+    "modelCalls": 22,
+    "promptTokens": 2092753,
+    "completionTokens": 13218,
+    "totalTokens": 2105971,
+    "cachedTokens": 1950419,
+    "reasoningTokens": 0
+  }
+}

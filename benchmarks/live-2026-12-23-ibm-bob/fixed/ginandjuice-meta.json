@@ -1,0 +1,14 @@
+{
+  "conversationId": "d0dc5c31-856b-4f29-8d8d-a2af1f6b50da",
+  "assistantMessageId": null,
+  "agentMode": null,
+  "status": "completed",
+  "completionReason": "verified",
+  "finalizable": true,
+  "finalized": true,
+  "evidenceVerified": true,
+  "project": "f31c696c-3454-4ff7-bc73-f6d9bbf3849b",
+  "http": 200,
+  "elapsed_seconds": 811.2,
+  "target": "https://ginandjuice.shop"
+}

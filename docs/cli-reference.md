@@ -655,7 +655,7 @@ Inside a swarm the `confirm_finding` MCP tool runs the negotiation on a claim th
 
 ### 56. Semantic Dedupe (`kestrel dedupe` / `dedupe_findings`)
 
-A report that counts the same issue twice reads as noise and hides the real count. An exact fingerprint (`type|target`) already folds a byte-identical repeat together, but the common case is a finding *retold* — a paraphrased title, a longer evidence block, the same weakness recorded against the same endpoint under a slightly different type. Kestrel ships a **deterministic, non-LLM near-duplicate analyzer** (`internal/dedupe`) that reads only the recorded shape and groups those findings into clusters.
+A report that counts the same issue twice reads as noise and hides the real count. An exact fingerprint (`type|title|target`) already folds a byte-identical repeat together while keeping distinct findings that share a class and endpoint separate, but the common case is a finding *retold* — a paraphrased title, a longer evidence block, the same weakness recorded against the same endpoint under a slightly different type. Kestrel ships a **deterministic, non-LLM near-duplicate analyzer** (`internal/dedupe`) that reads only the recorded shape and groups those findings into clusters.
 
 The score blends a **token overlap** (a reworded sentence that keeps the same nouns), a **word 3-gram overlap** (a copied sentence) and the **structural signals** — same weakness, same target — that a paraphrase alone misses; every contribution is reported as a reason. A pair whose weakness or host *conflicts* is damped, so two different bugs on different hosts are never merged however similar the wording. Two properties are load-bearing:
 

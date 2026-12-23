@@ -76,4 +76,20 @@ func TestComputeFindingFingerprint(t *testing.T) {
 	if fp1 == fp3 {
 		t.Errorf("v1 (sqli) and v3 (xss) should produce different fingerprints, got collision %s", fp1)
 	}
+
+	// Two different issues can share a class and endpoint. The title keeps
+	// them distinct rather than collapsing one into the other.
+	securityConfigA := &Vulnerability{
+		Title:  "X-XSS-Protection explicitly disabled",
+		Type:   "Security Misconfiguration",
+		Target: "https://example.com/",
+	}
+	securityConfigB := &Vulnerability{
+		Title:  "Missing Content Security Policy (CSP)",
+		Type:   "Security Misconfiguration",
+		Target: "https://example.com/",
+	}
+	if ComputeFindingFingerprint(securityConfigA) == ComputeFindingFingerprint(securityConfigB) {
+		t.Fatal("different findings sharing type and target must not share a fingerprint")
+	}
 }

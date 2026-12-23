@@ -30,6 +30,13 @@ var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
 // "status: 403".
 var httpStatusLine = regexp.MustCompile(`(?i)(?:HTTP(?:/\d(?:\.\d)?)?\s+|status(?:[ _]code)?["']?\s*[:=]\s*["']?)([1-5]\d\d)\b`)
 
+var (
+	evidenceRequestLine  = regexp.MustCompile(`(?i)^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT)\s+\S+`)
+	evidenceStatusLine   = regexp.MustCompile(`(?i)\bHTTP/\d(?:\.\d)?\s+[1-5]\d\d\b`)
+	evidenceHeaderLine   = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9-]{1,40}):\s*(.+)$`)
+	headerValueIsAbsence = regexp.MustCompile(`(?i)(not present|absent|missing|none|removed|disabled|false|omitted|unset|\bno\s+(?:header|value|protection|policy)\b)`)
+)
+
 // evidenceProvenance reports whether a recorded finding's evidence can be tied
 // to output the agent actually received.
 type evidenceProvenance struct {
@@ -162,6 +169,29 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 		}
 	}
 
+	// A quoted response header is a concrete claim that the server sent that
+	// header line. Requiring only one matching line anywhere in the evidence
+	// lets a fabricated header ride along with a genuine content-type or URL
+	// line (for example quoting x-frame-options: ALLOWALL for a response that
+	// never carried the header). Validate header claims against the recorded
+	// tool output first; absence statements ("X-Frame-Options: not present")
+	// and request-block headers are not claims about response bytes.
+	if header, bad := firstUnobservedResponseHeader(evidence, func(candidate string) bool {
+		for _, h := range sources {
+			if strings.Contains(h.output, candidate) {
+				return true
+			}
+		}
+		return false
+	}); bad {
+		return evidenceProvenance{
+			Checked: true,
+			Reason: "evidence provenance check failed: quoted response header is not present in this conversation's tool output: " + truncateRunes(header, 160) + ". " +
+				"Do not write headers you did not observe; quote the header line exactly as the tool printed it, or describe an absent header without inventing a value.",
+		}
+	}
+
+	normTarget := normalizeEvidence(target)
 	for _, line := range evidenceLines(evidence) {
 		normalized := normalizeEvidence(line)
 		if len(normalized) < minProvenanceFragment {
@@ -169,7 +199,7 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 		}
 		// A line that is only the target URL adds nothing: every call for that
 		// target contains it.
-		if normalized == normalizeEvidence(target) || strings.HasPrefix(normalized, "http") && len(strings.Fields(normalized)) == 1 {
+		if normalized == normTarget || strings.HasPrefix(normalized, "http") && len(strings.Fields(normalized)) == 1 {
 			continue
 		}
 		candidates := []string{normalized}
@@ -182,6 +212,9 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 		// request the agent sent: a URL or payload in the arguments proves the
 		// call happened, not that the response contained what the finding says.
 		for _, candidate := range candidates {
+			if isTargetLocatorCandidate(candidate, normTarget) {
+				continue
+			}
 			for _, h := range sources {
 				if strings.Contains(h.output, candidate) {
 					sourceOutput := h.raw
@@ -233,23 +266,126 @@ func rawLineContaining(raw, normalized string) string {
 	return ""
 }
 
+// isTargetLocatorCandidate reports whether a candidate is only a reference to
+// the target host/path rather than response content. A prose line such as
+// "From earlier request to /clickjacking/x:" contains a long path token that
+// appears in every tool call for that target; counting it as proof of the
+// quoted response lets fabricated bytes slip through.
+func isTargetLocatorCandidate(candidate, normTarget string) bool {
+	if normTarget == "" {
+		return false
+	}
+	c := strings.Trim(candidate, ".,;:!?()[]{}<>\"'")
+	if c == "" {
+		return true
+	}
+	if c != candidate && c != strings.TrimSpace(candidate) {
+		candidate = c
+	}
+	if !(strings.HasPrefix(candidate, "http://") || strings.HasPrefix(candidate, "https://") || strings.HasPrefix(candidate, "/")) {
+		return false
+	}
+	c = strings.Trim(c, ".,;:!?()[]{}<>\"'")
+	return strings.Contains(normTarget, c) || strings.Contains(c, normTarget)
+}
+
+// firstUnobservedResponseHeader scans quoted evidence for response-header
+// claims and returns the first one whose header line does not appear in the
+// observed tool output. Request headers (lines following a request line until
+// a blank separator), absence statements and generic prose are ignored.
+func firstUnobservedResponseHeader(evidence string, observed func(string) bool) (string, bool) {
+	inRequest, inResponse := false, false
+	for _, raw := range strings.Split(strings.ReplaceAll(evidence, "\r\n", "\n"), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			inRequest, inResponse = false, false
+			continue
+		}
+		cleaned := stripEvidenceListMarker(line)
+		if evidenceRequestLine.MatchString(cleaned) {
+			inRequest, inResponse = true, false
+			continue
+		}
+		if evidenceStatusLine.MatchString(cleaned) {
+			inRequest, inResponse = false, true
+			continue
+		}
+		match := evidenceHeaderLine.FindStringSubmatch(cleaned)
+		if match == nil {
+			if inResponse {
+				inResponse = false
+			}
+			continue
+		}
+		if inRequest {
+			continue
+		}
+		name := strings.ToLower(match[1])
+		value := strings.TrimSpace(match[2])
+		if headerValueIsAbsence.MatchString(value) {
+			continue
+		}
+		if name == "http" || name == "https" || name == "data" || name == "javascript" || name == "file" || name == "ftp" {
+			continue
+		}
+		if !inResponse && !looksLikeResponseHeaderName(name) {
+			continue
+		}
+		if !inResponse && name == "host" {
+			continue
+		}
+		variants := []string{normalizeEvidence(cleaned)}
+		if idx := strings.Index(value, " ("); idx > 0 {
+			variants = append(variants, normalizeEvidence(name+": "+strings.TrimSpace(value[:idx])))
+		}
+		matched := false
+		for _, variant := range variants {
+			if len(variant) >= 4 && observed(variant) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return cleaned, true
+		}
+	}
+	return "", false
+}
+
+// looksLikeResponseHeaderName separates real header names from prose lines
+// that happen to contain a colon ("data: URIs: ...", "Note: ...").
+func looksLikeResponseHeaderName(name string) bool {
+	if strings.Contains(name, "-") {
+		return true
+	}
+	switch name {
+	case "server", "date", "location", "expires", "etag", "via", "vary", "allow", "age":
+		return true
+	}
+	return false
+}
+
+// stripEvidenceListMarker removes a leading bullet or "1. " list marker.
+func stripEvidenceListMarker(line string) string {
+	line = strings.TrimSpace(line)
+	line = strings.TrimLeft(line, "-*•> ")
+	line = strings.TrimSpace(line)
+	if i := strings.IndexAny(line, ".)"); i > 0 && i <= 3 {
+		prefix := line[:i]
+		if strings.Trim(prefix, "0123456789") == "" {
+			line = strings.TrimSpace(line[i+1:])
+		}
+	}
+	return line
+}
+
 // evidenceLines splits evidence into candidate fragments, removing list
 // markers so "3. server: ..." still matches the raw line.
 func evidenceLines(evidence string) []string {
 	raw := strings.Split(strings.ReplaceAll(evidence, "\r\n", "\n"), "\n")
 	lines := make([]string, 0, len(raw))
 	for _, line := range raw {
-		line = strings.TrimSpace(line)
-		line = strings.TrimLeft(line, "-*•> ")
-		line = strings.TrimSpace(line)
-		// Strip a leading "1. " / "2) " style marker.
-		if i := strings.IndexAny(line, ".)"); i > 0 && i <= 3 {
-			prefix := line[:i]
-			if strings.Trim(prefix, "0123456789") == "" {
-				line = strings.TrimSpace(line[i+1:])
-			}
-		}
-		if line != "" {
+		if line = stripEvidenceListMarker(line); line != "" {
 			lines = append(lines, line)
 		}
 	}
@@ -264,10 +400,19 @@ func normalizeEvidence(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// targetHost extracts a comparable host from a URL or bare host.
+// targetHost extracts a comparable host from a URL or bare host. A
+// method-prefixed target such as "GET /api/Feedbacks" or a bare relative path
+// carries no host, so it returns "empty" and the provenance gate skips the
+// host-touch check (the evidence lines still have to match recorded output).
 func targetHost(target string) string {
 	target = strings.TrimSpace(target)
 	if target == "" {
+		return ""
+	}
+	if i := strings.IndexByte(target, ' '); i > 0 && isHTTPMethodToken(target[:i]) {
+		target = strings.TrimSpace(target[i+1:])
+	}
+	if target == "" || strings.HasPrefix(target, "/") {
 		return ""
 	}
 	if strings.Contains(target, "://") {
@@ -280,10 +425,24 @@ func targetHost(target string) string {
 		return ""
 	}
 	host := fields[0]
+	if strings.HasPrefix(host, "/") {
+		return ""
+	}
 	if i := strings.IndexAny(host, "/?#"); i > 0 {
 		host = host[:i]
+	} else if i == 0 {
+		return ""
 	}
 	return strings.ToLower(host)
+}
+
+func isHTTPMethodToken(token string) bool {
+	switch strings.ToUpper(strings.TrimSpace(token)) {
+	case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT":
+		return true
+	default:
+		return false
+	}
 }
 
 // impactIsOnlyRejection reports whether a critical finding's impact evidence

@@ -1,0 +1,14 @@
+{
+  "conversationId": "8746db77-1219-4ed5-9045-09dfe68cc47f",
+  "assistantMessageId": null,
+  "agentMode": null,
+  "status": "completed",
+  "completionReason": "verified",
+  "finalizable": true,
+  "finalized": true,
+  "evidenceVerified": true,
+  "project": "d38b9354-ef03-4836-8e30-99d1990a33d6",
+  "http": 200,
+  "elapsed_seconds": 317.8,
+  "target": "https://xss-game.appspot.com"
+}

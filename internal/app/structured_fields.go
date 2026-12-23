@@ -21,6 +21,13 @@ func normalizeIdentifierList(raw, label string, pattern *regexp.Regexp) (string,
 	if raw == "" {
 		return "", nil
 	}
+	// Models often spell "no identifier" explicitly when an optional taxonomy
+	// field does not apply. Treat a bare placeholder as an omitted field rather
+	// than rejecting the whole finding; mixed lists still fail closed.
+	switch strings.ToLower(raw) {
+	case "none", "n/a", "na", "null", "nil", "-":
+		return "", nil
+	}
 	fields := strings.FieldsFunc(raw, func(r rune) bool {
 		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
 	})

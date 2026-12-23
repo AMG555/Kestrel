@@ -2639,6 +2639,7 @@ tester or with another product.
 | 65-target read-only sweep | 2026-12-16 | 65 URLs on 60 hostnames | 144 findings, 65/65 runs completed, 144/144 captures re-hashed |
 | 100-target read-only sweep | 2026-12-16 | 100 URLs on 95 hostnames | 210 findings, 100/100 runs completed, 210/210 captures re-hashed |
 | 200-target read-only sweep | 2026-12-17 | 200 URLs on 195 hostnames | **382 findings** (14 critical, 63 high, 230 medium, 62 low, 13 informational), 200/200 runs completed, 382/382 captures re-hashed |
+| Multi-target IBM Bob deep run | 2026-12-23 | 6 public training locations + local Juice Shop; before-fix and fixed reruns | Before fixes exposed fingerprint, provenance and placeholder gaps; fixed reruns on `xss-game` (7 stored, 3 refusals corrected), `firing-range` (11 stored, no fabricated header), Pentest Ground (22 stored, no duplicates) and local Juice Shop (6 stored, live spot-checks confirmed); post-fix runs validated bounded browser fallback and no-duplicate reporting, while an updated-prompt local rerun exposed method-prefixed-target duplicate rows and drove a target-normalization fix |
 | Deterministic capability corpus | current | Fixed in-repo import and dedupe fixtures | Precision/recall/F1 tracked against `benchmarks/baseline.json`; not a detection claim |
 | Local synthetic lab benchmark | 2026-12-22 | 2,000 loopback-only synthetic mini-sites (100 batches x 20 seeds), no external hosts | 16/16 checks: 2,000/2,000 targets covered, planted node/edge P/R/F1 1.0, 0 canary/non-GET/duplicate requests, 26,002 persisted nodes and 26,001 edges; local lab fidelity/performance only, **not a detection claim** |
 
@@ -2669,7 +2670,8 @@ during the evaluation is disclosed in the run write-ups.
 
 | Document | What it records |
 | --- | --- |
-| [Live evaluation](live-evaluation.md) | Deep answer-key benchmark on public training targets, prompt iterations, severity-gate lessons and the 2026-12-17 gap-closure result |
+| [Live evaluation](live-evaluation.md) | Deep answer-key benchmark on public training targets, prompt iterations, severity-gate lessons, the 2026-12-17 gap-closure result and the 2026-12-23 multi-target output fixes |
+| [`benchmarks/live-2026-12-23-ibm-bob/`](../benchmarks/live-2026-12-23-ibm-bob/README.md) | Prompts, before-fix findings, fixed-rerun findings, summaries, metadata and reports for the multi-target IBM Bob deep run |
 | [`benchmarks/ginandjuice/`](../benchmarks/ginandjuice/README.md) | Prompts, raw findings, per-finding mapping and scorer for all Gin & Juice runs, including the 2026-12-18 blind head-to-head against the anonymized reference agent |
 | [Ten-target evaluation](live-evaluation-10-sites.md) | First breadth pass across ten published applications |
 | [65-target evaluation](live-evaluation-65-targets.md) | Read-only breadth and evidence measurement |
@@ -3483,7 +3485,7 @@ Inside a swarm the `confirm_finding` MCP tool runs the negotiation on a claim th
 
 ### 56. Semantic Dedupe (`kestrel dedupe` / `dedupe_findings`)
 
-A report that counts the same issue twice reads as noise and hides the real count. An exact fingerprint (`type|target`) already folds a byte-identical repeat together, but the common case is a finding *retold* — a paraphrased title, a longer evidence block, the same weakness recorded against the same endpoint under a slightly different type. Kestrel ships a **deterministic, non-LLM near-duplicate analyzer** (`internal/dedupe`) that reads only the recorded shape and groups those findings into clusters.
+A report that counts the same issue twice reads as noise and hides the real count. An exact fingerprint (`type|title|target`) already folds a byte-identical repeat together while keeping distinct findings that share a class and endpoint separate, but the common case is a finding *retold* — a paraphrased title, a longer evidence block, the same weakness recorded against the same endpoint under a slightly different type. Kestrel ships a **deterministic, non-LLM near-duplicate analyzer** (`internal/dedupe`) that reads only the recorded shape and groups those findings into clusters.
 
 The score blends a **token overlap** (a reworded sentence that keeps the same nouns), a **word 3-gram overlap** (a copied sentence) and the **structural signals** — same weakness, same target — that a paraphrase alone misses; every contribution is reported as a reason. A pair whose weakness or host *conflicts* is damped, so two different bugs on different hosts are never merged however similar the wording. Two properties are load-bearing:
 
@@ -6314,6 +6316,17 @@ the finding claims, so arguments alone are not enough. The target host must also
 appear in a tool call, so a finding cannot be recorded against a host the
 session never touched.
 
+Quoted response-header claims are checked individually, so one real line cannot
+carry an invented one beside it. A line such as `x-frame-options: ALLOWALL` is
+compared against the headers present in the conversation's tool output (case
+and whitespace normalized); request-block headers and explicit absence
+statements are handled separately, and URL/path-only prose is not accepted as
+proof of response bytes. If the claimed header value was not observed, the
+record is refused even when another quoted body or header line is genuine. The
+same bounded placeholder rule applies to optional identifiers: a bare `None`,
+`N/A`, `null`, `nil` or `-` in an optional CWE/CVE field is treated as omitted,
+while a mixed list containing a placeholder still fails closed.
+
 Compressed response bodies are handled without weakening the gate. If a tool
 prints a gzip, zlib-wrapped deflate or raw deflate body directly, as base64 or
 as a `\xHH` byte-escape string, the gate makes bounded decoding attempts (at
@@ -6477,12 +6490,19 @@ A newly recorded finding is folded into an existing finding in the same project
 
 1. **Same target.** Host and path match after normalization (scheme, query,
    fragment, trailing slash, case, port dropped; a prose suffix such as
-   `(all pages)` is ignored).
+   `(all pages)` is ignored). A method-prefixed relative endpoint such as
+   `GET /api/Feedbacks` normalizes to its path, not to `get`; automatic merge
+   still requires the same normalized target, while the related-finding
+   advisory also matches a relative endpoint path to an absolute URL with the
+   same normalized path.
 2. **Compatible vulnerability type.** When both records carry a type, the
    normalized types must be equal; an empty type on either side is treated as
-   compatible. Two explicitly different classes — for example clickjacking and
-   information disclosure that happen to quote the same baseline headers — never
-   merge.
+   compatible. Normalization strips a trailing parenthetical qualifier and folds
+   a small set of unambiguous aliases (for example `Cross-Site Scripting (XSS)`
+   and `Cross-Site Scripting (Reflected XSS)` both become `xss`, and
+   `SQL Injection (Boolean-Based Blind)` becomes `sqli`). Two explicitly
+   different classes — for example clickjacking and information disclosure that
+   happen to quote the same baseline headers — never merge.
 3. **Overlapping evidence.** Distinctive evidence lines — 24 characters or more
    after ANSI, whitespace and case normalization — are shared:
    - containment ≥ **0.60** of the smaller finding's lines, **or**
@@ -6495,6 +6515,23 @@ The comparison never reads titles or types to decide identity beyond the
 explicit type-compatibility guard, never calls a model and is deterministic.
 The code is `internal/findingmerge`; the decision is a fact about bytes both
 records quote.
+
+## Related-finding note when a record is not merged
+
+Whether `dedupe.merge_on_record` is on or off, a successful
+`record_vulnerability` response also checks existing findings in the same
+project (or conversation) for the same endpoint. Target matching handles both
+normalized URLs and method-prefixed relative endpoints (`GET /api/Feedbacks`
+matches `http://host/api/Feedbacks`), and same-class candidates are shown before
+same-endpoint findings with a different explicit class. When unrelated evidence
+or an off policy kept the record separate, the response lists up to three
+related findings with their IDs, severities, titles and classes and tells the
+agent to cite the existing ID instead of duplicating a report line, or to state
+why the issue is distinct. It never
+merges, mutates or suppresses the new record on its own and is not an error:
+two distinct issues can share an endpoint and class, so the agent decides and
+`dedupe_findings` remains available for a near-duplicate review before the
+final summary.
 
 ## What a merge does
 
@@ -6534,8 +6571,12 @@ meet.
 
 - `internal/findingmerge/findingmerge_test.go` — merges two titles for one file;
   rejects different target paths, different explicit vulnerability types,
-  generic shared headers, volatile `date:` lines, and normalizes case,
-  whitespace and ANSI.
+  generic shared headers, volatile `date:` lines; normalizes case, whitespace
+  and ANSI; strips HTTP-method prefixes from relative endpoint targets and
+  matches those paths to absolute URLs for the related-finding advisory; treats
+  qualified/aliased type labels such as
+  `Cross-Site Scripting (XSS)` and `Cross-Site Scripting (Reflected XSS)` as the
+  same class while keeping distinct classes apart.
 - `internal/database/vulnerability_merge_test.go` — through `CreateVulnerability`:
   off by default, merges when enabled, raises severity, keeps evidence and note,
   and never merges across target paths.
@@ -7639,13 +7680,25 @@ Six MCP tools:
 
 | Tool | What it does |
 | --- | --- |
-| `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. |
+| `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. Navigation is bounded; a stalled page returns `navigate_error` and, when readable, a best-effort `page` marked `page_partial`. |
 | `browser_snapshot` | Return the current URL, title, a bounded text extraction and the interactive elements with their boxes. |
 | `browser_act` | Click (by CSS selector, visible label, or x/y), move, scroll, type or press a key — only while the agent holds the lease. |
 | `browser_list` | List the live sessions with their ids, conversations, URLs, controllers and idle seconds, so an agent can recover a lost id. |
 | `browser_close` | Close the session and its throwaway profile. |
 | `browser_network` | Read bounded captured request metadata when `browser.network_capture` is enabled: XHR/fetch API calls, documents, scripts, assets and WebSockets with method, redacted URL, resource type, status, MIME type, timing, redirect and failure state. |
 | `browser_export_network` | When `browser.network_capture_to_traffic` is also enabled, copy completed/failed `http(s)` captured metadata from one session into the durable traffic log with source `browser`; pending and non-`http(s)` entries are reported as skipped, and no headers, cookies, bodies or network requests are involved. |
+
+### Bounded navigation and stalled pages
+
+`Page.navigate` is bounded by the session's navigation timeout (default 20
+seconds) and the readiness/evaluate polls after it use their own short
+per-call bounds, so a page whose network request or main thread stalls cannot
+pin `browser_open` for the whole outer 60-second tool timeout. When navigation
+times out, `browser_open` keeps the session and takes a best-effort snapshot
+under a separate 5-second context: the result carries `navigate_error`, and
+`page` (with `page_partial: true`) when the current document is still readable,
+or `snapshot_error` when it is not. Agents are told to try direct HTTP requests
+after a browser timeout instead of retrying the stalled browser repeatedly.
 
 The snapshot also lists the interactive elements — links, buttons, inputs,
 selects, `[role=button]`, `[onclick]`, `contenteditable` — each with `x`, `y`,
@@ -9502,6 +9555,119 @@ manually reproduced every step. The files are
 `benchmarks/ginandjuice/findings-2026-12-17.json`,
 `mapping-2026-12-17.json`, `score-2026-12-17.json` and the prompts under
 `benchmarks/ginandjuice/prompts-2026-12-17/`.
+
+## Multi-target deep run and output fixes: 2026-12-23
+
+A throwaway self-hosted instance on loopback, configured with a real
+OpenAI-compatible IBM Bob model channel (`ibm-bob`) and a fail-closed scope
+file, ran one blind deep assessment per target against seven different
+locations: `ginandjuice.shop`, `public-firing-range.appspot.com`,
+`xss-game.appspot.com`, `demo.testfire.net`, `juice-shop.github.io`,
+`pentest-ground.com`, and a local Juice Shop container at
+`http://127.0.0.1:13000/`. The prompts, raw findings, summaries, metadata and
+reports are in
+[`benchmarks/live-2026-12-23-ibm-bob/`](../benchmarks/live-2026-12-23-ibm-bob/README.md).
+
+The first pass exposed three output gaps that were fixed before the validation
+reruns:
+
+- **Exact fingerprint collisions:** the fingerprint included only `type|target`,
+  so distinct issues on the same endpoint (for example `X-XSS-Protection: 0`
+  and missing CSP on the same root URL) could collapse into one row. The
+  fingerprint is now `type|title|target`, distinct same-class/same-target titles
+  stay separate, and an exact repeat returns the refreshed stored record instead
+  of echoing incoming title/severity values that were never saved.
+- **Fabricated response headers riding along genuine evidence:** one matching
+  line was enough to accept a whole evidence block, so a firing-range
+  clickjacking record could quote `x-frame-options: ALLOWALL` beside real
+  headers. Quoted response-header claims are now validated individually against
+  recorded tool output; request headers, absence statements and target-locator
+  prose are handled separately.
+- **Placeholder identifiers:** an optional CVE/CWE spelled `None` (Pentest
+  Ground) was rejected as an invalid identifier. Bare case-insensitive
+  `none`/`n/a`/`na`/`null`/`nil`/`-` values are now treated as omitted, while
+  mixed lists still fail closed.
+
+After those fixes, the reruns on `xss-game`, `firing-range`, Pentest Ground and
+the local Juice Shop produced:
+
+| Target | Before (stored / HTTP / model calls) | Fixed | What the fixed run changed |
+| --- | --- | --- | --- |
+| `xss-game.appspot.com` | 7 stored, 34 HTTP, 25 model calls | 7 stored, 31 HTTP, 37 model calls | 3 unconfirmed high records refused and re-recorded honestly at medium; missing headers stayed separate from `X-XSS-Protection: 0` |
+| `public-firing-range.appspot.com` | 13 stored, 52 HTTP, 29 model calls | 11 stored, 38 HTTP + 6 exec, 22 model calls | No fabricated clickjacking header record; redirect, leaked-cookie and HSTS claims spot-checked live |
+| `pentest-ground.com` | 5 stored, 79 HTTP, 60 model calls | 22 stored, 112 HTTP, 119 model calls | No duplicates, no `None` CVE failure; 12/34 record attempts refused and corrected or downgraded; stored severities 4 critical / 10 high / 8 medium |
+| local Juice Shop (`127.0.0.1:13000`) | — | 6 stored, 33 HTTP, 26 model calls | Live spot-checks confirmed `/ftp` null-byte bypass, login SQLi auth bypass and product-search SQL error; 4/10 record attempts refused then corrected or dropped |
+| `demo.testfire.net` | 3 stored, 41 HTTP, 28 model calls | 5 stored, 110 HTTP, 70 model calls | 5/10 high records accepted after critical-impact refusals; report listed all 5 but estimated ~96 requests / ~20 minutes against 560 s |
+| `ginandjuice.shop` (first fixed run) | 5 stored (duplicate `/admin`) | 5 stored, 105 HTTP, 88 model calls | Exposed duplicate variant rows (2 SQLi, 2 XSS), three ~60 s browser timeouts, report listing only 3 of 5 findings and wrong metrics; motivated phase-two changes |
+
+A second round of changes addressed what the first fixed reruns exposed:
+qualified/alias vulnerability-type normalization for near-duplicate merges, a
+related-finding note on `record_vulnerability`, bounded live-browser navigation
+(20 s `Page.navigate`, separate 5 s snapshot fallback), and
+reporting/duplicate/sensitive-data guidance in both the single-agent and
+shipped multi-agent prompts. Three post-fix validation runs followed. The first
+local Juice Shop run used the phase-two server before the prompt files were
+refreshed; the `ginandjuice.shop` run and a second local Juice Shop run used the
+restarted server with the updated multi-agent prompts:
+
+| Target | Stage | Stored findings | Result |
+| --- | --- | ---: | --- |
+| local Juice Shop (`127.0.0.1:13000`) | phase two, pre-prompt-refresh | 7 (1 critical, 5 high, 1 medium) | 43 HTTP calls, 28 model calls, 287 s; 7/16 record attempts accepted after provenance/critical-impact refusals; report matched all 7 stored rows, though it still estimated ~50 requests / ~18 minutes |
+| `ginandjuice.shop` | updated prompts | 6 (5 high, 1 medium) | 69 HTTP calls, 45 model calls, 390 s; `browser_open` returned in 30.6 s with `navigate_error` and `snapshot_error`, the agent closed the session instead of retrying, and `list_vulnerabilities`/`dedupe_findings` were called; no duplicate rows; report matched all 6 stored findings but still estimated ~70-75 requests / ~20 minutes |
+| local Juice Shop (`127.0.0.1:13000`) | updated prompts | 14 (7 unique issues, each stored twice) | 97 HTTP calls, 56 model calls, 548 s; 14/19 record attempts accepted; `list_vulnerabilities` called twice, `dedupe_findings` never called; report listed the 7 unique issues but its metrics contradicted itself (2 critical / 4 high / 3 medium / 2 low vs 7 rows and 14 stored; ~70 requests / ~20 minutes) |
+
+The post-fix `ginandjuice.shop` findings were DOM XSS (`transport_url`),
+reflected XSS (`searchTerm`), TrackingId cookie SQL injection/unsafe
+deserialization, XXE on the stock check, HTTP response header injection
+(`category`) and a medium open redirect (`back`). The updated-prompt local Juice
+Shop run re-recorded the same endpoints with method-prefixed targets (`GET
+/...`, `POST /...`) and changed titles/types after its first records, producing
+two rows for each of the 7 issues. `findingmerge.NormalizeTarget` had taken the
+first token of such a target (so every `GET /...` became `get`), preventing both
+the related-finding note and the merge comparison from matching the existing
+absolute-URL record; the provenance gate's `targetHost` had the same
+first-token assumption. A phase-three fix strips HTTP-method prefixes and
+normalizes relative endpoint paths, matches relative endpoints to absolute URLs
+for the advisory (same-class candidates first, then same-endpoint records with
+another class), and asks for a canonical absolute URL in the `record_vulnerability`
+schema. That fix is covered by unit tests; the updated-prompt live run above
+predates it and is retained as the regression evidence. The `ginandjuice.shop`
+run happened not to create duplicate rows, so live merge behavior is still not
+demonstrated by a live merged pair; `crawl_surface` and
+`analyze_javascript_capture` were enabled but were not invoked by the model in
+these runs. Browser rendering still timed out in the sandbox, so what is
+verified live is the bounded navigation with partial-page fallback and the
+agent's single attempt followed by direct HTTP, not successful browser page
+loads.
+
+The local Juice Shop result is the actual application check:
+`juice-shop.github.io` in the first pass served static project documentation,
+not the vulnerable app, and the run honestly reported that mismatch. The
+`ginandjuice.shop` and `demo.testfire.net` before-fix runs are retained in the
+record: the former showed the duplicate `/admin` fingerprint and report/DB
+mismatch, and the latter showed the expected critical SQL-injection refusals.
+
+Caveats are part of the result:
+
+- These are bounded single runs, not answer-key recall scores; no parity claim
+  is made. Evidence provenance proves quoted bytes came from tool output, not
+  that every severity or interpretation is perfect.
+- Spot-checks covered representative claims, not every stored row. One fixed
+  firing-range record calls an AngularJS client-side expression reflection
+  "Server-side Angular template injection"; the quoted response exists, but the
+  class label is imprecise.
+- The free-form model report still misstates wall time, request counts and
+  sometimes severity arithmetic even with the prompt guidance (for example
+  "~18 minutes" against 335 s on the first local Juice Shop run, or a Pentest
+  Ground severity table that disagrees with its own rows; the post-fix
+  `ginandjuice.shop` report estimated ~20 minutes after a 390 s run, and the
+  updated-prompt local Juice Shop report estimated ~70 requests / ~20 minutes
+  after 97 HTTP calls / 548 s while its severity counts summed to 11 against 7
+  rows and 14 stored records). Use the recorded `*-summary.json`,
+  `*-meta.json` and exported findings for metrics, not the prose summary.
+- The fixed Pentest Ground run recorded 112 HTTP tool calls across agent phases;
+  the server cap fired in the penetration phase at its configured limit of 100.
+  The cap applies per agent execution, not as one conversation-wide total.
 
 ---
 

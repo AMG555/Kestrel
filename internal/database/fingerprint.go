@@ -51,6 +51,15 @@ func NormalizeTargetForFingerprint(rawTarget string) string {
 }
 
 // ComputeFindingFingerprint calculates a deterministic SHA-256 fingerprint for a vulnerability.
+//
+// The title is part of the signature because type and target alone are not a
+// finding identity: two distinct issues routinely share a class and an endpoint
+// (for example an explicit X-XSS-Protection: 0 observation and a missing CSP on
+// the same root URL, both "Security Misconfiguration"). Exact-fingerprint
+// dedupe then only folds a genuine repeat whose title, class and normalized
+// target all agree; re-descriptions under another title are handled by the
+// opt-in near-duplicate merge or the semantic dedupe analyzer, not by silently
+// overwriting one finding with another.
 func ComputeFindingFingerprint(v *Vulnerability) string {
 	if v == nil {
 		return ""
@@ -58,12 +67,13 @@ func ComputeFindingFingerprint(v *Vulnerability) string {
 
 	normTarget := NormalizeTargetForFingerprint(v.Target)
 	normType := strings.ToLower(strings.TrimSpace(v.Type))
+	normTitle := strings.ToLower(strings.Join(strings.Fields(v.Title), " "))
 	if normType == "" {
-		normType = strings.ToLower(strings.TrimSpace(v.Title))
+		normType = normTitle
 	}
 
 	// Create canonical signature
-	canonical := fmt.Sprintf("%s|%s", normType, normTarget)
+	canonical := fmt.Sprintf("%s|%s|%s", normType, normTitle, normTarget)
 	sum := sha256.Sum256([]byte(canonical))
 	return fmt.Sprintf("%x", sum)
 }

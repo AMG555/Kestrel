@@ -1,0 +1,14 @@
+{
+  "conversationId": "3d318c3c-63b7-484e-a68d-b26adc17a64b",
+  "assistantMessageId": null,
+  "agentMode": null,
+  "status": "completed",
+  "completionReason": "verified",
+  "finalizable": true,
+  "finalized": true,
+  "evidenceVerified": true,
+  "project": "465e914b-f492-45e8-aa1c-05ef9acbc144",
+  "http": 200,
+  "elapsed_seconds": 238.6,
+  "target": "https://public-firing-range.appspot.com"
+}

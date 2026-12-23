@@ -60,13 +60,25 @@ Six MCP tools:
 
 | Tool | What it does |
 | --- | --- |
-| `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. |
+| `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. Navigation is bounded; a stalled page returns `navigate_error` and, when readable, a best-effort `page` marked `page_partial`. |
 | `browser_snapshot` | Return the current URL, title, a bounded text extraction and the interactive elements with their boxes. |
 | `browser_act` | Click (by CSS selector, visible label, or x/y), move, scroll, type or press a key — only while the agent holds the lease. |
 | `browser_list` | List the live sessions with their ids, conversations, URLs, controllers and idle seconds, so an agent can recover a lost id. |
 | `browser_close` | Close the session and its throwaway profile. |
 | `browser_network` | Read bounded captured request metadata when `browser.network_capture` is enabled: XHR/fetch API calls, documents, scripts, assets and WebSockets with method, redacted URL, resource type, status, MIME type, timing, redirect and failure state. |
 | `browser_export_network` | When `browser.network_capture_to_traffic` is also enabled, copy completed/failed `http(s)` captured metadata from one session into the durable traffic log with source `browser`; pending and non-`http(s)` entries are reported as skipped, and no headers, cookies, bodies or network requests are involved. |
+
+### Bounded navigation and stalled pages
+
+`Page.navigate` is bounded by the session's navigation timeout (default 20
+seconds) and the readiness/evaluate polls after it use their own short
+per-call bounds, so a page whose network request or main thread stalls cannot
+pin `browser_open` for the whole outer 60-second tool timeout. When navigation
+times out, `browser_open` keeps the session and takes a best-effort snapshot
+under a separate 5-second context: the result carries `navigate_error`, and
+`page` (with `page_partial: true`) when the current document is still readable,
+or `snapshot_error` when it is not. Agents are told to try direct HTTP requests
+after a browser timeout instead of retrying the stalled browser repeatedly.
 
 The snapshot also lists the interactive elements — links, buttons, inputs,
 selects, `[role=button]`, `[onclick]`, `contenteditable` — each with `x`, `y`,

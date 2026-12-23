@@ -39,6 +39,7 @@ func registerBrowserTools(mcpServer *mcp.Server, manager *livebrowser.Manager, l
 		ShortDescription: "Open a page in the operator-visible live browser",
 		Description: "Start a live browser session the operator can watch and take over, optionally navigating to url, and return " +
 			"the session id plus the page's URL, title, extracted text and interactive elements with clickable boxes. Use the id with browser_snapshot and browser_act. " +
+			"Navigation is bounded; if the page stalls, the session is still returned with navigate_error and a best-effort page snapshot. " +
 			"Only http/https are allowed; cloud metadata endpoints and, unless browser.allow_private is set, loopback and " +
 			"private addresses are refused.",
 		InputSchema: map[string]interface{}{
@@ -70,8 +71,18 @@ func registerBrowserTools(mcpServer *mcp.Server, manager *livebrowser.Manager, l
 				payload["navigate_error"] = navErr.Error()
 			}
 		}
-		if page, snapErr := browserPage(openCtx, session); snapErr == nil {
+		// Snapshot under its own bound, not the navigation context: a navigation
+		// timeout must still return whatever page is readable (or a clear
+		// snapshot_error) instead of failing the whole open call.
+		pageCtx, pageCancel := context.WithTimeout(ctx, 5*time.Second)
+		defer pageCancel()
+		if page, snapErr := browserPage(pageCtx, session); snapErr == nil {
 			payload["page"] = page
+			if payload["navigate_error"] != nil {
+				payload["page_partial"] = true
+			}
+		} else {
+			payload["snapshot_error"] = snapErr.Error()
 		}
 		return jsonResult(payload, false), nil
 	})

@@ -116,9 +116,13 @@ func Compare(a, b Candidate, containment, jaccard float64) Result {
 	return res
 }
 
-// NormalizeTarget reduces a URL or bare host target to "host/path": scheme,
-// query, fragment and a trailing slash are dropped so https://host/x? a=1 and
-// http://host/x match, while two different paths stay different.
+// NormalizeTarget reduces a URL or endpoint target to a canonical locator.
+// Absolute URLs become "host/path" (scheme, port, query, fragment and a trailing
+// slash are dropped, so https://host/x? a=1 and http://host/x match while two
+// different paths stay different). A relative endpoint target such as
+// "GET /api/Feedbacks - id parameter" becomes "/api/feedbacks" so the HTTP
+// method and prose suffix are not mistaken for a host. Targets that are only
+// prose (no URL, path, host or host:port token) normalize to "".
 func NormalizeTarget(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -137,22 +141,87 @@ func NormalizeTarget(raw string) string {
 		}
 		if u, err := url.Parse(token); err == nil && u.Hostname() != "" {
 			host := strings.ToLower(u.Hostname())
-			if p := strings.TrimRight(u.EscapedPath(), "/"); p != "" {
+			if p := strings.TrimRight(strings.ToLower(u.EscapedPath()), "/"); p != "" {
 				return host + p
 			}
 			return host
 		}
 	}
-	// Bare host/path. Drop a leading scheme-less token that is not host-like.
+	raw = stripHTTPMethod(raw)
+	if raw == "" {
+		return ""
+	}
+	// Bare host/path or relative endpoint. Take the first token before prose.
 	token := raw
 	if cut := strings.IndexAny(token, " \t\r\n,"); cut >= 0 {
 		token = token[:cut]
 	}
-	token = strings.TrimRight(strings.ToLower(token), "/")
-	if cut := strings.Index(token, "?"); cut >= 0 {
+	if cut := strings.IndexAny(token, "?#"); cut >= 0 {
 		token = token[:cut]
 	}
+	token = strings.TrimRight(token, "/")
+	if token == "" {
+		return ""
+	}
+	token = strings.ToLower(token)
+	if strings.HasPrefix(token, "/") {
+		return token
+	}
+	if !strings.ContainsAny(token, ".:/") {
+		return ""
+	}
 	return token
+}
+
+var httpMethodPrefixes = []string{
+	"GET ", "POST ", "PUT ", "PATCH ", "DELETE ", "HEAD ", "OPTIONS ", "TRACE ", "CONNECT ",
+}
+
+func stripHTTPMethod(raw string) string {
+	upper := strings.ToUpper(raw)
+	for _, prefix := range httpMethodPrefixes {
+		if strings.HasPrefix(upper, prefix) {
+			return strings.TrimSpace(raw[len(prefix):])
+		}
+	}
+	return raw
+}
+
+// TargetsRelated reports whether two target fields label the same endpoint for
+// the related-finding advisory. In addition to NormalizeTarget equality it
+// treats a relative endpoint path ("GET /api/Feedbacks" -> "/api/feedbacks") as
+// related to an absolute URL ending with the same path. It is deliberately not
+// used to decide an automatic merge.
+func TargetsRelated(a, b string) bool {
+	ta, tb := NormalizeTarget(a), NormalizeTarget(b)
+	if ta == "" || tb == "" {
+		return false
+	}
+	if ta == tb {
+		return true
+	}
+	if strings.HasPrefix(ta, "/") == strings.HasPrefix(tb, "/") {
+		return false
+	}
+	relative, absolute := ta, tb
+	if strings.HasPrefix(tb, "/") {
+		relative, absolute = tb, ta
+	}
+	if len(relative) <= 1 {
+		return false
+	}
+	// Compare the relative path to the absolute URL's path component, so
+	// host/foo/api/x does not match a relative /api/x on another directory.
+	slash := strings.IndexByte(absolute, '/')
+	return slash >= 0 && absolute[slash:] == relative
+}
+
+// TypesCompatible reports whether two vulnerability type labels name the same
+// class of issue after normalization. An empty type on either side is treated
+// as compatible so a re-description that omits the field can still merge; two
+// explicit, different classes cannot.
+func TypesCompatible(a, b string) bool {
+	return typesCompatible(a, b)
 }
 
 // typesCompatible reports whether two records describe the same class of issue.
@@ -169,9 +238,57 @@ func typesCompatible(a, b string) bool {
 	return a == b
 }
 
+// typeAliases maps common spellings and abbreviations onto one canonical class
+// so a qualifier or synonym does not hide a re-description. The vocabulary is
+// deliberately small and conservative: only classes whose names are
+// unambiguous aliases are folded together.
+var typeAliases = map[string]string{
+	"xss":                              "xss",
+	"cross site scripting":             "xss",
+	"cross-site scripting":             "xss",
+	"sqli":                             "sqli",
+	"sql injection":                    "sqli",
+	"csrf":                             "csrf",
+	"cross site request forgery":       "csrf",
+	"cross-site request forgery":       "csrf",
+	"ssrf":                             "ssrf",
+	"server side request forgery":      "ssrf",
+	"server-side request forgery":      "ssrf",
+	"xxe":                              "xxe",
+	"xml external entity":              "xxe",
+	"xml external entity injection":    "xxe",
+	"idor":                             "idor",
+	"insecure direct object reference": "idor",
+	"rce":                              "rce",
+	"remote code execution":            "rce",
+	"broken access control":            "access control",
+	"missing authorization":            "access control",
+	"authorization bypass":             "access control",
+	"access control":                   "access control",
+}
+
 func normalizeType(raw string) string {
 	raw = strings.ToLower(strings.TrimSpace(raw))
 	raw = spaces.ReplaceAllString(raw, " ")
+	// Drop trailing parenthetical qualifiers such as "(XSS)" or
+	// "(Boolean-based Blind)": the qualifier narrows one class, it does not
+	// turn it into a different class. Repeating handles stacked qualifiers.
+	for {
+		open := strings.LastIndex(raw, "(")
+		if open < 0 || !strings.HasSuffix(raw, ")") {
+			break
+		}
+		prefix := strings.TrimSpace(raw[:open])
+		if prefix == "" {
+			break
+		}
+		raw = prefix
+	}
+	raw = strings.NewReplacer("–", "-", "—", "-", "_", " ").Replace(raw)
+	raw = spaces.ReplaceAllString(strings.TrimSpace(raw), " ")
+	if canonical, ok := typeAliases[raw]; ok {
+		return canonical
+	}
 	return raw
 }
 
