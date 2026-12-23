@@ -214,8 +214,10 @@ sequenceDiagram
 
 - **Plan and execute.** Single-agent, plan-execute and supervisor modes share
   MCP tools, project facts, roles and skills. Sub-agents can be tiered to a
-  different model or effort, bounded by a capability ceiling and a spend reserve
-  for the root agent.
+  different model or effort, or assigned a specific configured AI channel;
+  optional per-worker model rotation spreads delegated workers across configured
+  channels round-robin (default off, unknown channels fail closed), bounded by a
+  capability ceiling and a spend reserve for the root agent.
 - **Guard every call.** In-scope HTTP destinations are checked in the transport
   with pinned DNS answers; spawned commands are checked for out-of-scope hosts;
   HITL and optional interception rules can hold or deny calls before execution.

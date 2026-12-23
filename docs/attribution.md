@@ -102,7 +102,7 @@ solves the same problem another way on purpose.
 | Traffic replay | `replay` command over recorded tool executions | present |
 | Prompt-injection handling | Tool output treated as data; provenance gate checks claims against output; `internal/eval/safety.go` cases | different (no injected banner in every tool result) |
 | Reports and exports | Markdown, PDF, SARIF 2.1.0, JSON, CEF, STIX, bundle | present |
-| Multi-model rotation for workers | single-channel runs with per-role channels; multi-agent orchestration is model-agnostic but not rotated per intent | different |
+| Multi-model rotation for workers (per-worker model channels) | `multi_agent.worker_model_rotation_channels` assigns configured `ai.channels` IDs round-robin, in effective worker order, to delegated workers without an explicit channel; a worker's explicit `channel` takes precedence and does not advance the rotation cursor. Every configured channel reference resolves once before models or tools are built and an unknown ID fails the run closed. Default empty (off). Applies to delegated workers in `deep`/`supervisor`; `plan_execute` has no worker pool and stays on the primary model. This is deterministic selection, not automatic failover — `strict_llm` keeps failover disabled and a configured channel is not silently replaced | added (2026-12) |
 
 The live benchmark in `benchmarks/ginandjuice/` exists because a claim of quality
 needs a number: it scores Kestrel against a target's published vulnerability

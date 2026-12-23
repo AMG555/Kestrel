@@ -108,6 +108,31 @@ Configuration file editing plus a restart is the primary path. The config API ex
 
 Generic `${VAR}` expansion is **not** performed across arbitrary config fields. Environment credentials work only through the documented paths: `JWT_SECRET` for `auth.jwt_secret` when it is empty; a `<provider>:` model prefix with an empty `api_key` for `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`; and `${VAR}` expansion in `external_mcp` string fields and `identity_testing` profile headers.
 
+## Per-worker model channels and rotation
+
+Delegated workers in `deep` and `supervisor` orchestration can run on a configured AI channel, either individually or rotated across a list:
+
+```yaml
+multi_agent:
+  worker_model_rotation_channels: [primary, backup] # default [] (off); existing ai.channels IDs only
+  sub_agents:
+    - id: recon
+      name: Recon
+      instruction: Enumerate the target surface.
+      channel: backup      # optional explicit channel; takes precedence over rotation
+      model: gpt-4o-mini   # optional model id override applied on top of the chosen channel
+      effort: low          # optional reasoning effort applied on top of the chosen channel
+```
+
+- Rotation assigns `worker_model_rotation_channels` round-robin, in effective worker order (YAML plus Markdown agents after merge), to workers that do not set an explicit `channel`.
+- An explicit `channel` takes precedence and does not advance the rotation cursor. `model` and `effort` overrides still apply on top of that worker's selected channel.
+- Every rotation entry and explicit channel is resolved once through `ai.channels` before any model or tool is built. An unknown ID fails the run closed at start; it does not silently fall back to the primary model.
+- With no rotation list and no explicit channel, workers inherit the run's primary model exactly as before. Default is off.
+- This is deterministic selection, not automatic failover. `strict_llm` keeps cross-model failover disabled; the configured channel is used as-is.
+- Worker summarization middleware and model provenance/pricing follow that worker's selected channel rather than the primary channel.
+- `plan_execute` has no delegated worker pool and stays on the primary model. Markdown agent front matter supports `channel` alongside `model` and `effort`, and the markdown agent CRUD API round-trips all three.
+- `GET /api/config` exposes `multi_agent.worker_model_rotation_channels`; `PUT /api/config` accepts, normalizes (trims/dedupes, preserving order), validates against the effective `ai.channels` (including channels added in the same update), and persists it. `kestrel doctor` warns about unresolved worker channel references.
+
 ## Hot-Apply Boundaries
 
 `POST /api/config/apply` coordinates model config, tool description mode, MCP tool registration, knowledge components, robot restarts, and C2 runtime reconciliation. It does not make every field instantly effective.
@@ -116,6 +141,7 @@ Generic `${VAR}` expansion is **not** performed across arbitrary config fields. 
 | --- | --- | --- |
 | `ai.default_channel` / `ai.channels` | new requests use the resolved default or selected channel | running streams keep their current state; reload config for the frontend channel list |
 | `openai` | compatibility field, usually synchronized from the default AI channel | prefer maintaining new config in `ai.channels` |
+| `multi_agent.worker_model_rotation_channels` | new runs resolve worker channels | running runs keep their startup selection |
 | `agent.max_iterations` | new tasks | existing tasks continue |
 | `agent.max_tool_calls` | new tasks | default `0` (off); caps assessment tool calls, bookkeeping tools stay allowed |
 | `hitl.tool_whitelist` | new approval checks | pending approvals are not re-decided |

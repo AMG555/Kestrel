@@ -94,6 +94,9 @@ func (h *MarkdownAgentsHandler) ListMarkdownAgents(c *gin.Context) {
 			"id":              sub.ID,
 			"name":            sub.Name,
 			"description":     sub.Description,
+			"model":           sub.Model,
+			"effort":          sub.Effort,
+			"channel":         sub.Channel,
 			"is_orchestrator": fa.IsOrchestrator,
 			"kind":            sub.Kind,
 		})
@@ -134,6 +137,9 @@ func (h *MarkdownAgentsHandler) GetMarkdownAgent(c *gin.Context) {
 		"instruction":     sub.Instruction,
 		"bind_role":       sub.BindRole,
 		"max_iterations":  sub.MaxIterations,
+		"model":           sub.Model,
+		"effort":          sub.Effort,
+		"channel":         sub.Channel,
 		"kind":            sub.Kind,
 		"is_orchestrator": isOrch,
 	})
@@ -148,6 +154,9 @@ type markdownAgentBody struct {
 	Instruction   string   `json:"instruction"`
 	BindRole      string   `json:"bind_role"`
 	MaxIterations int      `json:"max_iterations"`
+	Model         string   `json:"model"`
+	Effort        string   `json:"effort"`
+	Channel       string   `json:"channel"`
 	Kind          string   `json:"kind"`
 	Raw           string   `json:"raw"`
 }
@@ -194,6 +203,9 @@ func (h *MarkdownAgentsHandler) CreateMarkdownAgent(c *gin.Context) {
 		RoleTools:     body.Tools,
 		BindRole:      strings.TrimSpace(body.BindRole),
 		MaxIterations: body.MaxIterations,
+		Model:         strings.TrimSpace(body.Model),
+		Effort:        strings.TrimSpace(body.Effort),
+		Channel:       strings.TrimSpace(body.Channel),
 		Kind:          strings.TrimSpace(body.Kind),
 	}
 	base := filepath.Base(path)
@@ -287,6 +299,9 @@ func (h *MarkdownAgentsHandler) UpdateMarkdownAgent(c *gin.Context) {
 		RoleTools:     body.Tools,
 		BindRole:      strings.TrimSpace(body.BindRole),
 		MaxIterations: body.MaxIterations,
+		Model:         strings.TrimSpace(body.Model),
+		Effort:        strings.TrimSpace(body.Effort),
+		Channel:       strings.TrimSpace(body.Channel),
 		Kind:          strings.TrimSpace(body.Kind),
 	}
 	if (strings.EqualFold(filename, agents.OrchestratorMarkdownFilename) ||

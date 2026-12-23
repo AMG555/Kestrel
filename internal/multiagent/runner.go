@@ -144,6 +144,14 @@ func RunDeepAgent(
 		})
 	}
 
+	// Resolve every worker's model channel once, before any model or tool is
+	// built. Unknown channel references fail the run closed here rather than
+	// silently falling back to the primary model.
+	workerModelPlans, planErr := resolveWorkerModelPlans(appCfg, ma, effectiveSubs)
+	if planErr != nil {
+		return nil, planErr
+	}
+
 	// Persist this run's agent-graph snapshot so its team survives a crash: a
 	// later run (or an operator) can inspect who was doing what and resume with
 	// the team intact. Best-effort — a snapshot failure never fails the run — and
@@ -212,7 +220,7 @@ func RunDeepAgent(
 	if orchMode != "plan_execute" {
 		subAgents = make([]adk.TypedAgent[*schema.AgenticMessage], 0, len(effectiveSubs))
 		supervisorSubAgents = make([]adk.Agent, 0, len(effectiveSubs))
-		for _, sub := range effectiveSubs {
+		for subIdx, sub := range effectiveSubs {
 			id := strings.TrimSpace(sub.ID)
 			if id == "" {
 				return nil, fmt.Errorf("null id found in multi_agent.sub_agents")
@@ -247,7 +255,14 @@ func RunDeepAgent(
 				}
 			}
 
-			subModelCfg := subAgentOpenAIConfig(appCfg.OpenAI, sub)
+			plan := workerModelPlans[subIdx]
+			subModelCfg := plan.Config
+			if subLogger != nil {
+				subLogger.Debug("eino sub-agent model selected",
+					zap.String("channel", plan.Channel),
+					zap.String("model", subModelCfg.Model),
+				)
+			}
 			subModel, err := agenticModelFactory(ctx, subModelCfg, einoModelModeNormal)
 			if err != nil {
 				return nil, fmt.Errorf("sub-agent %q AgenticModel: %w", id, err)
@@ -276,7 +291,12 @@ func RunDeepAgent(
 
 			subMax := resolveMaxIterations(appCfg, sub.MaxIterations)
 
-			subSumMw, err := newEinoAgenticSummarizationMiddleware(ctx, subModel, appCfg, &ma.EinoMiddleware, conversationID, db, projectID, subLogger)
+			// Summarization for a worker follows that worker's selected model
+			// (provider dialect, token budget and token counter), not the
+			// primary model's channel.
+			subAppCfg := *appCfg
+			subAppCfg.OpenAI = subModelCfg
+			subSumMw, err := newEinoAgenticSummarizationMiddleware(ctx, subModel, &subAppCfg, &ma.EinoMiddleware, conversationID, db, projectID, subLogger)
 			if err != nil {
 				return nil, fmt.Errorf("sub-agent %q agentic summarization middleware: %w", id, err)
 			}
@@ -300,7 +320,7 @@ func RunDeepAgent(
 				phase:                "sub_agent:" + id,
 				agenticSummarization: subSumMw,
 				modelName:            subModelCfg.Model,
-				maxTotalTokens:       appCfg.OpenAI.MaxTotalTokens,
+				maxTotalTokens:       subModelCfg.MaxTotalTokens,
 				toolMaxBytes:         toolMaxBytesFromMW(&ma.EinoMiddleware),
 				conversationID:       conversationID,
 				middlewareConfig:     &ma.EinoMiddleware,

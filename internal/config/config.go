@@ -873,6 +873,11 @@ type MultiAgentConfig struct {
 	// OrchestratorInstructionSupervisor is the supervisor primary agent system prompt (transfer/exit instructions are still appended at runtime); takes effect when non-empty and agents/orchestrator-supervisor.md body is empty or missing.
 	OrchestratorInstructionSupervisor string                `yaml:"orchestrator_instruction_supervisor,omitempty" json:"orchestrator_instruction_supervisor,omitempty"`
 	SubAgents                         []MultiAgentSubConfig `yaml:"sub_agents" json:"sub_agents"`
+	// WorkerModelRotationChannels assigns sub-agent ("worker") model channels
+	// round-robin, in effective worker order, to workers that do not set an
+	// explicit channel. Empty (default) disables rotation. Every entry must name
+	// an existing ai.channels ID; an unknown ID fails the run closed at start.
+	WorkerModelRotationChannels []string `yaml:"worker_model_rotation_channels,omitempty" json:"worker_model_rotation_channels,omitempty"`
 	// SubAgentUserContextMaxRunes caps user-context supplement for sub-agent task descriptions.
 	// 0 (default) preserves all user turns verbatim; >0 caps total runes; negative disables injection.
 	SubAgentUserContextMaxRunes int `yaml:"sub_agent_user_context_max_runes,omitempty" json:"sub_agent_user_context_max_runes,omitempty"`
@@ -1281,6 +1286,12 @@ type MultiAgentSubConfig struct {
 	// model, so a routine specialist can run on a cheaper model while the primary
 	// agent and other sub-agents keep the default. Empty inherits openai.model.
 	Model string `yaml:"model,omitempty" json:"model,omitempty"`
+	// Channel optionally selects an ai.channels ID for this sub-agent, overriding
+	// the run's primary model. It takes precedence over
+	// multi_agent.worker_model_rotation_channels and does not advance the rotation
+	// cursor. Empty inherits the base model (or the rotation assignment). An
+	// unknown channel fails the run closed at start.
+	Channel string `yaml:"channel,omitempty" json:"channel,omitempty"`
 	// Effort optionally overrides the reasoning effort for this sub-agent
 	// (low | medium | high | max | xhigh); empty inherits the global
 	// openai.reasoning.effort. Lets a sub-agent be made cheaper or more careful
@@ -1306,6 +1317,7 @@ type MultiAgentPublic struct {
 	ModelRetryMaxBackoffSec                    int      `json:"model_retry_max_backoff_sec"`
 	ModelFailoverChannels                      []string `json:"model_failover_channels,omitempty"`
 	ModelFailoverMaxRetries                    int      `json:"model_failover_max_retries"`
+	WorkerModelRotationChannels                []string `json:"worker_model_rotation_channels,omitempty"`
 	StrictLLM                                  bool     `json:"strict_llm"`
 	ToolSearchAlwaysVisibleTools               []string `json:"tool_search_always_visible_tools,omitempty"`
 	ToolSearchAlwaysVisibleEffectiveTools      []string `json:"tool_search_always_visible_effective_tools,omitempty"`
@@ -1361,6 +1373,7 @@ type MultiAgentAPIUpdate struct {
 	ModelRetryMaxBackoffSec                    *int      `json:"model_retry_max_backoff_sec,omitempty"`
 	ModelFailoverChannels                      *[]string `json:"model_failover_channels,omitempty"`
 	ModelFailoverMaxRetries                    *int      `json:"model_failover_max_retries,omitempty"`
+	WorkerModelRotationChannels                *[]string `json:"worker_model_rotation_channels,omitempty"`
 	StrictLLM                                  *bool     `json:"strict_llm,omitempty"`
 	// pointer distinguishes "JSON field not passed" from "pass empty array to clear"; when omitted, should not overwrite the permanent tool whitelist in YAML.
 	ToolSearchAlwaysVisibleTools *[]string `json:"tool_search_always_visible_tools,omitempty"`
@@ -1749,6 +1762,28 @@ func (c *AIConfig) EnsureDefaultFromOpenAI(openAI OpenAIConfig) {
 	if _, ok := c.Channels[def]; !ok {
 		c.Channels[def] = AIChannelFromOpenAI(def, "Default", openAI)
 	}
+}
+
+// NormalizeAIChannelIDList trims, normalizes and de-duplicates channel IDs while
+// preserving first-seen order. Blank entries are dropped.
+func NormalizeAIChannelIDList(in []string) []string {
+	if len(in) == 0 {
+		return []string{}
+	}
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		id := NormalizeAIChannelID(raw)
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
 }
 
 func (c AIConfig) ResolveChannel(channelID string) (OpenAIConfig, string, bool) {
@@ -2730,6 +2765,7 @@ func Load(path string) (*Config, error) {
 	}
 	cfg.NormalizeAIProviderProfiles()
 	cfg.ApplyDefaultAIChannel()
+	cfg.MultiAgent.WorkerModelRotationChannels = NormalizeAIChannelIDList(cfg.MultiAgent.WorkerModelRotationChannels)
 	cfg.Email = cfg.Email.WithDefaults()
 	// A relative password_file resolves against the config file's directory,
 	// like the other file references above.

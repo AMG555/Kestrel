@@ -29,7 +29,17 @@ agents/orchestrator-supervisor.md
 agents/*.md
 ```
 
-Front matter controls name, id, description, tools, bound role, max iterations, and optional orchestrator kind.
+Front matter controls name, id, description, tools, bound role, max iterations, optional `model`/`effort`/`channel` overrides, and optional orchestrator kind.
+
+## Worker Model Selection and Rotation
+
+`deep` and `supervisor` delegated workers resolve their model once at run start, before models or tools are built:
+
+- an explicit per-worker `channel` (YAML `sub_agents[].channel` or Markdown front matter) selects that `ai.channels` ID and does not advance the rotation cursor;
+- otherwise, if `multi_agent.worker_model_rotation_channels` is non-empty, workers are assigned channels round-robin in effective worker order;
+- otherwise workers inherit the run's primary model (the default-off behavior).
+
+Every configured rotation entry and explicit channel must resolve; an unknown ID fails the run closed. `model`/`effort` overrides apply on top of the selected channel, and per-worker summarization/provenance follow the selected model. Rotation is deterministic selection, not failover (`strict_llm` stays failover-free). `plan_execute` has no worker pool and stays on the primary model. See [configuration.md](configuration.md#per-worker-model-channels-and-rotation).
 
 ## Middleware
 

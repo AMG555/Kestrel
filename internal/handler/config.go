@@ -363,6 +363,7 @@ func (h *ConfigHandler) GetConfig(c *gin.Context) {
 		ModelRetryMaxBackoffSec:                    h.config.MultiAgent.EinoMiddleware.ModelRetryMaxBackoffSec,
 		ModelFailoverChannels:                      append([]string(nil), h.config.MultiAgent.EinoMiddleware.ModelFailoverChannels...),
 		ModelFailoverMaxRetries:                    h.config.MultiAgent.EinoMiddleware.ModelFailoverMaxRetries,
+		WorkerModelRotationChannels:                append([]string(nil), h.config.MultiAgent.WorkerModelRotationChannels...),
 		StrictLLM:                                  h.config.MultiAgent.EinoMiddleware.StrictLLM,
 		ToolSearchAlwaysVisibleTools:               append([]string(nil), h.config.MultiAgent.EinoMiddleware.ToolSearchAlwaysVisibleTools...),
 		ToolSearchAlwaysVisibleEffectiveTools: mergeToolNameLists(
@@ -805,6 +806,45 @@ func (h *ConfigHandler) UpdateConfig(c *gin.Context) {
 		return
 	}
 
+	// Validate the effective worker model rotation before mutating config, so a
+	// rejected update (including an ai update that removes a referenced channel)
+	// leaves both memory and file untouched.
+	hasWorkerRotationUpdate := req.MultiAgent != nil && req.MultiAgent.WorkerModelRotationChannels != nil
+	var normalizedWorkerRotation []string
+	if req.AI != nil || req.OpenAI != nil || hasWorkerRotationUpdate {
+		preview := *h.config
+		preview.AI.Channels = make(map[string]config.AIChannelConfig, len(h.config.AI.Channels))
+		for id, ch := range h.config.AI.Channels {
+			preview.AI.Channels[id] = ch
+		}
+		if req.AI != nil {
+			preview.AI = *req.AI
+			preview.AI.Channels = make(map[string]config.AIChannelConfig, len(req.AI.Channels))
+			for id, ch := range req.AI.Channels {
+				preview.AI.Channels[id] = ch
+			}
+			preview.ApplyDefaultAIChannel()
+		}
+		if req.OpenAI != nil {
+			preview.OpenAI = *req.OpenAI
+			preview.AI.EnsureDefaultFromOpenAI(preview.OpenAI)
+			if def := config.NormalizeAIChannelID(preview.AI.DefaultChannel); def != "" {
+				preview.AI.Channels[def] = config.AIChannelFromOpenAI(def, "Default", preview.OpenAI)
+			}
+		}
+		rotation := preview.MultiAgent.WorkerModelRotationChannels
+		if hasWorkerRotationUpdate {
+			rotation = *req.MultiAgent.WorkerModelRotationChannels
+		}
+		normalizedWorkerRotation = config.NormalizeAIChannelIDList(rotation)
+		for _, id := range normalizedWorkerRotation {
+			if _, _, ok := preview.AI.ResolveChannel(id); !ok {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("multi_agent.worker_model_rotation_channels references unknown AI channel %q", id)})
+				return
+			}
+		}
+	}
+
 	// updateOpenAIconfig
 	if req.AI != nil {
 		h.config.AI = *req.AI
@@ -1113,6 +1153,9 @@ func (h *ConfigHandler) UpdateConfig(c *gin.Context) {
 			}
 			h.config.MultiAgent.EinoMiddleware.ModelFailoverMaxRetries = v
 		}
+		if hasWorkerRotationUpdate {
+			h.config.MultiAgent.WorkerModelRotationChannels = normalizedWorkerRotation
+		}
 		if req.MultiAgent.StrictLLM != nil {
 			h.config.MultiAgent.EinoMiddleware.StrictLLM = *req.MultiAgent.StrictLLM
 		}
@@ -1133,6 +1176,7 @@ func (h *ConfigHandler) UpdateConfig(c *gin.Context) {
 			zap.Int("model_retry_max_backoff_sec", h.config.MultiAgent.EinoMiddleware.ModelRetryMaxBackoffSec),
 			zap.Int("model_failover_channels", len(h.config.MultiAgent.EinoMiddleware.ModelFailoverChannels)),
 			zap.Int("model_failover_max_retries", h.config.MultiAgent.EinoMiddleware.ModelFailoverMaxRetries),
+			zap.Int("worker_model_rotation_channels", len(h.config.MultiAgent.WorkerModelRotationChannels)),
 			zap.Int("tool_search_always_visible_tools", len(h.config.MultiAgent.EinoMiddleware.ToolSearchAlwaysVisibleTools)),
 		)
 	}
@@ -2467,6 +2511,7 @@ func updateMultiAgentConfig(doc *yaml.Node, cfg config.MultiAgentConfig) {
 	setStringInMap(maNode, "robot_default_agent_mode", config.NormalizeRobotAgentMode(cfg))
 	setBoolInMap(maNode, "batch_use_multi_agent", cfg.BatchUseMultiAgent)
 	setIntInMap(maNode, "plan_execute_loop_max_iterations", cfg.PlanExecuteLoopMaxIterations)
+	setFlowStringSliceInMap(maNode, "worker_model_rotation_channels", config.NormalizeAIChannelIDList(cfg.WorkerModelRotationChannels))
 	mwNode := ensureMap(maNode, "eino_middleware")
 	setIntInMap(mwNode, "summarization_user_intent_ledger_max_runes", cfg.EinoMiddleware.SummarizationUserIntentLedgerMaxRunesEffective())
 	setIntInMap(mwNode, "summarization_user_intent_ledger_entry_max_runes", cfg.EinoMiddleware.SummarizationUserIntentLedgerEntryMaxRunesEffective())

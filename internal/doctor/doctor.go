@@ -96,6 +96,9 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 	// 12. Model provider references
 	rep.addCheck(checkModelReferences(cfg))
 
+	// 12b. Per-worker model channel references
+	rep.addCheck(checkWorkerModelChannels(cfg))
+
 	// 13. Findings store
 	rep.addCheck(checkFindingsStore(cfg))
 
@@ -593,6 +596,61 @@ func checkModelReferences(cfg *config.Config) CheckResult {
 		Status:      StatusOK,
 		Description: "Provider/model dialect resolution",
 		Details:     "no <provider>:<model-id> references (provider and model are set separately)",
+	}
+}
+
+// checkWorkerModelChannels reports worker model channel references that do not
+// resolve to an ai.channels entry. Run start fails closed on these references,
+// so surfacing them here during preflight is easier to act on than a failed
+// run. Explicit Markdown agent channel references are checked when the file is
+// loaded by the runtime, not here.
+func checkWorkerModelChannels(cfg *config.Config) CheckResult {
+	const name = "Worker Model Channels"
+	if cfg == nil {
+		return CheckResult{Name: name, Status: StatusOK, Description: "Per-worker model channel references", Details: "off (no config)"}
+	}
+	type ref struct {
+		label   string
+		channel string
+	}
+	var refs []ref
+	for _, id := range config.NormalizeAIChannelIDList(cfg.MultiAgent.WorkerModelRotationChannels) {
+		refs = append(refs, ref{label: "multi_agent.worker_model_rotation_channels", channel: id})
+	}
+	for _, sub := range cfg.MultiAgent.SubAgents {
+		if ch := strings.TrimSpace(sub.Channel); ch != "" {
+			refs = append(refs, ref{
+				label:   fmt.Sprintf("multi_agent.sub_agents[%s].channel", strings.TrimSpace(sub.ID)),
+				channel: strings.TrimSpace(ch),
+			})
+		}
+	}
+	if len(refs) == 0 {
+		return CheckResult{Name: name, Status: StatusOK, Description: "Per-worker model channel references", Details: "off (no per-worker channel references)"}
+	}
+	var missing, resolved []string
+	for _, r := range refs {
+		_, id, ok := cfg.AI.ResolveChannel(r.channel)
+		if !ok {
+			missing = append(missing, fmt.Sprintf("%s -> %q", r.label, r.channel))
+			continue
+		}
+		resolved = append(resolved, id)
+	}
+	if len(missing) > 0 {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusWarn,
+			Description: "Per-worker model channel references",
+			Details:     "unknown AI channel reference(s): " + strings.Join(missing, "; "),
+			Remediation: "Define each referenced channel under ai.channels, or correct the channel ID. Runs fail closed while any worker channel reference is unknown.",
+		}
+	}
+	return CheckResult{
+		Name:        name,
+		Status:      StatusOK,
+		Description: "Per-worker model channel references",
+		Details:     fmt.Sprintf("%d worker channel reference(s) resolved", len(resolved)),
 	}
 }
 

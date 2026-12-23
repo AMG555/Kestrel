@@ -348,6 +348,10 @@ multi_agent:
   batch_use_multi_agent: false # when true, each sub-task in a "batch task" queue also uses Eino multi-agent (higher cost)
   # plan_execute dedicated: outer execute↔replan loop limit; 0 means Eino default 10. Primary/sub-agent ReAct rounds see agent.max_iterations.
   plan_execute_loop_max_iterations: 0
+  # Optional deterministic per-worker model rotation for deep/supervisor delegated workers (default off):
+  # fill with existing ai.channels IDs, e.g. [primary, backup]; assigned round-robin in effective worker order
+  # to workers without an explicit channel. Every entry must resolve at run start or the run fails closed.
+  worker_model_rotation_channels: []
   sub_agent_user_context_max_runes: 0 # inject user original text into sub-agent task description; 0=no truncation (default), >0=total character limit, negative=disabled
   without_general_sub_agent: false # when false, keep Deep's built-in general-purpose sub-agent
   without_write_todos: false
@@ -722,7 +726,7 @@ skills_dir: skills # Skills configuration directory (relative to config file loc
 # ============================================
 # Multi-agent sub-agents (Markdown, single source of truth)
 # ============================================
-# Each .md: YAML front matter (name / id / description / tools / bind_role / optional max_iterations>0 to override global / optional kind: orchestrator) + body is the system prompt
+# Each .md: YAML front matter (name / id / description / tools / bind_role / optional max_iterations>0 to override global / optional model, effort, channel / optional kind: orchestrator) + body is the system prompt
 # Orchestrator: fixed filename orchestrator.md, or any filename + front matter kind: orchestrator (only one allowed per directory); the orchestrator is not included in the task sub-agent list
 # Advanced: sub_agents can still be defined in the multi_agent block; they are merged with the agents directory, and .md overrides YAML for duplicate IDs
 agents_dir: agents

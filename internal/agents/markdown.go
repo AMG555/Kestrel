@@ -31,9 +31,10 @@ type FrontMatter struct {
 	Tools         interface{} `yaml:"tools"` // string "A, B" or []string
 	MaxIterations int         `yaml:"max_iterations"`
 	BindRole      string      `yaml:"bind_role,omitempty"`
-	Model         string      `yaml:"model,omitempty"`  // optional per-sub-agent model override; empty inherits openai.model
-	Effort        string      `yaml:"effort,omitempty"` // optional per-sub-agent reasoning effort; empty inherits the global setting
-	Kind          string      `yaml:"kind,omitempty"`   // orchestrator = primary agent (can also use filename orchestrator.md)
+	Model         string      `yaml:"model,omitempty"`   // optional per-sub-agent model override; empty inherits openai.model
+	Effort        string      `yaml:"effort,omitempty"`  // optional per-sub-agent reasoning effort; empty inherits the global setting
+	Channel       string      `yaml:"channel,omitempty"` // optional per-sub-agent AI channel ID; takes precedence over worker model rotation
+	Kind          string      `yaml:"kind,omitempty"`    // orchestrator = primary agent (can also use filename orchestrator.md)
 }
 
 // OrchestratorMarkdown is the primary agent (Deep coordinator) definition parsed from the agents directory.
@@ -285,6 +286,7 @@ func subAgentFromFrontMatter(filename string, fm FrontMatter, body string) (conf
 	out.BindRole = strings.TrimSpace(fm.BindRole)
 	out.Model = strings.TrimSpace(fm.Model)
 	out.Effort = strings.TrimSpace(fm.Effort)
+	out.Channel = strings.TrimSpace(fm.Channel)
 	out.Kind = strings.TrimSpace(fm.Kind)
 	return out, nil
 }
@@ -509,6 +511,7 @@ func BuildMarkdownFile(sub config.MultiAgentSubConfig) ([]byte, error) {
 		BindRole:      sub.BindRole,
 		Model:         strings.TrimSpace(sub.Model),
 		Effort:        strings.TrimSpace(sub.Effort),
+		Channel:       strings.TrimSpace(sub.Channel),
 	}
 	if k := strings.TrimSpace(sub.Kind); k != "" {
 		fm.Kind = k

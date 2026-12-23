@@ -62,3 +62,36 @@ func TestUpdateMultiAgentConfigWritesEinoModelResilience(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateMultiAgentConfigWritesWorkerModelRotationChannels(t *testing.T) {
+	doc := &yaml.Node{
+		Kind: yaml.DocumentNode,
+		Content: []*yaml.Node{{
+			Kind: yaml.MappingNode,
+			Tag:  "!!map",
+		}},
+	}
+
+	updateMultiAgentConfig(doc, config.MultiAgentConfig{
+		Enabled:                     true,
+		WorkerModelRotationChannels: []string{" Backup ", "primary", "backup", ""},
+	})
+
+	var got struct {
+		MultiAgent struct {
+			WorkerModelRotationChannels []string `yaml:"worker_model_rotation_channels"`
+		} `yaml:"multi_agent"`
+	}
+	if err := doc.Decode(&got); err != nil {
+		t.Fatalf("decode config yaml: %v", err)
+	}
+	want := []string{"backup", "primary"}
+	if len(got.MultiAgent.WorkerModelRotationChannels) != len(want) {
+		t.Fatalf("worker_model_rotation_channels = %#v, want %#v", got.MultiAgent.WorkerModelRotationChannels, want)
+	}
+	for i := range want {
+		if got.MultiAgent.WorkerModelRotationChannels[i] != want[i] {
+			t.Fatalf("worker_model_rotation_channels[%d] = %q, want %q", i, got.MultiAgent.WorkerModelRotationChannels[i], want[i])
+		}
+	}
+}
