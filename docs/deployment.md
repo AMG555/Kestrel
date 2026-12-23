@@ -39,7 +39,7 @@ cp config.example.yaml config.yaml
 ./kestrel-server --config config.yaml
 
 # Or pull the container image published for the release tag
-docker pull ghcr.io/amg555/kestrel:v2.4.0
+docker pull ghcr.io/amg555/kestrel:2.4.0
 ```
 
 Each archive contains `kestrel-server`, the stdio MCP binary `kestrel-mcp`,

@@ -222,14 +222,14 @@ you disable TLS in config.
 ### Published image without Compose
 
 ```bash
-docker pull ghcr.io/amg555/kestrel:v2.4.0
+docker pull ghcr.io/amg555/kestrel:2.4.0
 
 docker run -d --name kestrel -p 8080:8080 \
   -v kestrel-config:/opt/kestrel/config \
   -v kestrel-data:/opt/kestrel/data \
   -v kestrel-log:/opt/kestrel/log \
   --security-opt no-new-privileges:true \
-  ghcr.io/amg555/kestrel:v2.4.0
+  ghcr.io/amg555/kestrel:2.4.0
 ```
 
 Do **not** bind-mount only `config.example.yaml` over
@@ -244,14 +244,14 @@ docker run -d --name kestrel -p 8080:8080 \
   -v "$PWD/kestrel-config:/opt/kestrel/config" \
   -v kestrel-data:/opt/kestrel/data \
   -v kestrel-log:/opt/kestrel/log \
-  ghcr.io/amg555/kestrel:v2.4.0
+  ghcr.io/amg555/kestrel:2.4.0
 ```
 
 On Docker Desktop/rootless Docker a host directory mounted at `/opt/kestrel/config`
 must be writable by the container's non-root `kestrel` user; a fresh named
 volume avoids host permission issues because Docker seeds it from the image
 with the right ownership. Check the runtime user/group with
-`docker run --rm --entrypoint id ghcr.io/amg555/kestrel:v2.4.0` and `chown` the
+`docker run --rm --entrypoint id ghcr.io/amg555/kestrel:2.4.0` and `chown` the
 host directory to match if needed.
 
 ### Local demo with Compose
