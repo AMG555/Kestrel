@@ -18,7 +18,7 @@ import (
 // URL demonstrates public-file exposure, not an access-control bypass.
 //
 // This is a narrow, evidence-based check: it only inspects findings explicitly
-// labelled as path/directory traversal, only when the evidence contains a
+// labeled as path/directory traversal, only when the evidence contains a
 // literal request path with a parent-directory segment, and only when a direct
 // unauthenticated 2xx fetch of the normalized path was recorded in this
 // conversation. Anything else passes through to the normal provenance and
