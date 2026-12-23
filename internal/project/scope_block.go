@@ -1,20 +1,13 @@
 package project
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/projectscope"
 )
-
-// projectScopePayload parses the projects.scope_json (agreed fields, extensible).
-type projectScopePayload struct {
-	Targets []string `json:"targets"`
-	Exclude []string `json:"exclude"`
-	Notes   string   `json:"notes"`
-}
 
 // BuildScopeBlock formats the project scope_json into an authorisation scope block readable by the Agent.
 func BuildScopeBlock(proj *database.Project) string {
@@ -26,38 +19,40 @@ func BuildScopeBlock(proj *database.Project) string {
 		return ""
 	}
 
-	var payload projectScopePayload
-	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+	doc, err := projectscope.Parse(raw)
+	if err != nil {
 		return fmt.Sprintf("## Project Test Scope (project: %s)\n(scope_json is not valid JSON; please manually verify the configuration)\n```\n%s\n```\n"+
 			"Only test explicitly authorised targets; stop and explain if out of scope.\n", proj.Name, truncateRunes(raw, 800))
 	}
+	targets := doc.TargetRules()
+	excludes := doc.ExcludeRules()
 
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("## Project Test Scope (project: %s, id: %s)\n", proj.Name, proj.ID))
 	b.WriteString("The following are the authorisation boundaries — **must be followed**: only test the listed targets, avoid excludes, do not expand the scope without permission.\n")
 
-	if len(payload.Targets) > 0 {
+	if len(targets) > 0 {
 		b.WriteString("\n**Allowed targets**:\n")
-		for _, t := range payload.Targets {
+		for _, t := range targets {
 			t = strings.TrimSpace(t)
 			if t != "" {
 				b.WriteString("- " + t + "\n")
 			}
 		}
 	}
-	if len(payload.Exclude) > 0 {
+	if len(excludes) > 0 {
 		b.WriteString("\n**Explicitly excluded**:\n")
-		for _, t := range payload.Exclude {
+		for _, t := range excludes {
 			t = strings.TrimSpace(t)
 			if t != "" {
 				b.WriteString("- " + t + "\n")
 			}
 		}
 	}
-	if n := strings.TrimSpace(payload.Notes); n != "" {
+	if n := strings.TrimSpace(doc.Notes); n != "" {
 		b.WriteString("\n**Notes**:\n" + n + "\n")
 	}
-	if len(payload.Targets) == 0 && len(payload.Exclude) == 0 && strings.TrimSpace(payload.Notes) == "" {
+	if len(targets) == 0 && len(excludes) == 0 && strings.TrimSpace(doc.Notes) == "" {
 		b.WriteString("\n(scope_json is configured but no targets/exclude/notes fields were recognised; raw content shown for reference)\n```json\n")
 		b.WriteString(truncateRunes(raw, 1200))
 		b.WriteString("\n```\n")

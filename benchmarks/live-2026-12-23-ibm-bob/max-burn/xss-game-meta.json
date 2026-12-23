@@ -1,0 +1,16 @@
+{
+  "conversationId": "87c325b8-0eba-4d55-9382-89ca4073fdf0",
+  "assistantMessageId": null,
+  "agentMode": null,
+  "status": "completed",
+  "completionReason": "verified",
+  "finalizable": true,
+  "finalized": true,
+  "evidenceVerified": true,
+  "project": "c76d6e04-8d35-46ae-a1d6-d61ba51a68d3",
+  "http": 200,
+  "elapsed_seconds": 625.2,
+  "target": "https://xss-game.appspot.com/",
+  "prompt": "benchmarks/live-2026-12-23-ibm-bob/max-burn/prompts/xss-game.md",
+  "orchestration": "deep"
+}

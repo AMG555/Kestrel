@@ -1,0 +1,16 @@
+{
+  "conversationId": "79ea8b68-e272-492e-9426-01c93aa7d33c",
+  "assistantMessageId": null,
+  "agentMode": null,
+  "status": "completed",
+  "completionReason": "verified",
+  "finalizable": true,
+  "finalized": true,
+  "evidenceVerified": true,
+  "project": "146b29e1-d98f-460a-bf17-ce405881461f",
+  "http": 200,
+  "elapsed_seconds": 508.0,
+  "target": "http://demo.testfire.net/",
+  "prompt": "benchmarks/live-2026-12-23-ibm-bob/max-burn/prompts/testfire.md",
+  "orchestration": "deep"
+}

@@ -2640,6 +2640,7 @@ tester or with another product.
 | 100-target read-only sweep | 2026-12-16 | 100 URLs on 95 hostnames | 210 findings, 100/100 runs completed, 210/210 captures re-hashed |
 | 200-target read-only sweep | 2026-12-17 | 200 URLs on 195 hostnames | **382 findings** (14 critical, 63 high, 230 medium, 62 low, 13 informational), 200/200 runs completed, 382/382 captures re-hashed |
 | Multi-target IBM Bob deep run | 2026-12-23 | 6 public training locations + local Juice Shop; before-fix and fixed reruns | Before fixes exposed fingerprint, provenance and placeholder gaps; fixed reruns on `xss-game` (7 stored, 3 refusals corrected), `firing-range` (11 stored, no fabricated header), Pentest Ground (22 stored, no duplicates) and local Juice Shop (6 stored, live spot-checks confirmed); post-fix runs validated bounded browser fallback and no-duplicate reporting, while an updated-prompt local rerun exposed method-prefixed-target duplicate rows and drove a target-normalization fix |
+| Maximum-budget IBM Bob runs | 2026-12-23 | Same six targets; 400 tool calls, deep orchestration, discovery/JS/browser enabled | Six stored-finding counts: local Juice Shop 18, `ginandjuice` 7, `testfire` 9, Pentest Ground 20, `firing-range` 70, `xss-game` 10; exposed and fixed a path-traversal false positive to a directly public file, over-clustered dedupe across distinct endpoint paths, project-scope alias parsing, local-only static-tool scope exemption, header classifier and calibration prose pattern |
 | Deterministic capability corpus | current | Fixed in-repo import and dedupe fixtures | Precision/recall/F1 tracked against `benchmarks/baseline.json`; not a detection claim |
 | Local synthetic lab benchmark | 2026-12-22 | 2,000 loopback-only synthetic mini-sites (100 batches x 20 seeds), no external hosts | 16/16 checks: 2,000/2,000 targets covered, planted node/edge P/R/F1 1.0, 0 canary/non-GET/duplicate requests, 26,002 persisted nodes and 26,001 edges; local lab fidelity/performance only, **not a detection claim** |
 
@@ -2670,8 +2671,8 @@ during the evaluation is disclosed in the run write-ups.
 
 | Document | What it records |
 | --- | --- |
-| [Live evaluation](live-evaluation.md) | Deep answer-key benchmark on public training targets, prompt iterations, severity-gate lessons, the 2026-12-17 gap-closure result and the 2026-12-23 multi-target output fixes |
-| [`benchmarks/live-2026-12-23-ibm-bob/`](../benchmarks/live-2026-12-23-ibm-bob/README.md) | Prompts, before-fix findings, fixed-rerun findings, summaries, metadata and reports for the multi-target IBM Bob deep run |
+| [Live evaluation](live-evaluation.md) | Deep answer-key benchmark on public training targets, prompt iterations, severity-gate lessons, the 2026-12-17 gap-closure result and the 2026-12-23 multi-target output fixes and maximum-budget runs |
+| [`benchmarks/live-2026-12-23-ibm-bob/`](../benchmarks/live-2026-12-23-ibm-bob/README.md) | Prompts, before-fix findings, fixed-rerun findings, summaries, metadata and reports for the multi-target IBM Bob deep run, plus the longer-budget `max-burn/` follow-up runs |
 | [`benchmarks/ginandjuice/`](../benchmarks/ginandjuice/README.md) | Prompts, raw findings, per-finding mapping and scorer for all Gin & Juice runs, including the 2026-12-18 blind head-to-head against the anonymized reference agent |
 | [Ten-target evaluation](live-evaluation-10-sites.md) | First breadth pass across ten published applications |
 | [65-target evaluation](live-evaluation-65-targets.md) | Read-only breadth and evidence measurement |
@@ -3487,7 +3488,7 @@ Inside a swarm the `confirm_finding` MCP tool runs the negotiation on a claim th
 
 A report that counts the same issue twice reads as noise and hides the real count. An exact fingerprint (`type|title|target`) already folds a byte-identical repeat together while keeping distinct findings that share a class and endpoint separate, but the common case is a finding *retold* — a paraphrased title, a longer evidence block, the same weakness recorded against the same endpoint under a slightly different type. Kestrel ships a **deterministic, non-LLM near-duplicate analyzer** (`internal/dedupe`) that reads only the recorded shape and groups those findings into clusters.
 
-The score blends a **token overlap** (a reworded sentence that keeps the same nouns), a **word 3-gram overlap** (a copied sentence) and the **structural signals** — same weakness, same target — that a paraphrase alone misses; every contribution is reported as a reason. A pair whose weakness or host *conflicts* is damped, so two different bugs on different hosts are never merged however similar the wording. Two properties are load-bearing:
+The score blends a **token overlap** (a reworded sentence that keeps the same nouns), a **word 3-gram overlap** (a copied sentence) and the **structural signals** — same weakness, same target — that a paraphrase alone misses; every contribution is reported as a reason. A pair whose weakness or host *conflicts* is damped, so two different bugs on different hosts are never merged however similar the wording. Two targets on one host with recognizable, different paths are damped the same way: a long-budget firing-range run showed templated pages at distinct Angular endpoints scoring above the threshold, so different paths (absolute URLs or relative endpoints) are kept apart while same-target paraphrases still cluster. Two properties are load-bearing:
 
 - **It never suppresses.** Clustering is an annotation; it never merges, edits, downgrades or removes a finding. Every finding is still counted and still exported, and the score that placed a member is always shown so the grouping can be audited.
 - **It is deterministic and needs no model.** The same finding set always produces the same clusters, and the confident band is decided by a threshold. An optional `Adjudicator` interface is the seam a model-backed judge plugs into for the ambiguous band (similar but not confidently the same); an adjudicator error **fails closed** and never manufactures a duplicate.
@@ -5758,9 +5759,13 @@ proof. See [Passive JavaScript capture analysis](js-analysis.md).
 
 Discovery uses the project's stored `scope_json` and is **fail closed**:
 
-- **Explicit allowlist.** At least one `targets` or `domains` entry is required.
-  An empty, malformed or targetless `scope_json` refuses the crawl with an
-  error. `exclude` rules always win.
+- **Explicit allowlist.** At least one `targets`, `domains` or `in_scope` entry
+  is required. The shared parser also accepts scope-file style `in_scope` /
+  `out_of_scope` arrays or objects (`targets`, `domains`, `urls`, `cidrs`),
+  which normalize into the same allow and exclude rules, so pasting a scope
+  document does not silently produce an empty allowlist. An empty, malformed or
+  targetless `scope_json` still refuses the crawl with an error. Exclude rules
+  always win.
 - **Validated before every request.** Seeds are all validated before the first
   network request; every discovered link, form action, redirect target and
   queued URL passes the same check. Only `http` and `https` are accepted.
@@ -6321,8 +6326,11 @@ carry an invented one beside it. A line such as `x-frame-options: ALLOWALL` is
 compared against the headers present in the conversation's tool output (case
 and whitespace normalized); request-block headers and explicit absence
 statements are handled separately, and URL/path-only prose is not accepted as
-proof of response bytes. If the claimed header value was not observed, the
-record is refused even when another quoted body or header line is genuine. The
+proof of response bytes. Even inside a response block, only plausible header
+names are treated as header claims, so a body or error line such as
+`Error: SQLITE_ERROR: near ...` is not misread as an invented response header.
+If the claimed header value was not observed, the record is refused even when
+another quoted body or header line is genuine. The
 same bounded placeholder rule applies to optional identifiers: a bare `None`,
 `N/A`, `null`, `nil` or `-` in an optional CWE/CVE field is treated as omitted,
 while a mixed list containing a placeholder still fails closed.
@@ -6449,6 +6457,32 @@ An honest record can still overstate what it proved. The calibration gate in
 The gates are general, not target-specific: any finding whose text admits an
 incomplete validation or whose class is configuration hardening is held to the
 same standard.
+
+## Path traversal needs a target that direct access cannot reach
+
+A path-traversal claim is only meaningful when the traversal reaches a resource
+the direct path cannot serve. In a live Pentest Ground run the agent recorded
+`/documents/ has Path Traversal (Directory Bypass)` because
+`/documents/employees/../internal/api_keys.csv` returned `200` while the
+directory `/documents/internal/` returned `403`. The normalized file
+`/documents/internal/api_keys.csv` had already been fetched directly without
+credentials and returned `200` in the same conversation: the traversal request
+merely reached an already-public file and did not demonstrate an access-control
+bypass.
+
+`record_vulnerability` now checks explicit path/directory-traversal records
+against the conversation's recorded tool executions. When every traversal
+request path quoted in the evidence or reproduction steps contains a `..`
+segment whose cleaned path matches a direct request that this conversation
+fetched without credentials and that returned a `2xx`, the record is refused
+with an explanation asking for the direct public-file exposure as its own
+finding or for a traversal target that direct access cannot reach, with the
+direct baseline quoted alongside the traversal response. A direct request that
+carries a cookie, authorization header, token, session, API key or password
+(including URL userinfo or a credential-shaped query parameter) does not
+trigger the guard, and a finding that also quotes a traversal to a protected
+target is still accepted. This is an evidence-based guard in
+`internal/app/traversal_evidence.go`, tested through the tool call.
 
 ## Limits
 
@@ -7113,7 +7147,9 @@ It is opt-in and off by default. With `js_analysis.enabled: false` the
 `analyze_javascript_capture` tool is not registered and `crawl_surface` records
 no JavaScript analysis attributes. The analyzer is local only: it never opens a
 socket, never fetches a source map, never creates a finding and never counts in
-coverage.
+coverage. Because it only scans caller-supplied text, host-looking strings in a
+script capture (for example `script.src`) are not treated as command targets by
+the engagement scope guard; network-capable tools remain guarded.
 
 ```yaml
 js_analysis:
@@ -9668,6 +9704,75 @@ Caveats are part of the result:
 - The fixed Pentest Ground run recorded 112 HTTP tool calls across agent phases;
   the server cap fired in the penetration phase at its configured limit of 100.
   The cap applies per agent execution, not as one conversation-wide total.
+
+## Maximum-budget runs: 2026-12-23
+
+The same throwaway loopback setup and prompts were then pushed with a much
+larger budget (`agent.max_tool_calls: 400`, deep orchestration, discovery,
+JavaScript/JWT analysis and browser capture enabled, `dedupe.merge_on_record:
+true`) against the same six targets: `local-juice-3000`, `ginandjuice.shop`,
+`demo.testfire.net`, `pentest-ground.com`, `public-firing-range.appspot.com` and
+`xss-game.appspot.com`. The prompts, sanitized findings, summaries, metadata and
+reports are in
+[`benchmarks/live-2026-12-23-ibm-bob/max-burn/`](../benchmarks/live-2026-12-23-ibm-bob/max-burn/README.md).
+
+Stored findings and recorded effort (the metrics below come from the database
+and tool executions, not the model's prose):
+
+| Target | Stored findings | Accepted / refused records | HTTP / model calls | Total tokens | Wall time |
+| --- | ---: | --- | --- | ---: | ---: |
+| local Juice Shop (`127.0.0.1:13000`) | 18 | 18 / 13 | 215 / 166 | 13,084,536 | 1,264.6 s |
+| `ginandjuice.shop` | 7 | 9 / 0 (2 merges) | 267 / 194 | 15,697,636 | 723.3 s |
+| `demo.testfire.net` | 9 | 9 / 5 | 90 / 51 | 5,494,207 | 508.0 s |
+| `pentest-ground.com` | 20 | 21 / 8 (1 merge) | 154 / 128 | 10,647,008 | 781.4 s |
+| `public-firing-range.appspot.com` | 70 | 70 / 7 | 136 / 88 | 6,389,617 | 840.5 s |
+| `xss-game.appspot.com` | 10 | 10 / 1 | 114 / 56 | 4,509,520 | 625.2 s |
+
+The runs exposed two classification defects that the earlier smaller runs had
+not triggered, plus scope/guard edge cases:
+
+- **Path traversal to an already-public file.** Pentest Ground recorded
+  `/documents/ has Path Traversal (Directory Bypass)` from
+  `/documents/employees/../internal/api_keys.csv` returning `200` while the
+  directory returned `403`, even though the conversation had already fetched the
+  normalized file `/documents/internal/api_keys.csv` directly without
+  credentials and received `200`. `record_vulnerability` now refuses a
+  traversal record when every quoted traversal target resolves to a path with a
+  credential-free direct `2xx` fetch in the conversation's recorded tool
+  executions; a protected/absent direct path, an authenticated baseline, or
+  another quoted traversal reaching a protected target still passes. See
+  `internal/app/traversal_evidence.go` and its tests.
+- **Dedupe over-clusters different paths on one host.** `dedupe_findings` on
+  `firing-range` reported 70 findings across 9 clusters covering 44 duplicate
+  findings, grouping 11 distinct Angular endpoints because their templated
+  titles/evidence and same host/CWE scored above the confident threshold.
+  `internal/dedupe` now strongly damps pairs whose targets have recognizable,
+  different paths (absolute or relative), keeping distinct endpoints apart while
+  same-target paraphrases still cluster.
+- **Scope aliases, local static-tool guard and header/calibration false
+  positives.** `ginandjuice`'s four `crawl_surface` failures came from a project
+  scope using `in_scope`/`out_of_scope` keys, so the shared
+  `internal/projectscope` parser now normalizes those aliases into discovery,
+  the scope prompt block and surface coverage (still fail-closed when
+  targetless). The command scope guard now exempts local-only
+  `analyze_javascript_capture` / `analyze_jwt_capture` / `analyze_image` calls
+  from destination-host scanning while keeping network tools guarded. The
+  response-header classifier no longer treats body lines such as
+  `Error: SQLITE_ERROR: ...` as invented headers, and the calibration pattern
+  for an admitted blocked probe was narrowed so ordinary "filter/guard" prose
+  is not misread as a blocked validation.
+
+Not hidden as fixed: record-time merge still refuses to merge paraphrased
+duplicates whose verbatim evidence overlap falls below 0.60 (two Pentest Ground
+`exec` rows stayed separate; `dedupe_findings` flagged the pair but is
+read-only), a directory-level aggregate row on Pentest Ground overlaps separate
+direct-file CSV findings because their target paths differ, browser live
+rendering/capture still failed in this sandbox environment, and final prose
+reports still occasionally misstate severity or request counts (`firing-range`
+said 55 high / 13 medium vs stored 52 high / 16 medium; `xss-game` said 5
+medium / 4 low vs stored 4 medium / 5 low). The traversal and dedupe path
+guards were added after these runs and are covered by unit/tool-call tests, not
+by a same-target rerun.
 
 ---
 

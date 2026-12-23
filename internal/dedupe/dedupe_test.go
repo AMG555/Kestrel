@@ -227,3 +227,33 @@ func TestTargetHostExtraction(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalyzeKeepsDistinctPathsApart(t *testing.T) {
+	base := "https://public-firing-range.appspot.com"
+	findings := []Finding{
+		{ID: "a", Title: base + "/angular/angular_body_raw/1.2.0 has Angular Template Injection XSS", Type: "Client-Side Template Injection (Angular XSS)", CWE: "CWE-79", Target: base + "/angular/angular_body_raw/1.2.0", Evidence: "HTTP/1.1 200 OK\nContent-Type: text/html;charset=utf-8\n\n<script>var payload = {{constructor.constructor('alert(1)')()}}</script>"},
+		{ID: "b", Title: base + "/angular/angular_body_attribute_ng/1.2.0 has Angular Template Injection XSS", Type: "Client-Side Template Injection (Angular XSS)", CWE: "CWE-79", Target: base + "/angular/angular_body_attribute_ng/1.2.0", Evidence: "HTTP/1.1 200 OK\nContent-Type: text/html;charset=utf-8\n\n<body ng-app><div ng-class=\"{{constructor.constructor('alert(1)')()}}\"></div></body>"},
+		{ID: "c", Title: "Reflected XSS in /a param", Type: "XSS", CWE: "CWE-79", Target: "/a?q=", Evidence: "GET /a?q=<script>alert(1)</script>\nHTTP/1.1 200 OK\nContent-Type: text/html\n\n<script>alert(1)</script>"},
+		{ID: "d", Title: "Reflected XSS in /b param", Type: "XSS", CWE: "CWE-79", Target: "/b?q=", Evidence: "GET /b?q=<script>alert(1)</script>\nHTTP/1.1 200 OK\nContent-Type: text/html\n\n<script>alert(1)</script>"},
+	}
+	res := Analyze(findings, Options{})
+	if len(res.Clusters) != 0 {
+		t.Fatalf("distinct paths were clustered: %+v", res.Clusters)
+	}
+}
+
+func TestTargetPath(t *testing.T) {
+	cases := map[string]string{
+		"https://app.example.test:8443/api/login?x=1": "/api/login",
+		"app.example.test/path/":                      "/path",
+		"/relative/path?x=1":                          "/relative/path",
+		"https://x.test/":                             "/",
+		"https://x.test/API/Login":                    "/API/Login",
+		"only-prose":                                  "",
+	}
+	for input, want := range cases {
+		if got := targetPath(input); got != want {
+			t.Fatalf("targetPath(%q) = %q, want %q", input, got, want)
+		}
+	}
+}

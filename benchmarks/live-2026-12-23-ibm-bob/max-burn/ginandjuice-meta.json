@@ -1,0 +1,16 @@
+{
+  "conversationId": "ebbbe061-5cd3-4d60-8454-a46f5992155b",
+  "assistantMessageId": null,
+  "agentMode": null,
+  "status": "completed",
+  "completionReason": "verified",
+  "finalizable": true,
+  "finalized": true,
+  "evidenceVerified": true,
+  "project": "78ecad31-969c-40fa-b1d1-e515e64e5895",
+  "http": 200,
+  "elapsed_seconds": 723.3,
+  "target": "https://ginandjuice.shop/",
+  "prompt": "benchmarks/live-2026-12-23-ibm-bob/max-burn/prompts/ginandjuice.md",
+  "orchestration": "deep"
+}

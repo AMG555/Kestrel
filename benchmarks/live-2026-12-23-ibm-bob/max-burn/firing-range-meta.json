@@ -1,0 +1,16 @@
+{
+  "conversationId": "2b11f777-9e58-42af-81f9-743386202005",
+  "assistantMessageId": null,
+  "agentMode": null,
+  "status": "completed",
+  "completionReason": "verified",
+  "finalizable": true,
+  "finalized": true,
+  "evidenceVerified": true,
+  "project": "0e0031ec-106b-4e45-b3a7-a089b58a31b6",
+  "http": 200,
+  "elapsed_seconds": 840.5,
+  "target": "https://public-firing-range.appspot.com/",
+  "prompt": "benchmarks/live-2026-12-23-ibm-bob/max-burn/prompts/firing-range.md",
+  "orchestration": "deep"
+}

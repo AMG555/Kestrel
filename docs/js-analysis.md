@@ -11,7 +11,9 @@ It is opt-in and off by default. With `js_analysis.enabled: false` the
 `analyze_javascript_capture` tool is not registered and `crawl_surface` records
 no JavaScript analysis attributes. The analyzer is local only: it never opens a
 socket, never fetches a source map, never creates a finding and never counts in
-coverage.
+coverage. Because it only scans caller-supplied text, host-looking strings in a
+script capture (for example `script.src`) are not treated as command targets by
+the engagement scope guard; network-capable tools remain guarded.
 
 ```yaml
 js_analysis:

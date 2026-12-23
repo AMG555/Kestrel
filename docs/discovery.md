@@ -111,9 +111,13 @@ proof. See [Passive JavaScript capture analysis](js-analysis.md).
 
 Discovery uses the project's stored `scope_json` and is **fail closed**:
 
-- **Explicit allowlist.** At least one `targets` or `domains` entry is required.
-  An empty, malformed or targetless `scope_json` refuses the crawl with an
-  error. `exclude` rules always win.
+- **Explicit allowlist.** At least one `targets`, `domains` or `in_scope` entry
+  is required. The shared parser also accepts scope-file style `in_scope` /
+  `out_of_scope` arrays or objects (`targets`, `domains`, `urls`, `cidrs`),
+  which normalize into the same allow and exclude rules, so pasting a scope
+  document does not silently produce an empty allowlist. An empty, malformed or
+  targetless `scope_json` still refuses the crawl with an error. Exclude rules
+  always win.
 - **Validated before every request.** Seeds are all validated before the first
   network request; every discovered link, form action, redirect target and
   queued URL passes the same check. Only `http` and `https` are accepted.

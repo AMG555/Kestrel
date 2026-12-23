@@ -1,7 +1,6 @@
 package report
 
 import (
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/url"
@@ -12,6 +11,7 @@ import (
 
 	"kestrel/internal/database"
 	"kestrel/internal/mcp"
+	"kestrel/internal/projectscope"
 )
 
 // SurfaceEntry is one host the engagement either declared in scope, discovered
@@ -198,16 +198,13 @@ func declaredScopeHosts(project *database.Project) []string {
 	if project == nil || strings.TrimSpace(project.ScopeJSON) == "" {
 		return nil
 	}
-	var scope struct {
-		Targets []string `json:"targets"`
-		Domains []string `json:"domains"`
-	}
-	if err := json.Unmarshal([]byte(project.ScopeJSON), &scope); err != nil {
+	doc, err := projectscope.Parse(project.ScopeJSON)
+	if err != nil {
 		return nil
 	}
 	seen := make(map[string]bool)
 	var out []string
-	for _, raw := range append(scope.Targets, scope.Domains...) {
+	for _, raw := range doc.TargetRules() {
 		host := hostFromTarget(raw)
 		if host == "" || strings.Contains(host, "*") || net.ParseIP(host) != nil {
 			continue

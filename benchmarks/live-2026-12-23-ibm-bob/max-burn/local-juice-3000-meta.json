@@ -1,0 +1,16 @@
+{
+  "conversationId": "ba6eee71-d8f1-46e9-b538-ae50a8555b49",
+  "assistantMessageId": null,
+  "agentMode": null,
+  "status": "completed",
+  "completionReason": "verified",
+  "finalizable": true,
+  "finalized": true,
+  "evidenceVerified": true,
+  "project": "33422e1a-59c4-4968-861a-a1931e01c200",
+  "http": 200,
+  "elapsed_seconds": 1264.6,
+  "target": "http://127.0.0.1:3000/",
+  "prompt": "benchmarks/live-2026-12-23-ibm-bob/max-burn/prompts/local-juice-3000.md",
+  "orchestration": "deep"
+}

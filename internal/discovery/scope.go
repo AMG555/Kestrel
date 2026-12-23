@@ -2,7 +2,6 @@ package discovery
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -10,6 +9,7 @@ import (
 	"strings"
 
 	"kestrel/internal/livebrowser"
+	"kestrel/internal/projectscope"
 	"kestrel/internal/toolguard"
 )
 
@@ -23,13 +23,6 @@ var (
 	ErrUnsafeTarget = errors.New("target is not a safe crawl destination")
 )
 
-type projectScopePayload struct {
-	Targets []string `json:"targets"`
-	Domains []string `json:"domains"`
-	Exclude []string `json:"exclude"`
-	Notes   string   `json:"notes"`
-}
-
 // Scope is the effective crawl scope compiled from a project's scope_json.
 // It is fail-closed: an empty or malformed scope document is refused, only
 // explicitly listed targets (domains, wildcards, URLs or CIDRs/IPs) are
@@ -42,17 +35,17 @@ type Scope struct {
 }
 
 // ParseScope compiles a project scope_json document into a crawl Scope. It
-// requires at least one target (scope_json.targets or scope_json.domains).
+// requires at least one target (targets, domains or in_scope aliases).
 func ParseScope(raw string) (*Scope, error) {
 	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil, fmt.Errorf("%w: project scope_json is empty; add explicit targets before running discovery", ErrOutOfScope)
-	}
-	var payload projectScopePayload
-	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+	doc, err := projectscope.Parse(raw)
+	if err != nil {
+		if errors.Is(err, projectscope.ErrEmpty) {
+			return nil, fmt.Errorf("%w: project scope_json is empty; add explicit targets before running discovery", ErrOutOfScope)
+		}
 		return nil, fmt.Errorf("%w: project scope_json is not valid JSON: %v", ErrOutOfScope, err)
 	}
-	targets := append(append([]string(nil), payload.Targets...), payload.Domains...)
+	targets := doc.TargetRules()
 	if len(cleanNonEmpty(targets)) == 0 {
 		return nil, fmt.Errorf("%w: project scope_json has no targets; discovery refuses to crawl without an explicit allowlist", ErrOutOfScope)
 	}
@@ -61,7 +54,7 @@ func ParseScope(raw string) (*Scope, error) {
 	if err != nil {
 		return nil, err
 	}
-	outCIDRs, outDomains, outURLs, err := parseScopeRules(payload.Exclude, "exclude")
+	outCIDRs, outDomains, outURLs, err := parseScopeRules(doc.ExcludeRules(), "exclude")
 	if err != nil {
 		return nil, err
 	}

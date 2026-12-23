@@ -86,6 +86,37 @@ func TestScopeCIDRAndDomainRules(t *testing.T) {
 	}
 }
 
+func TestScopeAcceptsScopeFileAliases(t *testing.T) {
+	ctx := context.Background()
+	scope, err := ParseScope(`{"in_scope":["https://example.com/app"],"out_of_scope":["*.gov"]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scope.CheckURL(ctx, "https://example.com/app/login", false); err != nil {
+		t.Fatalf("in_scope alias target rejected: %v", err)
+	}
+	if _, err := scope.CheckURL(ctx, "https://other.example/", false); !errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("host outside alias target = %v, want ErrOutOfScope", err)
+	}
+	if _, err := scope.CheckURL(ctx, "https://agency.gov/", false); !errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("out_of_scope alias target = %v, want ErrOutOfScope", err)
+	}
+
+	scope, err = ParseScope(`{"in_scope":{"domains":["example.org"],"urls":["https://example.org/"],"cidrs":["10.10.0.0/24"]},"out_of_scope":{"domains":["blocked.example.org"]}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scope.CheckURL(ctx, "http://10.10.0.5:8080/", true); err != nil {
+		t.Fatalf("in_scope object CIDR rejected: %v", err)
+	}
+	if _, err := scope.CheckURL(ctx, "https://blocked.example.org/", true); !errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("out_of_scope object domain = %v, want ErrOutOfScope", err)
+	}
+	if got, err := ParseScope(`{"in_scope":42}`); err == nil || got != nil || !errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("malformed alias = (%v, %v), want fail-closed ErrOutOfScope", got, err)
+	}
+}
+
 func TestCheckResolvedHostRejectsRebindingAndMixedCIDRAnswers(t *testing.T) {
 	scope, err := ParseScope(`{"targets":["10.0.0.0/24"],"exclude":["10.0.0.0/28"]}`)
 	if err != nil {

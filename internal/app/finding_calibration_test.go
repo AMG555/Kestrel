@@ -33,6 +33,7 @@ func TestFindingAdmitsUnconfirmedValidation(t *testing.T) {
 		{"observed exploit", "The payload executed alert(1) and the marker appeared in the response.", false},
 		{"guard held is evidence", "The server returned HTTP/1.1 403 Forbidden and the request was blocked by the WAF.", true},
 		{"unrelated guard", "The admin panel blocks unauthenticated users, while the API exposed user records.", false},
+		{"baseline filter blocks extension", "Baseline request showing filter blocks .bak files while %2500.md bypass returns HTTP/1.1 200 OK with the full file body.", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

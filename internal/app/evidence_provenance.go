@@ -328,7 +328,10 @@ func firstUnobservedResponseHeader(evidence string, observed func(string) bool) 
 		if name == "http" || name == "https" || name == "data" || name == "javascript" || name == "file" || name == "ftp" {
 			continue
 		}
-		if !inResponse && !looksLikeResponseHeaderName(name) {
+		// Require a plausible header name even inside a response block. Body
+		// or error lines with a colon (for example
+		// "Error: SQLITE_ERROR: near ...") are not response headers.
+		if !looksLikeResponseHeaderName(name) {
 			continue
 		}
 		if !inResponse && name == "host" {
@@ -359,7 +362,8 @@ func looksLikeResponseHeaderName(name string) bool {
 		return true
 	}
 	switch name {
-	case "server", "date", "location", "expires", "etag", "via", "vary", "allow", "age":
+	case "server", "date", "location", "expires", "etag", "via", "vary", "allow", "age",
+		"connection", "pragma", "trailer", "upgrade", "warning", "refresh":
 		return true
 	}
 	return false

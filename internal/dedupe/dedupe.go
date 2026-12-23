@@ -344,18 +344,30 @@ func Similarity(a, b Finding) (score float64, reasons []string) {
 		reasons = append(reasons, fmt.Sprintf("evidence similarity %.2f", round4(evScore)))
 	}
 
-	if hostA, hostB := targetHost(a.Target), targetHost(b.Target); hostA != "" && hostB != "" {
+	hostA, hostB := targetHost(a.Target), targetHost(b.Target)
+	pathA, pathB := targetPath(a.Target), targetPath(b.Target)
+	differentPath := pathA != "" && pathB != "" && pathA != pathB
+	if hostA != "" && hostB != "" {
 		switch {
 		case normalize(a.Target) == normalize(b.Target):
 			score = clamp01(score + 0.18)
 			reasons = append(reasons, "same target")
+		case hostA == hostB && differentPath:
+			// Different endpoints on one host are separate findings even when a
+			// page template makes their titles and evidence boilerplate similar.
+			score *= 0.4
+			reasons = append(reasons, "same host, different path")
 		case hostA == hostB:
 			score = clamp01(score + 0.06)
-			reasons = append(reasons, "same host, different path")
+			reasons = append(reasons, "same host")
 		default:
 			score *= 0.5
 			reasons = append(reasons, "different target host")
 		}
+	} else if differentPath && (hostA == "" || hostB == "") {
+		// Relative endpoints (/a versus /b) are distinct paths too.
+		score *= 0.4
+		reasons = append(reasons, "different path")
 	}
 
 	if weakA, weakB := weakness(a), weakness(b); weakA != "" && weakB != "" {
@@ -473,6 +485,45 @@ func targetHost(target string) string {
 		t = t[:i]
 	}
 	return strings.TrimSpace(t)
+}
+
+// targetPath extracts a comparable endpoint path from a URL, bare
+// host/path, or leading-slash path. Query and fragment are ignored; a target
+// without a recognizable path yields "".
+func targetPath(target string) string {
+	t := strings.TrimSpace(target)
+	if t == "" {
+		return ""
+	}
+	if strings.Contains(t, "://") {
+		if u, err := url.Parse(t); err == nil {
+			t = u.Path
+		} else {
+			return ""
+		}
+	} else {
+		t = strings.TrimPrefix(t, "//")
+		if strings.HasPrefix(t, "/") {
+			// already a path
+		} else if i := strings.IndexAny(t, "/?#"); i > 0 {
+			t = t[i:]
+		} else {
+			return ""
+		}
+	}
+	if i := strings.IndexAny(t, "?#"); i >= 0 {
+		t = t[:i]
+	}
+	if t == "" || !strings.HasPrefix(t, "/") {
+		return ""
+	}
+	// Keep path comparison case-sensitive: HTTP paths may be case-sensitive
+	// even though host comparison is not.
+	t = strings.TrimRight(t, "/")
+	if t == "" {
+		return "/"
+	}
+	return t
 }
 
 func clamp01(v float64) float64 {

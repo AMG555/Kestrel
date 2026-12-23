@@ -30,7 +30,7 @@ var unconfirmedValidationPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bnot\s+possible\s+(?:with)?in?\s*(?:the\s+)?read[- ]only\b`),
 	regexp.MustCompile(`(?i)\bnot\s+possible\b[^.\n]{0,80}\b(?:read[- ]only|guard|constraint|scope|sandbox)\b`),
 	regexp.MustCompile(`(?i)\bruntime[- ]protected\b`),
-	regexp.MustCompile(`(?i)\b(?:runtime\s+protection|waf|guard|filter)\b[^.\n]{0,80}\b(?:detects?|detected|blocks?|blocked|prevents?|prevented|stops?|stopped|aborts?|aborted)\b`),
+	regexp.MustCompile(`(?i)\b(?:runtime\s+protection|waf|guard|filter)\b[^.\n]{0,80}\b(?:detects?|detected|blocks?|blocked|prevents?|prevented|stops?|stopped|aborts?|aborted)\s+(?:the\s+)?(?:attack|exploit|payload|execution|operation|request|command|scan|probe)\b`),
 	regexp.MustCompile(`(?i)\b(?:blocks?|blocked|prevents?|prevented|stops?|stopped|aborts?|aborted)\s+(?:the\s+)?(?:attack|exploit|payload|execution|operation|request|command)\b`),
 	regexp.MustCompile(`(?i)\b(?:attack|exploit|payload|execution|operation|request|command)\s+(?:was|were|is|are|got)\s+(?:blocked|stopped|prevented|aborted|rejected)\b`),
 	regexp.MustCompile(`(?i)\bif\s+(?:this|the)\s+(?:response|output|value|data)\s+is\s+(?:rendered|displayed|inserted|embedded)\b`),

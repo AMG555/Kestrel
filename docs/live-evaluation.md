@@ -391,3 +391,72 @@ Caveats are part of the result:
   the server cap fired in the penetration phase at its configured limit of 100.
   The cap applies per agent execution, not as one conversation-wide total.
 
+## Maximum-budget runs: 2026-12-23
+
+The same throwaway loopback setup and prompts were then pushed with a much
+larger budget (`agent.max_tool_calls: 400`, deep orchestration, discovery,
+JavaScript/JWT analysis and browser capture enabled, `dedupe.merge_on_record:
+true`) against the same six targets: `local-juice-3000`, `ginandjuice.shop`,
+`demo.testfire.net`, `pentest-ground.com`, `public-firing-range.appspot.com` and
+`xss-game.appspot.com`. The prompts, sanitized findings, summaries, metadata and
+reports are in
+[`benchmarks/live-2026-12-23-ibm-bob/max-burn/`](../benchmarks/live-2026-12-23-ibm-bob/max-burn/README.md).
+
+Stored findings and recorded effort (the metrics below come from the database
+and tool executions, not the model's prose):
+
+| Target | Stored findings | Accepted / refused records | HTTP / model calls | Total tokens | Wall time |
+| --- | ---: | --- | --- | ---: | ---: |
+| local Juice Shop (`127.0.0.1:13000`) | 18 | 18 / 13 | 215 / 166 | 13,084,536 | 1,264.6 s |
+| `ginandjuice.shop` | 7 | 9 / 0 (2 merges) | 267 / 194 | 15,697,636 | 723.3 s |
+| `demo.testfire.net` | 9 | 9 / 5 | 90 / 51 | 5,494,207 | 508.0 s |
+| `pentest-ground.com` | 20 | 21 / 8 (1 merge) | 154 / 128 | 10,647,008 | 781.4 s |
+| `public-firing-range.appspot.com` | 70 | 70 / 7 | 136 / 88 | 6,389,617 | 840.5 s |
+| `xss-game.appspot.com` | 10 | 10 / 1 | 114 / 56 | 4,509,520 | 625.2 s |
+
+The runs exposed two classification defects that the earlier smaller runs had
+not triggered, plus scope/guard edge cases:
+
+- **Path traversal to an already-public file.** Pentest Ground recorded
+  `/documents/ has Path Traversal (Directory Bypass)` from
+  `/documents/employees/../internal/api_keys.csv` returning `200` while the
+  directory returned `403`, even though the conversation had already fetched the
+  normalized file `/documents/internal/api_keys.csv` directly without
+  credentials and received `200`. `record_vulnerability` now refuses a
+  traversal record when every quoted traversal target resolves to a path with a
+  credential-free direct `2xx` fetch in the conversation's recorded tool
+  executions; a protected/absent direct path, an authenticated baseline, or
+  another quoted traversal reaching a protected target still passes. See
+  `internal/app/traversal_evidence.go` and its tests.
+- **Dedupe over-clusters different paths on one host.** `dedupe_findings` on
+  `firing-range` reported 70 findings across 9 clusters covering 44 duplicate
+  findings, grouping 11 distinct Angular endpoints because their templated
+  titles/evidence and same host/CWE scored above the confident threshold.
+  `internal/dedupe` now strongly damps pairs whose targets have recognizable,
+  different paths (absolute or relative), keeping distinct endpoints apart while
+  same-target paraphrases still cluster.
+- **Scope aliases, local static-tool guard and header/calibration false
+  positives.** `ginandjuice`'s four `crawl_surface` failures came from a project
+  scope using `in_scope`/`out_of_scope` keys, so the shared
+  `internal/projectscope` parser now normalizes those aliases into discovery,
+  the scope prompt block and surface coverage (still fail-closed when
+  targetless). The command scope guard now exempts local-only
+  `analyze_javascript_capture` / `analyze_jwt_capture` / `analyze_image` calls
+  from destination-host scanning while keeping network tools guarded. The
+  response-header classifier no longer treats body lines such as
+  `Error: SQLITE_ERROR: ...` as invented headers, and the calibration pattern
+  for an admitted blocked probe was narrowed so ordinary "filter/guard" prose
+  is not misread as a blocked validation.
+
+Not hidden as fixed: record-time merge still refuses to merge paraphrased
+duplicates whose verbatim evidence overlap falls below 0.60 (two Pentest Ground
+`exec` rows stayed separate; `dedupe_findings` flagged the pair but is
+read-only), a directory-level aggregate row on Pentest Ground overlaps separate
+direct-file CSV findings because their target paths differ, browser live
+rendering/capture still failed in this sandbox environment, and final prose
+reports still occasionally misstate severity or request counts (`firing-range`
+said 55 high / 13 medium vs stored 52 high / 16 medium; `xss-game` said 5
+medium / 4 low vs stored 4 medium / 5 low). The traversal and dedupe path
+guards were added after these runs and are covered by unit/tool-call tests, not
+by a same-target rerun.
+

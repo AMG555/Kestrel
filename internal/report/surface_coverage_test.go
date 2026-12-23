@@ -36,6 +36,14 @@ func TestSurfaceCoverageCountsDeclaredHostAsTested(t *testing.T) {
 	}
 }
 
+func TestSurfaceCoverageAcceptsScopeFileAliases(t *testing.T) {
+	project := &database.Project{ScopeJSON: `{"in_scope":["https://alias.example.test"],"out_of_scope":["*.gov"]}`}
+	cov := BuildSurfaceCoverage(project, nil, nil, nil)
+	if cov.Declared != 1 || len(cov.Entries) != 1 || cov.Entries[0].Host != "alias.example.test" {
+		t.Fatalf("alias scope declared hosts = %+v, want alias.example.test", cov.Entries)
+	}
+}
+
 func TestSurfaceCoverageIgnoresBlockedExecutions(t *testing.T) {
 	project := &database.Project{ScopeJSON: `{"targets":["https://app.example.test"]}`}
 	execs := []*mcp.ToolExecution{{

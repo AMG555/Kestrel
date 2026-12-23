@@ -37,6 +37,15 @@ func TestCommandScopeBlockedResult(t *testing.T) {
 	}); got != nil {
 		t.Fatalf("bookkeeping finding record must not be scope-blocked, got %+v", got)
 	}
+
+	// Local static JavaScript analysis takes source text as its "script"
+	// argument. Host-looking JavaScript such as script.src must not be parsed
+	// as a command target and blocked.
+	if got := commandScopeBlockedResult("analyze_javascript_capture", map[string]interface{}{
+		"script": `var s = document.createElement("script"); s.src = "https://evil.test/app.js";`,
+	}); got != nil {
+		t.Fatalf("local static JavaScript analysis must not be scope-blocked, got %+v", got)
+	}
 	if got := toolGuardBlockedResult(testToolGuard(t, true), "record_vulnerability", map[string]interface{}{
 		"description": "Outdated nginx; see https://nvd.nist.gov/vuln for details",
 	}); got != nil {

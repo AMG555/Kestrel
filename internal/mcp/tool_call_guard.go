@@ -51,6 +51,23 @@ func isBookkeepingTool(toolName string) bool {
 	return ok
 }
 
+// localOnlyToolNames are tools that analyze caller-supplied text, tokens or
+// files locally without opening a network connection or spawning a command.
+// Their string arguments (for example JavaScript source passed to
+// analyze_javascript_capture) can contain host-looking text such as script.src
+// or documentation URLs; scanning those as command targets produces false
+// engagement-scope blocks. Network-capable tools remain guarded.
+var localOnlyToolNames = map[string]struct{}{
+	"analyze_javascript_capture": {},
+	"analyze_jwt_capture":        {},
+	"analyze_image":              {},
+}
+
+func isLocalOnlyTool(toolName string) bool {
+	_, ok := localOnlyToolNames[strings.ToLower(strings.TrimSpace(toolName))]
+	return ok
+}
+
 // toolGuardBlockedResult uses the standard MCP error result so the refusal is
 // visible both to the model and in persisted execution monitoring records.
 func toolGuardBlockedResult(guard *toolguard.Manager, toolName string, args map[string]interface{}) *ToolResult {
@@ -115,7 +132,7 @@ func commandScopeCandidates(args map[string]interface{}) []string {
 // tool's command arguments. The host-native egress guard cannot see a target
 // that a spawned subprocess dials, so this catches it before the tool runs.
 func commandScopeBlockedResult(toolName string, args map[string]interface{}) *ToolResult {
-	if isBookkeepingTool(toolName) {
+	if isBookkeepingTool(toolName) || isLocalOnlyTool(toolName) {
 		return nil
 	}
 	guard := toolguard.GetGlobalEgressGuard()

@@ -248,6 +248,29 @@ above predates that fix and is retained as the regression evidence.
   `dedupe_findings` was not called. This run motivated the phase-three target
   normalization fix above.
 
+## Maximum-budget follow-up runs (phase four)
+
+A second, longer-budget round of the same six targets is recorded in
+[`max-burn/`](max-burn/README.md): `agent.max_tool_calls: 400`, deep
+orchestration, discovery and JavaScript/JWT/browser capture enabled,
+`dedupe.merge_on_record: true`, and prompts that require surface discovery,
+JS analysis and final duplicate/report reconciliation. Stored findings were 18
+(local Juice Shop), 7 (`ginandjuice.shop`), 9 (`demo.testfire.net`), 20
+(`pentest-ground.com`), 70 (`firing-range`) and 10 (`xss-game`); the exported
+JSON files there are the authoritative counts. Those runs exposed and drove
+fixes for a path-traversal false positive to an already-public file (direct
+unauthenticated `2xx` baseline guard), over-clustered `dedupe_findings` across
+distinct endpoint paths on one host, scope-file alias parsing in the shared
+project scope parser, the local-only static-tool scope exemption, a body-line
+misclassified as an invented response header, and an over-broad blocked-probe
+calibration pattern. The traversal and dedupe path guards were added after
+those runs and are covered by unit/tool-call tests rather than a same-target
+rerun; the max-burn README records the remaining open limits (paraphrased
+duplicate records still stay separate under the evidence-based merge policy, a
+directory-level aggregate row overlaps separate direct-file findings on Pentest
+Ground, browser rendering still failed in the sandbox, and final prose still
+miscounted severities on two targets).
+
 ## Caveats
 
 - These are bounded single runs, not answer-key recall scores. The targets do

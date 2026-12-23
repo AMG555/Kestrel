@@ -33,8 +33,11 @@ carry an invented one beside it. A line such as `x-frame-options: ALLOWALL` is
 compared against the headers present in the conversation's tool output (case
 and whitespace normalized); request-block headers and explicit absence
 statements are handled separately, and URL/path-only prose is not accepted as
-proof of response bytes. If the claimed header value was not observed, the
-record is refused even when another quoted body or header line is genuine. The
+proof of response bytes. Even inside a response block, only plausible header
+names are treated as header claims, so a body or error line such as
+`Error: SQLITE_ERROR: near ...` is not misread as an invented response header.
+If the claimed header value was not observed, the record is refused even when
+another quoted body or header line is genuine. The
 same bounded placeholder rule applies to optional identifiers: a bare `None`,
 `N/A`, `null`, `nil` or `-` in an optional CWE/CVE field is treated as omitted,
 while a mixed list containing a placeholder still fails closed.
@@ -161,6 +164,32 @@ An honest record can still overstate what it proved. The calibration gate in
 The gates are general, not target-specific: any finding whose text admits an
 incomplete validation or whose class is configuration hardening is held to the
 same standard.
+
+## Path traversal needs a target that direct access cannot reach
+
+A path-traversal claim is only meaningful when the traversal reaches a resource
+the direct path cannot serve. In a live Pentest Ground run the agent recorded
+`/documents/ has Path Traversal (Directory Bypass)` because
+`/documents/employees/../internal/api_keys.csv` returned `200` while the
+directory `/documents/internal/` returned `403`. The normalized file
+`/documents/internal/api_keys.csv` had already been fetched directly without
+credentials and returned `200` in the same conversation: the traversal request
+merely reached an already-public file and did not demonstrate an access-control
+bypass.
+
+`record_vulnerability` now checks explicit path/directory-traversal records
+against the conversation's recorded tool executions. When every traversal
+request path quoted in the evidence or reproduction steps contains a `..`
+segment whose cleaned path matches a direct request that this conversation
+fetched without credentials and that returned a `2xx`, the record is refused
+with an explanation asking for the direct public-file exposure as its own
+finding or for a traversal target that direct access cannot reach, with the
+direct baseline quoted alongside the traversal response. A direct request that
+carries a cookie, authorization header, token, session, API key or password
+(including URL userinfo or a credential-shaped query parameter) does not
+trigger the guard, and a finding that also quotes a traversal to a protected
+target is still accepted. This is an evidence-based guard in
+`internal/app/traversal_evidence.go`, tested through the tool call.
 
 ## Limits
 
