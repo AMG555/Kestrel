@@ -151,11 +151,11 @@ MITM, traffic, etc.) see [docs/cli-reference.md](docs/cli-reference.md).
 
 Tagged releases publish native archives for Linux and macOS on `amd64` and
 `arm64`, with per-archive `.sha256` files and a consolidated `SHA256SUMS`
-manifest. Replace `v2.3.0` with the current release tag.
+manifest. Replace `v2.4.0` with the current release tag.
 
 ```bash
 # Linux amd64 example
-VERSION=v2.3.0
+VERSION=v2.4.0
 curl -fLO "https://github.com/AMG555/Kestrel/releases/download/${VERSION}/kestrel-${VERSION}-linux-amd64.tar.gz"
 curl -fLO "https://github.com/AMG555/Kestrel/releases/download/${VERSION}/SHA256SUMS"
 
@@ -231,14 +231,14 @@ you disable TLS in config.
 ### Published image without Compose
 
 ```bash
-docker pull ghcr.io/amg555/kestrel:v2.3.0
+docker pull ghcr.io/amg555/kestrel:v2.4.0
 
 docker run -d --name kestrel -p 8080:8080 \
   -v kestrel-config:/opt/kestrel/config \
   -v kestrel-data:/opt/kestrel/data \
   -v kestrel-log:/opt/kestrel/log \
   --security-opt no-new-privileges:true \
-  ghcr.io/amg555/kestrel:v2.3.0
+  ghcr.io/amg555/kestrel:v2.4.0
 ```
 
 Do **not** bind-mount only `config.example.yaml` over
@@ -253,14 +253,14 @@ docker run -d --name kestrel -p 8080:8080 \
   -v "$PWD/kestrel-config:/opt/kestrel/config" \
   -v kestrel-data:/opt/kestrel/data \
   -v kestrel-log:/opt/kestrel/log \
-  ghcr.io/amg555/kestrel:v2.3.0
+  ghcr.io/amg555/kestrel:v2.4.0
 ```
 
 On Docker Desktop/rootless Docker a host directory mounted at `/opt/kestrel/config`
 must be writable by the container's non-root `kestrel` user; a fresh named
 volume avoids host permission issues because Docker seeds it from the image
 with the right ownership. Check the runtime user/group with
-`docker run --rm --entrypoint id ghcr.io/amg555/kestrel:v2.3.0` and `chown` the
+`docker run --rm --entrypoint id ghcr.io/amg555/kestrel:v2.4.0` and `chown` the
 host directory to match if needed.
 
 ### Local demo with Compose
@@ -3006,7 +3006,7 @@ Verdicts persist and surface as a SARIF result `verification` property, a line i
 GET /api/vulnerabilities/export/sarif      # results carry "verification"
 GET /badge/<project_id>?metric=verified    # SVG coverage badge
 ```
-A recipe names the injection point and payloads (`url` with a `{PAYLOAD}` placeholder, `exploit_payload`, `benign_payload`, `success_signature` or `success_signatures`, `delay_payload`, `oob_payload`, `oob_token`). Without an explicit recipe, Kestrel derives a conservative, class-aware plan from the finding's stored metadata (`cwe`, `type`, title/description/evidence) and target URL: XSS reflects a harmless custom element, SQL injection sends a single quote and matches error signatures, path traversal requests a standard world-readable file's passwd-style signature, command injection uses a bounded sleep in the timing rung, and SSRF embeds an out-of-band callback only when an OOB listener session is configured. XXE stays on an explicit recipe; ambiguous or unclassified findings fall back to a generic reflection differential. A target must be an absolute `http(s)` URL (or a URL in the finding prose matching the recorded scope host); the oracle never guesses an unrelated host and never invents exploit chains beyond these bounded probe shapes.
+A recipe names the injection point and payloads (`url` with a `{PAYLOAD}` placeholder, `exploit_payload` or up to eight `exploit_payloads`, `benign_payload`, `success_signature` or `success_signatures`, `delay_payload`, `oob_payload`, `oob_token`). Without an explicit recipe, Kestrel derives a conservative, class-aware plan from the finding's stored metadata (`cwe`, `type`, title/description/evidence) and target URL: XSS reflects a harmless custom element, SQL injection sends a single quote and matches error signatures, path traversal requests a standard world-readable file's passwd-style signature, command injection uses a bounded sleep in the timing rung, SSRF embeds an out-of-band callback only when an OOB listener session is configured, and server-side template injection (CWE-1336 or explicit SSTI prose, with client-side template injection excluded) samples a bounded set of arithmetic expression wrappers against a benign control and verifies only the deterministic product that the probes themselves do not contain. The differential check sends the benign control first, refutes when the signature is already present there, and otherwise stops at the first exploit payload variant that produces the signature. XXE stays on an explicit recipe; ambiguous or unclassified findings fall back to a generic reflection differential. A target must be an absolute `http(s)` URL (or a URL in the finding prose matching the recorded scope host); the oracle never guesses an unrelated host and never invents exploit chains beyond these bounded probe shapes.
 
 **Out-of-band, bundled.** The strongest rung is a callback: a blind SSRF, RCE or SQLi is *proven* when the target reaches a host that only this run controls, and nothing the model says can substitute for it. Kestrel ships a native Go Interactsh client (`internal/oob`) instead of leaving the rung to an embedder-supplied sink, so a blind finding can be proven end to end from the CLI:
 ```bash
@@ -5439,12 +5439,12 @@ Prebuilt release binaries and container image:
 # Download a release archive and verify it against the published SHA256SUMS
 # (filenames: kestrel-<tag>-<os>-<arch>.tar.gz for linux/darwin amd64/arm64)
 sha256sum -c SHA256SUMS --ignore-missing
-tar -xzf kestrel-v2.3.0-linux-amd64.tar.gz
+tar -xzf kestrel-v2.4.0-linux-amd64.tar.gz
 cp config.example.yaml config.yaml
 ./kestrel-server --config config.yaml
 
 # Or pull the container image published for the release tag
-docker pull ghcr.io/amg555/kestrel:v2.3.0
+docker pull ghcr.io/amg555/kestrel:v2.4.0
 ```
 
 Each archive contains `kestrel-server`, the stdio MCP binary `kestrel-mcp`,
@@ -10986,7 +10986,12 @@ for an existing tag, after CI is green). It:
    (the job has `packages: write`).
 
 Keep version references aligned before tagging: `config.example.yaml`,
-`CITATION.cff`, `web/package.json` and `web/package-lock.json`. Do not tag until
+`CITATION.cff`, `web/package.json`, `web/package-lock.json`, the
+`softwareVersion`/`dateModified` JSON-LD in `web/index.html` and
+`web/dist/index.html`, and the release tag examples in `README.md`,
+`INSTALL.md`, `docs/deployment.md`, this guide and
+`.github/workflows/release.yml`. If docs changed, regenerate and sync
+`llms*.txt` (repository root, `web/public/` and `web/dist/`). Do not tag until
 the CI quality gate is green. The workflow does not sign binaries or images; if
 a deployment needs provenance beyond SHA-256 checksums, add signing as a
 separate step.
@@ -10994,7 +10999,7 @@ separate step.
 Manual republish of an existing tag:
 
 ```bash
-gh workflow run release.yml -f tag=v2.3.0
+gh workflow run release.yml -f tag=v2.4.0
 ```
 
 ## Build and Test

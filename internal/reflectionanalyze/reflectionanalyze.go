@@ -364,7 +364,7 @@ func Analyze(in Input) Result {
 	return result
 }
 
-func normalizeContentType(raw string) (contentType string, class string) {
+func normalizeContentType(raw string) (contentType, class string) {
 	cleaned := strings.ToValidUTF8(raw, "?")
 	cleaned = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {

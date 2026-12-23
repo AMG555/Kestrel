@@ -34,12 +34,12 @@ Prebuilt release binaries and container image:
 # Download a release archive and verify it against the published SHA256SUMS
 # (filenames: kestrel-<tag>-<os>-<arch>.tar.gz for linux/darwin amd64/arm64)
 sha256sum -c SHA256SUMS --ignore-missing
-tar -xzf kestrel-v2.3.0-linux-amd64.tar.gz
+tar -xzf kestrel-v2.4.0-linux-amd64.tar.gz
 cp config.example.yaml config.yaml
 ./kestrel-server --config config.yaml
 
 # Or pull the container image published for the release tag
-docker pull ghcr.io/amg555/kestrel:v2.3.0
+docker pull ghcr.io/amg555/kestrel:v2.4.0
 ```
 
 Each archive contains `kestrel-server`, the stdio MCP binary `kestrel-mcp`,

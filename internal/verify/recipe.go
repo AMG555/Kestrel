@@ -1,9 +1,12 @@
 package verify
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -22,6 +25,7 @@ const (
 	FamilyCommandInjection Family = "command_injection"
 	FamilySSRF             Family = "ssrf"
 	FamilyXXE              Family = "xxe"
+	FamilySSTI             Family = "ssti"
 )
 
 // Finding is the recorded finding context used to derive a verification recipe.
@@ -53,7 +57,12 @@ type Recipe struct {
 	// advisory metadata for operators and reports, not a verdict.
 	Family Family `json:"family,omitempty"`
 
-	ExploitPayload    string   `json:"exploit_payload,omitempty"`
+	ExploitPayload string `json:"exploit_payload,omitempty"`
+	// ExploitPayloads adds alternative exploit probe shapes (for example
+	// server-side template expression wrappers) that share one success
+	// signature. The differential check tries them in order after the benign
+	// control and stops at the first hit.
+	ExploitPayloads   []string `json:"exploit_payloads,omitempty"`
 	BenignPayload     string   `json:"benign_payload,omitempty"`
 	SuccessSignature  string   `json:"success_signature,omitempty"`
 	SuccessSignatures []string `json:"success_signatures,omitempty"`
@@ -70,6 +79,7 @@ type Recipe struct {
 func (r Recipe) IsZero() bool {
 	return strings.TrimSpace(r.URL) == "" &&
 		strings.TrimSpace(r.ExploitPayload) == "" &&
+		len(r.ExploitPayloads) == 0 &&
 		strings.TrimSpace(r.DelayPayload) == "" &&
 		strings.TrimSpace(r.OOBPayload) == ""
 }
@@ -85,6 +95,7 @@ func (r Recipe) Candidate(id, fallbackURL string) Candidate {
 		URL:               target,
 		Method:            strings.TrimSpace(r.Method),
 		ExploitPayload:    r.ExploitPayload,
+		ExploitPayloads:   append([]string(nil), r.ExploitPayloads...),
 		BenignPayload:     r.BenignPayload,
 		SuccessSignature:  r.SuccessSignature,
 		SuccessSignatures: append([]string(nil), r.SuccessSignatures...),
@@ -121,6 +132,11 @@ func DefaultRecipe(findingID, target string) Recipe {
 //   - SSRF: an out-of-band callback URL when an OOB listener domain is supplied.
 //   - XXE: no derived probe, because entity expansion needs an XML body the
 //     finding metadata does not reliably identify; supply an explicit recipe.
+//   - SSTI: a small set of common server-side template expression wrappers
+//     that evaluate one deterministic arithmetic expression to a three-to-six
+//     digit product; the differential check sends the benign control first and
+//     then each bounded wrapper, keeping the first positive signal. This is a
+//     syntax sampling, not an engine fingerprint.
 //   - Everything else: the legacy reflection differential.
 //
 // A target that is not an absolute http(s) URL yields an empty recipe rather
@@ -198,6 +214,15 @@ func RecipeForFinding(f Finding, oobDomain string) Recipe {
 		// metadata does not reliably identify; leave it to an explicit recipe
 		// rather than pretending a reflection probe proves entity expansion.
 		return Recipe{URL: injected, Family: FamilyXXE}
+	case FamilySSTI:
+		expr := sstiExpression(f.ID)
+		return Recipe{
+			URL:              injected,
+			Family:           FamilySSTI,
+			ExploitPayloads:  sstiProbePayloads(f.ID, expr),
+			BenignPayload:    benign,
+			SuccessSignature: sstiExpectedProduct(f.ID),
+		}
 	default:
 		token := "kestrelprobe" + short
 		return Recipe{
@@ -211,12 +236,13 @@ func RecipeForFinding(f Finding, oobDomain string) Recipe {
 }
 
 var (
-	cwe79Pattern  = regexp.MustCompile(`(?i)\bCWE-79\b`)
-	cwe89Pattern  = regexp.MustCompile(`(?i)\bCWE-89\b`)
-	cwe22Pattern  = regexp.MustCompile(`(?i)\bCWE-(?:22|23)\b`)
-	cwe78Pattern  = regexp.MustCompile(`(?i)\bCWE-(?:77|78)\b`)
-	cwe918Pattern = regexp.MustCompile(`(?i)\bCWE-918\b`)
-	cwe611Pattern = regexp.MustCompile(`(?i)\bCWE-611\b`)
+	cwe79Pattern   = regexp.MustCompile(`(?i)\bCWE-79\b`)
+	cwe89Pattern   = regexp.MustCompile(`(?i)\bCWE-89\b`)
+	cwe22Pattern   = regexp.MustCompile(`(?i)\bCWE-(?:22|23)\b`)
+	cwe78Pattern   = regexp.MustCompile(`(?i)\bCWE-(?:77|78)\b`)
+	cwe918Pattern  = regexp.MustCompile(`(?i)\bCWE-918\b`)
+	cwe611Pattern  = regexp.MustCompile(`(?i)\bCWE-611\b`)
+	cwe1336Pattern = regexp.MustCompile(`(?i)\bCWE-1336\b`)
 
 	// Acronyms allow an underscore/slug boundary too (reflected_xss), since an
 	// underscore is a word character and \b would not match inside it.
@@ -226,6 +252,8 @@ var (
 	cmdPattern   = regexp.MustCompile(`(?i)(command[-_ ]+injection|shell[-_ ]+injection|os[-_ ]+command|remote[-_ ]+code[-_ ]+execution|(?:^|[^a-z0-9])rce(?:[^a-z0-9]|$))`)
 	ssrfPattern  = regexp.MustCompile(`(?i)(server[-_ ]?side[-_ ]+request[-_ ]+forgery|(?:^|[^a-z0-9])ssrf(?:[^a-z0-9]|$))`)
 	xxePattern   = regexp.MustCompile(`(?i)(xml[-_ ]+external[-_ ]+entit|(?:^|[^a-z0-9])xxe(?:[^a-z0-9]|$))`)
+	sstiPattern  = regexp.MustCompile(`(?i)((?:^|[^a-z0-9])ssti(?:[^a-z0-9]|$)|server[-_ ]?side[-_ ]+template[-_ ]+injection|template[-_ ]+injection)`)
+	cstiPattern  = regexp.MustCompile(`(?i)(client[-_ ]?side[-_ ]+template[-_ ]+injection|(?:^|[^a-z0-9])csti(?:[^a-z0-9]|$)|angular)`)
 	httpURLRegex = regexp.MustCompile(`(?i)https?://[^\s"'<>]+`)
 )
 
@@ -260,6 +288,7 @@ func ClassifyFinding(f Finding) Family {
 	add(FamilyCommandInjection, cmdPattern.MatchString(text))
 	add(FamilySSRF, ssrfPattern.MatchString(text))
 	add(FamilyXXE, xxePattern.MatchString(text))
+	add(FamilySSTI, sstiPattern.MatchString(text) && !cstiPattern.MatchString(text))
 	if len(matches) == 1 {
 		return matches[0]
 	}
@@ -280,8 +309,49 @@ func familyFromCWE(cweText string) Family {
 		return FamilySSRF
 	case cwe611Pattern.MatchString(cweText):
 		return FamilyXXE
+	case cwe1336Pattern.MatchString(cweText):
+		return FamilySSTI
 	}
 	return ""
+}
+
+// sstiArithmetic derives two deterministic three-digit factors and their
+// product from the finding id. The product is not present in the probe text,
+// so a response only contains it when a template engine evaluated the
+// expression; the benign control still catches accidental collisions.
+func sstiArithmetic(id string) (string, string) {
+	sum := sha256.Sum256([]byte("kestrel-ssti:" + id))
+	a := 100 + int(binary.BigEndian.Uint16(sum[0:2]))%900
+	b := 100 + int(binary.BigEndian.Uint16(sum[2:4]))%900
+	return strconv.Itoa(a), strconv.Itoa(b)
+}
+
+func sstiExpression(id string) string {
+	a, b := sstiArithmetic(id)
+	return a + "*" + b
+}
+
+func sstiExpectedProduct(id string) string {
+	a, b := sstiArithmetic(id)
+	ai, _ := strconv.Atoi(a)
+	bi, _ := strconv.Atoi(b)
+	return strconv.Itoa(ai * bi)
+}
+
+// sstiProbePayloads lists a bounded set of common server-side template
+// expression wrappers. Each evaluates the same arithmetic to the same product;
+// the differential check stops at the first wrapper that evaluates. This is a
+// syntax sampling, not an engine fingerprint.
+func sstiProbePayloads(id, expr string) []string {
+	varB := "kestrel" + shortToken(id)
+	return []string{
+		"{{" + expr + "}}",
+		"${" + expr + "}",
+		"<%= " + expr + " %>",
+		"#set($" + varB + "=" + expr + ")$" + varB,
+		"{{=" + expr + "}}",
+		"#{" + expr + "}",
+	}
 }
 
 // normalizeFindingTarget keeps the finding's scope: when the recorded target is

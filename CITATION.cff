@@ -12,7 +12,7 @@ authors:
 repository-code: "https://github.com/AMG555/Kestrel"
 url: "https://github.com/AMG555/Kestrel"
 license: AGPL-3.0-only
-version: "2.3.0"
+version: "2.4.0"
 keywords:
   - security operations
   - AI agent

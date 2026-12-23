@@ -65,7 +65,12 @@ for an existing tag, after CI is green). It:
    (the job has `packages: write`).
 
 Keep version references aligned before tagging: `config.example.yaml`,
-`CITATION.cff`, `web/package.json` and `web/package-lock.json`. Do not tag until
+`CITATION.cff`, `web/package.json`, `web/package-lock.json`, the
+`softwareVersion`/`dateModified` JSON-LD in `web/index.html` and
+`web/dist/index.html`, and the release tag examples in `README.md`,
+`INSTALL.md`, `docs/deployment.md`, this guide and
+`.github/workflows/release.yml`. If docs changed, regenerate and sync
+`llms*.txt` (repository root, `web/public/` and `web/dist/`). Do not tag until
 the CI quality gate is green. The workflow does not sign binaries or images; if
 a deployment needs provenance beyond SHA-256 checksums, add signing as a
 separate step.
@@ -73,7 +78,7 @@ separate step.
 Manual republish of an existing tag:
 
 ```bash
-gh workflow run release.yml -f tag=v2.3.0
+gh workflow run release.yml -f tag=v2.4.0
 ```
 
 ## Build and Test

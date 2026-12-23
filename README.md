@@ -502,11 +502,11 @@ CLI is in [docs/cli-reference.md](docs/cli-reference.md).
 
 Tagged releases publish native archives for Linux and macOS on `amd64` and
 `arm64`, with per-archive `.sha256` files and a consolidated `SHA256SUMS`
-manifest. Replace `v2.3.0` with the current release tag.
+manifest. Replace `v2.4.0` with the current release tag.
 
 ```bash
 # Linux amd64 example
-VERSION=v2.3.0
+VERSION=v2.4.0
 curl -fLO "https://github.com/AMG555/Kestrel/releases/download/${VERSION}/kestrel-${VERSION}-linux-amd64.tar.gz"
 curl -fLO "https://github.com/AMG555/Kestrel/releases/download/${VERSION}/SHA256SUMS"
 sha256sum -c SHA256SUMS --ignore-missing

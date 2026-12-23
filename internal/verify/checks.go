@@ -18,35 +18,63 @@ type DifferentialCheck struct {
 func (d *DifferentialCheck) Name() string { return "differential" }
 func (d *DifferentialCheck) Cost() int    { return 1 }
 
+const maxExploitPayloads = 8
+
+func (c Candidate) exploitPayloads() []string {
+	out := make([]string, 0, len(c.ExploitPayloads)+1)
+	seen := make(map[string]bool, len(c.ExploitPayloads)+1)
+	add := func(payload string) {
+		if len(out) >= maxExploitPayloads {
+			return
+		}
+		payload = strings.TrimSpace(payload)
+		if payload == "" || seen[payload] {
+			return
+		}
+		seen[payload] = true
+		out = append(out, payload)
+	}
+	add(c.ExploitPayload)
+	for _, payload := range c.ExploitPayloads {
+		add(payload)
+	}
+	return out
+}
+
 func (d *DifferentialCheck) Run(ctx context.Context, c Candidate) (Verdict, string, error) {
 	if d.Prober == nil {
 		return VerdictInconclusive, "no prober configured", nil
 	}
 	signatures := c.successSignatures()
-	if len(signatures) == 0 || strings.TrimSpace(c.ExploitPayload) == "" {
+	payloads := c.exploitPayloads()
+	if len(signatures) == 0 || len(payloads) == 0 {
 		return VerdictInconclusive, "missing success signature or exploit payload", nil
 	}
 
-	exploitResp, err := probeCandidate(ctx, d.Prober, c, c.ExploitPayload, "")
-	if err != nil {
-		return VerdictInconclusive, fmt.Sprintf("exploit probe failed: %v", err), err
-	}
 	benignResp, err := probeCandidate(ctx, d.Prober, c, c.BenignPayload, "")
 	if err != nil {
 		return VerdictInconclusive, fmt.Sprintf("benign control probe failed: %v", err), err
 	}
-
-	exploitHit, exploitSig := matchSignature(exploitResp.Body, signatures)
-	benignHit, _ := matchSignature(benignResp.Body, signatures)
-
-	switch {
-	case exploitHit && !benignHit:
-		return VerdictVerified, fmt.Sprintf("signature %q present only in the exploit response (benign control clean)", exploitSig), nil
-	case exploitHit && benignHit:
-		return VerdictRefuted, fmt.Sprintf("signature %q appears in the benign control too; not specific to the exploit", exploitSig), nil
-	default:
-		return VerdictInconclusive, fmt.Sprintf("signature %q absent from both responses", signatures[0]), nil
+	if benignHit, benignSig := matchSignature(benignResp.Body, signatures); benignHit {
+		return VerdictRefuted, fmt.Sprintf("signature %q appears in the benign control; not specific to the exploit", benignSig), nil
 	}
+
+	for i, payload := range payloads {
+		exploitResp, err := probeCandidate(ctx, d.Prober, c, payload, "")
+		if err != nil {
+			return VerdictInconclusive, fmt.Sprintf("exploit probe failed: %v", err), err
+		}
+		if exploitHit, exploitSig := matchSignature(exploitResp.Body, signatures); exploitHit {
+			if len(payloads) > 1 {
+				return VerdictVerified, fmt.Sprintf("signature %q present only in exploit response variant %d (benign control clean)", exploitSig, i+1), nil
+			}
+			return VerdictVerified, fmt.Sprintf("signature %q present only in the exploit response (benign control clean)", exploitSig), nil
+		}
+	}
+	if len(payloads) > 1 {
+		return VerdictInconclusive, fmt.Sprintf("signature %q absent from all %d exploit responses and the benign control", signatures[0], len(payloads)), nil
+	}
+	return VerdictInconclusive, fmt.Sprintf("signature %q absent from both responses", signatures[0]), nil
 }
 
 // TimingCheck sends a payload that should introduce a measurable delay. A

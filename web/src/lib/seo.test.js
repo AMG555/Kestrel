@@ -79,6 +79,6 @@ test('demo robots and sitemap advertise the canonical host only', () => {
   assert.match(robots, /Disallow: \/r\//)
   assert.match(robots, /Sitemap: https:\/\/demo\.kestrel\.run\.place\/sitemap\.xml/)
   assert.match(sitemap, /<loc>https:\/\/demo\.kestrel\.run\.place\/<\/loc>/)
-  assert.match(sitemap, /<lastmod>2026-12-20<\/lastmod>/)
+  assert.match(sitemap, /<lastmod>2026-12-23<\/lastmod>/)
   assert.doesNotMatch(sitemap, /https:\/\/kestrel\.run\.place\//)
 })

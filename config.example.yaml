@@ -12,7 +12,7 @@
 # ============================================
 
 # Version number displayed in the frontend (optional; uses default version if omitted)
-version: "v2.3.0"
+version: "v2.4.0"
 # Server configuration
 server:
   host: 0.0.0.0 # listen address; 0.0.0.0 means listen on all network interfaces

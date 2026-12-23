@@ -104,6 +104,30 @@ func TestRecipeForFindingClassSelection(t *testing.T) {
 			},
 			wantFamily: FamilySQLi,
 		},
+		{
+			name: "ssti cwe",
+			finding: Finding{
+				ID: "v-ssti", Target: "https://t.example/hello?name=world",
+				CWE: "CWE-1336",
+			},
+			wantFamily: FamilySSTI,
+		},
+		{
+			name: "ssti prose",
+			finding: Finding{
+				ID: "v-ssti2", Target: "https://t.example/hello?name=world",
+				Title: "Server-Side Template Injection in greeting",
+			},
+			wantFamily: FamilySSTI,
+		},
+		{
+			name: "csti prose stays reflection",
+			finding: Finding{
+				ID: "v-csti", Target: "https://t.example/#/hello?name=world",
+				Title: "Client-side template injection in Angular view",
+			},
+			wantFamily: FamilyReflection,
+		},
 	}
 
 	for _, tc := range cases {
@@ -228,6 +252,121 @@ func TestDifferentialMultipleSignatures(t *testing.T) {
 	})
 	if err != nil || v != VerdictVerified {
 		t.Fatalf("v=%q ev=%q err=%v", v, ev, err)
+	}
+}
+
+func TestSSTIRecipeUsesDeterministicArithmeticProbes(t *testing.T) {
+	got := RecipeForFinding(Finding{
+		ID: "v-ssti", Target: "https://t.example/hello?name=world", CWE: "CWE-1336",
+	}, "")
+	if got.Family != FamilySSTI {
+		t.Fatalf("family = %q", got.Family)
+	}
+	a, b := sstiArithmetic("v-ssti")
+	wantProduct := sstiExpectedProduct("v-ssti")
+	if got.SuccessSignature != wantProduct {
+		t.Fatalf("success signature = %q, want %q", got.SuccessSignature, wantProduct)
+	}
+	if got.ExploitPayload != "" || len(got.ExploitPayloads) == 0 || len(got.ExploitPayloads) > maxExploitPayloads {
+		t.Fatalf("unexpected exploit payload plan: %#v", got)
+	}
+	if strings.Contains(got.BenignPayload, wantProduct) || got.BenignPayload == "" {
+		t.Fatalf("benign payload = %q", got.BenignPayload)
+	}
+	expr := a + "*" + b
+	foundWrapper := false
+	for _, payload := range got.ExploitPayloads {
+		if strings.Contains(payload, wantProduct) {
+			t.Fatalf("probe %q already contains the expected product", payload)
+		}
+		if payload == "{{"+expr+"}}" {
+			foundWrapper = true
+		}
+	}
+	if !foundWrapper {
+		t.Fatalf("expected double-brace wrapper in %#v", got.ExploitPayloads)
+	}
+	cand := got.Candidate("v-ssti", "")
+	if len(cand.ExploitPayloads) != len(got.ExploitPayloads) {
+		t.Fatalf("candidate dropped alternate payloads: %#v", cand)
+	}
+}
+
+func TestDifferentialTriesAlternatePayloadsAfterBenignControl(t *testing.T) {
+	product := sstiExpectedProduct("v-ssti")
+	a, b := sstiArithmetic("v-ssti")
+	expr := a + "*" + b
+	var seen []string
+	p := funcProber{fn: func(_ context.Context, req ProbeRequest) (ProbeResponse, error) {
+		seen = append(seen, req.URL)
+		u, err := url.Parse(req.URL)
+		if err == nil && u.Query().Get("name") == "${"+expr+"}" {
+			return ProbeResponse{StatusCode: 200, Body: "rendered " + product}, nil
+		}
+		return ProbeResponse{StatusCode: 200, Body: "hello"}, nil
+	}}
+	check := &DifferentialCheck{Prober: p}
+	recipe := RecipeForFinding(Finding{
+		ID: "v-ssti", Target: "https://t.example/hello?name=world", CWE: "CWE-1336",
+	}, "")
+	v, ev, err := check.Run(context.Background(), recipe.Candidate("v-ssti", ""))
+	if err != nil || v != VerdictVerified {
+		t.Fatalf("v=%q ev=%q err=%v", v, ev, err)
+	}
+	if !strings.Contains(ev, "variant 2") {
+		t.Fatalf("expected variant 2 evidence, got %q", ev)
+	}
+	if len(seen) != 3 {
+		t.Fatalf("expected benign plus two exploit probes, saw %d: %#v", len(seen), seen)
+	}
+	if strings.Contains(seen[0], "{{") || strings.Contains(seen[0], "${") {
+		t.Fatalf("benign control was sent first with an exploit-shaped request: %q", seen[0])
+	}
+}
+
+func TestDifferentialBenignControlStopsExploitProbes(t *testing.T) {
+	sent := 0
+	p := funcProber{fn: func(context.Context, ProbeRequest) (ProbeResponse, error) {
+		sent++
+		return ProbeResponse{StatusCode: 200, Body: "always 424242"}, nil
+	}}
+	check := &DifferentialCheck{Prober: p}
+	v, _, err := check.Run(context.Background(), Candidate{
+		URL:              "https://t.example/?q={PAYLOAD}",
+		ExploitPayloads:  []string{"{{1*1}}", "${1*1}"},
+		BenignPayload:    "benign",
+		SuccessSignature: "424242",
+	})
+	if err != nil || v != VerdictRefuted {
+		t.Fatalf("v=%q err=%v", v, err)
+	}
+	if sent != 1 {
+		t.Fatalf("exploit probes were sent after the benign control contained the signature: %d requests", sent)
+	}
+}
+
+func TestDifferentialCapsAlternatePayloads(t *testing.T) {
+	sent := 0
+	p := funcProber{fn: func(context.Context, ProbeRequest) (ProbeResponse, error) {
+		sent++
+		return ProbeResponse{StatusCode: 200, Body: "clean"}, nil
+	}}
+	payloads := make([]string, 0, 12)
+	for i := 0; i < 12; i++ {
+		payloads = append(payloads, "probe-"+string(rune('a'+i)))
+	}
+	check := &DifferentialCheck{Prober: p}
+	v, ev, err := check.Run(context.Background(), Candidate{
+		URL:              "https://t.example/?q={PAYLOAD}",
+		ExploitPayloads:  payloads,
+		BenignPayload:    "benign",
+		SuccessSignature: "signature",
+	})
+	if err != nil || v != VerdictInconclusive {
+		t.Fatalf("v=%q ev=%q err=%v", v, ev, err)
+	}
+	if sent != 1+maxExploitPayloads {
+		t.Fatalf("sent %d probes, want benign + %d exploit variants", sent, maxExploitPayloads)
 	}
 }
 

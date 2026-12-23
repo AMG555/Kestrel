@@ -60,8 +60,13 @@ type Candidate struct {
 	Header map[string]string
 
 	// Differential check inputs.
-	BenignPayload     string
-	ExploitPayload    string
+	BenignPayload  string
+	ExploitPayload string
+	// ExploitPayloads adds alternate exploit probe shapes sharing one success
+	// signature (for example server-side template expression wrappers). The
+	// differential check tries them in order after the benign control and stops
+	// at the first hit.
+	ExploitPayloads   []string
 	SuccessSignature  string
 	SuccessSignatures []string
 
