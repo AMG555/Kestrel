@@ -19,6 +19,7 @@ affiliation or endorsement is implied.
 | Reporting | One canonical document drives Markdown, PDF, HTML, JSON and OASIS SARIF 2.1.0; CEF and STIX 2.1 | Vendor templates | Rebuilt per script | Usually Markdown/JSON; SARIF support varies |
 | CI/CD | Three-way SARIF gate, GitHub Action, bundles and headless CLI | Platform integrations | Custom | Varies |
 | Cost | Infrastructure + your model/tool costs | Per-seat or per-scan subscription | Infrastructure + model/tool costs | Infrastructure + model/tool costs |
+| Model routing | Multiple OpenAI-compatible and Anthropic Claude channels; per-run channel selection, per-worker channels and deterministic worker rotation, with optional ordered Eino failover | Vendor-managed model choice | Keys and routing in your own scripts | Varies; multiple providers and failover are common |
 
 ## Kestrel versus enterprise pentest SaaS
 
@@ -74,16 +75,23 @@ concepts involved.
   evidence admits blocked, unconfirmed or configuration-only validation.
 - **Single canonical report document:** SARIF, Markdown, PDF, HTML and JSON are
   renderers of one document, not parallel exporters.
+- **Model routing under operator control:** workers in `deep` and `supervisor`
+  runs can use per-worker `channel`/`model`/`effort` settings or rotate across
+  configured `ai.channels` deterministically. Unknown channel references fail
+  the run closed; strict mode keeps failover off; the hosted demo remains a
+  bounded single-channel showcase.
 
 **Where other agentic security tools can be ahead:** if you want a prebuilt
 scanning toolchain shipped in the box, an interception proxy enabled out of the
-box, one-click installer assets, a managed cloud service or automatic
-source-code patching as the primary UX, another tool may fit better today.
-Kestrel can run an opt-in loopback-only local MITM proxy with its own CA and
-capture traffic in process, record browser network metadata, ship declarative
-tool recipes and wordlists, and orchestrate scanners you install; it does not
-bundle a scanner suite or enable interception by default. Its focus is
-authorized, evidence-driven testing with tools and egress controls you own.
+box, a company-scoped cross-task asset hierarchy with sync connectors, reusable
+task categories/templates/archives, optional native-binary analysis sidecars,
+one-click installer assets, a managed cloud service or automatic source-code
+patching as the primary UX, another tool may fit better today. Kestrel can run
+an opt-in loopback-only local MITM proxy with its own CA and capture traffic in
+process, record browser network metadata, ship declarative tool recipes and
+wordlists, and orchestrate scanners you install; it does not bundle a scanner
+suite or enable interception by default. Its focus is authorized,
+evidence-driven testing with tools and egress controls you own.
 
 ## What both share
 
