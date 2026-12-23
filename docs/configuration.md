@@ -437,6 +437,29 @@ embedded or remote key references, `crit`, suspicious `kid`, duplicate
 top-level JSON keys, sensitive claim names, expiration/lifetime issues). Leads
 are not proof, findings or coverage. See [jwt-analysis.md](jwt-analysis.md).
 
+## Passive reflection context analysis
+
+Passive, local-only classification of a supplied probe reflection in a response
+capture is opt-in and off by default:
+
+```yaml
+reflection_analysis:
+  enabled: false             # true registers analyze_reflection_capture
+```
+
+With `reflection_analysis.enabled: false` no analyzer tool exists. When enabled,
+`analyze_reflection_capture` (`agent:execute`) locates an exact probe in a
+caller-supplied response (at most 1 MiB) and sends **no network request** and
+executes nothing. It reports bounded occurrences with approximate context (HTML
+text, tag/attribute area, quoted/unquoted attribute value, comment,
+declaration/CDATA, script block/string/template/comment, style block, raw-text
+element or non-HTML document), raw or recognized encoded/partial forms, optional
+baseline overlap and deterministic review leads such as breakout syntax,
+event-handler/`srcdoc`/URL-scheme contexts or encoded-only reflections. It is an
+approximate tokenizer, not a browser or full JavaScript parser; results are
+leads, not proof of XSS, findings or coverage. See
+[reflection-analysis.md](reflection-analysis.md).
+
 ## Lossless tool-output token optimization
 
 The Eino tail pipelines can shrink the model-facing copy of tool results before

@@ -880,6 +880,19 @@ js_analysis:
 jwt_analysis:
   enabled: false
 # ============================================
+# Passive reflection context analysis (off by default)
+# ============================================
+# When enabled, registers the local-only analyze_reflection_capture MCP tool,
+# which locates a caller-supplied probe in a supplied response capture (at
+# most 1 MiB) and classifies the approximate HTML/script context of each raw,
+# commonly encoded or partial occurrence. An optional baseline marks
+# reflections whose form and context also occur in the baseline. It sends no
+# network request, executes nothing, never creates findings and returns
+# deterministic context/encoding leads only; it is not a browser or full
+# JavaScript parser and is not proof of XSS or coverage.
+reflection_analysis:
+  enabled: false
+# ============================================
 # Passive code diff review (off by default)
 # ============================================
 # When enabled, registers the local-only review_code_diff MCP tool, which

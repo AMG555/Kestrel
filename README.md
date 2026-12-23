@@ -350,10 +350,13 @@ is in [docs/features.md](docs/features.md).
 - **Passive analyzers — local-only leads, not findings.** All default off and
   network-free: HTTP technology fingerprinting (`tech_fingerprint`), JavaScript
   capture analysis (`js_analysis`), JWT header/claim inspection
-  (`jwt_analysis`), unified-diff code review (`code_review`) and source-tree
-  scanning with `kestrel sast` (`sast`). Secret excerpts are omitted, other
-  excerpts are redacted, and none executes code, follows symlinks or records a
-  finding.
+  (`jwt_analysis`), reflection context/encoding classification
+  (`reflection_analysis`), unified-diff code review (`code_review`) and
+  source-tree scanning with `kestrel sast` (`sast`). Where applicable, matched
+  secret values or excerpts are omitted or redacted; reflection snippets are
+  bounded, control-stripped excerpts of the caller-supplied capture and should
+  be treated as untrusted data. None executes code, follows symlinks or records
+  a finding.
 - **Propose-only auto-fix.** `propose_fix` and `/api/fix-proposals`
   (`autofix.enabled`, default off) apply a strict unified diff only to a
   disposable bounded copy, optionally run operator-allowlisted tests, and persist
@@ -1029,7 +1032,7 @@ MCP, workflows and packages.
 - [CLI Command Reference](docs/cli-reference.md) — all operator commands and flags
 - [Benchmarks and live evaluation](docs/benchmarks.md) — results, raw data and caveats
 - [Security Model](docs/security-model.md) · [Security Hardening](docs/security-hardening.md) · [Deployment](docs/deployment.md)
-- [Configuration](docs/configuration.md) · [API Reference](docs/api-reference.md) · [API Inventory, Review & Test Planning](docs/api-testing.md) · [Task Exploration Graph](docs/exploration.md) · [HITL Interception Policy](docs/interception.md) · [Passive Technology Fingerprinting](docs/tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](docs/js-analysis.md) · [Passive JWT Capture Analysis](docs/jwt-analysis.md) · [Passive Code Diff Review](docs/code-review.md) · [Passive Source Scan](docs/sast.md) · [Propose-Only Auto-Fix](docs/autofix.md) · [Local MITM Proxy](docs/mitm.md) · [Lossless Tool-Output Token Optimization](docs/token-optimization.md) · [MCP Federation](docs/mcp-federation.md)
+- [Configuration](docs/configuration.md) · [API Reference](docs/api-reference.md) · [API Inventory, Review & Test Planning](docs/api-testing.md) · [Task Exploration Graph](docs/exploration.md) · [HITL Interception Policy](docs/interception.md) · [Passive Technology Fingerprinting](docs/tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](docs/js-analysis.md) · [Passive JWT Capture Analysis](docs/jwt-analysis.md) · [Passive Reflection Context Analysis](docs/reflection-analysis.md) · [Passive Code Diff Review](docs/code-review.md) · [Passive Source Scan](docs/sast.md) · [Propose-Only Auto-Fix](docs/autofix.md) · [Local MITM Proxy](docs/mitm.md) · [Lossless Tool-Output Token Optimization](docs/token-optimization.md) · [MCP Federation](docs/mcp-federation.md)
 - [Finding Evidence](docs/finding-evidence.md) · [Architecture](docs/architecture.md) · [Attribution & Licensing](docs/attribution.md)
 - Machine-readable docs: [`llms.txt`](llms.txt) and [`llms-full.txt`](llms-full.txt)
 

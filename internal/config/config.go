@@ -98,6 +98,12 @@ type Config struct {
 	// verified, no network request is made and tokens/signatures are never
 	// returned; results are leads, not findings or coverage.
 	JWTAnalysis JWTAnalysisConfig `yaml:"jwt_analysis,omitempty" json:"jwt_analysis,omitempty"`
+	// ReflectionAnalysis gates optional passive, local-only classification of
+	// a caller-supplied probe reflection in a supplied response capture. Off by
+	// default: with enabled=false analyze_reflection_capture is not registered.
+	// No network request is made and nothing is executed; results are leads,
+	// not findings or coverage.
+	ReflectionAnalysis ReflectionAnalysisConfig `yaml:"reflection_analysis,omitempty" json:"reflection_analysis,omitempty"`
 	// CodeReview gates optional deterministic, local-only review of a supplied
 	// unified diff. Off by default: with enabled=false review_code_diff is not
 	// registered. No code is executed and no repository or network is accessed;
@@ -673,6 +679,14 @@ type JSAnalysisConfig struct {
 // verified, no network request is made and raw tokens/signatures are never
 // returned; leads are not findings.
 type JWTAnalysisConfig struct {
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+}
+
+// ReflectionAnalysisConfig configures optional passive, local-only reflection
+// context classification (see internal/reflectionanalyze). Disabled by default.
+// When enabled it registers analyze_reflection_capture. No network request is
+// made and nothing is executed; results are leads, not findings or coverage.
+type ReflectionAnalysisConfig struct {
 	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 }
 

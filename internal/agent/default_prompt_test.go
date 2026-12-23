@@ -17,6 +17,8 @@ func TestDefaultSingleAgentSystemPromptCarriesReportingGuidance(t *testing.T) {
 		"crawl_surface",
 		"browser_network",
 		"do not retry it repeatedly",
+		"analyze_reflection_capture",
+		"XSS/reflection calibration",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("default system prompt is missing %q", want)

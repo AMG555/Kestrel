@@ -60,6 +60,7 @@ func isBookkeepingTool(toolName string) bool {
 var localOnlyToolNames = map[string]struct{}{
 	"analyze_javascript_capture": {},
 	"analyze_jwt_capture":        {},
+	"analyze_reflection_capture": {},
 	"analyze_image":              {},
 }
 

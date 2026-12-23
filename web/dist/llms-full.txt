@@ -768,7 +768,7 @@ upgrade steps.
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Task Exploration Graph](exploration.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Local MITM Proxy](mitm.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Task Exploration Graph](exploration.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Reflection Context Analysis](reflection-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Local MITM Proxy](mitm.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Local MITM Proxy](mitm.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -2214,6 +2214,7 @@ solves the same problem another way on purpose.
 | Propose-only auto-fix patching with disposable copy and allowlisted verification | `internal/autofix` strict unified-diff parser/applicator (relative paths only; absolute/traversal/backslash/drive/symlink/excluded/deletion/rename/binary/combined refusal; bounded files/hunks/lines/bytes; copy into disposable `toolsandbox` or private temp dir; never writes source root) + credential redaction and scrubbed-env process-group-bounded allowlisted test runner + `database/fix_proposals.go` (`fix_proposals` pending/approved/rejected records, pending-only decision) + `app/autofix_tools.go` (`propose_fix`, `autofix.enabled` default off, demo-mode refused) + `handler/autofix.go` (`/api/fix-proposals` review endpoints with audit and `fix_proposal:read`/`write` RBAC); proposal-only, never auto-applied, committed, pushed or merged; verification reports only commands actually run | added (2026-12) |
 | Opt-in local loopback-only MITM interception proxy | `internal/mitm` (fail-closed allowlist/`scope_file` guard with strict domain matching, pinned validated DNS dialing, metadata always blocked, private/loopback denied unless `allow_private`; loopback-only bind verified; local ECDSA CA with 0600 key, rotation and bounded leaf cache; HTTP/1.1 + HTTP/2 interception, WebSocket tunnel, bounded redacted capture into `traffic.Store` source `"mitm"`) + `app`/`handler`/`config`/`doctor`/`demoguard`/`security` wiring (`/api/mitm/status`, `/api/mitm/ca.crt`, `mitm:read`/`write`, demo refusal, default-off, no MCP tool) | added (2026-12) |
 | Passive JWT capture inspection for header/claim structure and lifetime/key-reference leads | `internal/jwtanalyze` deterministic local-only compact JWS decoder (base64url header/payload JSON only; no network, no signature verification, no cracking, no key-URL fetch; 16 KiB cap; raw token/signature never returned; sensitive-named claim values omitted; URL-like values strip userinfo/query/fragment; top-level duplicate-key detection; bounded deterministic leads) + `app/jwt_analysis_tools.go` (`analyze_jwt_capture`, `jwt_analysis.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
+| Passive reflection context and encoding classification with optional baseline overlap | `internal/reflectionanalyze` deterministic local-only probe matcher and approximate HTML/script context tokenizer (raw plus common HTML-entity/URL/JavaScript/JSON encodings and bounded partial-token fallback; line/column/offset/snippet; script string/template/comment and event-handler/srcdoc/URL-scheme context hints; optional baseline form+context count comparison; no network, no execution; 1 MiB caps and 25-reflection bound) + `app/reflection_analysis_tools.go` (`analyze_reflection_capture`, `reflection_analysis.enabled` default off); leads are not proof of XSS, findings or coverage | added (2026-12) |
 | Lossless model-facing tool-output token optimization | `internal/multiagent/tool_output_optimizer_middleware.go` deterministic middleware on both classic and agentic Eino tail pipelines (opt-in `multi_agent.eino_middleware.token_optimize_enable`, default off): strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results, collapses earlier exact duplicates at/above configured threshold to a hash marker while retaining the latest occurrence; skips `tool_search`, preserves untrusted-output frames, idempotent for prompt cache stability, byte/count logs only; stored output/evidence untouched | added (2026-12) |
 | Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
@@ -2639,6 +2640,8 @@ tester or with another product.
 | 65-target read-only sweep | 2026-12-16 | 65 URLs on 60 hostnames | 144 findings, 65/65 runs completed, 144/144 captures re-hashed |
 | 100-target read-only sweep | 2026-12-16 | 100 URLs on 95 hostnames | 210 findings, 100/100 runs completed, 210/210 captures re-hashed |
 | 200-target read-only sweep | 2026-12-17 | 200 URLs on 195 hostnames | **382 findings** (14 critical, 63 high, 230 medium, 62 low, 13 informational), 200/200 runs completed, 382/382 captures re-hashed |
+| Multi-target IBM Bob deep run | 2026-12-23 | 6 public training locations + local Juice Shop; before-fix and fixed reruns | Before fixes exposed fingerprint, provenance and placeholder gaps; fixed reruns on `xss-game` (7 stored, 3 refusals corrected), `firing-range` (11 stored, no fabricated header), Pentest Ground (22 stored, no duplicates) and local Juice Shop (6 stored, live spot-checks confirmed); post-fix runs validated bounded browser fallback and no-duplicate reporting, while an updated-prompt local rerun exposed method-prefixed-target duplicate rows and drove a target-normalization fix |
+| Maximum-budget IBM Bob runs | 2026-12-23 | Same six targets; 400 tool calls, deep orchestration, discovery/JS/browser enabled | Six stored-finding counts: local Juice Shop 18, `ginandjuice` 7, `testfire` 9, Pentest Ground 20, `firing-range` 70, `xss-game` 10; exposed and fixed a path-traversal false positive to a directly public file, over-clustered dedupe across distinct endpoint paths, project-scope alias parsing, local-only static-tool scope exemption, header classifier and calibration prose pattern |
 | Deterministic capability corpus | current | Fixed in-repo import and dedupe fixtures | Precision/recall/F1 tracked against `benchmarks/baseline.json`; not a detection claim |
 | Local synthetic lab benchmark | 2026-12-22 | 2,000 loopback-only synthetic mini-sites (100 batches x 20 seeds), no external hosts | 16/16 checks: 2,000/2,000 targets covered, planted node/edge P/R/F1 1.0, 0 canary/non-GET/duplicate requests, 26,002 persisted nodes and 26,001 edges; local lab fidelity/performance only, **not a detection claim** |
 
@@ -2669,7 +2672,8 @@ during the evaluation is disclosed in the run write-ups.
 
 | Document | What it records |
 | --- | --- |
-| [Live evaluation](live-evaluation.md) | Deep answer-key benchmark on public training targets, prompt iterations, severity-gate lessons and the 2026-12-17 gap-closure result |
+| [Live evaluation](live-evaluation.md) | Deep answer-key benchmark on public training targets, prompt iterations, severity-gate lessons, the 2026-12-17 gap-closure result and the 2026-12-23 multi-target output fixes and maximum-budget runs |
+| [`benchmarks/live-2026-12-23-ibm-bob/`](../benchmarks/live-2026-12-23-ibm-bob/README.md) | Prompts, before-fix findings, fixed-rerun findings, summaries, metadata and reports for the multi-target IBM Bob deep run, plus the longer-budget `max-burn/` follow-up runs |
 | [`benchmarks/ginandjuice/`](../benchmarks/ginandjuice/README.md) | Prompts, raw findings, per-finding mapping and scorer for all Gin & Juice runs, including the 2026-12-18 blind head-to-head against the anonymized reference agent |
 | [Ten-target evaluation](live-evaluation-10-sites.md) | First breadth pass across ten published applications |
 | [65-target evaluation](live-evaluation-65-targets.md) | Read-only breadth and evidence measurement |
@@ -3483,9 +3487,9 @@ Inside a swarm the `confirm_finding` MCP tool runs the negotiation on a claim th
 
 ### 56. Semantic Dedupe (`kestrel dedupe` / `dedupe_findings`)
 
-A report that counts the same issue twice reads as noise and hides the real count. An exact fingerprint (`type|target`) already folds a byte-identical repeat together, but the common case is a finding *retold* — a paraphrased title, a longer evidence block, the same weakness recorded against the same endpoint under a slightly different type. Kestrel ships a **deterministic, non-LLM near-duplicate analyzer** (`internal/dedupe`) that reads only the recorded shape and groups those findings into clusters.
+A report that counts the same issue twice reads as noise and hides the real count. An exact fingerprint (`type|title|target`) already folds a byte-identical repeat together while keeping distinct findings that share a class and endpoint separate, but the common case is a finding *retold* — a paraphrased title, a longer evidence block, the same weakness recorded against the same endpoint under a slightly different type. Kestrel ships a **deterministic, non-LLM near-duplicate analyzer** (`internal/dedupe`) that reads only the recorded shape and groups those findings into clusters.
 
-The score blends a **token overlap** (a reworded sentence that keeps the same nouns), a **word 3-gram overlap** (a copied sentence) and the **structural signals** — same weakness, same target — that a paraphrase alone misses; every contribution is reported as a reason. A pair whose weakness or host *conflicts* is damped, so two different bugs on different hosts are never merged however similar the wording. Two properties are load-bearing:
+The score blends a **token overlap** (a reworded sentence that keeps the same nouns), a **word 3-gram overlap** (a copied sentence) and the **structural signals** — same weakness, same target — that a paraphrase alone misses; every contribution is reported as a reason. A pair whose weakness or host *conflicts* is damped, so two different bugs on different hosts are never merged however similar the wording. Two targets on one host with recognizable, different paths are damped the same way: a long-budget firing-range run showed templated pages at distinct Angular endpoints scoring above the threshold, so different paths (absolute URLs or relative endpoints) are kept apart while same-target paraphrases still cluster. Two properties are load-bearing:
 
 - **It never suppresses.** Clustering is an annotation; it never merges, edits, downgrades or removes a finding. Every finding is still counted and still exported, and the score that placed a member is always shown so the grouping can be audited.
 - **It is deterministic and needs no model.** The same finding set always produces the same clusters, and the confident band is decided by a threshold. An optional `Adjudicator` interface is the seam a model-backed judge plugs into for the ambiguous band (similar but not confidently the same); an adjudicator error **fails closed** and never manufactures a duplicate.
@@ -4681,6 +4685,29 @@ embedded or remote key references, `crit`, suspicious `kid`, duplicate
 top-level JSON keys, sensitive claim names, expiration/lifetime issues). Leads
 are not proof, findings or coverage. See [jwt-analysis.md](jwt-analysis.md).
 
+## Passive reflection context analysis
+
+Passive, local-only classification of a supplied probe reflection in a response
+capture is opt-in and off by default:
+
+```yaml
+reflection_analysis:
+  enabled: false             # true registers analyze_reflection_capture
+```
+
+With `reflection_analysis.enabled: false` no analyzer tool exists. When enabled,
+`analyze_reflection_capture` (`agent:execute`) locates an exact probe in a
+caller-supplied response (at most 1 MiB) and sends **no network request** and
+executes nothing. It reports bounded occurrences with approximate context (HTML
+text, tag/attribute area, quoted/unquoted attribute value, comment,
+declaration/CDATA, script block/string/template/comment, style block, raw-text
+element or non-HTML document), raw or recognized encoded/partial forms, optional
+baseline overlap and deterministic review leads such as breakout syntax,
+event-handler/`srcdoc`/URL-scheme contexts or encoded-only reflections. It is an
+approximate tokenizer, not a browser or full JavaScript parser; results are
+leads, not proof of XSS, findings or coverage. See
+[reflection-analysis.md](reflection-analysis.md).
+
 ## Lossless tool-output token optimization
 
 The Eino tail pipelines can shrink the model-facing copy of tool results before
@@ -5756,9 +5783,13 @@ proof. See [Passive JavaScript capture analysis](js-analysis.md).
 
 Discovery uses the project's stored `scope_json` and is **fail closed**:
 
-- **Explicit allowlist.** At least one `targets` or `domains` entry is required.
-  An empty, malformed or targetless `scope_json` refuses the crawl with an
-  error. `exclude` rules always win.
+- **Explicit allowlist.** At least one `targets`, `domains` or `in_scope` entry
+  is required. The shared parser also accepts scope-file style `in_scope` /
+  `out_of_scope` arrays or objects (`targets`, `domains`, `urls`, `cidrs`),
+  which normalize into the same allow and exclude rules, so pasting a scope
+  document does not silently produce an empty allowlist. An empty, malformed or
+  targetless `scope_json` still refuses the crawl with an error. Exclude rules
+  always win.
 - **Validated before every request.** Seeds are all validated before the first
   network request; every discovered link, form action, redirect target and
   queued URL passes the same check. Only `http` and `https` are accepted.
@@ -6252,6 +6283,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🔎 **Passive Technology Fingerprinting** | Opt-in (`tech_fingerprint.enabled`, default off) local-only `analyze_http_fingerprint` tool analyzes a supplied response capture (headers, URL path, bounded body prefix) into deterministic detections with category, optional version, confidence and bounded evidence; no network request, `Set-Cookie` names only (never values), URL query/fragment/credentials ignored, never creates findings; when `discovery.enabled` is also true, `crawl_surface` attaches the same passive hints to already-fetched nodes with no extra requests — spoofable hints, not proof |
 | 📜 **Passive JavaScript Capture Analysis** | Opt-in (`js_analysis.enabled`, default off) local-only `analyze_javascript_capture` tool statically scans a supplied JavaScript capture (max 1 MiB, no execution, no network) for candidate endpoint references (userinfo/query/fragment stripped, static assets excluded), query parameter names only, source-map references (never fetched) and redacted secret-candidate indicators (pattern/confidence/location/length only — never values); results are leads, never findings; when `discovery.enabled` is also true, `crawl_surface` scans already-fetched scripts and inline scripts with no extra requests and stores bounded summaries in node attributes plus a `javascript_analysis` crawl summary |
 | 🔑 **Passive JWT Capture Analysis** | Opt-in (`jwt_analysis.enabled`, default off) local-only `analyze_jwt_capture` tool base64url-decodes a supplied compact JWT/JWS token (max 16 KiB, optional `Bearer ` prefix, never signature-verifies, cracks, fetches keys or makes network requests) to report algorithm family, safe header fields, sanitized registered claims/timestamps, bounded scalar claims with sensitive-named values omitted, top-level duplicate-key detection and deterministic leads (alg none/missing/unknown, empty signature, embedded/remote key references, crit, suspicious kid, expiration/lifetime issues); raw token and signature never returned; leads are not findings or coverage |
+| 🎯 **Passive Reflection Context Analysis** | Opt-in (`reflection_analysis.enabled`, default off) local-only `analyze_reflection_capture` tool locates a supplied probe in a response capture (max 1 MiB, no network request, nothing executed) as raw, common HTML-entity/URL/JavaScript/JSON-escaped or partial alphanumeric form; reports bounded line/column/offset/snippet entries with approximate HTML text, tag/attribute, comment, script/string/template/comment, style, raw-text or non-HTML context plus optional baseline form+context overlap; deterministic leads flag breakout syntax, event-handler/`srcdoc`/URL-scheme contexts, encoded-only or partial reflections and baseline overlap; approximate tokenizer, not proof of XSS, findings or coverage |
 | 📡 **Outbound Traffic Log & Ingest API** | Opt-in recorder (`traffic.enabled`, default off) captures platform HTTP exchanges with redacted URLs/headers and bounded bodies into a searchable/replayable/HAR-exportable log with the model-provider hosts excluded by default; optional `traffic.ingest_enabled` (default off) exposes authenticated `POST /api/traffic/ingest` for bounded, atomically validated, redacted batches from caller-supplied collectors (`audit:write`, default source `ingest`, 1–100 exchanges, 2 MiB request / 256 KiB body caps, audited, fail-closed when disabled and denied in hosted demo) — caller-supplied data, not independent observation |
 | 🧾 **Passive Code Diff Review** | Opt-in (`code_review.enabled`, default off) local-only `review_code_diff` tool deterministically reviews added lines in a caller-supplied unified diff (max 1 MiB, no code execution, no repository read, no network request) against a closed rule catalog (secrets, injection, XSS, weak crypto, unsafe deserialization, SSRF-prone dynamic requests, dynamic file paths, risky configuration); secret-rule excerpts are omitted, other excerpts are bounded and credential-redacted; results are regex-based review leads, never findings or coverage |
 | 🔍 **Passive Source Scan** | Opt-in (`sast.enabled`, default off) deterministic local-only `scan_source` MCP tool and `kestrel sast` CLI scan a configured non-root source tree (or a local file/stdin) without executing code or sending network requests: regular files only, symlinks not followed, credential/vendor/build directories excluded, closed rule catalog across common languages, Dockerfile, YAML, Terraform and config files plus a same-file request-source-to-sink taint-lite pass; secret excerpts omitted, other excerpts redacted; bounded files/bytes/leads; results are review leads, never findings or coverage; hosted demo never registers it |
@@ -6313,6 +6345,20 @@ tool arguments proves the call happened, not that the response contained what
 the finding claims, so arguments alone are not enough. The target host must also
 appear in a tool call, so a finding cannot be recorded against a host the
 session never touched.
+
+Quoted response-header claims are checked individually, so one real line cannot
+carry an invented one beside it. A line such as `x-frame-options: ALLOWALL` is
+compared against the headers present in the conversation's tool output (case
+and whitespace normalized); request-block headers and explicit absence
+statements are handled separately, and URL/path-only prose is not accepted as
+proof of response bytes. Even inside a response block, only plausible header
+names are treated as header claims, so a body or error line such as
+`Error: SQLITE_ERROR: near ...` is not misread as an invented response header.
+If the claimed header value was not observed, the record is refused even when
+another quoted body or header line is genuine. The
+same bounded placeholder rule applies to optional identifiers: a bare `None`,
+`N/A`, `null`, `nil` or `-` in an optional CWE/CVE field is treated as omitted,
+while a mixed list containing a placeholder still fails closed.
 
 Compressed response bodies are handled without weakening the gate. If a tool
 prints a gzip, zlib-wrapped deflate or raw deflate body directly, as base64 or
@@ -6437,6 +6483,32 @@ The gates are general, not target-specific: any finding whose text admits an
 incomplete validation or whose class is configuration hardening is held to the
 same standard.
 
+## Path traversal needs a target that direct access cannot reach
+
+A path-traversal claim is only meaningful when the traversal reaches a resource
+the direct path cannot serve. In a live Pentest Ground run the agent recorded
+`/documents/ has Path Traversal (Directory Bypass)` because
+`/documents/employees/../internal/api_keys.csv` returned `200` while the
+directory `/documents/internal/` returned `403`. The normalized file
+`/documents/internal/api_keys.csv` had already been fetched directly without
+credentials and returned `200` in the same conversation: the traversal request
+merely reached an already-public file and did not demonstrate an access-control
+bypass.
+
+`record_vulnerability` now checks explicit path/directory-traversal records
+against the conversation's recorded tool executions. When every traversal
+request path quoted in the evidence or reproduction steps contains a `..`
+segment whose cleaned path matches a direct request that this conversation
+fetched without credentials and that returned a `2xx`, the record is refused
+with an explanation asking for the direct public-file exposure as its own
+finding or for a traversal target that direct access cannot reach, with the
+direct baseline quoted alongside the traversal response. A direct request that
+carries a cookie, authorization header, token, session, API key or password
+(including URL userinfo or a credential-shaped query parameter) does not
+trigger the guard, and a finding that also quotes a traversal to a protected
+target is still accepted. This is an evidence-based guard in
+`internal/app/traversal_evidence.go`, tested through the tool call.
+
 ## Limits
 
 - The check stops invented bytes. It cannot stop a real observation from being
@@ -6477,12 +6549,19 @@ A newly recorded finding is folded into an existing finding in the same project
 
 1. **Same target.** Host and path match after normalization (scheme, query,
    fragment, trailing slash, case, port dropped; a prose suffix such as
-   `(all pages)` is ignored).
+   `(all pages)` is ignored). A method-prefixed relative endpoint such as
+   `GET /api/Feedbacks` normalizes to its path, not to `get`; automatic merge
+   still requires the same normalized target, while the related-finding
+   advisory also matches a relative endpoint path to an absolute URL with the
+   same normalized path.
 2. **Compatible vulnerability type.** When both records carry a type, the
    normalized types must be equal; an empty type on either side is treated as
-   compatible. Two explicitly different classes — for example clickjacking and
-   information disclosure that happen to quote the same baseline headers — never
-   merge.
+   compatible. Normalization strips a trailing parenthetical qualifier and folds
+   a small set of unambiguous aliases (for example `Cross-Site Scripting (XSS)`
+   and `Cross-Site Scripting (Reflected XSS)` both become `xss`, and
+   `SQL Injection (Boolean-Based Blind)` becomes `sqli`). Two explicitly
+   different classes — for example clickjacking and information disclosure that
+   happen to quote the same baseline headers — never merge.
 3. **Overlapping evidence.** Distinctive evidence lines — 24 characters or more
    after ANSI, whitespace and case normalization — are shared:
    - containment ≥ **0.60** of the smaller finding's lines, **or**
@@ -6495,6 +6574,23 @@ The comparison never reads titles or types to decide identity beyond the
 explicit type-compatibility guard, never calls a model and is deterministic.
 The code is `internal/findingmerge`; the decision is a fact about bytes both
 records quote.
+
+## Related-finding note when a record is not merged
+
+Whether `dedupe.merge_on_record` is on or off, a successful
+`record_vulnerability` response also checks existing findings in the same
+project (or conversation) for the same endpoint. Target matching handles both
+normalized URLs and method-prefixed relative endpoints (`GET /api/Feedbacks`
+matches `http://host/api/Feedbacks`), and same-class candidates are shown before
+same-endpoint findings with a different explicit class. When unrelated evidence
+or an off policy kept the record separate, the response lists up to three
+related findings with their IDs, severities, titles and classes and tells the
+agent to cite the existing ID instead of duplicating a report line, or to state
+why the issue is distinct. It never
+merges, mutates or suppresses the new record on its own and is not an error:
+two distinct issues can share an endpoint and class, so the agent decides and
+`dedupe_findings` remains available for a near-duplicate review before the
+final summary.
 
 ## What a merge does
 
@@ -6534,8 +6630,12 @@ meet.
 
 - `internal/findingmerge/findingmerge_test.go` — merges two titles for one file;
   rejects different target paths, different explicit vulnerability types,
-  generic shared headers, volatile `date:` lines, and normalizes case,
-  whitespace and ANSI.
+  generic shared headers, volatile `date:` lines; normalizes case, whitespace
+  and ANSI; strips HTTP-method prefixes from relative endpoint targets and
+  matches those paths to absolute URLs for the related-finding advisory; treats
+  qualified/aliased type labels such as
+  `Cross-Site Scripting (XSS)` and `Cross-Site Scripting (Reflected XSS)` as the
+  same class while keeping distinct classes apart.
 - `internal/database/vulnerability_merge_test.go` — through `CreateVulnerability`:
   off by default, merges when enabled, raises severity, keeps evidence and note,
   and never merges across target paths.
@@ -7072,7 +7172,9 @@ It is opt-in and off by default. With `js_analysis.enabled: false` the
 `analyze_javascript_capture` tool is not registered and `crawl_surface` records
 no JavaScript analysis attributes. The analyzer is local only: it never opens a
 socket, never fetches a source map, never creates a finding and never counts in
-coverage.
+coverage. Because it only scans caller-supplied text, host-looking strings in a
+script capture (for example `script.src`) are not treated as command targets by
+the engagement scope guard; network-capable tools remain guarded.
 
 ```yaml
 js_analysis:
@@ -7639,13 +7741,25 @@ Six MCP tools:
 
 | Tool | What it does |
 | --- | --- |
-| `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. |
+| `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. Navigation is bounded; a stalled page returns `navigate_error` and, when readable, a best-effort `page` marked `page_partial`. |
 | `browser_snapshot` | Return the current URL, title, a bounded text extraction and the interactive elements with their boxes. |
 | `browser_act` | Click (by CSS selector, visible label, or x/y), move, scroll, type or press a key — only while the agent holds the lease. |
 | `browser_list` | List the live sessions with their ids, conversations, URLs, controllers and idle seconds, so an agent can recover a lost id. |
 | `browser_close` | Close the session and its throwaway profile. |
 | `browser_network` | Read bounded captured request metadata when `browser.network_capture` is enabled: XHR/fetch API calls, documents, scripts, assets and WebSockets with method, redacted URL, resource type, status, MIME type, timing, redirect and failure state. |
 | `browser_export_network` | When `browser.network_capture_to_traffic` is also enabled, copy completed/failed `http(s)` captured metadata from one session into the durable traffic log with source `browser`; pending and non-`http(s)` entries are reported as skipped, and no headers, cookies, bodies or network requests are involved. |
+
+### Bounded navigation and stalled pages
+
+`Page.navigate` is bounded by the session's navigation timeout (default 20
+seconds) and the readiness/evaluate polls after it use their own short
+per-call bounds, so a page whose network request or main thread stalls cannot
+pin `browser_open` for the whole outer 60-second tool timeout. When navigation
+times out, `browser_open` keeps the session and takes a best-effort snapshot
+under a separate 5-second context: the result carries `navigate_error`, and
+`page` (with `page_partial: true`) when the current document is still readable,
+or `snapshot_error` when it is not. Agents are told to try direct HTTP requests
+after a browser timeout instead of retrying the stalled browser repeatedly.
 
 The snapshot also lists the interactive elements — links, buttons, inputs,
 selects, `[role=button]`, `[onclick]`, `contenteditable` — each with `x`, `y`,
@@ -9503,6 +9617,188 @@ manually reproduced every step. The files are
 `mapping-2026-12-17.json`, `score-2026-12-17.json` and the prompts under
 `benchmarks/ginandjuice/prompts-2026-12-17/`.
 
+## Multi-target deep run and output fixes: 2026-12-23
+
+A throwaway self-hosted instance on loopback, configured with a real
+OpenAI-compatible IBM Bob model channel (`ibm-bob`) and a fail-closed scope
+file, ran one blind deep assessment per target against seven different
+locations: `ginandjuice.shop`, `public-firing-range.appspot.com`,
+`xss-game.appspot.com`, `demo.testfire.net`, `juice-shop.github.io`,
+`pentest-ground.com`, and a local Juice Shop container at
+`http://127.0.0.1:13000/`. The prompts, raw findings, summaries, metadata and
+reports are in
+[`benchmarks/live-2026-12-23-ibm-bob/`](../benchmarks/live-2026-12-23-ibm-bob/README.md).
+
+The first pass exposed three output gaps that were fixed before the validation
+reruns:
+
+- **Exact fingerprint collisions:** the fingerprint included only `type|target`,
+  so distinct issues on the same endpoint (for example `X-XSS-Protection: 0`
+  and missing CSP on the same root URL) could collapse into one row. The
+  fingerprint is now `type|title|target`, distinct same-class/same-target titles
+  stay separate, and an exact repeat returns the refreshed stored record instead
+  of echoing incoming title/severity values that were never saved.
+- **Fabricated response headers riding along genuine evidence:** one matching
+  line was enough to accept a whole evidence block, so a firing-range
+  clickjacking record could quote `x-frame-options: ALLOWALL` beside real
+  headers. Quoted response-header claims are now validated individually against
+  recorded tool output; request headers, absence statements and target-locator
+  prose are handled separately.
+- **Placeholder identifiers:** an optional CVE/CWE spelled `None` (Pentest
+  Ground) was rejected as an invalid identifier. Bare case-insensitive
+  `none`/`n/a`/`na`/`null`/`nil`/`-` values are now treated as omitted, while
+  mixed lists still fail closed.
+
+After those fixes, the reruns on `xss-game`, `firing-range`, Pentest Ground and
+the local Juice Shop produced:
+
+| Target | Before (stored / HTTP / model calls) | Fixed | What the fixed run changed |
+| --- | --- | --- | --- |
+| `xss-game.appspot.com` | 7 stored, 34 HTTP, 25 model calls | 7 stored, 31 HTTP, 37 model calls | 3 unconfirmed high records refused and re-recorded honestly at medium; missing headers stayed separate from `X-XSS-Protection: 0` |
+| `public-firing-range.appspot.com` | 13 stored, 52 HTTP, 29 model calls | 11 stored, 38 HTTP + 6 exec, 22 model calls | No fabricated clickjacking header record; redirect, leaked-cookie and HSTS claims spot-checked live |
+| `pentest-ground.com` | 5 stored, 79 HTTP, 60 model calls | 22 stored, 112 HTTP, 119 model calls | No duplicates, no `None` CVE failure; 12/34 record attempts refused and corrected or downgraded; stored severities 4 critical / 10 high / 8 medium |
+| local Juice Shop (`127.0.0.1:13000`) | — | 6 stored, 33 HTTP, 26 model calls | Live spot-checks confirmed `/ftp` null-byte bypass, login SQLi auth bypass and product-search SQL error; 4/10 record attempts refused then corrected or dropped |
+| `demo.testfire.net` | 3 stored, 41 HTTP, 28 model calls | 5 stored, 110 HTTP, 70 model calls | 5/10 high records accepted after critical-impact refusals; report listed all 5 but estimated ~96 requests / ~20 minutes against 560 s |
+| `ginandjuice.shop` (first fixed run) | 5 stored (duplicate `/admin`) | 5 stored, 105 HTTP, 88 model calls | Exposed duplicate variant rows (2 SQLi, 2 XSS), three ~60 s browser timeouts, report listing only 3 of 5 findings and wrong metrics; motivated phase-two changes |
+
+A second round of changes addressed what the first fixed reruns exposed:
+qualified/alias vulnerability-type normalization for near-duplicate merges, a
+related-finding note on `record_vulnerability`, bounded live-browser navigation
+(20 s `Page.navigate`, separate 5 s snapshot fallback), and
+reporting/duplicate/sensitive-data guidance in both the single-agent and
+shipped multi-agent prompts. Three post-fix validation runs followed. The first
+local Juice Shop run used the phase-two server before the prompt files were
+refreshed; the `ginandjuice.shop` run and a second local Juice Shop run used the
+restarted server with the updated multi-agent prompts:
+
+| Target | Stage | Stored findings | Result |
+| --- | --- | ---: | --- |
+| local Juice Shop (`127.0.0.1:13000`) | phase two, pre-prompt-refresh | 7 (1 critical, 5 high, 1 medium) | 43 HTTP calls, 28 model calls, 287 s; 7/16 record attempts accepted after provenance/critical-impact refusals; report matched all 7 stored rows, though it still estimated ~50 requests / ~18 minutes |
+| `ginandjuice.shop` | updated prompts | 6 (5 high, 1 medium) | 69 HTTP calls, 45 model calls, 390 s; `browser_open` returned in 30.6 s with `navigate_error` and `snapshot_error`, the agent closed the session instead of retrying, and `list_vulnerabilities`/`dedupe_findings` were called; no duplicate rows; report matched all 6 stored findings but still estimated ~70-75 requests / ~20 minutes |
+| local Juice Shop (`127.0.0.1:13000`) | updated prompts | 14 (7 unique issues, each stored twice) | 97 HTTP calls, 56 model calls, 548 s; 14/19 record attempts accepted; `list_vulnerabilities` called twice, `dedupe_findings` never called; report listed the 7 unique issues but its metrics contradicted itself (2 critical / 4 high / 3 medium / 2 low vs 7 rows and 14 stored; ~70 requests / ~20 minutes) |
+
+The post-fix `ginandjuice.shop` findings were DOM XSS (`transport_url`),
+reflected XSS (`searchTerm`), TrackingId cookie SQL injection/unsafe
+deserialization, XXE on the stock check, HTTP response header injection
+(`category`) and a medium open redirect (`back`). The updated-prompt local Juice
+Shop run re-recorded the same endpoints with method-prefixed targets (`GET
+/...`, `POST /...`) and changed titles/types after its first records, producing
+two rows for each of the 7 issues. `findingmerge.NormalizeTarget` had taken the
+first token of such a target (so every `GET /...` became `get`), preventing both
+the related-finding note and the merge comparison from matching the existing
+absolute-URL record; the provenance gate's `targetHost` had the same
+first-token assumption. A phase-three fix strips HTTP-method prefixes and
+normalizes relative endpoint paths, matches relative endpoints to absolute URLs
+for the advisory (same-class candidates first, then same-endpoint records with
+another class), and asks for a canonical absolute URL in the `record_vulnerability`
+schema. That fix is covered by unit tests; the updated-prompt live run above
+predates it and is retained as the regression evidence. The `ginandjuice.shop`
+run happened not to create duplicate rows, so live merge behavior is still not
+demonstrated by a live merged pair; `crawl_surface` and
+`analyze_javascript_capture` were enabled but were not invoked by the model in
+these runs. Browser rendering still timed out in the sandbox, so what is
+verified live is the bounded navigation with partial-page fallback and the
+agent's single attempt followed by direct HTTP, not successful browser page
+loads.
+
+The local Juice Shop result is the actual application check:
+`juice-shop.github.io` in the first pass served static project documentation,
+not the vulnerable app, and the run honestly reported that mismatch. The
+`ginandjuice.shop` and `demo.testfire.net` before-fix runs are retained in the
+record: the former showed the duplicate `/admin` fingerprint and report/DB
+mismatch, and the latter showed the expected critical SQL-injection refusals.
+
+Caveats are part of the result:
+
+- These are bounded single runs, not answer-key recall scores; no parity claim
+  is made. Evidence provenance proves quoted bytes came from tool output, not
+  that every severity or interpretation is perfect.
+- Spot-checks covered representative claims, not every stored row. One fixed
+  firing-range record calls an AngularJS client-side expression reflection
+  "Server-side Angular template injection"; the quoted response exists, but the
+  class label is imprecise.
+- The free-form model report still misstates wall time, request counts and
+  sometimes severity arithmetic even with the prompt guidance (for example
+  "~18 minutes" against 335 s on the first local Juice Shop run, or a Pentest
+  Ground severity table that disagrees with its own rows; the post-fix
+  `ginandjuice.shop` report estimated ~20 minutes after a 390 s run, and the
+  updated-prompt local Juice Shop report estimated ~70 requests / ~20 minutes
+  after 97 HTTP calls / 548 s while its severity counts summed to 11 against 7
+  rows and 14 stored records). Use the recorded `*-summary.json`,
+  `*-meta.json` and exported findings for metrics, not the prose summary.
+- The fixed Pentest Ground run recorded 112 HTTP tool calls across agent phases;
+  the server cap fired in the penetration phase at its configured limit of 100.
+  The cap applies per agent execution, not as one conversation-wide total.
+
+## Maximum-budget runs: 2026-12-23
+
+The same throwaway loopback setup and prompts were then pushed with a much
+larger budget (`agent.max_tool_calls: 400`, deep orchestration, discovery,
+JavaScript/JWT analysis and browser capture enabled, `dedupe.merge_on_record:
+true`) against the same six targets: `local-juice-3000`, `ginandjuice.shop`,
+`demo.testfire.net`, `pentest-ground.com`, `public-firing-range.appspot.com` and
+`xss-game.appspot.com`. The prompts, sanitized findings, summaries, metadata and
+reports are in
+[`benchmarks/live-2026-12-23-ibm-bob/max-burn/`](../benchmarks/live-2026-12-23-ibm-bob/max-burn/README.md).
+
+Stored findings and recorded effort (the metrics below come from the database
+and tool executions, not the model's prose):
+
+| Target | Stored findings | Accepted / refused records | HTTP / model calls | Total tokens | Wall time |
+| --- | ---: | --- | --- | ---: | ---: |
+| local Juice Shop (`127.0.0.1:13000`) | 18 | 18 / 13 | 215 / 166 | 13,084,536 | 1,264.6 s |
+| `ginandjuice.shop` | 7 | 9 / 0 (2 merges) | 267 / 194 | 15,697,636 | 723.3 s |
+| `demo.testfire.net` | 9 | 9 / 5 | 90 / 51 | 5,494,207 | 508.0 s |
+| `pentest-ground.com` | 20 | 21 / 8 (1 merge) | 154 / 128 | 10,647,008 | 781.4 s |
+| `public-firing-range.appspot.com` | 70 | 70 / 7 | 136 / 88 | 6,389,617 | 840.5 s |
+| `xss-game.appspot.com` | 10 | 10 / 1 | 114 / 56 | 4,509,520 | 625.2 s |
+
+The runs exposed two classification defects that the earlier smaller runs had
+not triggered, plus scope/guard edge cases:
+
+- **Path traversal to an already-public file.** Pentest Ground recorded
+  `/documents/ has Path Traversal (Directory Bypass)` from
+  `/documents/employees/../internal/api_keys.csv` returning `200` while the
+  directory returned `403`, even though the conversation had already fetched the
+  normalized file `/documents/internal/api_keys.csv` directly without
+  credentials and received `200`. `record_vulnerability` now refuses a
+  traversal record when every quoted traversal target resolves to a path with a
+  credential-free direct `2xx` fetch in the conversation's recorded tool
+  executions; a protected/absent direct path, an authenticated baseline, or
+  another quoted traversal reaching a protected target still passes. See
+  `internal/app/traversal_evidence.go` and its tests.
+- **Dedupe over-clusters different paths on one host.** `dedupe_findings` on
+  `firing-range` reported 70 findings across 9 clusters covering 44 duplicate
+  findings, grouping 11 distinct Angular endpoints because their templated
+  titles/evidence and same host/CWE scored above the confident threshold.
+  `internal/dedupe` now strongly damps pairs whose targets have recognizable,
+  different paths (absolute or relative), keeping distinct endpoints apart while
+  same-target paraphrases still cluster.
+- **Scope aliases, local static-tool guard and header/calibration false
+  positives.** `ginandjuice`'s four `crawl_surface` failures came from a project
+  scope using `in_scope`/`out_of_scope` keys, so the shared
+  `internal/projectscope` parser now normalizes those aliases into discovery,
+  the scope prompt block and surface coverage (still fail-closed when
+  targetless). The command scope guard now exempts local-only
+  `analyze_javascript_capture` / `analyze_jwt_capture` / `analyze_image` calls
+  from destination-host scanning while keeping network tools guarded. The
+  response-header classifier no longer treats body lines such as
+  `Error: SQLITE_ERROR: ...` as invented headers, and the calibration pattern
+  for an admitted blocked probe was narrowed so ordinary "filter/guard" prose
+  is not misread as a blocked validation.
+
+Not hidden as fixed: record-time merge still refuses to merge paraphrased
+duplicates whose verbatim evidence overlap falls below 0.60 (two Pentest Ground
+`exec` rows stayed separate; `dedupe_findings` flagged the pair but is
+read-only), a directory-level aggregate row on Pentest Ground overlaps separate
+direct-file CSV findings because their target paths differ, browser live
+rendering/capture still failed in this sandbox environment, and final prose
+reports still occasionally misstate severity or request counts (`firing-range`
+said 55 high / 13 medium vs stored 52 high / 16 medium; `xss-game` said 5
+medium / 4 low vs stored 4 medium / 5 low). The traversal and dedupe path
+guards were added after these runs and are covered by unit/tool-call tests, not
+by a same-target rerun.
+
 ---
 
 <!-- source: docs/loop-guard.md -->
@@ -10357,6 +10653,267 @@ Process-global definitions require the corresponding permission with `all` scope
 ### External MCP requires global scope
 
 The user needs `mcp:external:execute`, and that permission's scope must be `all`.
+
+---
+
+<!-- source: docs/reflection-analysis.md -->
+
+# Passive reflection context analysis
+
+Passive reflection context analysis classifies where a supplied probe appears
+in a response capture — HTML text, an attribute value, a script string, a
+comment or another context — and whether it appears raw, encoded or partially
+transformed. It can also compare against a baseline response so static page
+content is not mistaken for an input-derived reflection.
+
+It is opt-in and off by default. With `reflection_analysis.enabled: false` the
+`analyze_reflection_capture` tool is not registered. The analyzer is local only:
+it never opens a socket, never executes HTML or JavaScript, never creates a
+finding and never counts in coverage.
+
+```yaml
+reflection_analysis:
+  enabled: true
+```
+
+## What it locates
+
+The tool accepts an exact probe/marker string and a response body capture. It
+searches for:
+
+- **Raw occurrences** — exact bytes of the probe.
+- **Common HTML-entity encodings** — standard named/numeric forms such as
+  `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&#34;`, `&#39;`, `&#x27;` and `&#039;`.
+- **Common URL encodings** — query/path escaping, `%20` space handling and
+  uppercase/lowercase percent hex.
+- **Common JavaScript escapes** — `\uXXXX` and `\xXX` escapes of HTML/JS-sensitive
+  characters, plus HTML-safe and minimal JSON string escaping.
+- **Partial transformations** — if no full or recognized encoded occurrence is
+  found and the probe contains at least one eight-character alphanumeric token,
+  occurrences of the longest such token are reported as `partial_marker`. This
+  is a low-confidence hint that characters were stripped or transformed.
+
+Every reported occurrence has a reflection form (`raw`, `html_entity_encoded`,
+`url_encoded`, `javascript_escaped`, `json_escaped` or `partial_marker`), an
+approximate context, byte offset, 1-based line/column, length, sanitized bounded
+snippet and a baseline match field (`not_compared`, `new` or
+`also_in_baseline`). Output is capped at 25 occurrences; repeated occurrences
+beyond the cap set `analysis_truncated`.
+
+## Approximate contexts
+
+The analyzer runs a small deterministic tokenizer over the response and records
+the state at the **start** of each matched probe. Context is not a browser DOM
+model, and dynamic client-side rendering is not observed.
+
+| Context | Meaning |
+| --- | --- |
+| `html_text` | Between tags in normal document text. |
+| `tag_name` | Inside an opening/closing tag name. |
+| `between_attributes` | Inside a tag between attributes or after a tag/attribute name. |
+| `attribute_name` | Inside an attribute name. |
+| `attribute_value_double_quoted` | Inside a double-quoted attribute value. |
+| `attribute_value_single_quoted` | Inside a single-quoted attribute value. |
+| `attribute_value_unquoted` | In an unquoted attribute value (before the value or inside it). |
+| `html_comment` | Inside `<!-- ... -->`. |
+| `declaration` | Inside a doctype/processing-instruction declaration. |
+| `cdata_section` | Inside `<![CDATA[ ... ]]>`. |
+| `script_block` | Executable JavaScript code inside a script element. |
+| `script_string_single_quoted` | Inside a single-quoted JavaScript string. |
+| `script_string_double_quoted` | Inside a double-quoted JavaScript string. |
+| `script_template_literal` | Inside a backtick template literal. |
+| `script_line_comment` | Inside a `//` JavaScript comment. |
+| `script_block_comment` | Inside a `/* ... */` JavaScript comment. |
+| `style_block` | Inside a style element. |
+| `raw_text_element` | Inside a raw-text/RCDATA element (`textarea`, `title`, `xmp`, `iframe`, `noembed`, `noframes`), with `tag` set. |
+| `non_html_document` | Content type is not HTML/XML; markup context parsing is skipped. |
+
+`tag` and `attribute` are included when known, for example
+`attribute: "onerror"` or `attribute: "srcdoc"`. Inside script elements, the
+tokenizer tracks basic strings, template literals and comments, and HTML raw-text
+closing tags are detected even inside those strings (mirroring HTML parsing
+behavior). It does not implement every HTML error-recovery or JavaScript lexical
+rule (for example regex-literal vs division disambiguation or template `${}`
+nesting).
+
+The optional `content_type` argument is normalized to the media type before
+parameters. `text/html` and `application/xhtml+xml` are treated as HTML;
+`application/xml`, `text/xml` and `image/svg+xml` are parsed with the same
+markup tokenizer; other types skip markup contexts and report
+`non_html_document`. An omitted/empty content type is assumed HTML and reported
+with `content_type_assumed_html: true`.
+
+## Deterministic leads
+
+Leads use a closed vocabulary and a confidence field that is a triage hint, not
+a severity or exploitability rating.
+
+| Code | Category | Confidence | Trigger |
+| --- | --- | --- | --- |
+| `raw_markup_syntax_reflection` | `markup` | medium | Raw probe containing `<` in HTML text. |
+| `raw_attribute_breakout_syntax` | `attribute` | medium | Raw probe containing the matching quote in a quoted attribute value, or whitespace/`>` in an unquoted value. |
+| `raw_tag_breakout_syntax` | `markup` | medium | Raw probe with whitespace/`>`/`=`/quote/`/` in a tag name, attribute name or between-attributes area. |
+| `raw_comment_breakout_syntax` | `markup` | medium | Raw probe containing `-->` or `--!>` in an HTML comment. |
+| `raw_declaration_breakout_syntax` | `markup` | medium | Raw probe containing `>` in a declaration or `]]>` in CDATA. |
+| `raw_script_code_reflection` | `script` | medium | Raw probe directly in script code. |
+| `raw_script_string_breakout_syntax` | `script` | medium | Raw probe with quote, newline, template interpolation, trailing escape or active script close in a script string/template/comment. |
+| `raw_script_close_breakout_syntax` | `script` | medium | Raw probe containing `</script` inside a script block. |
+| `raw_event_handler_value_reflection` | `script` | medium | Raw probe inside an `on*` event-handler attribute value. |
+| `raw_srcdoc_markup_reflection` | `markup` | medium | Raw probe containing `<` inside a `srcdoc` attribute value. |
+| `raw_url_scheme_syntax` | `markup` | medium | Raw probe in a URL-bearing attribute (`href`, `src`, `action`, `xlink:href`, etc.) starting with `javascript:`, `data:text/html`, `data:image/svg+xml` or `vbscript:` (ASCII whitespace/control characters in the scheme are ignored). |
+| `raw_style_close_breakout_syntax` | `style` | medium | Raw probe containing `</style` in a style block. |
+| `raw_raw_text_breakout_syntax` | `markup` | medium | Raw probe containing the closing tag of its raw-text/RCDATA element. |
+| `raw_reflection_without_breakout_syntax` | `context` | low | Raw probe survives but its characters do not include the syntax needed to break out of the detected context. Not proof of safety. |
+| `encoded_reflection_only` | `encoding` | low | No raw occurrence detected; one or more recognized encoded forms found. |
+| `partial_marker_reflection` | `encoding` | low | Only a partial alphanumeric token was found. |
+| `reflection_also_in_baseline` | `baseline` | low | At least one occurrence's form and context also appears in the supplied baseline. |
+| `reflection_in_non_html_content` | `content_type` | low | A reflection was found while the supplied content type was not HTML/XML. |
+
+Leads are generated from the first 25 reported occurrences only. Each lead code
+appears at most once per result.
+
+## Baseline comparison
+
+When `baseline` is supplied, the analyzer locates the probe in the baseline too,
+classifies each baseline occurrence context and counts occurrences by
+`(form, context)`. Response occurrences are matched against that count in
+offset order: the first occurrences of a form/context present in the baseline
+are marked `also_in_baseline`, remaining ones are marked `new`. The top-level
+`baseline_comparison` is one of `not_compared`,
+`no_reflection_in_response`, `all_reflections_new`, `some_reflections_new` or
+`none_new_since_baseline`.
+
+Baseline comparison is a text-count heuristic, not a diff: dynamic content,
+layout changes, repeated markers and tokenized pages can shift counts, and a
+baseline may legitimately contain the same marker in the same context. Treat
+overlap as a reason to confirm with a fresh differential probe rather than as
+proof that the reflection is static.
+
+## The tool
+
+When `reflection_analysis.enabled: true` the MCP server registers one tool:
+
+| Tool | Permission | Purpose |
+| --- | --- | --- |
+| `analyze_reflection_capture` | `agent:execute` | Locally classify reflection form and approximate context with no network request and no execution. |
+
+It does not require a project-bound conversation because it reads only the
+capture passed in the tool arguments. Arguments:
+
+| Argument | Type | Notes |
+| --- | --- | --- |
+| `probe` | string, required | Exact probe or marker text to locate, at most 4096 bytes. Empty/whitespace-only input is refused. |
+| `response` | string, required | Response body capture, at most 1,048,576 bytes (1 MiB). Empty input and larger captures are refused; pass a prefix. |
+| `baseline` | string, optional | Baseline response body without the probe, at most 1 MiB. Providing an empty string compares against an empty baseline. |
+| `content_type` | string, optional | Response `Content-Type` value, at most 256 bytes; parameters ignored. |
+
+The response carries `provenance: "caller_supplied_reflection_capture"`,
+`machine_observed: false`, `network_request_made: false`,
+`response_executed: false`, byte/truncation metadata, content type class,
+reflection state, baseline comparison, counts by form/context, bounded
+reflections, leads and caveats in `notes`.
+
+Trimmed result shape:
+
+```json
+// analyze_reflection_capture
+{
+  "probe": "x\" onmouseover=alert(1) x=\"",
+  "response": "<input value=\"x\" onmouseover=alert(1) x=\"\">",
+  "content_type": "text/html"
+}
+```
+
+```json
+{
+  "provenance": "caller_supplied_reflection_capture",
+  "network_request_made": false,
+  "response_executed": false,
+  "baseline_provided": false,
+  "content_type_class": "html",
+  "reflection_state": "raw_present",
+  "baseline_comparison": "not_compared",
+  "counts": {
+    "reflections": 1,
+    "leads": 1,
+    "by_form": [{"form": "raw", "count": 1}],
+    "by_context": [{"context": "attribute_value_double_quoted", "count": 1}]
+  },
+  "reflections": [
+    {
+      "form": "raw",
+      "context": "attribute_value_double_quoted",
+      "tag": "input",
+      "attribute": "value",
+      "offset": 14,
+      "line": 1,
+      "column": 15,
+      "length": 27,
+      "baseline_match": "not_compared",
+      "snippet": "<input value=\"x\" onmouseover=alert(1) x=\"\">"
+    }
+  ],
+  "leads": [
+    {
+      "code": "raw_attribute_breakout_syntax",
+      "category": "attribute",
+      "confidence": "medium",
+      "message": "A raw probe with syntax that can terminate or escape an HTML attribute value appears inside an attribute context. Verify the parsed attribute/tag context in a browser; reflection alone is not proof of XSS."
+    }
+  ]
+}
+```
+
+## Honest limits
+
+- **Approximate tokenizer, not a browser.** Context is derived from response
+  bytes at the start of the probe. Browser error recovery, DOM APIs, JavaScript
+  frameworks, client-side templates, mutation/canonicalization and execution
+  behavior can differ. Script regex literals and template interpolation nesting
+  are not fully lexed. A context label is a hint, not a DOM observation.
+- **Not proof of XSS.** A raw reflection with breakout syntax establishes only
+  that the probe bytes survived in that textual context. Confirm execution with
+  benign browser evidence in scope — for example an alert/control that proves
+  the sink ran — before recording a finding. A probe without breakout syntax is
+  not proof of safety (client-side decoding or different parsers may still
+  matter).
+- **Encoding coverage is heuristic.** Common HTML-entity, URL, JavaScript and
+  JSON encoders are covered; arbitrary custom transforms, mixed partial
+  escapes, compression, obfuscation and double encodings can be missed. The
+  partial-token fallback is intentionally low confidence and can match ordinary
+  page text.
+- **Baseline comparison is count-based.** It matches form and context, not
+  offsets or full response diffs; dynamic pages can produce misleading overlap
+  or new classifications.
+- **Content type is a hint.** A non-HTML content type only skips markup context
+  parsing; a client can still reinterpret a response. An omitted content type is
+  assumed HTML and flagged.
+- **Bounded local analysis.** At most 1 MiB per response/baseline, a 4 KiB
+  probe and 25 reported reflections are analyzed; truncation is reported.
+  Snippets are bounded, control-stripped excerpts from the supplied capture and
+  remain untrusted data. Nothing is fetched, executed, persisted as a finding
+  or counted as coverage.
+
+## Configuration reference
+
+The setting is read when MCP tools are registered and the tools are
+re-registered when configuration is applied through the API. See the
+`reflection_analysis:` block in
+[Configuration Reference](configuration.md#passive-reflection-context-analysis)
+and the commented block in `config.example.yaml`.
+
+## Verification
+
+Tests cover raw, common HTML-entity/URL/JavaScript/JSON-encoded and partial
+reflections; absent input; HTML text, tag/attribute, quote/unquoted value,
+comment, declaration, CDATA, script block/string/template/line-comment/
+block-comment, style and raw-text contexts; event-handler, `srcdoc` and active
+URL-scheme leads; baseline overlap by form+context and empty baseline; malformed
+unclosed markup; control-character snippet sanitization; line/column offsets;
+determinism; response truncation and reflection caps; content-type
+normalization and non-HTML handling; tool disabled-by-default registration,
+required `agent:execute` authorization, invalid/oversized argument refusal,
+serialized provenance flags and the local-only command-scope exemption.
 
 ---
 

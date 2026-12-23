@@ -768,7 +768,7 @@ upgrade steps.
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Task Exploration Graph](exploration.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Local MITM Proxy](mitm.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Task Exploration Graph](exploration.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Reflection Context Analysis](reflection-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Local MITM Proxy](mitm.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Local MITM Proxy](mitm.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -2214,6 +2214,7 @@ solves the same problem another way on purpose.
 | Propose-only auto-fix patching with disposable copy and allowlisted verification | `internal/autofix` strict unified-diff parser/applicator (relative paths only; absolute/traversal/backslash/drive/symlink/excluded/deletion/rename/binary/combined refusal; bounded files/hunks/lines/bytes; copy into disposable `toolsandbox` or private temp dir; never writes source root) + credential redaction and scrubbed-env process-group-bounded allowlisted test runner + `database/fix_proposals.go` (`fix_proposals` pending/approved/rejected records, pending-only decision) + `app/autofix_tools.go` (`propose_fix`, `autofix.enabled` default off, demo-mode refused) + `handler/autofix.go` (`/api/fix-proposals` review endpoints with audit and `fix_proposal:read`/`write` RBAC); proposal-only, never auto-applied, committed, pushed or merged; verification reports only commands actually run | added (2026-12) |
 | Opt-in local loopback-only MITM interception proxy | `internal/mitm` (fail-closed allowlist/`scope_file` guard with strict domain matching, pinned validated DNS dialing, metadata always blocked, private/loopback denied unless `allow_private`; loopback-only bind verified; local ECDSA CA with 0600 key, rotation and bounded leaf cache; HTTP/1.1 + HTTP/2 interception, WebSocket tunnel, bounded redacted capture into `traffic.Store` source `"mitm"`) + `app`/`handler`/`config`/`doctor`/`demoguard`/`security` wiring (`/api/mitm/status`, `/api/mitm/ca.crt`, `mitm:read`/`write`, demo refusal, default-off, no MCP tool) | added (2026-12) |
 | Passive JWT capture inspection for header/claim structure and lifetime/key-reference leads | `internal/jwtanalyze` deterministic local-only compact JWS decoder (base64url header/payload JSON only; no network, no signature verification, no cracking, no key-URL fetch; 16 KiB cap; raw token/signature never returned; sensitive-named claim values omitted; URL-like values strip userinfo/query/fragment; top-level duplicate-key detection; bounded deterministic leads) + `app/jwt_analysis_tools.go` (`analyze_jwt_capture`, `jwt_analysis.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
+| Passive reflection context and encoding classification with optional baseline overlap | `internal/reflectionanalyze` deterministic local-only probe matcher and approximate HTML/script context tokenizer (raw plus common HTML-entity/URL/JavaScript/JSON encodings and bounded partial-token fallback; line/column/offset/snippet; script string/template/comment and event-handler/srcdoc/URL-scheme context hints; optional baseline form+context count comparison; no network, no execution; 1 MiB caps and 25-reflection bound) + `app/reflection_analysis_tools.go` (`analyze_reflection_capture`, `reflection_analysis.enabled` default off); leads are not proof of XSS, findings or coverage | added (2026-12) |
 | Lossless model-facing tool-output token optimization | `internal/multiagent/tool_output_optimizer_middleware.go` deterministic middleware on both classic and agentic Eino tail pipelines (opt-in `multi_agent.eino_middleware.token_optimize_enable`, default off): strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results, collapses earlier exact duplicates at/above configured threshold to a hash marker while retaining the latest occurrence; skips `tool_search`, preserves untrusted-output frames, idempotent for prompt cache stability, byte/count logs only; stored output/evidence untouched | added (2026-12) |
 | Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
@@ -4684,6 +4685,29 @@ embedded or remote key references, `crit`, suspicious `kid`, duplicate
 top-level JSON keys, sensitive claim names, expiration/lifetime issues). Leads
 are not proof, findings or coverage. See [jwt-analysis.md](jwt-analysis.md).
 
+## Passive reflection context analysis
+
+Passive, local-only classification of a supplied probe reflection in a response
+capture is opt-in and off by default:
+
+```yaml
+reflection_analysis:
+  enabled: false             # true registers analyze_reflection_capture
+```
+
+With `reflection_analysis.enabled: false` no analyzer tool exists. When enabled,
+`analyze_reflection_capture` (`agent:execute`) locates an exact probe in a
+caller-supplied response (at most 1 MiB) and sends **no network request** and
+executes nothing. It reports bounded occurrences with approximate context (HTML
+text, tag/attribute area, quoted/unquoted attribute value, comment,
+declaration/CDATA, script block/string/template/comment, style block, raw-text
+element or non-HTML document), raw or recognized encoded/partial forms, optional
+baseline overlap and deterministic review leads such as breakout syntax,
+event-handler/`srcdoc`/URL-scheme contexts or encoded-only reflections. It is an
+approximate tokenizer, not a browser or full JavaScript parser; results are
+leads, not proof of XSS, findings or coverage. See
+[reflection-analysis.md](reflection-analysis.md).
+
 ## Lossless tool-output token optimization
 
 The Eino tail pipelines can shrink the model-facing copy of tool results before
@@ -6259,6 +6283,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🔎 **Passive Technology Fingerprinting** | Opt-in (`tech_fingerprint.enabled`, default off) local-only `analyze_http_fingerprint` tool analyzes a supplied response capture (headers, URL path, bounded body prefix) into deterministic detections with category, optional version, confidence and bounded evidence; no network request, `Set-Cookie` names only (never values), URL query/fragment/credentials ignored, never creates findings; when `discovery.enabled` is also true, `crawl_surface` attaches the same passive hints to already-fetched nodes with no extra requests — spoofable hints, not proof |
 | 📜 **Passive JavaScript Capture Analysis** | Opt-in (`js_analysis.enabled`, default off) local-only `analyze_javascript_capture` tool statically scans a supplied JavaScript capture (max 1 MiB, no execution, no network) for candidate endpoint references (userinfo/query/fragment stripped, static assets excluded), query parameter names only, source-map references (never fetched) and redacted secret-candidate indicators (pattern/confidence/location/length only — never values); results are leads, never findings; when `discovery.enabled` is also true, `crawl_surface` scans already-fetched scripts and inline scripts with no extra requests and stores bounded summaries in node attributes plus a `javascript_analysis` crawl summary |
 | 🔑 **Passive JWT Capture Analysis** | Opt-in (`jwt_analysis.enabled`, default off) local-only `analyze_jwt_capture` tool base64url-decodes a supplied compact JWT/JWS token (max 16 KiB, optional `Bearer ` prefix, never signature-verifies, cracks, fetches keys or makes network requests) to report algorithm family, safe header fields, sanitized registered claims/timestamps, bounded scalar claims with sensitive-named values omitted, top-level duplicate-key detection and deterministic leads (alg none/missing/unknown, empty signature, embedded/remote key references, crit, suspicious kid, expiration/lifetime issues); raw token and signature never returned; leads are not findings or coverage |
+| 🎯 **Passive Reflection Context Analysis** | Opt-in (`reflection_analysis.enabled`, default off) local-only `analyze_reflection_capture` tool locates a supplied probe in a response capture (max 1 MiB, no network request, nothing executed) as raw, common HTML-entity/URL/JavaScript/JSON-escaped or partial alphanumeric form; reports bounded line/column/offset/snippet entries with approximate HTML text, tag/attribute, comment, script/string/template/comment, style, raw-text or non-HTML context plus optional baseline form+context overlap; deterministic leads flag breakout syntax, event-handler/`srcdoc`/URL-scheme contexts, encoded-only or partial reflections and baseline overlap; approximate tokenizer, not proof of XSS, findings or coverage |
 | 📡 **Outbound Traffic Log & Ingest API** | Opt-in recorder (`traffic.enabled`, default off) captures platform HTTP exchanges with redacted URLs/headers and bounded bodies into a searchable/replayable/HAR-exportable log with the model-provider hosts excluded by default; optional `traffic.ingest_enabled` (default off) exposes authenticated `POST /api/traffic/ingest` for bounded, atomically validated, redacted batches from caller-supplied collectors (`audit:write`, default source `ingest`, 1–100 exchanges, 2 MiB request / 256 KiB body caps, audited, fail-closed when disabled and denied in hosted demo) — caller-supplied data, not independent observation |
 | 🧾 **Passive Code Diff Review** | Opt-in (`code_review.enabled`, default off) local-only `review_code_diff` tool deterministically reviews added lines in a caller-supplied unified diff (max 1 MiB, no code execution, no repository read, no network request) against a closed rule catalog (secrets, injection, XSS, weak crypto, unsafe deserialization, SSRF-prone dynamic requests, dynamic file paths, risky configuration); secret-rule excerpts are omitted, other excerpts are bounded and credential-redacted; results are regex-based review leads, never findings or coverage |
 | 🔍 **Passive Source Scan** | Opt-in (`sast.enabled`, default off) deterministic local-only `scan_source` MCP tool and `kestrel sast` CLI scan a configured non-root source tree (or a local file/stdin) without executing code or sending network requests: regular files only, symlinks not followed, credential/vendor/build directories excluded, closed rule catalog across common languages, Dockerfile, YAML, Terraform and config files plus a same-file request-source-to-sink taint-lite pass; secret excerpts omitted, other excerpts redacted; bounded files/bytes/leads; results are review leads, never findings or coverage; hosted demo never registers it |
@@ -10628,6 +10653,267 @@ Process-global definitions require the corresponding permission with `all` scope
 ### External MCP requires global scope
 
 The user needs `mcp:external:execute`, and that permission's scope must be `all`.
+
+---
+
+<!-- source: docs/reflection-analysis.md -->
+
+# Passive reflection context analysis
+
+Passive reflection context analysis classifies where a supplied probe appears
+in a response capture — HTML text, an attribute value, a script string, a
+comment or another context — and whether it appears raw, encoded or partially
+transformed. It can also compare against a baseline response so static page
+content is not mistaken for an input-derived reflection.
+
+It is opt-in and off by default. With `reflection_analysis.enabled: false` the
+`analyze_reflection_capture` tool is not registered. The analyzer is local only:
+it never opens a socket, never executes HTML or JavaScript, never creates a
+finding and never counts in coverage.
+
+```yaml
+reflection_analysis:
+  enabled: true
+```
+
+## What it locates
+
+The tool accepts an exact probe/marker string and a response body capture. It
+searches for:
+
+- **Raw occurrences** — exact bytes of the probe.
+- **Common HTML-entity encodings** — standard named/numeric forms such as
+  `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&#34;`, `&#39;`, `&#x27;` and `&#039;`.
+- **Common URL encodings** — query/path escaping, `%20` space handling and
+  uppercase/lowercase percent hex.
+- **Common JavaScript escapes** — `\uXXXX` and `\xXX` escapes of HTML/JS-sensitive
+  characters, plus HTML-safe and minimal JSON string escaping.
+- **Partial transformations** — if no full or recognized encoded occurrence is
+  found and the probe contains at least one eight-character alphanumeric token,
+  occurrences of the longest such token are reported as `partial_marker`. This
+  is a low-confidence hint that characters were stripped or transformed.
+
+Every reported occurrence has a reflection form (`raw`, `html_entity_encoded`,
+`url_encoded`, `javascript_escaped`, `json_escaped` or `partial_marker`), an
+approximate context, byte offset, 1-based line/column, length, sanitized bounded
+snippet and a baseline match field (`not_compared`, `new` or
+`also_in_baseline`). Output is capped at 25 occurrences; repeated occurrences
+beyond the cap set `analysis_truncated`.
+
+## Approximate contexts
+
+The analyzer runs a small deterministic tokenizer over the response and records
+the state at the **start** of each matched probe. Context is not a browser DOM
+model, and dynamic client-side rendering is not observed.
+
+| Context | Meaning |
+| --- | --- |
+| `html_text` | Between tags in normal document text. |
+| `tag_name` | Inside an opening/closing tag name. |
+| `between_attributes` | Inside a tag between attributes or after a tag/attribute name. |
+| `attribute_name` | Inside an attribute name. |
+| `attribute_value_double_quoted` | Inside a double-quoted attribute value. |
+| `attribute_value_single_quoted` | Inside a single-quoted attribute value. |
+| `attribute_value_unquoted` | In an unquoted attribute value (before the value or inside it). |
+| `html_comment` | Inside `<!-- ... -->`. |
+| `declaration` | Inside a doctype/processing-instruction declaration. |
+| `cdata_section` | Inside `<![CDATA[ ... ]]>`. |
+| `script_block` | Executable JavaScript code inside a script element. |
+| `script_string_single_quoted` | Inside a single-quoted JavaScript string. |
+| `script_string_double_quoted` | Inside a double-quoted JavaScript string. |
+| `script_template_literal` | Inside a backtick template literal. |
+| `script_line_comment` | Inside a `//` JavaScript comment. |
+| `script_block_comment` | Inside a `/* ... */` JavaScript comment. |
+| `style_block` | Inside a style element. |
+| `raw_text_element` | Inside a raw-text/RCDATA element (`textarea`, `title`, `xmp`, `iframe`, `noembed`, `noframes`), with `tag` set. |
+| `non_html_document` | Content type is not HTML/XML; markup context parsing is skipped. |
+
+`tag` and `attribute` are included when known, for example
+`attribute: "onerror"` or `attribute: "srcdoc"`. Inside script elements, the
+tokenizer tracks basic strings, template literals and comments, and HTML raw-text
+closing tags are detected even inside those strings (mirroring HTML parsing
+behavior). It does not implement every HTML error-recovery or JavaScript lexical
+rule (for example regex-literal vs division disambiguation or template `${}`
+nesting).
+
+The optional `content_type` argument is normalized to the media type before
+parameters. `text/html` and `application/xhtml+xml` are treated as HTML;
+`application/xml`, `text/xml` and `image/svg+xml` are parsed with the same
+markup tokenizer; other types skip markup contexts and report
+`non_html_document`. An omitted/empty content type is assumed HTML and reported
+with `content_type_assumed_html: true`.
+
+## Deterministic leads
+
+Leads use a closed vocabulary and a confidence field that is a triage hint, not
+a severity or exploitability rating.
+
+| Code | Category | Confidence | Trigger |
+| --- | --- | --- | --- |
+| `raw_markup_syntax_reflection` | `markup` | medium | Raw probe containing `<` in HTML text. |
+| `raw_attribute_breakout_syntax` | `attribute` | medium | Raw probe containing the matching quote in a quoted attribute value, or whitespace/`>` in an unquoted value. |
+| `raw_tag_breakout_syntax` | `markup` | medium | Raw probe with whitespace/`>`/`=`/quote/`/` in a tag name, attribute name or between-attributes area. |
+| `raw_comment_breakout_syntax` | `markup` | medium | Raw probe containing `-->` or `--!>` in an HTML comment. |
+| `raw_declaration_breakout_syntax` | `markup` | medium | Raw probe containing `>` in a declaration or `]]>` in CDATA. |
+| `raw_script_code_reflection` | `script` | medium | Raw probe directly in script code. |
+| `raw_script_string_breakout_syntax` | `script` | medium | Raw probe with quote, newline, template interpolation, trailing escape or active script close in a script string/template/comment. |
+| `raw_script_close_breakout_syntax` | `script` | medium | Raw probe containing `</script` inside a script block. |
+| `raw_event_handler_value_reflection` | `script` | medium | Raw probe inside an `on*` event-handler attribute value. |
+| `raw_srcdoc_markup_reflection` | `markup` | medium | Raw probe containing `<` inside a `srcdoc` attribute value. |
+| `raw_url_scheme_syntax` | `markup` | medium | Raw probe in a URL-bearing attribute (`href`, `src`, `action`, `xlink:href`, etc.) starting with `javascript:`, `data:text/html`, `data:image/svg+xml` or `vbscript:` (ASCII whitespace/control characters in the scheme are ignored). |
+| `raw_style_close_breakout_syntax` | `style` | medium | Raw probe containing `</style` in a style block. |
+| `raw_raw_text_breakout_syntax` | `markup` | medium | Raw probe containing the closing tag of its raw-text/RCDATA element. |
+| `raw_reflection_without_breakout_syntax` | `context` | low | Raw probe survives but its characters do not include the syntax needed to break out of the detected context. Not proof of safety. |
+| `encoded_reflection_only` | `encoding` | low | No raw occurrence detected; one or more recognized encoded forms found. |
+| `partial_marker_reflection` | `encoding` | low | Only a partial alphanumeric token was found. |
+| `reflection_also_in_baseline` | `baseline` | low | At least one occurrence's form and context also appears in the supplied baseline. |
+| `reflection_in_non_html_content` | `content_type` | low | A reflection was found while the supplied content type was not HTML/XML. |
+
+Leads are generated from the first 25 reported occurrences only. Each lead code
+appears at most once per result.
+
+## Baseline comparison
+
+When `baseline` is supplied, the analyzer locates the probe in the baseline too,
+classifies each baseline occurrence context and counts occurrences by
+`(form, context)`. Response occurrences are matched against that count in
+offset order: the first occurrences of a form/context present in the baseline
+are marked `also_in_baseline`, remaining ones are marked `new`. The top-level
+`baseline_comparison` is one of `not_compared`,
+`no_reflection_in_response`, `all_reflections_new`, `some_reflections_new` or
+`none_new_since_baseline`.
+
+Baseline comparison is a text-count heuristic, not a diff: dynamic content,
+layout changes, repeated markers and tokenized pages can shift counts, and a
+baseline may legitimately contain the same marker in the same context. Treat
+overlap as a reason to confirm with a fresh differential probe rather than as
+proof that the reflection is static.
+
+## The tool
+
+When `reflection_analysis.enabled: true` the MCP server registers one tool:
+
+| Tool | Permission | Purpose |
+| --- | --- | --- |
+| `analyze_reflection_capture` | `agent:execute` | Locally classify reflection form and approximate context with no network request and no execution. |
+
+It does not require a project-bound conversation because it reads only the
+capture passed in the tool arguments. Arguments:
+
+| Argument | Type | Notes |
+| --- | --- | --- |
+| `probe` | string, required | Exact probe or marker text to locate, at most 4096 bytes. Empty/whitespace-only input is refused. |
+| `response` | string, required | Response body capture, at most 1,048,576 bytes (1 MiB). Empty input and larger captures are refused; pass a prefix. |
+| `baseline` | string, optional | Baseline response body without the probe, at most 1 MiB. Providing an empty string compares against an empty baseline. |
+| `content_type` | string, optional | Response `Content-Type` value, at most 256 bytes; parameters ignored. |
+
+The response carries `provenance: "caller_supplied_reflection_capture"`,
+`machine_observed: false`, `network_request_made: false`,
+`response_executed: false`, byte/truncation metadata, content type class,
+reflection state, baseline comparison, counts by form/context, bounded
+reflections, leads and caveats in `notes`.
+
+Trimmed result shape:
+
+```json
+// analyze_reflection_capture
+{
+  "probe": "x\" onmouseover=alert(1) x=\"",
+  "response": "<input value=\"x\" onmouseover=alert(1) x=\"\">",
+  "content_type": "text/html"
+}
+```
+
+```json
+{
+  "provenance": "caller_supplied_reflection_capture",
+  "network_request_made": false,
+  "response_executed": false,
+  "baseline_provided": false,
+  "content_type_class": "html",
+  "reflection_state": "raw_present",
+  "baseline_comparison": "not_compared",
+  "counts": {
+    "reflections": 1,
+    "leads": 1,
+    "by_form": [{"form": "raw", "count": 1}],
+    "by_context": [{"context": "attribute_value_double_quoted", "count": 1}]
+  },
+  "reflections": [
+    {
+      "form": "raw",
+      "context": "attribute_value_double_quoted",
+      "tag": "input",
+      "attribute": "value",
+      "offset": 14,
+      "line": 1,
+      "column": 15,
+      "length": 27,
+      "baseline_match": "not_compared",
+      "snippet": "<input value=\"x\" onmouseover=alert(1) x=\"\">"
+    }
+  ],
+  "leads": [
+    {
+      "code": "raw_attribute_breakout_syntax",
+      "category": "attribute",
+      "confidence": "medium",
+      "message": "A raw probe with syntax that can terminate or escape an HTML attribute value appears inside an attribute context. Verify the parsed attribute/tag context in a browser; reflection alone is not proof of XSS."
+    }
+  ]
+}
+```
+
+## Honest limits
+
+- **Approximate tokenizer, not a browser.** Context is derived from response
+  bytes at the start of the probe. Browser error recovery, DOM APIs, JavaScript
+  frameworks, client-side templates, mutation/canonicalization and execution
+  behavior can differ. Script regex literals and template interpolation nesting
+  are not fully lexed. A context label is a hint, not a DOM observation.
+- **Not proof of XSS.** A raw reflection with breakout syntax establishes only
+  that the probe bytes survived in that textual context. Confirm execution with
+  benign browser evidence in scope — for example an alert/control that proves
+  the sink ran — before recording a finding. A probe without breakout syntax is
+  not proof of safety (client-side decoding or different parsers may still
+  matter).
+- **Encoding coverage is heuristic.** Common HTML-entity, URL, JavaScript and
+  JSON encoders are covered; arbitrary custom transforms, mixed partial
+  escapes, compression, obfuscation and double encodings can be missed. The
+  partial-token fallback is intentionally low confidence and can match ordinary
+  page text.
+- **Baseline comparison is count-based.** It matches form and context, not
+  offsets or full response diffs; dynamic pages can produce misleading overlap
+  or new classifications.
+- **Content type is a hint.** A non-HTML content type only skips markup context
+  parsing; a client can still reinterpret a response. An omitted content type is
+  assumed HTML and flagged.
+- **Bounded local analysis.** At most 1 MiB per response/baseline, a 4 KiB
+  probe and 25 reported reflections are analyzed; truncation is reported.
+  Snippets are bounded, control-stripped excerpts from the supplied capture and
+  remain untrusted data. Nothing is fetched, executed, persisted as a finding
+  or counted as coverage.
+
+## Configuration reference
+
+The setting is read when MCP tools are registered and the tools are
+re-registered when configuration is applied through the API. See the
+`reflection_analysis:` block in
+[Configuration Reference](configuration.md#passive-reflection-context-analysis)
+and the commented block in `config.example.yaml`.
+
+## Verification
+
+Tests cover raw, common HTML-entity/URL/JavaScript/JSON-encoded and partial
+reflections; absent input; HTML text, tag/attribute, quote/unquoted value,
+comment, declaration, CDATA, script block/string/template/line-comment/
+block-comment, style and raw-text contexts; event-handler, `srcdoc` and active
+URL-scheme leads; baseline overlap by form+context and empty baseline; malformed
+unclosed markup; control-character snippet sanitization; line/column offsets;
+determinism; response truncation and reflection caps; content-type
+normalization and non-HTML handling; tool disabled-by-default registration,
+required `agent:execute` authorization, invalid/oversized argument refusal,
+serialized provenance flags and the local-only command-scope exemption.
 
 ---
 

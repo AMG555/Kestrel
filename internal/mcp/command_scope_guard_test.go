@@ -46,6 +46,17 @@ func TestCommandScopeBlockedResult(t *testing.T) {
 	}); got != nil {
 		t.Fatalf("local static JavaScript analysis must not be scope-blocked, got %+v", got)
 	}
+
+	// Local reflection analysis takes a response capture whose text can
+	// contain arbitrary URLs and host-looking markup. It must not be treated
+	// as a network target by the scope guard.
+	if got := commandScopeBlockedResult("analyze_reflection_capture", map[string]interface{}{
+		"probe":    `x" onmouseover=alert(1)`,
+		"response": `<a href="https://evil.test/path">x" onmouseover=alert(1)</a>`,
+		"baseline": `<a href="https://other.test/path">baseline</a>`,
+	}); got != nil {
+		t.Fatalf("local reflection analysis must not be scope-blocked, got %+v", got)
+	}
 	if got := toolGuardBlockedResult(testToolGuard(t, true), "record_vulnerability", map[string]interface{}{
 		"description": "Outdated nginx; see https://nvd.nist.gov/vuln for details",
 	}); got != nil {
