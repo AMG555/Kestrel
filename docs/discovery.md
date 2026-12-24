@@ -108,6 +108,16 @@ query parameter values and source-code excerpts are never returned or stored in
 those summaries, source maps are never fetched, and analysis results are leads,
 not proof. See [Passive JavaScript capture analysis](js-analysis.md).
 
+## Optional passive HTTP hardening header analysis
+
+With `header_analysis.enabled: true` (default off) the crawler also runs the
+local-only hardening header analyzer over each response it already fetched and
+stores a compact summary under `attributes.header_analysis` (`lead_count`,
+`rule_counts`, `cookie_count`); `crawl_surface` returns a merged
+`header_analysis` summary. No extra request is made, cookie values and raw
+headers are never returned or stored, and leads are triage hints rather than
+proof. See [Passive HTTP hardening header analysis](header-analysis.md).
+
 ## Safety model
 
 Discovery uses the project's stored `scope_json` and is **fail closed**:

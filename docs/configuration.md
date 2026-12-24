@@ -462,6 +462,34 @@ approximate tokenizer, not a browser or full JavaScript parser; results are
 leads, not proof of XSS, findings or coverage. See
 [reflection-analysis.md](reflection-analysis.md).
 
+## Passive HTTP hardening header analysis
+
+Passive, local-only analysis of supplied HTTP response headers is opt-in and
+off by default:
+
+```yaml
+header_analysis:
+  enabled: false             # true registers analyze_http_headers
+```
+
+With `header_analysis.enabled: false` no analyzer tool exists and discovery
+crawls record no header analysis attributes. When enabled,
+`analyze_http_headers` (`agent:execute`) inspects a caller-supplied response
+header map (and optional URL scheme) and sends **no network request**. It
+returns bounded deterministic leads about CSP (missing/empty on HTML, weak or
+missing effective script policy), HSTS (missing on HTTPS, invalid/zero/short
+`max-age`, ignored over HTTP), `X-Content-Type-Options`, clickjacking
+protection (`X-Frame-Options` or CSP `frame-ancestors`), `Referrer-Policy`,
+`Set-Cookie` attributes (Secure, HttpOnly, SameSite and `__Host-`/`__Secure-`
+prefix requirements) and CORS allow-origin contradictions. Cookie values are
+never parsed into output — only cookie names, prefix and attribute flags are
+returned — and lead details are fixed phrases that never echo raw header or
+cookie content. Results are triage hints, not proof, findings or coverage. When
+`discovery.enabled` is also true, `crawl_surface` attaches compact summaries to
+responses it already fetched (no extra requests) under
+`attributes.header_analysis` and returns a merged `header_analysis` summary
+with `header_analysis_note`. See [header-analysis.md](header-analysis.md).
+
 ## Lossless tool-output token optimization
 
 The Eino tail pipelines can shrink the model-facing copy of tool results before

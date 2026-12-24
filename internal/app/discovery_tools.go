@@ -99,6 +99,7 @@ func registerDiscoveryTools(mcpServer *mcp.Server, db *database.DB, cfg *config.
 			MaxDuration:        time.Duration(cfg.Discovery.EffectiveMaxDurationSeconds()) * time.Second,
 			PassiveFingerprint: cfg.TechFingerprint.Enabled,
 			ScriptAnalysis:     cfg.JSAnalysis.Enabled,
+			HeaderAnalysis:     cfg.HeaderAnalysis.Enabled,
 		}
 		if v, ok := args["max_pages"]; ok && v != nil {
 			requested, convErr := optionalPositiveIntArg(v, "max_pages")
@@ -161,6 +162,7 @@ func registerDiscoveryTools(mcpServer *mcp.Server, db *database.DB, cfg *config.
 				"allow_private":        run.AllowPrivate,
 				"tech_fingerprint":     cfg.TechFingerprint.Enabled,
 				"javascript_analysis":  cfg.JSAnalysis.Enabled,
+				"header_analysis":      cfg.HeaderAnalysis.Enabled,
 			},
 			"technologies":  summarizeDiscoveryTechnologies(result.Nodes),
 			"nodes_preview": discoveryNodePreview(result.Nodes, 100),
@@ -172,6 +174,10 @@ func registerDiscoveryTools(mcpServer *mcp.Server, db *database.DB, cfg *config.
 		if cfg.JSAnalysis.Enabled {
 			payload["javascript_analysis"] = summarizeDiscoveryJavaScript(result.Nodes)
 			payload["javascript_note"] = "JavaScript analysis is a static, non-executing text scan of fetched scripts and inline scripts only. Endpoint references, secret candidates and DOM-XSS source-to-sink leads are triage hints, not proof of existence, validity or exploitability; secret values and source excerpts are never returned or stored, and source maps are never fetched."
+		}
+		if cfg.HeaderAnalysis.Enabled {
+			payload["header_analysis"] = summarizeDiscoveryHeaderAnalysis(result.Nodes)
+			payload["header_analysis_note"] = "Header analysis is a static, local-only check of response headers already fetched during the crawl. Cookie values are never returned or stored; per-node summaries are counts by rule under attributes.header_analysis. Leads are triage hints about header posture, not proof of a vulnerability."
 		}
 		return jsonResult(payload, false), nil
 	})

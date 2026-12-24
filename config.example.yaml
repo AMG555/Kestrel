@@ -896,6 +896,20 @@ jwt_analysis:
 reflection_analysis:
   enabled: false
 # ============================================
+# Passive HTTP hardening header analysis (off by default)
+# ============================================
+# When enabled, registers the local-only analyze_http_headers MCP tool, which
+# inspects a supplied response header map (optional URL scheme) and reports
+# bounded deterministic leads about CSP, HSTS, frame/content-type/referrer
+# headers, Set-Cookie attributes and CORS. It sends no network request, never
+# returns cookie values (cookie names and attribute flags only) and never
+# creates findings. Cookie values and raw header content are not echoed.
+# When discovery is also enabled, crawl_surface attaches a compact summary to
+# responses it already fetched (no extra requests). Leads are triage hints, not
+# proof of a vulnerability.
+header_analysis:
+  enabled: false
+# ============================================
 # Passive code diff review (off by default)
 # ============================================
 # When enabled, registers the local-only review_code_diff MCP tool, which

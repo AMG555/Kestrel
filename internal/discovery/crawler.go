@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"kestrel/internal/headeranalysis"
 	"kestrel/internal/jsanalyze"
 	"kestrel/internal/techfingerprint"
 )
@@ -71,6 +72,11 @@ type Options struct {
 	// nodes and page inline-script attributes. It sends no extra requests and
 	// never executes the script. Off by default.
 	ScriptAnalysis bool
+	// HeaderAnalysis attaches a compact, local-only summary of hardening
+	// header observations (CSP, HSTS, cookie attributes, CORS) to each fetched
+	// response node. Cookie values are never stored. It sends no extra requests
+	// and stores no raw headers. Off by default.
+	HeaderAnalysis bool
 }
 
 type queueItem struct {
@@ -91,6 +97,7 @@ type crawler struct {
 	userAgent          string
 	passiveFingerprint bool
 	scriptAnalysis     bool
+	headerAnalysis     bool
 
 	result    *Result
 	nodes     map[string]*Node
@@ -189,6 +196,7 @@ func Crawl(ctx context.Context, opts Options) (*Result, error) {
 		userAgent:          ua,
 		passiveFingerprint: opts.PassiveFingerprint,
 		scriptAnalysis:     opts.ScriptAnalysis,
+		headerAnalysis:     opts.HeaderAnalysis,
 		result:             result,
 		nodes:              make(map[string]*Node),
 		edges:              make(map[string]*Edge),
@@ -343,6 +351,17 @@ func (c *crawler) runQueue() {
 			})
 			if len(fp.Detections) > 0 {
 				c.mergeAttributes(node, map[string]interface{}{"technologies": fp.Detections})
+			}
+		}
+
+		if c.headerAnalysis {
+			ha := headeranalysis.Analyze(headeranalysis.Input{
+				URL:     reqURL.String(),
+				Headers: map[string][]string(resp.Header),
+			})
+			summary := headeranalysis.Summarize(ha)
+			if summary.LeadCount > 0 || summary.CookieCount > 0 {
+				c.mergeAttributes(node, map[string]interface{}{"header_analysis": summary})
 			}
 		}
 

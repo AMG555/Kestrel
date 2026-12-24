@@ -49,6 +49,7 @@ const (
 	ToolAnalyzeJavaScriptCapture = "analyze_javascript_capture"
 	ToolAnalyzeJWTCapture        = "analyze_jwt_capture"
 	ToolAnalyzeReflectionCapture = "analyze_reflection_capture"
+	ToolAnalyzeHTTPHeaders       = "analyze_http_headers"
 	ToolReviewCodeDiff           = "review_code_diff"
 	ToolScanSource               = "scan_source"
 	ToolProposeFix               = "propose_fix"
@@ -223,6 +224,7 @@ func IsBuiltinTool(toolName string) bool {
 		ToolAnalyzeJavaScriptCapture,
 		ToolAnalyzeJWTCapture,
 		ToolAnalyzeReflectionCapture,
+		ToolAnalyzeHTTPHeaders,
 		ToolReviewCodeDiff,
 		ToolScanSource,
 		ToolProposeFix,
@@ -340,6 +342,7 @@ func GetAllBuiltinTools() []string {
 		ToolAnalyzeJavaScriptCapture,
 		ToolAnalyzeJWTCapture,
 		ToolAnalyzeReflectionCapture,
+		ToolAnalyzeHTTPHeaders,
 		ToolReviewCodeDiff,
 		ToolScanSource,
 		ToolProposeFix,

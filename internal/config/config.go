@@ -104,6 +104,12 @@ type Config struct {
 	// No network request is made and nothing is executed; results are leads,
 	// not findings or coverage.
 	ReflectionAnalysis ReflectionAnalysisConfig `yaml:"reflection_analysis,omitempty" json:"reflection_analysis,omitempty"`
+	// HeaderAnalysis gates optional passive, local-only HTTP hardening header
+	// analysis. Off by default: with enabled=false analyze_http_headers is not
+	// registered and crawl_surface records no header analysis attributes. No
+	// network request is made and cookie values are never returned; results
+	// are leads, not findings or coverage.
+	HeaderAnalysis HeaderAnalysisConfig `yaml:"header_analysis,omitempty" json:"header_analysis,omitempty"`
 	// CodeReview gates optional deterministic, local-only review of a supplied
 	// unified diff. Off by default: with enabled=false review_code_diff is not
 	// registered. No code is executed and no repository or network is accessed;
@@ -687,6 +693,16 @@ type JWTAnalysisConfig struct {
 // When enabled it registers analyze_reflection_capture. No network request is
 // made and nothing is executed; results are leads, not findings or coverage.
 type ReflectionAnalysisConfig struct {
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+}
+
+// HeaderAnalysisConfig configures optional passive, local-only analysis of
+// HTTP response hardening headers (see internal/headeranalysis). Disabled by
+// default. When enabled it registers analyze_http_headers; when
+// discovery.enabled is also true, crawl_surface additionally summarizes header
+// observations for responses it already fetched without making extra requests.
+// Cookie values are never returned or stored; leads are not findings.
+type HeaderAnalysisConfig struct {
 	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 }
 

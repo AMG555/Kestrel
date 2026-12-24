@@ -768,7 +768,7 @@ upgrade steps.
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Task Exploration Graph](exploration.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Reflection Context Analysis](reflection-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Local MITM Proxy](mitm.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Task Exploration Graph](exploration.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Reflection Context Analysis](reflection-analysis.md) · [Passive HTTP Hardening Header Analysis](header-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Local MITM Proxy](mitm.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Local MITM Proxy](mitm.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -2215,6 +2215,7 @@ solves the same problem another way on purpose.
 | Opt-in local loopback-only MITM interception proxy | `internal/mitm` (fail-closed allowlist/`scope_file` guard with strict domain matching, pinned validated DNS dialing, metadata always blocked, private/loopback denied unless `allow_private`; loopback-only bind verified; local ECDSA CA with 0600 key, rotation and bounded leaf cache; HTTP/1.1 + HTTP/2 interception, WebSocket tunnel, bounded redacted capture into `traffic.Store` source `"mitm"`) + `app`/`handler`/`config`/`doctor`/`demoguard`/`security` wiring (`/api/mitm/status`, `/api/mitm/ca.crt`, `mitm:read`/`write`, demo refusal, default-off, no MCP tool) | added (2026-12) |
 | Passive JWT capture inspection for header/claim structure and lifetime/key-reference leads | `internal/jwtanalyze` deterministic local-only compact JWS decoder (base64url header/payload JSON only; no network, no signature verification, no cracking, no key-URL fetch; 16 KiB cap; raw token/signature never returned; sensitive-named claim values omitted; URL-like values strip userinfo/query/fragment; top-level duplicate-key detection; bounded deterministic leads) + `app/jwt_analysis_tools.go` (`analyze_jwt_capture`, `jwt_analysis.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
 | Passive reflection context and encoding classification with optional baseline overlap | `internal/reflectionanalyze` deterministic local-only probe matcher and approximate HTML/script context tokenizer (raw plus common HTML-entity/URL/JavaScript/JSON encodings and bounded partial-token fallback; line/column/offset/snippet; script string/template/comment and event-handler/srcdoc/URL-scheme context hints; optional baseline form+context count comparison; no network, no execution; 1 MiB caps and 25-reflection bound) + `app/reflection_analysis_tools.go` (`analyze_reflection_capture`, `reflection_analysis.enabled` default off); leads are not proof of XSS, findings or coverage | added (2026-12) |
+| Passive HTTP hardening header analysis for CSP, HSTS, cookie attributes and CORS contradictions | `internal/headeranalysis` deterministic local-only header analyzer (no network, no execution; 200 names / 256 values / 8 KiB per value; cookie names and attribute flags only, values never returned; fixed lead detail phrases; closed rule/category/confidence vocabulary; 50-cookie/100-lead caps; conservative multiple-CSP intersection) + `app/header_analysis_tools.go` (`analyze_http_headers`, `header_analysis.enabled` default off) and opt-in crawl summaries under `attributes.header_analysis` / crawl `header_analysis` with no extra requests; leads are not proof, findings or coverage | added (2026-12) |
 | Lossless model-facing tool-output token optimization | `internal/multiagent/tool_output_optimizer_middleware.go` deterministic middleware on both classic and agentic Eino tail pipelines (opt-in `multi_agent.eino_middleware.token_optimize_enable`, default off): strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results, collapses earlier exact duplicates at/above configured threshold to a hash marker while retaining the latest occurrence; skips `tool_search`, preserves untrusted-output frames, idempotent for prompt cache stability, byte/count logs only; stored output/evidence untouched | added (2026-12) |
 | Structured CWE/CVE/CVSS metadata on findings | `record_vulnerability` accepts optional `cwe`, `cve`, `cvss_vector`; `app/structured_fields.go` validates and normalizes identifiers, computes a CVSS v3.1 base score server-side, and `report/cvss.go` prefers the stored vector/score over severity defaults in the canonical document | added (2026-12) |
 | A repeated read-only call is stopped instead of burning the budget | `internal/loopguard` fingerprints tool name, canonical arguments and response hash; the fourth identical read is answered locally, writes are never blocked; installed in the tool execution service for demo posture | added (2026-12) |
@@ -4710,6 +4711,34 @@ approximate tokenizer, not a browser or full JavaScript parser; results are
 leads, not proof of XSS, findings or coverage. See
 [reflection-analysis.md](reflection-analysis.md).
 
+## Passive HTTP hardening header analysis
+
+Passive, local-only analysis of supplied HTTP response headers is opt-in and
+off by default:
+
+```yaml
+header_analysis:
+  enabled: false             # true registers analyze_http_headers
+```
+
+With `header_analysis.enabled: false` no analyzer tool exists and discovery
+crawls record no header analysis attributes. When enabled,
+`analyze_http_headers` (`agent:execute`) inspects a caller-supplied response
+header map (and optional URL scheme) and sends **no network request**. It
+returns bounded deterministic leads about CSP (missing/empty on HTML, weak or
+missing effective script policy), HSTS (missing on HTTPS, invalid/zero/short
+`max-age`, ignored over HTTP), `X-Content-Type-Options`, clickjacking
+protection (`X-Frame-Options` or CSP `frame-ancestors`), `Referrer-Policy`,
+`Set-Cookie` attributes (Secure, HttpOnly, SameSite and `__Host-`/`__Secure-`
+prefix requirements) and CORS allow-origin contradictions. Cookie values are
+never parsed into output — only cookie names, prefix and attribute flags are
+returned — and lead details are fixed phrases that never echo raw header or
+cookie content. Results are triage hints, not proof, findings or coverage. When
+`discovery.enabled` is also true, `crawl_surface` attaches compact summaries to
+responses it already fetched (no extra requests) under
+`attributes.header_analysis` and returns a merged `header_analysis` summary
+with `header_analysis_note`. See [header-analysis.md](header-analysis.md).
+
 ## Lossless tool-output token optimization
 
 The Eino tail pipelines can shrink the model-facing copy of tool results before
@@ -5782,6 +5811,16 @@ query parameter values and source-code excerpts are never returned or stored in
 those summaries, source maps are never fetched, and analysis results are leads,
 not proof. See [Passive JavaScript capture analysis](js-analysis.md).
 
+## Optional passive HTTP hardening header analysis
+
+With `header_analysis.enabled: true` (default off) the crawler also runs the
+local-only hardening header analyzer over each response it already fetched and
+stores a compact summary under `attributes.header_analysis` (`lead_count`,
+`rule_counts`, `cookie_count`); `crawl_surface` returns a merged
+`header_analysis` summary. No extra request is made, cookie values and raw
+headers are never returned or stored, and leads are triage hints rather than
+proof. See [Passive HTTP hardening header analysis](header-analysis.md).
+
 ## Safety model
 
 Discovery uses the project's stored `scope_json` and is **fail closed**:
@@ -6287,6 +6326,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 📜 **Passive JavaScript Capture Analysis** | Opt-in (`js_analysis.enabled`, default off) local-only `analyze_javascript_capture` tool statically scans a supplied JavaScript capture (max 1 MiB, no execution, no network) for candidate endpoint references (userinfo/query/fragment stripped, static assets excluded), query parameter names only, source-map references (never fetched), redacted secret-candidate indicators (pattern/confidence/location/length only — never values) and static DOM-XSS source-to-sink candidates (canonical source/sink names, confidence, location and optional tracked variable only — never a source-code excerpt; bounded simple-assignment text pass, not a parser or browser); results are leads, never findings; when `discovery.enabled` is also true, `crawl_surface` scans already-fetched scripts and inline scripts with no extra requests and stores bounded summaries in node attributes plus a `javascript_analysis` crawl summary |
 | 🔑 **Passive JWT Capture Analysis** | Opt-in (`jwt_analysis.enabled`, default off) local-only `analyze_jwt_capture` tool base64url-decodes a supplied compact JWT/JWS token (max 16 KiB, optional `Bearer ` prefix, never signature-verifies, cracks, fetches keys or makes network requests) to report algorithm family, safe header fields, sanitized registered claims/timestamps, bounded scalar claims with sensitive-named values omitted, top-level duplicate-key detection and deterministic leads (alg none/missing/unknown, empty signature, embedded/remote key references, crit, suspicious kid, expiration/lifetime issues); raw token and signature never returned; leads are not findings or coverage |
 | 🎯 **Passive Reflection Context Analysis** | Opt-in (`reflection_analysis.enabled`, default off) local-only `analyze_reflection_capture` tool locates a supplied probe in a response capture (max 1 MiB, no network request, nothing executed) as raw, common HTML-entity/URL/JavaScript/JSON-escaped or partial alphanumeric form; reports bounded line/column/offset/snippet entries with approximate HTML text, tag/attribute, comment, script/string/template/comment, style, raw-text or non-HTML context plus optional baseline form+context overlap; deterministic leads flag breakout syntax, event-handler/`srcdoc`/URL-scheme contexts, encoded-only or partial reflections and baseline overlap; approximate tokenizer, not proof of XSS, findings or coverage |
+| 🛡️ **Passive HTTP Hardening Header Analysis** | Opt-in (`header_analysis.enabled`, default off) local-only `analyze_http_headers` tool inspects a supplied response header map (max 200 names / 256 values, optional URL scheme) with no network request and never returns cookie values (name, prefix and attribute flags only); deterministic bounded leads cover CSP (missing/empty on HTML, missing script policy, `unsafe-inline`, `unsafe-eval`, wildcard), HSTS (missing on HTTPS, invalid/zero/short `max-age`, ignored over HTTP), `X-Content-Type-Options`, clickjacking protection, `Referrer-Policy`, `Set-Cookie` attributes/prefixes and CORS contradictions; fixed detail phrases never echo raw headers, and leads are triage hints, not proof, findings or coverage; when `discovery.enabled` is also true, `crawl_surface` aggregates compact summaries for responses already fetched |
 | 📡 **Outbound Traffic Log & Ingest API** | Opt-in recorder (`traffic.enabled`, default off) captures platform HTTP exchanges with redacted URLs/headers and bounded bodies into a searchable/replayable/HAR-exportable log with the model-provider hosts excluded by default; optional `traffic.ingest_enabled` (default off) exposes authenticated `POST /api/traffic/ingest` for bounded, atomically validated, redacted batches from caller-supplied collectors (`audit:write`, default source `ingest`, 1–100 exchanges, 2 MiB request / 256 KiB body caps, audited, fail-closed when disabled and denied in hosted demo) — caller-supplied data, not independent observation |
 | 🧾 **Passive Code Diff Review** | Opt-in (`code_review.enabled`, default off) local-only `review_code_diff` tool deterministically reviews added lines in a caller-supplied unified diff (max 1 MiB, no code execution, no repository read, no network request) against a closed rule catalog (secrets, injection, XSS, weak crypto, unsafe deserialization, SSRF-prone dynamic requests, dynamic file paths, risky configuration); secret-rule excerpts are omitted, other excerpts are bounded and credential-redacted; results are regex-based review leads, never findings or coverage |
 | 🔍 **Passive Source Scan** | Opt-in (`sast.enabled`, default off) deterministic local-only `scan_source` MCP tool and `kestrel sast` CLI scan a configured non-root source tree (or a local file/stdin) without executing code or sending network requests: regular files only, symlinks not followed, credential/vendor/build directories excluded, closed rule catalog across common languages, Dockerfile, YAML, Terraform and config files plus a same-file request-source-to-sink taint-lite pass; secret excerpts omitted, other excerpts redacted; bounded files/bytes/leads; results are review leads, never findings or coverage; hosted demo never registers it |
@@ -6682,6 +6722,208 @@ If a frontend i18n layer is introduced, keep it small and testable:
 - Dynamic sentences built from hardcoded fragments instead of placeholders.
 - Labels that fit in one language but overflow buttons or tables in another.
 - Documenting a translation layer that does not exist in the tree.
+
+---
+
+<!-- source: docs/header-analysis.md -->
+
+# Passive HTTP hardening header analysis
+
+Passive HTTP hardening header analysis turns a supplied HTTP response header
+capture into deterministic, bounded leads about security-relevant header and
+cookie attributes — without sending a network request. Kestrel can analyze a
+response header map on its own or attach a compact summary to nodes an opt-in
+discovery crawl already fetched.
+
+It is opt-in and off by default. With `header_analysis.enabled: false` the
+`analyze_http_headers` tool is not registered and `crawl_surface` records no
+header analysis attributes. The analyzer is local only: it never opens a
+socket, never executes anything, never creates a finding and never counts in
+coverage.
+
+```yaml
+header_analysis:
+  enabled: true
+```
+
+## What it checks
+
+The tool takes response headers as a case-insensitive name → string or array
+mapping and an optional request URL. Only the URL scheme is used (for
+HTTPS-only HSTS and cookie-`Secure` expectations); query strings, fragments
+and credentials are ignored and never returned. Header names longer than 256
+bytes or containing non-token characters are skipped and counted in
+`skipped_headers`; values are capped at 8 KiB each and total processed values
+at 256.
+
+- **Content-Security-Policy** — on HTML responses (`Content-Type: text/html` or
+  `application/xhtml+xml`) a missing or empty CSP is a lead. Present policies
+  are parsed as bounded directive lists (up to 64 directives per policy) and
+  the effective script policy (`script-src`, falling back to `default-src`) is
+  checked for `'unsafe-inline'`, `'unsafe-eval'` and wildcard `*`. A nonce/hash
+  source makes `'unsafe-inline'` ignored. Multiple CSP header fields are
+  intersected conservatively: a capability is only reported when every policy
+  allows it. A CSP with no effective script restriction on any policy reports a
+  single missing-script-policy lead. A `frame-ancestors` directive (other than
+  a wildcard-only value) counts as clickjacking protection.
+- **Strict-Transport-Security** — on an `https` URL a missing header is a lead.
+  A present header is checked for a missing/invalid/duplicate `max-age` or one
+  below 180 days (15,552,000 seconds; zero is reported as disabling HSTS). On
+  a plaintext `http` URL an HSTS header is reported as ignored rather than
+  missing. Missing HSTS is not flagged when the URL scheme is unknown.
+- **X-Content-Type-Options** — a missing header is a low-confidence lead; a
+  present header whose single value is not `nosniff` is a high-confidence
+  invalid-value lead.
+- **Clickjacking protection** — on HTML responses, a missing `X-Frame-Options`
+  without a CSP `frame-ancestors` directive is a lead; an `X-Frame-Options`
+  value that is not `DENY` or `SAMEORIGIN` (including `ALLOWALL` or multiple
+  values) is reported as invalid when no CSP `frame-ancestors` protection is
+  present.
+- **Referrer-Policy** — on HTML responses a missing header is a low-confidence
+  lead; an effective policy of `unsafe-url` (using the last recognized token in
+  a comma-separated fallback list) is a medium-confidence lead.
+- **Set-Cookie attributes** — each `Set-Cookie` header is parsed into a cookie
+  **name**, optional `__Host-` / `__Secure-` prefix and boolean attribute flags
+  only. Cookie values are never stored, returned, logged or included in lead
+  details. Leads cover missing `Secure` on an HTTPS response, missing
+  `HttpOnly`, missing or invalid `SameSite`, `SameSite=None` without `Secure`,
+  and `__Host-` / `__Secure-` prefix requirement violations. Invalid cookie
+  names or unparseable lines are counted in `skipped_cookies`; at most 50
+  cookies are summarized.
+- **CORS** — wildcard `Access-Control-Allow-Origin: *` is a low-confidence lead,
+  or high-confidence when `Access-Control-Allow-Credentials: true` is also
+  present; `null` is a medium-confidence lead; multiple or comma-separated
+  allow-origin values are reported as invalid. A specific non-wildcard origin
+  produces no CORS lead because it cannot be judged without the request origin.
+
+Every lead carries a closed `rule`, `category`, `confidence` (`high`, `medium`
+or `low`), the canonical header name, the cookie name for cookie rules, and a
+fixed bounded `detail` phrase. Detail text never echoes raw header or cookie
+values.
+
+## The tool
+
+When `header_analysis.enabled: true` the MCP server registers one tool:
+
+| Tool | Permission | Purpose |
+| --- | --- | --- |
+| `analyze_http_headers` | `agent:execute` | Locally classify hardening header and cookie attributes from a supplied response header map with no network request. |
+
+It does not require a project-bound conversation because it reads only the
+headers passed in the tool arguments. Arguments:
+
+| Argument | Type | Notes |
+| --- | --- | --- |
+| `headers` | object, required | Header name → string or array of strings; at most 200 header names and 256 values, 8 KiB per value. |
+| `url` | string, optional | Only the scheme (`https`/`http`/other/unknown) is used; at most 2048 bytes. |
+
+The response carries `provenance: "caller_supplied_header_capture"`,
+`machine_observed: false`, `network_request_made: false`,
+`response_executed: false`, the detected `url_scheme` and
+`content_type_class`, `analysis_truncated`, `skipped_headers`,
+`skipped_cookies`, counts (`leads`, `cookies`, `by_category`, `by_rule`),
+the parsed cookie summaries, the leads and caveats in `notes`.
+
+```json
+// analyze_http_headers
+{
+  "url": "https://app.example.test/login",
+  "headers": {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'",
+    "Strict-Transport-Security": "max-age=31536000",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Set-Cookie": "sid=redacted; Path=/; Secure"
+  }
+}
+```
+
+Trimmed result shape:
+
+```json
+{
+  "provenance": "caller_supplied_header_capture",
+  "machine_observed": false,
+  "network_request_made": false,
+  "response_executed": false,
+  "url_scheme": "https",
+  "content_type_class": "html",
+  "counts": {
+    "leads": 3,
+    "cookies": 1,
+    "by_rule": {
+      "cookie_missing_httponly": 1,
+      "cookie_missing_samesite": 1,
+      "csp_unsafe_inline": 1
+    }
+  },
+  "cookies": [
+    {"name": "sid", "secure": true, "http_only": false, "same_site": "unspecified"}
+  ],
+  "leads": [
+    {"rule": "cookie_missing_httponly", "category": "cookie", "confidence": "low", "header": "Set-Cookie", "cookie": "sid", "detail": "cookie lacks the HttpOnly attribute"},
+    {"rule": "cookie_missing_samesite", "category": "cookie", "confidence": "low", "header": "Set-Cookie", "cookie": "sid", "detail": "cookie lacks the SameSite attribute"},
+    {"rule": "csp_unsafe_inline", "category": "csp", "confidence": "medium", "header": "Content-Security-Policy", "detail": "unsafe-inline is allowed by the effective script policy"}
+  ]
+}
+```
+
+## Rule vocabulary
+
+| Category | Rules |
+| --- | --- |
+| `csp` | `csp_missing`, `csp_empty`, `csp_script_policy_missing`, `csp_unsafe_inline`, `csp_unsafe_eval`, `csp_wildcard_script_source` |
+| `hsts` | `hsts_missing`, `hsts_invalid_max_age`, `hsts_short_max_age`, `hsts_ignored_over_http` |
+| `x_content_type_options` | `x_content_type_options_missing`, `x_content_type_options_invalid` |
+| `frame_protection` | `clickjacking_protection_missing`, `x_frame_options_invalid` |
+| `referrer_policy` | `referrer_policy_missing`, `referrer_policy_unsafe_url` |
+| `cookie` | `cookie_missing_secure`, `cookie_missing_httponly`, `cookie_missing_samesite`, `cookie_samesite_invalid`, `cookie_samesite_none_without_secure`, `cookie_prefix_violation` |
+| `cors` | `cors_wildcard_origin`, `cors_wildcard_with_credentials`, `cors_null_origin`, `cors_multiple_allow_origin` |
+
+Leads are sorted deterministically by category, rule, cookie, header and
+detail, and capped at 100 with `analysis_truncated` set when the cap or any
+input bound is hit.
+
+## Discovery crawl integration
+
+When both `discovery.enabled: true` and `header_analysis.enabled: true`,
+`crawl_surface` runs the same local analyzer over the headers of responses it
+already fetched and never issues an extra request. Each response node with at
+least one lead or cookie summary receives a compact
+`attributes.header_analysis` object (`lead_count`, summed `rule_counts` and
+`cookie_count`), and the crawl response includes a merged `header_analysis`
+summary plus `header_analysis_note`. Cookie values, raw headers and raw header
+line content are never returned or stored in these summaries.
+
+## Honest limits
+
+- **Passive configuration hints, not findings.** A missing header or cookie
+  attribute can be intentional (for example a JSON API, a static download, a
+  non-session preference cookie) and intermediaries or applications can add,
+  remove or alter headers. A lead does not prove exploitability, data exposure
+  or a vulnerability and never counts as testing or coverage.
+- **CSP parsing is bounded and approximate.** It is not a browser policy engine:
+  it does not resolve nonces/hashes, strict-dynamic, report-only policies,
+  worker/manifest directives, browser fallback behavior, comma-separated policy
+  lists inside one header, or all source-expression syntax. Treat reported
+  weaknesses as candidates to confirm with the actual policy and browser
+  behavior; a clean result does not prove a strong policy.
+- **Only the URL scheme is used.** Host, path, query and credentials are ignored.
+  HSTS absence is only evaluated for a known `https` URL; an unknown scheme
+  skips that check and an `http` URL reports a present HSTS header as ignored.
+  HTML-only checks require `Content-Type: text/html` or
+  `application/xhtml+xml`; an unknown content type skips them.
+- **Set-Cookie parsing is intentionally simple.** It summarizes cookie names
+  and recognized attributes from each header line; quoted values containing
+  semicolons, malformed headers, obsolete attributes and cookie storage/domain
+  behavior are not fully modeled. Cookie values are never returned, but cookie
+  names themselves appear in output and should be treated as untrusted target
+  data.
+- **CORS cannot be judged without the request origin.** Only the unambiguous
+  documented response-header contradictions are reported; a specific or
+  reflected origin is not labeled.
 
 ---
 

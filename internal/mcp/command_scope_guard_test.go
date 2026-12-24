@@ -57,6 +57,19 @@ func TestCommandScopeBlockedResult(t *testing.T) {
 	}); got != nil {
 		t.Fatalf("local reflection analysis must not be scope-blocked, got %+v", got)
 	}
+
+	// Local header analysis takes a supplied response header map whose values
+	// can contain URLs and host-looking tokens. It must not be treated as a
+	// network target by the scope guard.
+	if got := commandScopeBlockedResult("analyze_http_headers", map[string]interface{}{
+		"url": "https://in.example.com/login",
+		"headers": map[string]interface{}{
+			"Content-Security-Policy": "default-src https://evil.test",
+			"Referer":                 "https://other.test/path",
+		},
+	}); got != nil {
+		t.Fatalf("local header analysis must not be scope-blocked, got %+v", got)
+	}
 	if got := toolGuardBlockedResult(testToolGuard(t, true), "record_vulnerability", map[string]interface{}{
 		"description": "Outdated nginx; see https://nvd.nist.gov/vuln for details",
 	}); got != nil {
