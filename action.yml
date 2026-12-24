@@ -7,7 +7,7 @@ branding:
 
 inputs:
   target:
-    description: 'Target URL or host to test'
+    description: 'Reserved for future live scans. This action only exports findings already stored in Kestrel and never contacts a target.'
     required: false
     default: ''
   project_id:
@@ -47,47 +47,62 @@ runs:
   using: 'composite'
   steps:
     - name: Set up Go
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@v6
       with:
         go-version: '1.26'
         cache: true
+        cache-dependency-path: ${{ github.action_path }}/go.sum
 
     - name: Build Kestrel Scanner
       shell: bash
       run: |
-        go build -o "${{ runner.temp }}/kestrel-bin" ./cmd/server
+        cd "$ACTION_PATH"
+        go build -o "$RUNNER_TEMP/kestrel-bin" ./cmd/server
       env:
+        ACTION_PATH: ${{ github.action_path }}
         CGO_ENABLED: '1'
 
     - name: Execute Kestrel Security Scan
       id: scan
       shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        KESTREL_BIN: ${{ runner.temp }}/kestrel-bin
+        SARIF_FILE: ${{ inputs.sarif_file }}
+        PROJECT_ID: ${{ inputs.project_id }}
+        SEED_FIXTURE: ${{ inputs.seed_fixture }}
+        FAIL_ON: ${{ inputs.fail_on }}
+        REQUIRE_COMPLETE: ${{ inputs.require_complete }}
       run: |
-        BIN="${{ runner.temp }}/kestrel-bin"
-        ARGS=(-export-sarif -sarif-out "${{ inputs.sarif_file }}")
-        if [ -n "${{ inputs.project_id }}" ]; then
-          ARGS+=(-sarif-project "${{ inputs.project_id }}")
+        ARGS=(-export-sarif -sarif-out "$SARIF_FILE")
+        if [ -f "config.yaml" ]; then
+          ARGS+=(-config "config.yaml")
+        elif [ -f "$ACTION_PATH/config.example.yaml" ]; then
+          ARGS+=(-config "$ACTION_PATH/config.example.yaml")
         fi
-        if [ "${{ inputs.seed_fixture }}" = "true" ]; then
+        if [ -n "$PROJECT_ID" ]; then
+          ARGS+=(-sarif-project "$PROJECT_ID")
+        fi
+        if [ "$SEED_FIXTURE" = "true" ]; then
           ARGS+=(-sarif-seed-fixture)
         fi
-        if [ -n "${{ inputs.fail_on }}" ] && [ "${{ inputs.fail_on }}" != "none" ]; then
-          ARGS+=(-sarif-fail-on "${{ inputs.fail_on }}")
+        if [ -n "$FAIL_ON" ] && [ "$FAIL_ON" != "none" ]; then
+          ARGS+=(-sarif-fail-on "$FAIL_ON")
         fi
-        if [ "${{ inputs.require_complete }}" = "false" ]; then
+        if [ "$REQUIRE_COMPLETE" = "false" ]; then
           ARGS+=(-sarif-require-complete=false)
         fi
 
-        echo "sarif_file=${{ inputs.sarif_file }}" >> "$GITHUB_OUTPUT"
+        echo "sarif_file=$SARIF_FILE" >> "$GITHUB_OUTPUT"
 
         EXIT_CODE=0
-        "$BIN" "${ARGS[@]}" || EXIT_CODE=$?
+        "$KESTREL_BIN" "${ARGS[@]}" || EXIT_CODE=$?
 
         # Output Step Summary for GitHub Action View
         echo "## 🦅 Kestrel Security Scan Report" >> "$GITHUB_STEP_SUMMARY"
         echo "" >> "$GITHUB_STEP_SUMMARY"
-        echo "- **Report File**: \`${{ inputs.sarif_file }}\`" >> "$GITHUB_STEP_SUMMARY"
-        echo "- **Fail Threshold**: \`${{ inputs.fail_on }}\`" >> "$GITHUB_STEP_SUMMARY"
+        echo "- **Report File**: \`$SARIF_FILE\`" >> "$GITHUB_STEP_SUMMARY"
+        echo "- **Fail Threshold**: \`$FAIL_ON\`" >> "$GITHUB_STEP_SUMMARY"
         if [ "$EXIT_CODE" -eq 0 ]; then
           echo "- **Status**: ✅ **Passed**" >> "$GITHUB_STEP_SUMMARY"
           echo "status=passed" >> "$GITHUB_OUTPUT"
@@ -109,7 +124,7 @@ runs:
 
     - name: Upload SARIF to GitHub Code Scanning
       if: inputs.upload_sarif == 'true' && (success() || failure())
-      uses: github/codeql-action/upload-sarif@v3
+      uses: github/codeql-action/upload-sarif@v4
       with:
         sarif_file: ${{ inputs.sarif_file }}
         category: kestrel-secops

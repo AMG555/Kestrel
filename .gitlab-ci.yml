@@ -9,15 +9,15 @@ variables:
 
 kestrel_security_scan:
   stage: security
-  image: golang:1.24-bookworm
+  image: golang:1.26-bookworm
   before_script:
     - go version
   script:
     - echo "Running Kestrel autonomous security scan..."
-    - go run ./cmd/server -export-sarif -sarif-out gl-sast-report.sarif -sarif-fail-on "${KESTREL_FAIL_ON}"
+    - go run ./cmd/server -config config.example.yaml -export-sarif -sarif-seed-fixture -sarif-out gl-sast-report.sarif -sarif-fail-on "${KESTREL_FAIL_ON}"
   artifacts:
     reports:
-      sast: gl-sast-report.sarif
+      sarif: gl-sast-report.sarif
     paths:
       - gl-sast-report.sarif
     expire_in: 14 days

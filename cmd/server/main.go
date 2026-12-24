@@ -3405,8 +3405,10 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 	// versioned report JSON in this bundle are all rendered from the same
 	// document, so the facts they carry — severity buckets, levels, fingerprints,
 	// suppressions, verdicts, coverage and completeness — cannot drift between
-	// them.
-	now := time.Now().UTC()
+	// them. The reference instant comes from committed state when there is any,
+	// so re-driving an unchanged store stays byte-identical across clock ticks
+	// (and therefore adopts instead of conflict-failing on a later second).
+	now := bundleReferenceTime(ev, proj)
 	doc := report.BuildDocument(report.BuildInput{
 		Project:             proj,
 		Vulns:               vulns,
@@ -3517,6 +3519,28 @@ func runExportBundle(cfg *config.Config, projectID, outDir string, scrub, force,
 	fmt.Fprintf(os.Stdout, "  digest: %s\n", manifest.Digest)
 	fmt.Fprintf(os.Stdout, "  checkpoint: sequence %d, %s\n", cp.Sequence, cp.Digest)
 	return nil
+}
+
+// bundleReferenceTime is the deterministic reference instant for a bundle: the
+// newest committed record timestamp (including the project, when scoped), with
+// the wall clock only as a fallback for a store that has no committed records.
+func bundleReferenceTime(ev evidence.Set, proj *database.Project) time.Time {
+	latest := ev.LatestTimestamp()
+	if proj != nil {
+		for _, t := range []time.Time{proj.CreatedAt, proj.UpdatedAt} {
+			if t.IsZero() {
+				continue
+			}
+			t = t.UTC()
+			if latest.IsZero() || t.After(latest) {
+				latest = t
+			}
+		}
+	}
+	if latest.IsZero() {
+		return time.Now().UTC()
+	}
+	return latest.UTC().Truncate(time.Second)
 }
 
 // writeBundleCheckpoint records (or leaves in place) the report checkpoint for a

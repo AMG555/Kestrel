@@ -4,11 +4,42 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"go.uber.org/zap"
 
 	"kestrel/internal/database"
+	"kestrel/internal/findings"
+	"kestrel/internal/testcoverage"
 )
+
+func TestLatestTimestampNewestAcrossRecords(t *testing.T) {
+	base := time.Date(2026, 12, 24, 1, 2, 3, 0, time.UTC)
+	cleaned := base.Add(5 * time.Minute)
+	s := Set{
+		Findings: findings.Set{Items: []*database.Vulnerability{
+			{CreatedAt: base, UpdatedAt: base.Add(time.Minute)},
+		}},
+		Decisions: []*database.DecisionLogEntry{
+			{CreatedAt: base.Add(2 * time.Minute)},
+		},
+		TestObjects: []*database.TestObject{
+			{CreatedAt: base, CleanedAt: &cleaned},
+		},
+		Artifacts: map[string][]*database.FindingEvidence{
+			"f1": {{CreatedAt: base.Add(3 * time.Minute)}},
+		},
+		TestCoverage: []*testcoverage.Entry{
+			{CreatedAt: base.Add(4 * time.Minute)},
+		},
+	}
+	if got := s.LatestTimestamp(); !got.Equal(cleaned) {
+		t.Fatalf("LatestTimestamp() = %s, want %s", got, cleaned)
+	}
+	if got := (Set{}).LatestTimestamp(); !got.IsZero() {
+		t.Fatalf("empty set LatestTimestamp() = %s, want zero", got)
+	}
+}
 
 func newTestDB(t *testing.T) *database.DB {
 	t.Helper()

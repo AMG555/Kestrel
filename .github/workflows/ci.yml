@@ -76,9 +76,12 @@ jobs:
         run: go vet ./...
 
       - name: Run unit & integration tests
-        run: go test -v -race ./internal/... ./test/...
+        run: go test -v -race ./internal/... ./test/... ./cmd/...
         env:
           CGO_ENABLED: "1"
+
+      - name: Verify generated docs are in sync
+        run: go run ./cmd/llmsgen -check -root .
 
       - name: Build server binary
         run: go build -v ./cmd/server

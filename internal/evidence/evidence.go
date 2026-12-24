@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"kestrel/internal/database"
 	"kestrel/internal/findings"
@@ -165,6 +166,68 @@ func (s Set) Summary(project string) Summary {
 		EvidenceArtifacts: s.artifactCount(),
 		Digest:            s.Digest(),
 	}
+}
+
+// LatestTimestamp returns the newest non-zero timestamp recorded in the set's
+// committed records. A bundle built from an unchanged store uses this instant
+// as its reference time, so re-exporting the same committed state produces the
+// same artifacts and an idempotent re-drive adopts instead of conflict-failing
+// on a wall-clock tick. It returns the zero time when the set records none.
+func (s Set) LatestTimestamp() time.Time {
+	var latest time.Time
+	observe := func(t time.Time) {
+		if t.IsZero() {
+			return
+		}
+		t = t.UTC()
+		if latest.IsZero() || t.After(latest) {
+			latest = t
+		}
+	}
+	for _, v := range s.Findings.Items {
+		if v != nil {
+			observe(v.CreatedAt)
+			observe(v.UpdatedAt)
+		}
+	}
+	for _, e := range s.Executions {
+		if e != nil {
+			observe(e.StartTime)
+			if e.EndTime != nil {
+				observe(*e.EndTime)
+			}
+			if e.PartialOutputUpdatedAt != nil {
+				observe(*e.PartialOutputUpdatedAt)
+			}
+		}
+	}
+	for _, d := range s.Decisions {
+		if d != nil {
+			observe(d.CreatedAt)
+		}
+	}
+	for _, o := range s.TestObjects {
+		if o != nil {
+			observe(o.CreatedAt)
+			if o.CleanedAt != nil {
+				observe(*o.CleanedAt)
+			}
+		}
+	}
+	for _, list := range s.Artifacts {
+		for _, a := range list {
+			if a != nil {
+				observe(a.CreatedAt)
+			}
+		}
+	}
+	for _, e := range s.TestCoverage {
+		if e != nil {
+			observe(e.CreatedAt)
+			observe(e.UpdatedAt)
+		}
+	}
+	return latest
 }
 
 // artifactCount is the total number of bound artifacts across every finding.

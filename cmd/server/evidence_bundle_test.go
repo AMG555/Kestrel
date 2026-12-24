@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"go.uber.org/zap"
 
@@ -172,6 +173,12 @@ func TestRunExportBundleWritesCheckpoint(t *testing.T) {
 		t.Fatalf("checkpoint pins %s, bundle is %s", cp.ManifestDigest, manifest.Digest)
 	}
 
+	// Advance the wall clock past the next whole-second boundary. The reference
+	// instant must come from committed state, not wall-clock time, or this
+	// re-drive would produce different artifact bytes and conflict-fail.
+	if wait := time.Until(time.Now().UTC().Truncate(time.Second).Add(1050 * time.Millisecond)); wait > 0 {
+		time.Sleep(wait)
+	}
 	// Idempotent re-drive: same bytes, same checkpoint.
 	if err := runExportBundle(cfg, projID, outDir, false, false, false, "", nil); err != nil {
 		t.Fatalf("re-drive: %v", err)

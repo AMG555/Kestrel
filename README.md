@@ -738,7 +738,7 @@ service, [docs/demo.md](docs/demo.md).
 
 ## CI/CD and headless quality gate
 
-### GitHub Action (`uses: AMG555/Kestrel@v1.0.0`)
+### GitHub Action (`uses: AMG555/Kestrel@v2.4.0`)
 
 The composite action in [`action.yml`](action.yml) exports findings already
 stored in Kestrel as SARIF 2.1.0 and uploads them to GitHub Code Scanning,
@@ -749,7 +749,7 @@ copy in your own checkout.
 
 ```yaml
 - name: Kestrel Security Scan
-  uses: AMG555/Kestrel@v1.0.0
+  uses: AMG555/Kestrel@v2.4.0
   with:
     fail_on: 'high'                   # Fail CI if severity >= high
     sarif_file: 'kestrel.sarif'       # Output destination
