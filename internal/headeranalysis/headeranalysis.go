@@ -171,28 +171,28 @@ func Analyze(in Input) Result {
 	// Content-Security-Policy.
 	cspPresent := len(headers["content-security-policy"]) > 0
 	cspValues := headerValues(headers, "content-security-policy")
-	var cspProtection, cspScriptPolicy, cspUnsafeInline, cspUnsafeEval, cspWildcard, cspEmpty bool
+	csp := cspAnalysis{}
 	if cspPresent && len(cspValues) == 0 {
-		cspEmpty = true
+		csp.empty = true
 	} else {
-		cspProtection, cspScriptPolicy, cspUnsafeInline, cspUnsafeEval, cspWildcard, cspEmpty = analyzeCSP(cspValues)
+		csp = analyzeCSP(cspValues)
 	}
-	if cspEmpty {
+	if csp.empty {
 		add(RuleCSPEmpty, CategoryCSP, ConfidenceMedium, "Content-Security-Policy", "", "header is present but contains no non-empty policy")
 	} else if !cspPresent && isHTML {
 		add(RuleCSPMissing, CategoryCSP, ConfidenceMedium, "Content-Security-Policy", "", "no Content-Security-Policy header on an HTML response")
 	}
-	if !cspEmpty && cspPresent {
-		if !cspScriptPolicy {
+	if !csp.empty && cspPresent {
+		if !csp.hasScriptPolicy {
 			add(RuleCSPScriptPolicyMissing, CategoryCSP, ConfidenceMedium, "Content-Security-Policy", "", "no effective script-src or default-src restriction")
 		} else {
-			if cspUnsafeInline {
+			if csp.unsafeInline {
 				add(RuleCSPUnsafeInline, CategoryCSP, ConfidenceMedium, "Content-Security-Policy", "", "unsafe-inline is allowed by the effective script policy")
 			}
-			if cspUnsafeEval {
+			if csp.unsafeEval {
 				add(RuleCSPUnsafeEval, CategoryCSP, ConfidenceMedium, "Content-Security-Policy", "", "unsafe-eval is allowed by the effective script policy")
 			}
-			if cspWildcard {
+			if csp.wildcard {
 				add(RuleCSPWildcardScriptSource, CategoryCSP, ConfidenceMedium, "Content-Security-Policy", "", "wildcard source is allowed by the effective script policy")
 			}
 		}
@@ -227,7 +227,7 @@ func Analyze(in Input) Result {
 	}
 
 	// Clickjacking protection (HTML responses only).
-	if isHTML && !cspProtection {
+	if isHTML && !csp.frameProtection {
 		xfoValues := headerValues(headers, "x-frame-options")
 		if len(headers["x-frame-options"]) == 0 {
 			add(RuleClickjackingProtectionMissing, CategoryFrameProtection, ConfidenceMedium, "X-Frame-Options", "", "no X-Frame-Options header and no CSP frame-ancestors directive")
@@ -489,9 +489,18 @@ func parseCSPPolicy(raw string) cspPolicy {
 	return policy
 }
 
-func analyzeCSP(values []string) (frameProtection, hasScriptPolicy, unsafeInline, unsafeEval, wildcard, empty bool) {
+type cspAnalysis struct {
+	frameProtection bool
+	hasScriptPolicy bool
+	unsafeInline    bool
+	unsafeEval      bool
+	wildcard        bool
+	empty           bool
+}
+
+func analyzeCSP(values []string) cspAnalysis {
 	if len(values) == 0 {
-		return false, false, false, false, false, false
+		return cspAnalysis{}
 	}
 	var policies []cspPolicy
 	for _, value := range values {
@@ -505,16 +514,16 @@ func analyzeCSP(values []string) (frameProtection, hasScriptPolicy, unsafeInline
 		policies = append(policies, policy)
 	}
 	if len(policies) == 0 {
-		return false, false, false, false, false, true
+		return cspAnalysis{empty: true}
 	}
-	frameProtection = false
+	out := cspAnalysis{}
 	allHaveScript := true
 	allUnsafeInline := true
 	allUnsafeEval := true
 	allWildcard := true
 	for _, policy := range policies {
 		if hasFrameAncestorsProtection(policy) {
-			frameProtection = true
+			out.frameProtection = true
 		}
 		if !policy.hasScript {
 			allHaveScript = false
@@ -546,13 +555,17 @@ func analyzeCSP(values []string) (frameProtection, hasScriptPolicy, unsafeInline
 			}
 		}
 		if everyUnrestricted {
-			return frameProtection, false, false, false, false, false
+			return out
 		}
 	}
+	out.hasScriptPolicy = true
 	if !allUnsafeInline && !allUnsafeEval && !allWildcard {
-		return frameProtection, true, false, false, false, false
+		return out
 	}
-	return frameProtection, true, allUnsafeInline, allUnsafeEval, allWildcard, false
+	out.unsafeInline = allUnsafeInline
+	out.unsafeEval = allUnsafeEval
+	out.wildcard = allWildcard
+	return out
 }
 
 func hasFrameAncestorsProtection(policy cspPolicy) bool {
@@ -590,7 +603,7 @@ func tokenPresent(tokens []string, target string) bool {
 	return false
 }
 
-func parseHSTS(values []string) (maxAge int64, valid bool, zero bool) {
+func parseHSTS(values []string) (maxAge int64, valid, zero bool) {
 	if len(values) != 1 {
 		return 0, false, false
 	}
