@@ -35,6 +35,10 @@ const (
 	maxRawEndpointMatches   = 5000
 	maxSourceMapSummaryList = 20
 	maxRawMatchesPerRule    = 200
+	maxDOMXSSLeads          = 100
+	maxDOMXSSVariables      = 200
+	maxDOMXSSIdentifierLen  = 64
+	maxDOMXSSSummaryPairs   = 50
 )
 
 // Closed endpoint-kind vocabulary.
@@ -84,12 +88,27 @@ type SecretCandidate struct {
 	Key        string `json:"key,omitempty"`
 }
 
+// DOMXSSLead is one static source-to-sink candidate found in the script text.
+// Source and Sink are canonical names (for example "location.hash" and
+// and "innerHTML"); Via names a tainted variable when the flow crosses a simple
+// assignment. No source-code excerpt or matched value is included. A lead is a
+// triage hint from a text pass, not proof of executable DOM XSS.
+type DOMXSSLead struct {
+	Source     string `json:"source"`
+	Sink       string `json:"sink"`
+	Confidence string `json:"confidence"`
+	Line       int    `json:"line"`
+	Column     int    `json:"column"`
+	Via        string `json:"via,omitempty"`
+}
+
 // Result is the deterministic output of one Analyze call.
 type Result struct {
 	Endpoints          []Endpoint        `json:"endpoints"`
 	QueryParameters    []string          `json:"query_parameters"`
 	SourceMaps         []SourceMap       `json:"source_maps"`
 	SecretCandidates   []SecretCandidate `json:"secret_candidates"`
+	DOMXSSLeads        []DOMXSSLead      `json:"dom_xss_leads"`
 	ScriptScannedBytes int               `json:"script_scanned_bytes"`
 	ScriptTruncated    bool              `json:"script_truncated,omitempty"`
 	Truncated          bool              `json:"truncated,omitempty"`
@@ -97,7 +116,7 @@ type Result struct {
 
 // Summary is a bounded, persistable projection of a scan result. Counts are
 // per analyzed block; lists are deduplicated and bounded samples. Secret values
-// are never represented.
+// and source-code excerpts are never represented.
 type Summary struct {
 	BlocksAnalyzed          int      `json:"blocks_analyzed"`
 	EndpointCount           int      `json:"endpoint_count"`
@@ -107,6 +126,8 @@ type Summary struct {
 	SourceMaps              []string `json:"source_maps,omitempty"`
 	SecretCandidateCount    int      `json:"secret_candidate_count"`
 	SecretCandidatePatterns []string `json:"secret_candidate_patterns,omitempty"`
+	DOMXSSLeadCount         int      `json:"dom_xss_lead_count,omitempty"`
+	DOMXSSPairs             []string `json:"dom_xss_pairs,omitempty"`
 	Truncated               bool     `json:"truncated,omitempty"`
 }
 
@@ -116,7 +137,63 @@ var (
 	reSourceMap        = regexp.MustCompile("(?m)//[#@]\\s*sourceMappingURL=([^\\s\"'`]+)")
 
 	reGenericSecretAssignment = regexp.MustCompile(`(?i)(?:\b|["'])([A-Za-z_][A-Za-z0-9_-]{0,48})["']?\s*[:=]\s*["']([^"'\r\n]{8,256})["']`)
+
+	reDOMAssignment = regexp.MustCompile(`\b([A-Za-z_$][A-Za-z0-9_$]*)\s*(\+=|=)`)
+	reDOMIdentifier = regexp.MustCompile(`[A-Za-z_$][A-Za-z0-9_$]*`)
 )
+
+type domSourceRule struct {
+	name string
+	re   *regexp.Regexp
+}
+
+type domSinkRule struct {
+	name       string
+	confidence string
+	re         *regexp.Regexp
+}
+
+// domSourceRules are bounded, case-insensitive text matches for common
+// client-side attacker-influenced data sources. Ordering is deterministic and
+// only used to break offset ties.
+var domSourceRules = []domSourceRule{
+	{name: "document.cookie", re: regexp.MustCompile(`(?i)\bdocument\.cookie\b`)},
+	{name: "document.referrer", re: regexp.MustCompile(`(?i)\bdocument\.referrer\b`)},
+	{name: "document.documentURI", re: regexp.MustCompile(`(?i)\bdocument\.documenturi\b`)},
+	{name: "document.URL", re: regexp.MustCompile(`(?i)\bdocument\.url\b`)},
+	{name: "document.location", re: regexp.MustCompile(`(?i)\bdocument\.location\b`)},
+	{name: "location.href", re: regexp.MustCompile(`(?i)\b(?:window\.)?location\.href\b`)},
+	{name: "location.search", re: regexp.MustCompile(`(?i)\b(?:window\.)?location\.search\b`)},
+	{name: "location.hash", re: regexp.MustCompile(`(?i)\b(?:window\.)?location\.hash\b`)},
+	{name: "location.pathname", re: regexp.MustCompile(`(?i)\b(?:window\.)?location\.pathname\b`)},
+	{name: "window.name", re: regexp.MustCompile(`(?i)\bwindow\.name\b`)},
+	{name: "localStorage.getItem", re: regexp.MustCompile(`(?i)\blocalstorage\.getitem\s*\(`)},
+	{name: "sessionStorage.getItem", re: regexp.MustCompile(`(?i)\bsessionstorage\.getitem\s*\(`)},
+	{name: "history.state", re: regexp.MustCompile(`(?i)\bhistory\.state\b`)},
+	{name: "event.data", re: regexp.MustCompile(`(?i)\bevent\.data\b`)},
+}
+
+// domSinkRules are bounded text matches for common client-side code-execution
+// and markup sinks. Confidence is a triage hint and is downgraded when the flow
+// crosses a tracked variable.
+var domSinkRules = []domSinkRule{
+	{name: "innerHTML", confidence: ConfidenceHigh, re: regexp.MustCompile(`(?i)\.innerhtml\s*=`)},
+	{name: "outerHTML", confidence: ConfidenceHigh, re: regexp.MustCompile(`(?i)\.outerhtml\s*=`)},
+	{name: "insertAdjacentHTML", confidence: ConfidenceHigh, re: regexp.MustCompile(`(?i)\.insertadjacenthtml\s*\(`)},
+	{name: "document.write", confidence: ConfidenceHigh, re: regexp.MustCompile(`(?i)\bdocument\.write(?:ln)?\s*\(`)},
+	{name: "eval", confidence: ConfidenceHigh, re: regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_$.])eval\s*\(`)},
+	{name: "Function", confidence: ConfidenceMedium, re: regexp.MustCompile(`(?:^|[^A-Za-z0-9_$.])(?:new\s+)?Function\s*\(`)},
+	{name: "setAttribute", confidence: ConfidenceMedium, re: regexp.MustCompile(`(?i)\.setattribute\s*\(\s*["'](?:on[a-z]+|srcdoc)["']\s*,`)},
+	{name: "srcdoc", confidence: ConfidenceMedium, re: regexp.MustCompile(`(?i)\.srcdoc\s*=`)},
+	{name: "location.assign", confidence: ConfidenceMedium, re: regexp.MustCompile(`(?i)\b(?:window\.)?location\.assign\s*\(`)},
+	{name: "location.replace", confidence: ConfidenceMedium, re: regexp.MustCompile(`(?i)\b(?:window\.)?location\.replace\s*\(`)},
+	{name: "window.open", confidence: ConfidenceMedium, re: regexp.MustCompile(`(?i)\bwindow\.open\s*\(`)},
+	{name: "location.href", confidence: ConfidenceMedium, re: regexp.MustCompile(`(?i)\b(?:window\.)?location\.href\s*=`)},
+	{name: "window.location", confidence: ConfidenceMedium, re: regexp.MustCompile(`(?i)\bwindow\.location\s*=`)},
+	{name: "setTimeout", confidence: ConfidenceLow, re: regexp.MustCompile(`(?i)\bsettimeout\s*\(`)},
+	{name: "setInterval", confidence: ConfidenceLow, re: regexp.MustCompile(`(?i)\bsetinterval\s*\(`)},
+	{name: "src", confidence: ConfidenceLow, re: regexp.MustCompile(`(?i)\.src\s*=`)},
+}
 
 type secretPattern struct {
 	name       string
@@ -156,6 +233,7 @@ func Analyze(in Input) Result {
 		QueryParameters:  []string{},
 		SourceMaps:       []SourceMap{},
 		SecretCandidates: []SecretCandidate{},
+		DOMXSSLeads:      []DOMXSSLead{},
 	}
 	if len(body) > MaxScriptBytes {
 		body = body[:MaxScriptBytes]
@@ -171,6 +249,7 @@ func Analyze(in Input) Result {
 	extractEndpoints(text, lines, &result)
 	extractSourceMaps(text, lines, &result)
 	extractSecretCandidates(text, lines, &result)
+	extractDOMXSSLeads(text, lines, &result)
 	return result
 }
 
@@ -449,6 +528,206 @@ type rawSecret struct {
 	generic    bool
 }
 
+type domXSSLeadKey struct {
+	source, sink, via string
+	line, column      int
+}
+
+func extractDOMXSSLeads(text string, lines lineIndex, result *Result) {
+	tainted := make(map[string]string)
+	seen := make(map[domXSSLeadKey]bool)
+
+	start := 0
+	for start <= len(text) {
+		end := len(text)
+		if idx := strings.IndexByte(text[start:], '\n'); idx >= 0 {
+			end = start + idx
+		}
+		line := text[start:end]
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" && !strings.HasPrefix(trimmed, "//") && !strings.HasPrefix(trimmed, "*") && !strings.HasPrefix(trimmed, "/*") {
+			markDOMAssignments(line, tainted, &result.Truncated)
+			recordDOMSinks(line, start, lines, tainted, seen, result)
+		}
+		if end >= len(text) {
+			break
+		}
+		start = end + 1
+	}
+
+	sort.SliceStable(result.DOMXSSLeads, func(i, j int) bool {
+		a, b := result.DOMXSSLeads[i], result.DOMXSSLeads[j]
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		if a.Column != b.Column {
+			return a.Column < b.Column
+		}
+		if a.Sink != b.Sink {
+			return a.Sink < b.Sink
+		}
+		if a.Source != b.Source {
+			return a.Source < b.Source
+		}
+		return a.Via < b.Via
+	})
+}
+
+// markDOMAssignments updates simple variable taint from one line's assignments.
+func markDOMAssignments(line string, tainted map[string]string, truncated *bool) {
+	for _, match := range reDOMAssignment.FindAllStringSubmatchIndex(line, maxRawMatchesPerRule) {
+		if len(match) < 6 || match[2] < 0 || match[4] < 0 {
+			continue
+		}
+		name := line[match[2]:match[3]]
+		if len(name) > maxDOMXSSIdentifierLen {
+			continue
+		}
+		op := line[match[4]:match[5]]
+		opPos := match[1]
+		if opPos < len(line) && (line[opPos] == '=' || line[opPos] == '>') {
+			continue
+		}
+		if match[0] > 0 {
+			prev := line[match[0]-1]
+			if prev == '.' || prev == '"' || prev == '\'' || prev == '`' {
+				continue
+			}
+		}
+		// Skip relational operators that are not assignments (for example
+		// "a != b" or "a <= b") as well as arrow expressions.
+		if match[0] > 0 {
+			prev := line[match[0]-1]
+			if prev == '!' || prev == '<' || prev == '>' || prev == '=' {
+				continue
+			}
+		}
+		rhs := statementTail(line, match[1])
+		if source, _, ok := findDOMSource(rhs); ok {
+			if _, exists := tainted[name]; !exists && len(tainted) >= maxDOMXSSVariables {
+				if truncated != nil {
+					*truncated = true
+				}
+				continue
+			}
+			tainted[name] = source
+			continue
+		}
+		if _, source, ok := findTaintedIdentifier(rhs, tainted); ok {
+			if _, exists := tainted[name]; !exists && len(tainted) >= maxDOMXSSVariables {
+				if truncated != nil {
+					*truncated = true
+				}
+				continue
+			}
+			tainted[name] = source
+			continue
+		}
+		if op == "=" {
+			delete(tainted, name)
+		}
+	}
+}
+
+func recordDOMSinks(line string, lineStart int, lines lineIndex, tainted map[string]string, seen map[domXSSLeadKey]bool, result *Result) {
+	for _, rule := range domSinkRules {
+		for _, match := range rule.re.FindAllStringIndex(line, maxRawMatchesPerRule) {
+			end := match[1]
+			if end < len(line) && (line[end] == '=' || line[end] == '>') {
+				continue
+			}
+			tail := statementTail(line, end)
+			source, _, direct := findDOMSource(tail)
+			via := ""
+			if !direct {
+				var viaName string
+				var found bool
+				viaName, source, found = findTaintedIdentifier(tail, tainted)
+				if !found {
+					continue
+				}
+				via = viaName
+			}
+			conf := rule.confidence
+			if !direct {
+				switch conf {
+				case ConfidenceHigh:
+					conf = ConfidenceMedium
+				case ConfidenceMedium:
+					conf = ConfidenceLow
+				}
+			}
+			lineNo, col := lines.at(lineStart + match[0])
+			key := domXSSLeadKey{source: source, sink: rule.name, via: via, line: lineNo, column: col}
+			if seen[key] {
+				continue
+			}
+			if len(result.DOMXSSLeads) >= maxDOMXSSLeads {
+				result.Truncated = true
+				return
+			}
+			seen[key] = true
+			result.DOMXSSLeads = append(result.DOMXSSLeads, DOMXSSLead{
+				Source:     source,
+				Sink:       rule.name,
+				Confidence: conf,
+				Line:       lineNo,
+				Column:     col,
+				Via:        via,
+			})
+		}
+	}
+}
+
+func statementTail(line string, from int) string {
+	if from < 0 {
+		from = 0
+	}
+	if from >= len(line) {
+		return ""
+	}
+	tail := line[from:]
+	if idx := strings.IndexByte(tail, ';'); idx >= 0 {
+		tail = tail[:idx]
+	}
+	return tail
+}
+
+func findDOMSource(s string) (name string, offset int, ok bool) {
+	bestOffset := -1
+	bestName := ""
+	for _, rule := range domSourceRules {
+		loc := rule.re.FindStringIndex(s)
+		if loc == nil {
+			continue
+		}
+		if bestOffset < 0 || loc[0] < bestOffset {
+			bestOffset = loc[0]
+			bestName = rule.name
+		}
+	}
+	return bestName, bestOffset, bestOffset >= 0
+}
+
+func findTaintedIdentifier(s string, tainted map[string]string) (name, source string, ok bool) {
+	if len(tainted) == 0 {
+		return "", "", false
+	}
+	for _, loc := range reDOMIdentifier.FindAllStringIndex(s, maxRawMatchesPerRule) {
+		if loc[0] > 0 && s[loc[0]-1] == '.' {
+			continue
+		}
+		if loc[1]-loc[0] > maxDOMXSSIdentifierLen {
+			continue
+		}
+		ident := s[loc[0]:loc[1]]
+		if src, found := tainted[ident]; found {
+			return ident, src, true
+		}
+	}
+	return "", "", false
+}
+
 func extractSecretCandidates(text string, lines lineIndex, result *Result) {
 	specific := make([]rawSecret, 0)
 	for _, rule := range secretPatterns {
@@ -638,6 +917,7 @@ func (r Result) Summary() Summary {
 		QueryParameterCount:  len(r.QueryParameters),
 		SourceMapCount:       len(r.SourceMaps),
 		SecretCandidateCount: len(r.SecretCandidates),
+		DOMXSSLeadCount:      len(r.DOMXSSLeads),
 		Truncated:            r.Truncated || r.ScriptTruncated,
 	}
 	s.QueryParameters = copyBoundedStrings(r.QueryParameters, maxQueryParameters, &s.Truncated)
@@ -659,6 +939,13 @@ func (r Result) Summary() Summary {
 		}
 	}
 	s.SecretCandidatePatterns = sortedKeys(patterns)
+	pairs := make(map[string]bool)
+	for _, lead := range r.DOMXSSLeads {
+		if lead.Source != "" && lead.Sink != "" {
+			pairs[lead.Source+"->"+lead.Sink] = true
+		}
+	}
+	s.DOMXSSPairs = boundedSortedKeys(pairs, maxDOMXSSSummaryPairs, &s.Truncated)
 	return s
 }
 
@@ -669,12 +956,14 @@ func MergeSummaries(summaries ...Summary) Summary {
 	params := make(map[string]bool)
 	maps := make(map[string]bool)
 	patterns := make(map[string]bool)
+	pairs := make(map[string]bool)
 	for _, s := range summaries {
 		out.BlocksAnalyzed += s.BlocksAnalyzed
 		out.EndpointCount += s.EndpointCount
 		out.QueryParameterCount += s.QueryParameterCount
 		out.SourceMapCount += s.SourceMapCount
 		out.SecretCandidateCount += s.SecretCandidateCount
+		out.DOMXSSLeadCount += s.DOMXSSLeadCount
 		out.Truncated = out.Truncated || s.Truncated
 		for _, p := range s.QueryParameters {
 			params[p] = true
@@ -685,6 +974,9 @@ func MergeSummaries(summaries ...Summary) Summary {
 		for _, p := range s.SecretCandidatePatterns {
 			patterns[p] = true
 		}
+		for _, p := range s.DOMXSSPairs {
+			pairs[p] = true
+		}
 	}
 	if out.BlocksAnalyzed == 0 && len(summaries) == 0 {
 		return out
@@ -692,6 +984,7 @@ func MergeSummaries(summaries ...Summary) Summary {
 	out.QueryParameters = boundedSortedKeys(params, maxQueryParameters, &out.Truncated)
 	out.SourceMaps = boundedSortedKeys(maps, maxSourceMapSummaryList, &out.Truncated)
 	out.SecretCandidatePatterns = sortedKeys(patterns)
+	out.DOMXSSPairs = boundedSortedKeys(pairs, maxDOMXSSSummaryPairs, &out.Truncated)
 	return out
 }
 

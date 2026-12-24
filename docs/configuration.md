@@ -402,16 +402,18 @@ record no JavaScript analysis attributes. When enabled,
 text/regex scan of a caller-supplied script (at most 1 MiB) and sends **no
 network request**. It returns candidate endpoint references (with query
 strings, fragments and userinfo stripped, static assets excluded), query
-parameter names only, source-map references (never fetched) and redacted
+parameter names only, source-map references (never fetched), redacted
 secret-candidate indicators (pattern, confidence, location and length — never
-the matched value). Results are leads, not proof that an endpoint exists or is
-in scope, that a candidate secret is valid or exposed, or that a vulnerability
-exists; the tool never creates findings. When `discovery.enabled` is also true,
-`crawl_surface` statically analyzes scripts it already fetched and inline
-scripts (no extra requests), storing bounded summaries under
-`attributes.javascript_analysis` / `attributes.inline_javascript_analysis` and
-returning a `javascript_analysis` summary with `javascript_note`. See
-[js-analysis.md](js-analysis.md).
+the matched value) and static DOM-XSS source-to-sink candidates (canonical
+source/sink names, confidence, location and optional variable only — never a
+source excerpt; a bounded simple-assignment text pass, not a parser or browser).
+Results are leads, not proof that an endpoint exists or is in scope, that a
+candidate secret is valid or exposed, or that a vulnerability exists; the tool
+never creates findings. When `discovery.enabled` is also true, `crawl_surface`
+statically analyzes scripts it already fetched and inline scripts (no extra
+requests), storing bounded summaries under `attributes.javascript_analysis` /
+`attributes.inline_javascript_analysis` and returning a `javascript_analysis`
+summary with `javascript_note`. See [js-analysis.md](js-analysis.md).
 
 ## Passive JWT capture analysis
 

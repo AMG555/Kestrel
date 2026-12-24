@@ -102,10 +102,11 @@ analyzes each fetched script node and page inline script it already has, with
 no extra requests: it stores a bounded, secret-value-free summary under
 `attributes.javascript_analysis` (scripts) or
 `attributes.inline_javascript_analysis` (page inline scripts) and the crawl
-response includes a merged `javascript_analysis` summary. Secret candidate
-values and query parameter values are never returned or stored in those
-summaries, source maps are never fetched, and analysis results are leads, not
-proof. See [Passive JavaScript capture analysis](js-analysis.md).
+response includes a merged `javascript_analysis` summary (including DOM-XSS
+lead counts and bounded source-to-sink pair names). Secret candidate values,
+query parameter values and source-code excerpts are never returned or stored in
+those summaries, source maps are never fetched, and analysis results are leads,
+not proof. See [Passive JavaScript capture analysis](js-analysis.md).
 
 ## Safety model
 

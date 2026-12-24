@@ -171,7 +171,7 @@ func registerDiscoveryTools(mcpServer *mcp.Server, db *database.DB, cfg *config.
 		}
 		if cfg.JSAnalysis.Enabled {
 			payload["javascript_analysis"] = summarizeDiscoveryJavaScript(result.Nodes)
-			payload["javascript_note"] = "JavaScript analysis is a static, non-executing text scan of fetched scripts and inline scripts only. Endpoint references and secret candidates are leads, not proof of existence, validity or exploitability; secret values are never returned or stored, and source maps are never fetched."
+			payload["javascript_note"] = "JavaScript analysis is a static, non-executing text scan of fetched scripts and inline scripts only. Endpoint references, secret candidates and DOM-XSS source-to-sink leads are triage hints, not proof of existence, validity or exploitability; secret values and source excerpts are never returned or stored, and source maps are never fetched."
 		}
 		return jsonResult(payload, false), nil
 	})

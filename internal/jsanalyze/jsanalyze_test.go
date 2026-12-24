@@ -2,6 +2,7 @@ package jsanalyze
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -121,14 +122,14 @@ func TestAnalyzeFindsSecretCandidatesAndNeverReturnsValues(t *testing.T) {
 
 func TestAnalyzeEmptyInputAndDeterminism(t *testing.T) {
 	empty := Analyze(Input{})
-	if empty.Endpoints == nil || empty.QueryParameters == nil || empty.SourceMaps == nil || empty.SecretCandidates == nil {
+	if empty.Endpoints == nil || empty.QueryParameters == nil || empty.SourceMaps == nil || empty.SecretCandidates == nil || empty.DOMXSSLeads == nil {
 		t.Fatalf("empty result slices must be non-nil: %+v", empty)
 	}
 	encoded, err := json.Marshal(empty)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"endpoints":[]`, `"query_parameters":[]`, `"source_maps":[]`, `"secret_candidates":[]`} {
+	for _, want := range []string{`"endpoints":[]`, `"query_parameters":[]`, `"source_maps":[]`, `"secret_candidates":[]`, `"dom_xss_leads":[]`} {
 		if !strings.Contains(string(encoded), want) {
 			t.Fatalf("empty result JSON missing %s: %s", want, encoded)
 		}
@@ -157,10 +158,10 @@ func TestAnalyzeTruncatesScriptAtByteCap(t *testing.T) {
 }
 
 func TestSummaryAndMergeAreBoundedAndSecretFree(t *testing.T) {
-	first := Analyze(Input{Body: []byte("fetch(\"/api/one?x=1\");\nconst s = { password: \"s3cr3t-value-123\" };")})
-	second := Analyze(Input{Body: []byte("fetch(\"/api/two?y=2\");\n//# sourceMappingURL=app.js.map")})
+	first := Analyze(Input{Body: []byte("fetch(\"/api/one?x=1\");\nconst s = { password: \"s3cr3t-value-123\" };\nel.innerHTML = location.hash;")})
+	second := Analyze(Input{Body: []byte("fetch(\"/api/two?y=2\");\n//# sourceMappingURL=app.js.map\ndocument.write(location.search);")})
 	summary := MergeSummaries(first.Summary(), second.Summary())
-	if summary.BlocksAnalyzed != 2 || summary.EndpointCount != 2 || summary.SecretCandidateCount != 1 {
+	if summary.BlocksAnalyzed != 2 || summary.EndpointCount != 2 || summary.SecretCandidateCount != 1 || summary.DOMXSSLeadCount != 2 {
 		t.Fatalf("merged summary = %+v", summary)
 	}
 	if !reflect.DeepEqual(summary.QueryParameters, []string{"x", "y"}) {
@@ -172,8 +173,123 @@ func TestSummaryAndMergeAreBoundedAndSecretFree(t *testing.T) {
 	if len(summary.SourceMaps) != 1 || summary.SourceMaps[0] != "app.js.map" {
 		t.Fatalf("source maps = %v", summary.SourceMaps)
 	}
+	wantPairs := []string{"location.hash->innerHTML", "location.search->document.write"}
+	if !reflect.DeepEqual(summary.DOMXSSPairs, wantPairs) {
+		t.Fatalf("dom xss pairs = %v, want %v", summary.DOMXSSPairs, wantPairs)
+	}
 	encoded, _ := json.Marshal(summary)
 	if strings.Contains(string(encoded), "s3cr3t-value-123") {
 		t.Fatalf("summary leaked secret value: %s", encoded)
+	}
+}
+
+func findDOMLead(result Result, sink, source string) (DOMXSSLead, bool) {
+	for _, lead := range result.DOMXSSLeads {
+		if lead.Sink == sink && lead.Source == source {
+			return lead, true
+		}
+	}
+	return DOMXSSLead{}, false
+}
+
+func TestAnalyzeDOMXSSDirectAndPropagatedFlows(t *testing.T) {
+	script := strings.Join([]string{
+		`const q = new URLSearchParams(location.search);`,
+		`const raw = location.hash;`,
+		`document.getElementById("out").innerHTML = "<b>" + location.hash;`,
+		`const out = document.getElementById("safe");`,
+		`out.textContent = raw;`,
+		`out.innerHTML = "static";`,
+		`out.innerHTML = q.get("q");`,
+		`eval(raw);`,
+		`document.write(location.hash);`,
+		`const frame = document.getElementById("f");`,
+		`frame.srcdoc = location.search;`,
+		`frame.setAttribute("onload", raw);`,
+		`// el.innerHTML = location.hash`,
+		`if (out.innerHTML == raw) { console.log("compare"); }`,
+	}, "\n")
+
+	result := Analyze(Input{Body: []byte(script)})
+	if len(result.DOMXSSLeads) != 6 {
+		t.Fatalf("dom xss leads = %+v", result.DOMXSSLeads)
+	}
+	direct, ok := findDOMLead(result, "innerHTML", "location.hash")
+	if !ok || direct.Confidence != ConfidenceHigh || direct.Line != 3 || direct.Via != "" {
+		t.Fatalf("direct innerHTML lead = %+v present=%v", direct, ok)
+	}
+	propagated, ok := findDOMLead(result, "innerHTML", "location.search")
+	if !ok || propagated.Confidence != ConfidenceMedium || propagated.Line != 7 || propagated.Via != "q" {
+		t.Fatalf("propagated innerHTML lead = %+v present=%v", propagated, ok)
+	}
+	evalLead, ok := findDOMLead(result, "eval", "location.hash")
+	if !ok || evalLead.Confidence != ConfidenceMedium || evalLead.Via != "raw" {
+		t.Fatalf("eval lead = %+v present=%v", evalLead, ok)
+	}
+	writeLead, ok := findDOMLead(result, "document.write", "location.hash")
+	if !ok || writeLead.Confidence != ConfidenceHigh || writeLead.Line != 9 {
+		t.Fatalf("document.write lead = %+v present=%v", writeLead, ok)
+	}
+	srcdocLead, ok := findDOMLead(result, "srcdoc", "location.search")
+	if !ok || srcdocLead.Confidence != ConfidenceMedium || srcdocLead.Line != 11 {
+		t.Fatalf("srcdoc lead = %+v present=%v", srcdocLead, ok)
+	}
+	attrLead, ok := findDOMLead(result, "setAttribute", "location.hash")
+	if !ok || attrLead.Confidence != ConfidenceLow || attrLead.Via != "raw" {
+		t.Fatalf("setAttribute lead = %+v present=%v", attrLead, ok)
+	}
+	for _, lead := range result.DOMXSSLeads {
+		if lead.Line == 5 || lead.Line == 6 || lead.Line == 13 || lead.Line == 14 {
+			t.Fatalf("unexpected lead on safe/comment/compare line: %+v", lead)
+		}
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "<b>") || strings.Contains(string(encoded), "static") {
+		t.Fatalf("dom xss lead output leaked source excerpt: %s", encoded)
+	}
+}
+
+func TestAnalyzeDOMXSSClearsTaintAndCapsLeads(t *testing.T) {
+	cleared := Analyze(Input{Body: []byte("let x = location.hash;\nx = \"safe\";\nout.innerHTML = x;")})
+	if len(cleared.DOMXSSLeads) != 0 {
+		t.Fatalf("cleared taint produced leads: %+v", cleared.DOMXSSLeads)
+	}
+
+	var lines []string
+	for i := 0; i < maxDOMXSSLeads+10; i++ {
+		lines = append(lines, "el.innerHTML = location.hash;")
+	}
+	capped := Analyze(Input{Body: []byte(strings.Join(lines, "\n"))})
+	if len(capped.DOMXSSLeads) != maxDOMXSSLeads || !capped.Truncated {
+		t.Fatalf("dom xss cap = %d truncated=%v", len(capped.DOMXSSLeads), capped.Truncated)
+	}
+	if capped.DOMXSSLeads[0].Line != 1 || capped.DOMXSSLeads[len(capped.DOMXSSLeads)-1].Line != maxDOMXSSLeads {
+		t.Fatalf("dom xss leads not sorted/bounded: first=%+v last=%+v", capped.DOMXSSLeads[0], capped.DOMXSSLeads[len(capped.DOMXSSLeads)-1])
+	}
+
+	var variableLines []string
+	for i := 0; i < maxDOMXSSVariables+5; i++ {
+		variableLines = append(variableLines, fmt.Sprintf("v%d = location.hash;", i))
+	}
+	variableLines = append(variableLines, "eval(v0);", fmt.Sprintf("eval(v%d);", maxDOMXSSVariables+1))
+	variableCapped := Analyze(Input{Body: []byte(strings.Join(variableLines, "\n"))})
+	if !variableCapped.Truncated {
+		t.Fatalf("variable map cap did not set truncation: %+v", variableCapped.DOMXSSLeads)
+	}
+	if _, ok := findDOMLead(variableCapped, "eval", "location.hash"); !ok {
+		t.Fatalf("tracked variable lead missing after cap: %+v", variableCapped.DOMXSSLeads)
+	}
+	if len(variableCapped.DOMXSSLeads) != 1 || variableCapped.DOMXSSLeads[0].Via != "v0" {
+		t.Fatalf("capped variable map kept untracked identifier: %+v", variableCapped.DOMXSSLeads)
+	}
+
+	longName := "x" + strings.Repeat("a", maxDOMXSSIdentifierLen+20)
+	longScript := longName + " = location.hash;\neval(" + longName + ");"
+	longResult := Analyze(Input{Body: []byte(longScript)})
+	if len(longResult.DOMXSSLeads) != 0 {
+		t.Fatalf("overlong identifier was tracked/reported: %+v", longResult.DOMXSSLeads)
 	}
 }

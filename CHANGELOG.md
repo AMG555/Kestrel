@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Static DOM-XSS source-to-sink leads in passive JavaScript capture analysis.** `analyze_javascript_capture` and opt-in discovery crawl summaries now report bounded same-script candidates where common client-side sources (`location.search`/`hash`/`href`, `document.URL`/`referrer`/`cookie`, `window.name`, storage reads, `history.state`, `event.data`) flow into common execution or markup sinks (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `Function`, event-handler/`srcdoc` `setAttribute`, `srcdoc`, location/URL sinks, timers and `.src`) directly or through simple local variable assignments. Each lead reports only canonical source and sink names, confidence, line/column and optional variable name — never source-code excerpts or matched values — with confidence downgraded across tracked variables and caps of 100 leads / 200 variables. The pass is heuristic (not a JavaScript parser, taint engine or browser) and remains opt-in and local-only under `js_analysis.enabled`, with DOM lead counts and bounded pairs in crawl summaries. See `docs/js-analysis.md`.
+
 ## [2.4.0] — 2026-12-23
 
 ### Added

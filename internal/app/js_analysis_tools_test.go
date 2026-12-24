@@ -47,6 +47,7 @@ func TestJSAnalysisToolReturnsRedactedLeads(t *testing.T) {
 		`fetch("/api/inline");`,
 		`const cfg = { password: "` + secret + `" };`,
 		`//# sourceMappingURL=app.js.map`,
+		"out.innerHTML = \"<b>\" + location.hash;",
 	}, "\n")
 	result, _, err := server.CallTool(context.Background(), builtin.ToolAnalyzeJavaScriptCapture, map[string]interface{}{
 		"script": script,
@@ -65,7 +66,13 @@ func TestJSAnalysisToolReturnsRedactedLeads(t *testing.T) {
 			QueryParameters  int `json:"query_parameters"`
 			SourceMaps       int `json:"source_maps"`
 			SecretCandidates int `json:"secret_candidates"`
+			DOMXSSLeads      int `json:"dom_xss_leads"`
 		} `json:"counts"`
+		DOMXSSLeads []struct {
+			Source     string `json:"source"`
+			Sink       string `json:"sink"`
+			Confidence string `json:"confidence"`
+		} `json:"dom_xss_leads"`
 		Notes []string `json:"notes"`
 	}
 	if err := json.Unmarshal([]byte(toolResultText(result)), &out); err != nil {
@@ -74,19 +81,22 @@ func TestJSAnalysisToolReturnsRedactedLeads(t *testing.T) {
 	if out.Provenance != "caller_supplied_script_capture" || out.MachineObserved || out.NetworkRequestMade || out.ScriptExecuted {
 		t.Fatalf("unexpected provenance flags: %+v", out)
 	}
-	if out.Counts.Endpoints != 2 || out.Counts.QueryParameters != 2 || out.Counts.SourceMaps != 1 || out.Counts.SecretCandidates != 1 {
+	if out.Counts.Endpoints != 2 || out.Counts.QueryParameters != 2 || out.Counts.SourceMaps != 1 || out.Counts.SecretCandidates != 1 || out.Counts.DOMXSSLeads != 1 {
 		t.Fatalf("unexpected counts: %+v payload=%s", out.Counts, toolResultText(result))
+	}
+	if len(out.DOMXSSLeads) != 1 || out.DOMXSSLeads[0].Source != "location.hash" || out.DOMXSSLeads[0].Sink != "innerHTML" || out.DOMXSSLeads[0].Confidence != "high" {
+		t.Fatalf("unexpected dom xss leads: %+v", out.DOMXSSLeads)
 	}
 	if out.ScriptScannedBytes != len(script) || len(out.Notes) == 0 {
 		t.Fatalf("unexpected metadata: %+v", out)
 	}
 	text := toolResultText(result)
-	for _, leaked := range []string{secret, "query-secret", "user:pass"} {
+	for _, leaked := range []string{secret, "query-secret", "user:pass", "<b>"} {
 		if strings.Contains(text, leaked) {
 			t.Fatalf("tool output leaked %q:\n%s", leaked, text)
 		}
 	}
-	for _, want := range []string{"https://api.example.test/v1/items", "/api/inline", "app.js.map", "generic_secret_assignment"} {
+	for _, want := range []string{"https://api.example.test/v1/items", "/api/inline", "app.js.map", "generic_secret_assignment", "location.hash", "innerHTML"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("tool output missing %q:\n%s", want, text)
 		}
@@ -131,7 +141,7 @@ func TestDiscoveryCrawlJavaScriptAnalysisIntegration(t *testing.T) {
 		switch r.URL.Path {
 		case "/":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write([]byte(`<html><head><title>Scripts</title></head><body><script src="/app.js"></script><script>fetch("/api/inline");</script></body></html>`))
+			_, _ = w.Write([]byte(`<html><head><title>Scripts</title></head><body><script src="/app.js"></script><script>fetch("/api/inline"); el.innerHTML = location.hash;</script></body></html>`))
 		case "/app.js":
 			w.Header().Set("Content-Type", "application/javascript")
 			_, _ = w.Write([]byte("fetch(\"/api/items?token=hidden\");\nconst cfg = { password: \"" + secretValue + "\" };\n"))
@@ -163,7 +173,7 @@ func TestDiscoveryCrawlJavaScriptAnalysisIntegration(t *testing.T) {
 	if !crawlOut.Limits.JavaScriptAnalysis || crawlOut.JavaScriptNote == "" {
 		t.Fatalf("javascript analysis metadata missing: %+v", crawlOut)
 	}
-	if crawlOut.JavaScriptAnalysis.BlocksAnalyzed != 2 || crawlOut.JavaScriptAnalysis.EndpointCount != 2 || crawlOut.JavaScriptAnalysis.SecretCandidateCount != 1 {
+	if crawlOut.JavaScriptAnalysis.BlocksAnalyzed != 2 || crawlOut.JavaScriptAnalysis.EndpointCount != 2 || crawlOut.JavaScriptAnalysis.SecretCandidateCount != 1 || crawlOut.JavaScriptAnalysis.DOMXSSLeadCount != 1 {
 		t.Fatalf("unexpected javascript analysis summary: %+v", crawlOut.JavaScriptAnalysis)
 	}
 	text := toolResultText(result)

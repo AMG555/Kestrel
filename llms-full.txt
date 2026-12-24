@@ -2206,7 +2206,7 @@ solves the same problem another way on purpose.
 | Additive HITL interception policy, per-task turbo and target-scope gate | `internal/interception` pure rule compiler/evaluator (ordered allow/deny, deny precedence, bounded substring/RE2/argv-prefix conditions, closed dangerous-tool list, TTL normalization, static fail-closed scope extraction/check reusing discovery scope semantics) + `internal/handler/hitl_interception.go` integration only after existing HITL requires approval, terminal `hitl_interrupts` provenance (`rule:<name>`, `turbo`, `scope_gate`), `hitl_turbo_states`/`project_scope_gates` persistence, audited `/api/hitl/turbo` and `/api/projects/:id/scope-gate` controls reusing RBAC/resource access, config validation even while disabled, demo refusal | added (2026-12) |
 | Authenticated bounded traffic ingest for observed exchanges | `internal/traffic/ingest.go` validate/normalize/redact/clip batches (1–100 exchanges, 2 MiB request cap, 256 KiB per-body cap, closed header/source/method validation, server-derived fields, default source `ingest`) + `handler/traffic.go` `POST /api/traffic/ingest` behind `traffic.ingest_enabled` (default off), `audit:write` permission, an audit row for each accepted batch, fail-closed while disabled and hosted-demo refusal; caller-supplied data, not independent observation | added (2026-12) |
 | Passive HTTP technology fingerprinting from response metadata | `internal/techfingerprint` deterministic rule engine (headers, `Set-Cookie` names only, bounded body/URL markers; no network; spoofable hints) + `app/tech_fingerprint_tools.go` (`analyze_http_fingerprint`, `tech_fingerprint.enabled` default off) and opt-in crawl enrichment under `attributes.technologies` / crawl `technologies` summary with no extra requests; detects are not proof, not findings and not version-to-CVE claims | added (2026-12) |
-| Passive JavaScript capture analysis for endpoint and secret-candidate leads | `internal/jsanalyze` deterministic local-only text/regex scanner (no execution, no network, 1 MiB prefix cap; reported endpoints strip userinfo/query/fragment and exclude static assets; query parameter names only; source maps listed never fetched; secret candidates report pattern/confidence/location/length only — never matched values) + `app/js_analysis_tools.go` (`analyze_javascript_capture`, `js_analysis.enabled` default off) and opt-in crawl summaries under `attributes.javascript_analysis` / `attributes.inline_javascript_analysis` / crawl `javascript_analysis` with no extra requests; leads are not proof, findings or coverage | added (2026-12) |
+| Passive JavaScript capture analysis, secret candidates and static DOM-XSS source-to-sink leads | `internal/jsanalyze` deterministic local-only text/regex scanner (no execution, no network, 1 MiB prefix cap; reported endpoints strip userinfo/query/fragment and exclude static assets; query parameter names only; source maps listed never fetched; secret candidates report pattern/confidence/location/length only — never matched values; DOM-XSS leads report canonical source/sink names, confidence, location and optional local variable only — never source excerpts, with bounded same-script simple-assignment tracking and 100-lead/200-variable caps) + `app/js_analysis_tools.go` (`analyze_javascript_capture`, `js_analysis.enabled` default off) and opt-in crawl summaries under `attributes.javascript_analysis` / `attributes.inline_javascript_analysis` / crawl `javascript_analysis` with no extra requests; leads are not proof, findings or coverage | added (2026-12) |
 | Passive code diff review for risky added lines | `internal/codereview` deterministic local-only unified-diff parser and regex rule catalog over added lines (no execution, no repository access, no network, 1 MiB prefix cap; secrets-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted; deterministic sorting and lead/file/line caps) + `app/code_review_tools.go` (`review_code_diff`, `code_review.enabled` default off); leads are not proof, findings or coverage | added (2026-12) |
 | Passive source-tree scanning with bounded rules and same-file taint-lite | `internal/sast` deterministic local-only scanner (regular files only, no symlink following, credential/vendor/build directory exclusions, root-confined `ScanUnder`, closed rule catalog across 11 language families plus Dockerfile/YAML/Terraform/config, conservative same-file request-source-to-sink assignments, secret-rule excerpts omitted, other excerpts bounded/control-stripped/credential-redacted, file/byte/finding/line caps) + `app/sast_tools.go` (`scan_source`, `sast.enabled` default off, demo-mode refused) and `kestrel sast` CLI; leads are not proof, findings or coverage | added (2026-12) |
 | Optional per-run container tool sandbox | `toolsandbox.ContainerPolicy` and `internal/toolsandbox/container.go` add a Docker/Podman CLI container backend behind `security.sandbox.backend: container` (off by default): `--pull=never`, `--network none`, `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges:true`, `--memory`/`--cpus`/`--pids-limit`, bounded `/tmp` tmpfs, ephemeral `/work` bind mount, read-only outside workdir, scrubbed allowlisted container env and runtime CLI env, explicit `--entrypoint`, and `rm -f` + ephemeral dir cleanup; `required` fails closed when the runtime/daemon is absent or the local image is missing (start-up `image inspect` probe with scrubbed env) and refuses shell starts outside a managed `ProcessScope` at the choke point, `auto` degrades to the host-process backend and reports the actual level; doctor/config/schema updated with tests using a scriptable fake runtime and an opt-in real-runtime integration test | added (2026-12) |
@@ -4650,16 +4650,18 @@ record no JavaScript analysis attributes. When enabled,
 text/regex scan of a caller-supplied script (at most 1 MiB) and sends **no
 network request**. It returns candidate endpoint references (with query
 strings, fragments and userinfo stripped, static assets excluded), query
-parameter names only, source-map references (never fetched) and redacted
+parameter names only, source-map references (never fetched), redacted
 secret-candidate indicators (pattern, confidence, location and length — never
-the matched value). Results are leads, not proof that an endpoint exists or is
-in scope, that a candidate secret is valid or exposed, or that a vulnerability
-exists; the tool never creates findings. When `discovery.enabled` is also true,
-`crawl_surface` statically analyzes scripts it already fetched and inline
-scripts (no extra requests), storing bounded summaries under
-`attributes.javascript_analysis` / `attributes.inline_javascript_analysis` and
-returning a `javascript_analysis` summary with `javascript_note`. See
-[js-analysis.md](js-analysis.md).
+the matched value) and static DOM-XSS source-to-sink candidates (canonical
+source/sink names, confidence, location and optional variable only — never a
+source excerpt; a bounded simple-assignment text pass, not a parser or browser).
+Results are leads, not proof that an endpoint exists or is in scope, that a
+candidate secret is valid or exposed, or that a vulnerability exists; the tool
+never creates findings. When `discovery.enabled` is also true, `crawl_surface`
+statically analyzes scripts it already fetched and inline scripts (no extra
+requests), storing bounded summaries under `attributes.javascript_analysis` /
+`attributes.inline_javascript_analysis` and returning a `javascript_analysis`
+summary with `javascript_note`. See [js-analysis.md](js-analysis.md).
 
 ## Passive JWT capture analysis
 
@@ -5774,10 +5776,11 @@ analyzes each fetched script node and page inline script it already has, with
 no extra requests: it stores a bounded, secret-value-free summary under
 `attributes.javascript_analysis` (scripts) or
 `attributes.inline_javascript_analysis` (page inline scripts) and the crawl
-response includes a merged `javascript_analysis` summary. Secret candidate
-values and query parameter values are never returned or stored in those
-summaries, source maps are never fetched, and analysis results are leads, not
-proof. See [Passive JavaScript capture analysis](js-analysis.md).
+response includes a merged `javascript_analysis` summary (including DOM-XSS
+lead counts and bounded source-to-sink pair names). Secret candidate values,
+query parameter values and source-code excerpts are never returned or stored in
+those summaries, source maps are never fetched, and analysis results are leads,
+not proof. See [Passive JavaScript capture analysis](js-analysis.md).
 
 ## Safety model
 
@@ -6281,7 +6284,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🧭 **Task Exploration Graph & Intent Queue** | Opt-in (`exploration.enabled`, default off) persistent per-conversation graph of agent-stated `goal`/`intent`/`fact`/`finding`/`hint` nodes with closed lineage edges (`spawns`/`derived_from`/`yields`/`proves`), anchors validated against project-owned assets/findings/discovery surface nodes/facts, and an atomic claim/complete/release intent queue (`record_exploration_node`, `link_exploration_nodes`, `add_exploration_intent`, `claim_exploration_intent`, `update_exploration_intent`, `get_exploration_graph`) with optional `exploration.claim_lease_seconds` (default 0 off; hard cap 24h) so expired worker claims return to pending on the next claim; project-scoped RBAC, transactional per-project node/edge/open-intent caps, cascade cleanup, demo refusal; coordination metadata only — never proof, findings, coverage or widening of guards |
 | 🕸️ **Surface Discovery & Exploration Graph** | Opt-in (`discovery.enabled`, default off) bounded, `GET`-only, fail-closed-scope crawler (`crawl_surface`) plus persisted per-project graph (`list_surface_nodes`, `get_surface_graph`): pages, forms without submission, scripts, assets, robots/sitemaps and OpenAPI/Swagger declared endpoints; DNS-pinned transport, metadata/private-target refusal, hard page/depth/body/time limits; graph data is machine-observed discovery metadata, not proof of testing or exploitability |
 | 🔎 **Passive Technology Fingerprinting** | Opt-in (`tech_fingerprint.enabled`, default off) local-only `analyze_http_fingerprint` tool analyzes a supplied response capture (headers, URL path, bounded body prefix) into deterministic detections with category, optional version, confidence and bounded evidence; no network request, `Set-Cookie` names only (never values), URL query/fragment/credentials ignored, never creates findings; when `discovery.enabled` is also true, `crawl_surface` attaches the same passive hints to already-fetched nodes with no extra requests — spoofable hints, not proof |
-| 📜 **Passive JavaScript Capture Analysis** | Opt-in (`js_analysis.enabled`, default off) local-only `analyze_javascript_capture` tool statically scans a supplied JavaScript capture (max 1 MiB, no execution, no network) for candidate endpoint references (userinfo/query/fragment stripped, static assets excluded), query parameter names only, source-map references (never fetched) and redacted secret-candidate indicators (pattern/confidence/location/length only — never values); results are leads, never findings; when `discovery.enabled` is also true, `crawl_surface` scans already-fetched scripts and inline scripts with no extra requests and stores bounded summaries in node attributes plus a `javascript_analysis` crawl summary |
+| 📜 **Passive JavaScript Capture Analysis** | Opt-in (`js_analysis.enabled`, default off) local-only `analyze_javascript_capture` tool statically scans a supplied JavaScript capture (max 1 MiB, no execution, no network) for candidate endpoint references (userinfo/query/fragment stripped, static assets excluded), query parameter names only, source-map references (never fetched), redacted secret-candidate indicators (pattern/confidence/location/length only — never values) and static DOM-XSS source-to-sink candidates (canonical source/sink names, confidence, location and optional tracked variable only — never a source-code excerpt; bounded simple-assignment text pass, not a parser or browser); results are leads, never findings; when `discovery.enabled` is also true, `crawl_surface` scans already-fetched scripts and inline scripts with no extra requests and stores bounded summaries in node attributes plus a `javascript_analysis` crawl summary |
 | 🔑 **Passive JWT Capture Analysis** | Opt-in (`jwt_analysis.enabled`, default off) local-only `analyze_jwt_capture` tool base64url-decodes a supplied compact JWT/JWS token (max 16 KiB, optional `Bearer ` prefix, never signature-verifies, cracks, fetches keys or makes network requests) to report algorithm family, safe header fields, sanitized registered claims/timestamps, bounded scalar claims with sensitive-named values omitted, top-level duplicate-key detection and deterministic leads (alg none/missing/unknown, empty signature, embedded/remote key references, crit, suspicious kid, expiration/lifetime issues); raw token and signature never returned; leads are not findings or coverage |
 | 🎯 **Passive Reflection Context Analysis** | Opt-in (`reflection_analysis.enabled`, default off) local-only `analyze_reflection_capture` tool locates a supplied probe in a response capture (max 1 MiB, no network request, nothing executed) as raw, common HTML-entity/URL/JavaScript/JSON-escaped or partial alphanumeric form; reports bounded line/column/offset/snippet entries with approximate HTML text, tag/attribute, comment, script/string/template/comment, style, raw-text or non-HTML context plus optional baseline form+context overlap; deterministic leads flag breakout syntax, event-handler/`srcdoc`/URL-scheme contexts, encoded-only or partial reflections and baseline overlap; approximate tokenizer, not proof of XSS, findings or coverage |
 | 📡 **Outbound Traffic Log & Ingest API** | Opt-in recorder (`traffic.enabled`, default off) captures platform HTTP exchanges with redacted URLs/headers and bounded bodies into a searchable/replayable/HAR-exportable log with the model-provider hosts excluded by default; optional `traffic.ingest_enabled` (default off) exposes authenticated `POST /api/traffic/ingest` for bounded, atomically validated, redacted batches from caller-supplied collectors (`audit:write`, default source `ingest`, 1–100 exchanges, 2 MiB request / 256 KiB body caps, audited, fail-closed when disabled and denied in hosted demo) — caller-supplied data, not independent observation |
@@ -7163,10 +7166,10 @@ the append-only audit log.
 
 Passive JavaScript capture analysis turns a JavaScript text capture into
 deterministic, redacted leads about endpoint references, query parameter names,
-source-map references and possible embedded secret patterns — without executing
-the script and without sending a network request. Kestrel can scan a supplied
-capture on its own or summarize scripts that an opt-in discovery crawl already
-fetched.
+source-map references, possible embedded secret patterns and static DOM-XSS
+source-to-sink candidates — without executing the script and without sending a
+network request. Kestrel can scan a supplied capture on its own or summarize
+scripts that an opt-in discovery crawl already fetched.
 
 It is opt-in and off by default. With `js_analysis.enabled: false` the
 `analyze_javascript_capture` tool is not registered and `crawl_surface` records
@@ -7208,12 +7211,28 @@ deliberately **not** a JavaScript parser and never evaluates code. It reports:
   column and byte length — plus a bounded safe key name for generic assignments
   — **never the matched value**. Overlapping matches keep the
   higher-confidence rule.
+- **Static DOM-XSS source-to-sink candidates** — common client-side sources
+  (`location.search`, `location.hash`, `location.href`, `location.pathname`,
+  `document.URL`, `document.documentURI`, `document.referrer`,
+  `document.cookie`, `document.location`, `window.name`, `history.state`,
+  `event.data`, `localStorage.getItem(...)`, `sessionStorage.getItem(...)`)
+  matched against common execution/markup sinks (`innerHTML`, `outerHTML`,
+  `insertAdjacentHTML`, `document.write`/`writeln`, `eval`, `Function`,
+  `setAttribute` for event-handler/`srcdoc` attributes, `srcdoc`, `location.assign`/
+  `replace`/`href`, `window.open`, `setTimeout`/`setInterval` and `.src`).
+  A bounded same-script pass tracks simple `variable = source` assignments so a
+  source reaching a sink through a local variable is reported with `via` and a
+  downgraded confidence. Each lead reports only canonical source and sink names,
+  confidence, line, column and optional variable name — **never a source-code
+  excerpt or matched value**. Comment-only lines and comparison operators are
+  skipped. This is a heuristic text pass, not a JavaScript parser, taint engine
+  or browser.
 
 All scans are bounded: at most 1 MiB of script text is analyzed per capture,
 raw endpoint matches are capped and results truncate at 300 endpoints, 100 query
-parameter names, 50 source maps and 100 secret candidates, setting truncation
-flags. Results are sorted deterministically. Empty lists are always encoded as
-`[]`.
+parameter names, 50 source maps, 100 secret candidates and 100 DOM-XSS leads,
+plus 200 tracked variables (with variable names up to 64 characters), setting truncation flags. Results are sorted
+deterministically. Empty lists are always encoded as `[]`.
 
 ## The tool
 
@@ -7221,7 +7240,7 @@ When `js_analysis.enabled: true` the MCP server registers one tool:
 
 | Tool | Permission | Purpose |
 | --- | --- | --- |
-| `analyze_javascript_capture` | `agent:execute` | Statically scan a caller-supplied JavaScript capture with no execution and no network request. |
+| `analyze_javascript_capture` | `agent:execute` | Statically scan a caller-supplied JavaScript capture for endpoint, source-map, redacted secret-candidate and DOM-XSS source-to-sink leads, with no execution and no network request. |
 
 It does not require a project-bound conversation because it reads only the
 capture passed in the tool arguments. Arguments:
@@ -7234,12 +7253,12 @@ The response carries `provenance: "caller_supplied_script_capture"`,
 `machine_observed: false`, `network_request_made: false`,
 `script_executed: false`, the byte count and truncation flags, counts by
 category, the endpoints / query parameter names / source maps / redacted secret
-candidates, and caveats in `notes`.
+candidates / DOM-XSS leads, and caveats in `notes`.
 
 ```json
 // analyze_javascript_capture
 {
-  "script": "const api = \"https://user:pass@api.example.test/v1/items?token=abc&page=2#frag\";\nfetch(\"/api/inline\");\nconst cfg = { password: \"s3cr3t-v4lue-98765\" };\n//# sourceMappingURL=app.js.map"
+  "script": "const api = \"https://user:pass@api.example.test/v1/items?token=abc&page=2#frag\";\nfetch(\"/api/inline\");\nconst cfg = { password: \"s3cr3t-v4lue-98765\" };\nel.innerHTML = location.hash;\n//# sourceMappingURL=app.js.map"
 }
 ```
 
@@ -7255,7 +7274,8 @@ Trimmed result shape:
     "endpoints": 2,
     "query_parameters": 2,
     "source_maps": 1,
-    "secret_candidates": 1
+    "secret_candidates": 1,
+    "dom_xss_leads": 1
   },
   "endpoints": [
     {"kind": "absolute_url", "value": "https://api.example.test/v1/items", "line": 1, "column": 14},
@@ -7263,10 +7283,13 @@ Trimmed result shape:
   ],
   "query_parameters": ["page", "token"],
   "source_maps": [
-    {"value": "app.js.map", "line": 4, "column": 1}
+    {"value": "app.js.map", "line": 5, "column": 1}
   ],
   "secret_candidates": [
     {"pattern": "generic_secret_assignment", "confidence": "low", "line": 3, "column": 15, "length": 18, "key": "password"}
+  ],
+  "dom_xss_leads": [
+    {"source": "location.hash", "sink": "innerHTML", "confidence": "high", "line": 4, "column": 4}
   ]
 }
 ```
@@ -7283,6 +7306,16 @@ Confidence is a triage hint, not evidence that a candidate is valid, live or
 exposed. The matched value is discarded inside the analyzer and cannot be
 retrieved from the result or from persisted graph attributes.
 
+DOM-XSS lead confidence is also a triage hint: a direct source-to-sink match on
+one statement uses the sink's base confidence (`high` for `innerHTML`,
+`outerHTML`, `insertAdjacentHTML`, `document.write` and `eval`; `medium` for
+`Function`, `setAttribute`, `srcdoc` and location/URL sinks; `low` for timers and
+`.src`), while a flow that crosses a tracked local variable is downgraded one
+level (for example `high` to `medium`). Local variable names longer than 64
+characters are not tracked or reported. A lead never includes source code text
+and is not proof that attacker-controlled input reaches the sink or executes in
+a browser.
+
 ## Discovery crawl integration
 
 When both `discovery.enabled: true` and `js_analysis.enabled: true`,
@@ -7291,17 +7324,19 @@ extra request:
 
 - Each fetched `script` node gets a bounded, secret-value-free
   `attributes.javascript_analysis` summary (counts, deduplicated query
-  parameter names, source-map references and secret-candidate pattern names).
+  parameter names, source-map references, secret-candidate pattern names and
+  deduplicated DOM source-to-sink pairs).
 - Each page with inline scripts gets a merged
   `attributes.inline_javascript_analysis` summary.
-- The crawl response includes a merged `javascript_analysis` summary,
-  `limits.javascript_analysis: true` and a `javascript_note` caveat.
+- The crawl response includes a merged `javascript_analysis` summary with
+  `dom_xss_lead_count` / bounded `dom_xss_pairs`, `limits.javascript_analysis:
+  true` and a `javascript_note` caveat.
 
 Counts are summed per analyzed block; list fields are deduplicated and bounded.
-Script bodies are scanned to the same 1 MiB prefix cap. Secret values and query
-parameter values are never returned or stored in these summaries; note that
-discovery's separate graph nodes record discovered endpoint URLs as before, so
-avoid placing secrets in URLs you crawl.
+Script bodies are scanned to the same 1 MiB prefix cap. Secret values, query
+parameter values and source-code excerpts are never returned or stored in these
+summaries; note that discovery's separate graph nodes record discovered endpoint
+URLs as before, so avoid placing secrets in URLs you crawl.
 
 ## Honest limits
 
@@ -7319,9 +7354,18 @@ avoid placing secrets in URLs you crawl.
   scoped testing and evidence binding can establish a finding.
 - **Source maps are only listed.** The analyzer never downloads referenced maps
   or bundles, which may themselves be inaccessible or unrelated.
+- **DOM-XSS leads are not taint analysis.** Variables are tracked only for
+  simple same-script assignments with the heuristics described above; function
+  parameters, object properties, aliasing, minification, dynamic access,
+  multi-line expressions, sanitizers and framework virtual DOM behavior are not
+  modeled. Sources or sinks constructed indirectly can be missed, and a
+  reported pair can be a false positive or unreachable. Inline scripts fetched
+  by discovery are analyzed, but HTML event-handler attributes are not parsed
+  as script blocks, and external scripts are only analyzed when the crawler
+  fetched them as script nodes.
 - **Bounded analysis.** Only the first 1 MiB of a script is scanned, caps apply,
-  and truncation is reported explicitly. No deobfuscation or beautification is
-  attempted.
+  and truncation is reported explicitly. No deobfuscation, beautification or
+  execution is attempted.
 - **No execution.** No script is executed and no network request is made by the
   analyzer; for rendered traffic use the [live browser](live-browser.md).
 
@@ -7337,10 +7381,12 @@ and the commented block in `config.example.yaml`.
 
 Tests cover endpoint extraction and normalization (including userinfo, query,
 fragment and static-asset stripping), source-map parsing without fetching,
-secret-candidate detection with value non-disclosure, placeholder filtering,
-empty-input JSON shape, deterministic ordering, byte-cap truncation, bounded
-summary merging, disabled-by-default registration, tool validation and RBAC,
-and crawl opt-in without extra requests or secret-value persistence:
+secret-candidate detection with value non-disclosure, direct and propagated
+DOM-XSS source-to-sink leads with confidence/non-disclosure, taint clearing and
+lead caps, placeholder filtering, empty-input JSON shape, deterministic
+ordering, byte-cap truncation, bounded summary merging, disabled-by-default
+registration, tool validation and RBAC, and crawl opt-in without extra requests
+or secret-value persistence:
 
 ```bash
 go test ./internal/jsanalyze ./internal/discovery ./internal/config ./internal/app

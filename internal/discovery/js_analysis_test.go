@@ -19,7 +19,7 @@ func TestCrawlJavaScriptAnalysisOptIn(t *testing.T) {
 		switch r.URL.Path {
 		case "/":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write([]byte(`<html><head><title>Root</title></head><body><script src="/app.js"></script><script>fetch("/api/inline");</script></body></html>`))
+			_, _ = w.Write([]byte(`<html><head><title>Root</title></head><body><script src="/app.js"></script><script>fetch("/api/inline"); el.innerHTML = location.hash;</script></body></html>`))
 		case "/app.js":
 			w.Header().Set("Content-Type", "application/javascript")
 			_, _ = w.Write([]byte("fetch(\"/api/from-script?token=hidden\");\nconst cfg = { password: \"" + secretValue + "\" };\n//# sourceMappingURL=app.js.map\n"))
@@ -88,8 +88,11 @@ func TestCrawlJavaScriptAnalysisOptIn(t *testing.T) {
 	if !ok {
 		t.Fatalf("inline_javascript_analysis attribute type = %T", inlineRaw)
 	}
-	if inlineSummary.BlocksAnalyzed != 1 || inlineSummary.EndpointCount != 1 {
+	if inlineSummary.BlocksAnalyzed != 1 || inlineSummary.EndpointCount != 1 || inlineSummary.DOMXSSLeadCount != 1 {
 		t.Fatalf("inline summary = %+v", inlineSummary)
+	}
+	if len(inlineSummary.DOMXSSPairs) != 1 || inlineSummary.DOMXSSPairs[0] != "location.hash->innerHTML" {
+		t.Fatalf("inline dom xss pairs = %v", inlineSummary.DOMXSSPairs)
 	}
 
 	encoded, err := json.Marshal(on.Nodes)
