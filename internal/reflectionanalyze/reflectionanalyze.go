@@ -552,7 +552,7 @@ func benignProbeForStrategy(strategy, token, tag string) string {
 
 func safeTagName(raw string) string {
 	tag := strings.ToLower(strings.TrimSpace(raw))
-	if len(tag) == 0 || len(tag) > 32 {
+	if tag == "" || len(tag) > 32 {
 		return ""
 	}
 	for i := 0; i < len(tag); i++ {

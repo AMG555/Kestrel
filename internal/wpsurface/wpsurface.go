@@ -151,7 +151,7 @@ type Result struct {
 
 var (
 	slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-	versionRE   = regexp.MustCompile(`^[0-9][0-9A-Za-z._+-]{0,31}$`)
+	versionRE   = regexp.MustCompile(`^\d[0-9A-Za-z._+-]{0,31}$`)
 	namespaceRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*){0,2}$`)
 
 	htmlPluginPathRE = regexp.MustCompile(`(?i)/wp-content/plugins/([a-z0-9][a-z0-9._-]{0,63})(?:[/?#"'\s<>]|$)`)
@@ -276,7 +276,6 @@ type resultBuilder struct {
 	themes   map[string]*Component
 	signals  map[string]bool
 	versions map[string]bool
-	rest     map[string]bool
 }
 
 func (b *resultBuilder) addSignal(kind string, captureIndex int) {
