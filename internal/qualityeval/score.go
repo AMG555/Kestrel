@@ -89,13 +89,14 @@ func Score(in Input) (*Result, error) {
 	seenFindingIDs := make(map[string]bool, len(findings))
 	for i, f := range findings {
 		id := strings.TrimSpace(f.Vuln.ID)
-		if id == "" {
+		switch {
+		case id == "":
 			reportIssues = append(reportIssues, fmt.Sprintf("finding %d has an empty id", i+1))
 			invariant("finding_missing_id", fmt.Sprintf("finding at index %d has an empty id", i))
-		} else if seenFindingIDs[id] {
+		case seenFindingIDs[id]:
 			reportIssues = append(reportIssues, fmt.Sprintf("finding id %q is duplicated", id))
 			invariant("duplicate_finding_id", fmt.Sprintf("finding id %q appears more than once", id))
-		} else {
+		default:
 			seenFindingIDs[id] = true
 		}
 		sev := normalizeSeverity(f.Vuln.Severity)
@@ -242,13 +243,14 @@ func Score(in Input) (*Result, error) {
 		for _, art := range f.Evidence {
 			evidence.ArtifactsTotal++
 			hashOK := true
-			if art.Redacted {
+			switch {
+			case art.Redacted:
 				evidence.ArtifactsRedacted++
-			} else if strings.TrimSpace(art.Content) == "" {
+			case strings.TrimSpace(art.Content) == "":
 				hashOK = false
 				evidence.ArtifactsUnverified++
 				invariant("artifact_content_missing", fmt.Sprintf("finding %s artifact has no content and is not marked redacted", id))
-			} else {
+			default:
 				sum := sha256.Sum256([]byte(art.Content))
 				want := strings.ToLower(strings.TrimSpace(art.SHA256))
 				if want == "" || !strings.EqualFold(hex.EncodeToString(sum[:]), want) {
@@ -273,26 +275,30 @@ func Score(in Input) (*Result, error) {
 				sharedReceipts[sourceID] = append(sharedReceipts[sourceID], receiptUse{findingID: id, targetPath: findingPath, targetRaw: f.Vuln.Target})
 			}
 			mismatch := ""
-			if sourceID != "" {
+			switch {
+			case sourceID != "":
 				if ex, ok := execByID[sourceID]; ok {
 					evidence.ArtifactBindingsChecked++
 					exPaths := executionTargetPaths(ex)
 					if !anyPathRelatedToTarget(exPaths, findingPath) {
 						mismatch = fmt.Sprintf("finding %s targets %s but receipt source execution %s requested %s", id, displayPath(f.Vuln.Target), sourceID, describePaths(exPaths))
 					}
-				} else if art.Content != "" && !art.Redacted {
-					if p := artifactRequestPath(art.Content); p != "" {
-						evidence.ArtifactBindingsChecked++
-						if !pathRelatedToTarget(p, findingPath) {
-							mismatch = fmt.Sprintf("finding %s targets %s but receipt content came from %s", id, displayPath(f.Vuln.Target), p)
+				} else {
+					switch {
+					case art.Content != "" && !art.Redacted:
+						if p := artifactRequestPath(art.Content); p != "" {
+							evidence.ArtifactBindingsChecked++
+							if !pathRelatedToTarget(p, findingPath) {
+								mismatch = fmt.Sprintf("finding %s targets %s but receipt content came from %s", id, displayPath(f.Vuln.Target), p)
+							}
+						} else {
+							evidence.ArtifactBindingsUnverifiable++
 						}
-					} else {
+					default:
 						evidence.ArtifactBindingsUnverifiable++
 					}
-				} else {
-					evidence.ArtifactBindingsUnverifiable++
 				}
-			} else if art.Content != "" && !art.Redacted {
+			case art.Content != "" && !art.Redacted:
 				if p := artifactRequestPath(art.Content); p != "" {
 					evidence.ArtifactBindingsChecked++
 					if !pathRelatedToTarget(p, findingPath) {
@@ -301,7 +307,7 @@ func Score(in Input) (*Result, error) {
 				} else {
 					evidence.ArtifactBindingsUnverifiable++
 				}
-			} else {
+			default:
 				evidence.ArtifactBindingsUnverifiable++
 			}
 			if mismatch != "" {
