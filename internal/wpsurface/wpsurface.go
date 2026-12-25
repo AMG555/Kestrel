@@ -96,6 +96,10 @@ type Input struct {
 	RESTResponses [][]byte
 	Readmes       []Capture
 	Stylesheets   []Capture
+	// Advisories is an optional caller-supplied offline advisory catalog for
+	// correlating observed versions. It is never bundled, downloaded or
+	// queried from an external service.
+	Advisories []Advisory
 }
 
 // Evidence is one bounded, sanitized observation supporting a component.
@@ -133,20 +137,25 @@ type Signal struct {
 
 // Result is the deterministic output of one Analyze call.
 type Result struct {
-	WordPressObserved     bool               `json:"wordpress_observed"`
-	Signals               []Signal           `json:"signals"`
-	VersionCandidates     []VersionCandidate `json:"version_candidates"`
-	Plugins               []Component        `json:"plugins"`
-	Themes                []Component        `json:"themes"`
-	RESTNamespaces        []string           `json:"rest_namespaces"`
-	HTMLScannedBytes      int                `json:"html_scanned_bytes"`
-	HTMLTruncated         bool               `json:"html_truncated,omitempty"`
-	RESTResponsesScanned  int                `json:"rest_responses_scanned"`
-	UnparsedRESTResponses int                `json:"unparsed_rest_responses,omitempty"`
-	ReadmesScanned        int                `json:"readmes_scanned"`
-	StylesheetsScanned    int                `json:"stylesheets_scanned"`
-	SkippedCaptures       int                `json:"skipped_captures,omitempty"`
-	Truncated             bool               `json:"truncated,omitempty"`
+	WordPressObserved        bool               `json:"wordpress_observed"`
+	Signals                  []Signal           `json:"signals"`
+	VersionCandidates        []VersionCandidate `json:"version_candidates"`
+	Plugins                  []Component        `json:"plugins"`
+	Themes                   []Component        `json:"themes"`
+	RESTNamespaces           []string           `json:"rest_namespaces"`
+	AdvisoryMatches          []AdvisoryMatch    `json:"advisory_matches"`
+	AdvisoryChecks           int                `json:"advisory_checks"`
+	AdvisoryNotEvaluated     int                `json:"advisory_not_evaluated"`
+	AdvisoryMatchesTruncated bool               `json:"advisory_matches_truncated,omitempty"`
+	SkippedAdvisories        int                `json:"skipped_advisories,omitempty"`
+	HTMLScannedBytes         int                `json:"html_scanned_bytes"`
+	HTMLTruncated            bool               `json:"html_truncated,omitempty"`
+	RESTResponsesScanned     int                `json:"rest_responses_scanned"`
+	UnparsedRESTResponses    int                `json:"unparsed_rest_responses,omitempty"`
+	ReadmesScanned           int                `json:"readmes_scanned"`
+	StylesheetsScanned       int                `json:"stylesheets_scanned"`
+	SkippedCaptures          int                `json:"skipped_captures,omitempty"`
+	Truncated                bool               `json:"truncated,omitempty"`
 }
 
 var (
@@ -190,6 +199,7 @@ func Analyze(in Input) Result {
 		Plugins:           []Component{},
 		Themes:            []Component{},
 		RESTNamespaces:    []string{},
+		AdvisoryMatches:   []AdvisoryMatch{},
 	}
 	builder := &resultBuilder{result: &res, plugins: map[string]*Component{}, themes: map[string]*Component{}}
 
@@ -267,6 +277,7 @@ func Analyze(in Input) Result {
 	}
 
 	builder.finish()
+	analyzeAdvisories(&res, in.Advisories)
 	return res
 }
 

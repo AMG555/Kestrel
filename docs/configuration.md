@@ -510,14 +510,18 @@ With `wordpress_surface.enabled: false` no analyzer tool exists. When enabled,
 HTML capture (at most 1 MiB), REST route-index JSON responses (at most 8
 captures, 512 KiB each), plugin readme and theme stylesheet captures (at most 16
 each, with a validated slug) and an optional URL whose path only is inspected.
-It sends **no network request**, executes nothing, consults no vulnerability
-database and never creates a finding or coverage. It reports bounded WordPress
-signals, version candidates, plugin/theme slugs with status, confidence and
-bounded evidence, and filtered REST namespace candidates. REST namespaces are
-shared and deliberately marked ambiguous, readme/stylesheet captures are only
-associated with the caller-supplied slug, and all results are passive,
-spoofable hints — not installation proof, findings or vulnerability claims.
-See [wordpress-surface.md](wordpress-surface.md).
+It sends **no network request**, executes nothing, queries no bundled or
+external vulnerability database and never creates a finding or coverage. It
+reports bounded WordPress signals, version candidates, plugin/theme slugs with
+status, confidence and bounded evidence, and filtered REST namespace
+candidates. An optional caller-supplied offline `advisories` catalog (up to
+256 numeric version rules) can correlate observed versions as low-confidence
+`potentially_affected` or `not_evaluated` triage hints, with references reduced
+to scheme/host/path only; nothing is downloaded, scored or auto-mapped to a
+finding. REST namespaces are shared and deliberately marked ambiguous,
+readme/stylesheet captures are only associated with the caller-supplied slug,
+and all results are passive, spoofable hints — not installation proof, findings
+or vulnerability claims. See [wordpress-surface.md](wordpress-surface.md).
 
 ## Lossless tool-output token optimization
 

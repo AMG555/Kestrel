@@ -23,6 +23,8 @@ func TestDefaultSingleAgentSystemPromptCarriesReportingGuidance(t *testing.T) {
 		"Header hardening calibration",
 		"analyze_wordpress_capture",
 		"WordPress surface calibration",
+		"offline advisory catalog",
+		"potentially_affected result does not prove vulnerability",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("default system prompt is missing %q", want)
