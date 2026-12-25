@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -88,6 +89,7 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 		id      string
 		tool    string
 		target  string
+		paths   []string
 		output  string
 		raw     string
 		decoded []string
@@ -128,6 +130,7 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 		}
 		all.WriteString(output.String())
 		rawOutput := strings.TrimSuffix(output.String(), "\n")
+		requestPaths := executionRequestPaths(exec.Arguments)
 		// Some tools print a compressed HTTP body (gzip, zlib/deflate or raw
 		// deflate). Decode bounded, text-like variants and match evidence against
 		// both the bytes the tool printed and the decoded body, so a real quote
@@ -145,6 +148,7 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 			id:      exec.ID,
 			tool:    exec.ToolName,
 			target:  normalizeEvidence(all.String()),
+			paths:   requestPaths,
 			output:  normalizeEvidence(haystack.String()),
 			raw:     rawOutput,
 			decoded: decoded,
@@ -169,6 +173,31 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 		}
 	}
 
+	// Restrict matching to executions whose request target is related to the
+	// finding target. A host-touch check alone lets an unrelated response from
+	// the same host satisfy a claim about a different endpoint: a generic line
+	// such as a Content-Type header appears in many JSON responses, so matching
+	// the newest response on the host could bind the wrong receipt. Path-level
+	// relevance picks the endpoint the finding actually names.
+	targetPath := extractTargetPath(target)
+	relevant := make([]source, 0, len(sources))
+	for _, h := range sources {
+		if targetPath != "" && targetPath != "/" && requestPathMatchStrength(h.paths, targetPath) == matchNone {
+			continue
+		}
+		relevant = append(relevant, h)
+	}
+	if targetPath != "" && targetPath != "/" && len(relevant) == 0 {
+		return evidenceProvenance{
+			Checked: true,
+			Reason: "evidence provenance check failed: this conversation has no tool call for target path " + targetPath + ". " +
+				"Request that path first, then record what you observed.",
+		}
+	}
+	if len(relevant) == 0 {
+		relevant = sources
+	}
+
 	// A quoted response header is a concrete claim that the server sent that
 	// header line. Requiring only one matching line anywhere in the evidence
 	// lets a fabricated header ride along with a genuine content-type or URL
@@ -177,7 +206,7 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 	// tool output first; absence statements ("X-Frame-Options: not present")
 	// and request-block headers are not claims about response bytes.
 	if header, bad := firstUnobservedResponseHeader(evidence, func(candidate string) bool {
-		for _, h := range sources {
+		for _, h := range relevant {
 			if strings.Contains(h.output, candidate) {
 				return true
 			}
@@ -192,6 +221,13 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 	}
 
 	normTarget := normalizeEvidence(target)
+	// Pick the strongest match across all relevant executions instead of
+	// returning on the first line/source pair. Among same-target captures, a
+	// distinctive response body beats a generic header line, and an exact
+	// endpoint match beats a prefix one. Ties keep the most recent execution
+	// (sources are loaded newest first) so the choice is deterministic.
+	var best *evidenceProvenance
+	bestScore := -1
 	for _, line := range evidenceLines(evidence) {
 		normalized := normalizeEvidence(line)
 		if len(normalized) < minProvenanceFragment {
@@ -215,34 +251,54 @@ func verifyEvidenceProvenance(db *database.DB, conversationID, target, evidence 
 			if isTargetLocatorCandidate(candidate, normTarget) {
 				continue
 			}
-			for _, h := range sources {
-				if strings.Contains(h.output, candidate) {
-					sourceOutput := h.raw
-					sourceLine := rawLineContaining(h.raw, candidate)
-					if sourceLine == "" {
-						for _, d := range h.decoded {
-							if decodedLine := rawLineContaining(d, candidate); decodedLine != "" {
-								sourceOutput = d
-								sourceLine = decodedLine
-								break
-							}
+			for _, h := range relevant {
+				if !strings.Contains(h.output, candidate) {
+					continue
+				}
+				score := len([]rune(candidate))
+				if !isGenericObservedLine(candidate) {
+					score += 1000
+				}
+				if targetPath != "" && targetPath != "/" {
+					switch requestPathMatchStrength(h.paths, targetPath) {
+					case matchExact:
+						score += 500
+					case matchPath:
+						score += 200
+					}
+				}
+				if score <= bestScore {
+					continue
+				}
+				sourceOutput := h.raw
+				sourceLine := rawLineContaining(h.raw, candidate)
+				if sourceLine == "" {
+					for _, d := range h.decoded {
+						if decodedLine := rawLineContaining(d, candidate); decodedLine != "" {
+							sourceOutput = d
+							sourceLine = decodedLine
+							break
 						}
 					}
-					if sourceLine == "" {
-						sourceLine = strings.TrimSpace(line)
-					}
-					return evidenceProvenance{
-						Checked:      true,
-						Matched:      true,
-						ExecutionID:  h.id,
-						MatchedLine:  strings.TrimSpace(line),
-						SourceTool:   h.tool,
-						SourceOutput: sourceOutput,
-						SourceLine:   sourceLine,
-					}
+				}
+				if sourceLine == "" {
+					sourceLine = strings.TrimSpace(line)
+				}
+				bestScore = score
+				best = &evidenceProvenance{
+					Checked:      true,
+					Matched:      true,
+					ExecutionID:  h.id,
+					MatchedLine:  strings.TrimSpace(line),
+					SourceTool:   h.tool,
+					SourceOutput: sourceOutput,
+					SourceLine:   sourceLine,
 				}
 			}
 		}
+	}
+	if best != nil {
+		return *best
 	}
 
 	return evidenceProvenance{
@@ -447,6 +503,214 @@ func isHTTPMethodToken(token string) bool {
 	default:
 		return false
 	}
+}
+
+// provenance source matching levels.
+const (
+	matchNone = iota
+	matchPath
+	matchExact
+)
+
+var executionTargetKeys = map[string]bool{
+	"url": true, "uri": true, "path": true, "paths": true, "endpoint": true,
+	"endpoints": true, "target": true, "targets": true, "target_url": true,
+	"base_url": true, "baseurl": true, "start_url": true, "seed": true,
+	"seeds": true, "urls": true,
+}
+
+// executionRequestPaths extracts normalized request paths from a tool call's
+// structured target arguments. It only inspects explicit target keys so a
+// SQLi payload or body field that happens to contain a URL cannot make an
+// unrelated execution look relevant.
+func executionRequestPaths(args map[string]interface{}) []string {
+	if len(args) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var out []string
+	var add func(v interface{})
+	add = func(v interface{}) {
+		switch t := v.(type) {
+		case string:
+			if p := extractTargetPath(t); p != "" && !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		case []interface{}:
+			for _, item := range t {
+				add(item)
+			}
+		case map[string]interface{}:
+			for _, item := range t {
+				add(item)
+			}
+		}
+	}
+	var walk func(v interface{})
+	walk = func(v interface{}) {
+		switch t := v.(type) {
+		case map[string]interface{}:
+			keys := make([]string, 0, len(t))
+			for k := range t {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				lk := strings.ToLower(strings.TrimSpace(k))
+				if executionTargetKeys[lk] {
+					add(t[k])
+				} else {
+					walk(t[k])
+				}
+			}
+		case []interface{}:
+			for _, item := range t {
+				walk(item)
+			}
+		}
+	}
+	walk(args)
+	return out
+}
+
+// extractTargetPath returns a normalized URL path for a finding target or
+// tool argument. Method prefixes, scheme/host, query and fragment are
+// removed; bare hosts and empty targets yield "".
+func extractTargetPath(target string) string {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return ""
+	}
+	if i := strings.IndexAny(target, " \t\r\n"); i > 0 && isHTTPMethodToken(target[:i]) {
+		target = strings.TrimSpace(target[i+1:])
+	}
+	if target == "" {
+		return ""
+	}
+	// Targets sometimes carry trailing prose ("GET /catalog - searchTerm
+	// parameter"); only the first path/URL token identifies the endpoint.
+	if fields := strings.Fields(target); len(fields) > 1 && (strings.HasPrefix(target, "/") || strings.Contains(fields[0], "://")) {
+		target = fields[0]
+	}
+	if strings.Contains(target, "://") {
+		u, err := url.Parse(target)
+		if err != nil || u.Host == "" {
+			return ""
+		}
+		p := u.EscapedPath()
+		if decoded, derr := url.PathUnescape(p); derr == nil {
+			p = decoded
+		}
+		return normalizeTargetPath(p)
+	}
+	if strings.HasPrefix(target, "/") {
+		p := target
+		if i := strings.IndexAny(p, "?#"); i >= 0 {
+			p = p[:i]
+		}
+		if decoded, err := url.PathUnescape(p); err == nil {
+			p = decoded
+		}
+		return normalizeTargetPath(p)
+	}
+	// Method-prefixed target followed by prose: use the first token.
+	if fields := strings.Fields(target); len(fields) > 0 {
+		first := fields[0]
+		if strings.HasPrefix(first, "/") {
+			return extractTargetPath(first)
+		}
+	}
+	return ""
+}
+
+func normalizeTargetPath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return "/"
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	for len(p) > 1 && strings.HasSuffix(p, "/") {
+		p = strings.TrimSuffix(p, "/")
+	}
+	return p
+}
+
+// pathMatchesTarget reports whether a request path relates to a target path.
+// A root target matches any path on the host (site-wide findings), a path
+// segment prefix relates an endpoint to its subroutes (existing console tests
+// observe /console/css/... for a /console/ finding), and {placeholder}
+// segments match one concrete segment.
+func pathMatchesTarget(requestPath, targetPath string) int {
+	if targetPath == "" {
+		return matchPath
+	}
+	if requestPath == "" {
+		return matchNone
+	}
+	req := normalizeTargetPath(requestPath)
+	tgt := normalizeTargetPath(targetPath)
+	if req == tgt {
+		return matchExact
+	}
+	if tgt == "/" {
+		return matchPath
+	}
+	tsegs := strings.Split(strings.TrimPrefix(tgt, "/"), "/")
+	rsegs := strings.Split(strings.TrimPrefix(req, "/"), "/")
+	if len(rsegs) < len(tsegs) {
+		return matchNone
+	}
+	for i, ts := range tsegs {
+		if strings.HasPrefix(ts, "{") && strings.HasSuffix(ts, "}") {
+			if rsegs[i] == "" {
+				return matchNone
+			}
+			continue
+		}
+		if ts != rsegs[i] {
+			return matchNone
+		}
+	}
+	return matchPath
+}
+
+func requestPathMatchStrength(paths []string, targetPath string) int {
+	best := matchNone
+	for _, p := range paths {
+		if m := pathMatchesTarget(p, targetPath); m > best {
+			best = m
+		}
+	}
+	return best
+}
+
+// genericObservedHeaders are response boilerplate lines that appear on many
+// unrelated endpoints. They can still satisfy provenance inside a single
+// relevant target, but a distinctive body line or a more specific execution
+// wins when the gate chooses which receipt to bind.
+var genericObservedHeaders = map[string]bool{
+	"content-type": true, "server": true, "date": true, "connection": true,
+	"keep-alive": true, "transfer-encoding": true, "vary": true,
+	"content-length": true, "etag": true, "cache-control": true,
+}
+
+func isGenericObservedLine(candidate string) bool {
+	c := strings.TrimSpace(candidate)
+	if c == "" {
+		return true
+	}
+	if evidenceStatusLine.MatchString(c) || strings.HasPrefix(c, "http/1.") || strings.HasPrefix(c, "http/2") {
+		return true
+	}
+	if m := evidenceHeaderLine.FindStringSubmatch(c); m != nil {
+		if genericObservedHeaders[strings.ToLower(m[1])] {
+			return true
+		}
+	}
+	return false
 }
 
 // impactIsOnlyRejection reports whether a critical finding's impact evidence

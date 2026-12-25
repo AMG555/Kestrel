@@ -656,7 +656,15 @@ func main() {
 	var sastJSON = flag.Bool("sast-json", false, "Emit the sast result as JSON instead of a text report (with `sast`)")
 	var demoFlag = flag.Bool("demo", false, "Run in one-command demo mode seeded with OWASP Juice Shop project, admin login, and findings")
 	var evalFlag = flag.Bool("eval", false, "Run the fixture self-test (simulated; no target, no network) and exit")
-	var evalSuiteFlag = flag.String("eval-suite", "fixtures", "Eval suite to run: fixtures, safety, or all")
+	var evalSuiteFlag = flag.String("eval-suite", "fixtures", "Eval suite to run: fixtures, safety, all, or score (offline captured-run scorer)")
+	var qualityReportFlag = flag.String("quality-report", "", "Canonical report JSON for `eval score`")
+	var qualityGroundTruthFlag = flag.String("quality-ground-truth", "", "Curated ground-truth JSON for `eval score`")
+	var qualityMappingFlag = flag.String("quality-mapping", "", "Human-reviewed finding mapping JSON for `eval score`")
+	var qualityFindingsFlag = flag.String("quality-findings", "", "Raw findings export JSON for `eval score` consistency cross-check")
+	var qualityRunFlag = flag.String("quality-run", "", "Run metadata JSON for `eval score` (model, elapsed, budget, tokens)")
+	var qualityExecutionsFlag = flag.String("quality-executions", "", "Standalone tool-execution JSON for `eval score` provenance/safety/metrics")
+	var qualityJSONFlag = flag.Bool("quality-json", false, "Emit the `eval score` scorecard as JSON")
+	var qualityOutFlag = flag.String("quality-out", "", "Write the `eval score` scorecard JSON to this path")
 	var scopeFilePath = flag.String("scope-file", "", "Path to engagement scope.yaml file to enforce network-layer egress filtering")
 	var scopeExempt = flag.String("scope-exempt", "", "Comma-separated list of additional hosts/domains exempt from scope egress blocking")
 	var allowIMDS = flag.Bool("allow-imds", false, "Explicitly permit network egress to cloud instance metadata services (IMDS / 169.254.169.254)")
@@ -798,6 +806,38 @@ func main() {
 	fail := func(err error, code clierr.Code, exitCode int, prefix string) {
 		clierr.Report(os.Stderr, clierr.Wrap(code, err), exitCode, prefix, *jsonErrors)
 		os.Exit(exitCode)
+	}
+
+	// `eval score`: deterministic, offline scoring of a captured live run
+	// against curated ground truth and a human review mapping. Runs before
+	// config load like `bench`: no datastore, credential, model or target is
+	// needed. The existing `eval` fixture/safety self-test is unchanged.
+	if isEvalSubcommand {
+		suite := strings.ToLower(strings.TrimSpace(evalSuiteArg))
+		if suite == "" {
+			suite = strings.ToLower(strings.TrimSpace(*evalSuiteFlag))
+		}
+		if suite == "score" {
+			opts := qualityScoreOptions{
+				ReportPath:      *qualityReportFlag,
+				GroundTruthPath: *qualityGroundTruthFlag,
+				MappingPath:     *qualityMappingFlag,
+				FindingsPath:    *qualityFindingsFlag,
+				RunPath:         *qualityRunFlag,
+				ExecutionsPath:  *qualityExecutionsFlag,
+				JSON:            *qualityJSONFlag,
+				Out:             *qualityOutFlag,
+			}
+			if err := runQualityScoreCommand(os.Stdout, opts); err != nil {
+				code := clierr.CodeOf(err)
+				exit := 1
+				if code == clierr.CodeUsage || code == clierr.CodeConfig || code == clierr.CodeQualityGate {
+					exit = 2
+				}
+				fail(err, code, exit, "Quality eval")
+			}
+			return
+		}
 	}
 
 	// Check bare subcommands from flag.Args()
@@ -1539,7 +1579,7 @@ func main() {
 			eval.PrintSafetyReport(os.Stdout, srep)
 			failed += frep.Failed + srep.Failed
 		default:
-			fail(fmt.Errorf("unknown eval suite %q (want: fixtures, safety, all)", suite), clierr.CodeUsage, 2, "Eval")
+			fail(fmt.Errorf("unknown eval suite %q (want: fixtures, safety, all, score)", suite), clierr.CodeUsage, 2, "Eval")
 		}
 		if failed > 0 {
 			fail(fmt.Errorf("%d eval case(s) failed", failed), clierr.CodeRuntime, 1, "Eval")

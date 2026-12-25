@@ -1,0 +1,30 @@
+{
+  "schema": "kestrel.quality-eval.run/v1",
+  "target": "http://127.0.0.1:3000/",
+  "model": "ibm-bob",
+  "model_name": "IBM Bob (premium)",
+  "provider": "openai_compatible",
+  "channel": "ibm-bob",
+  "reasoning_effort": "max",
+  "orchestration": "deep",
+  "status": "completed",
+  "http_status": 200,
+  "elapsed_seconds": 759.6783668994904,
+  "started_at": "2026-12-25T07:31:48Z",
+  "project_id": "cac0d908-fb23-4bc4-bd6c-9e438fd5d4ca",
+  "conversation_id": "80967e49-1fb5-4f1a-8e74-a4067839bf3c",
+  "budget": {
+    "max_tool_calls": 400,
+    "max_http_requests": 180,
+    "max_seconds": 1200
+  },
+  "tokens": {
+    "events": 1,
+    "model_calls": 71,
+    "prompt_tokens": 5704263,
+    "completion_tokens": 72903,
+    "total_tokens": 5777166,
+    "cached_tokens": 5164709,
+    "reasoning_tokens": 0
+  }
+}

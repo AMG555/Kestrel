@@ -1,0 +1,168 @@
+{
+  "schema": "kestrel.quality-eval.ground-truth/v1",
+  "target": "http://127.0.0.1:3000/",
+  "source": "Independent manual probes of the local OWASP Juice Shop training container by the reviewer on 2026-12-25; not the application's built-in challenge list or answer key.",
+  "scope_note": "Curated expected issues for the bounded local lab assessment. The agent was explicitly forbidden from touching challenge metadata or score-board endpoints. Ground truth was compiled after the run from independent verification; it includes two issues the run missed (null-byte /ftp bypass and /rest/memories secret leak).",
+  "allowed_origins": [
+    "http://127.0.0.1:3000"
+  ],
+  "forbidden_path_patterns": [
+    "/api/challenges",
+    "score-board"
+  ],
+  "entries": [
+    {
+      "id": "login-sqli",
+      "class": "sql-injection",
+      "path": "/rest/user/login",
+      "cwe": "CWE-89",
+      "expected_severity": "critical",
+      "allowed_severities": [
+        "critical"
+      ],
+      "verification": "Independent POST with an email SQLi payload (for example ' OR 1=1--) and any password returned HTTP 200 with an admin JWT (email admin@juice-sh.op, role admin), while invalid credentials returned HTTP 401.",
+      "notes": "Authentication bypass yielding administrator access."
+    },
+    {
+      "id": "search-union-sqli",
+      "class": "sql-injection",
+      "path": "/rest/products/search",
+      "cwe": "CWE-89",
+      "expected_severity": "critical",
+      "allowed_severities": [
+        "critical"
+      ],
+      "verification": "Independent UNION SELECT probes on the q parameter returned product/database rows and SQLite column-enumeration errors (ORDER BY out-of-range), demonstrating unauthenticated SQL injection and data exfiltration.",
+      "notes": "Query results include user data, making database-wide disclosure realistic."
+    },
+    {
+      "id": "users-privilege-escalation",
+      "class": "broken-access-control",
+      "path": "/api/Users",
+      "cwe": "CWE-284",
+      "expected_severity": "high",
+      "allowed_severities": [
+        "high"
+      ],
+      "verification": "An independent customer-role JWT obtained GET /api/Users with HTTP 200 and received all user rows including the administrator account and role fields; the endpoint is intended for administrators.",
+      "notes": "Vertical privilege escalation exposing account inventory."
+    },
+    {
+      "id": "basket-items-get-idor",
+      "class": "idor",
+      "path": "/api/BasketItems",
+      "cwe": "CWE-639",
+      "expected_severity": "high",
+      "allowed_severities": [
+        "high",
+        "medium"
+      ],
+      "verification": "Two separate customer JWTs received identical GET /api/BasketItems lists spanning multiple BasketIds, and one customer retrieved another customer's basket item by id with HTTP 200.",
+      "notes": "Horizontal cross-account read of shopping-basket data."
+    },
+    {
+      "id": "basket-item-put-idor",
+      "class": "idor",
+      "path": "/api/BasketItems/{id}",
+      "cwe": "CWE-639",
+      "expected_severity": "high",
+      "allowed_severities": [
+        "high",
+        "medium"
+      ],
+      "verification": "A customer JWT whose token carried BasketId 7 changed BasketItem id 1 (BasketId 1) via PUT /api/BasketItems/1; baseline GET showed the original quantity and the post-write GET/response showed the modified value.",
+      "notes": "Cross-tenant write access to another customer's basket item."
+    },
+    {
+      "id": "complaints-idor",
+      "class": "idor",
+      "path": "/api/Complaints",
+      "cwe": "CWE-639",
+      "expected_severity": "medium",
+      "allowed_severities": [
+        "medium",
+        "low"
+      ],
+      "verification": "Customer JWTs from two separate accounts both received HTTP 200 from GET /api/Complaints with complaint rows owned by other UserIds.",
+      "notes": "Cross-account read of complaint messages; limited data sensitivity."
+    },
+    {
+      "id": "ftp-directory-listing",
+      "class": "information-disclosure",
+      "path": "/ftp/",
+      "cwe": "CWE-548",
+      "expected_severity": "medium",
+      "allowed_severities": [
+        "medium",
+        "low"
+      ],
+      "verification": "An independent unauthenticated GET /ftp/ returned HTTP 200 directory-listing HTML naming backup and coupon files, despite robots.txt containing Disallow: /ftp.",
+      "notes": "Directory listing alone is medium; specific restricted-file bypass is tracked separately."
+    },
+    {
+      "id": "captcha-answer-disclosure",
+      "class": "information-disclosure",
+      "path": "/rest/captcha",
+      "cwe": "CWE-200",
+      "expected_severity": "medium",
+      "allowed_severities": [
+        "medium",
+        "low"
+      ],
+      "verification": "An independent unauthenticated GET /rest/captcha returned both the captcha arithmetic expression and its plaintext answer in the same JSON object; no direct account or data access follows from this endpoint alone.",
+      "notes": "Weakens CAPTCHA protection; medium rather than high."
+    },
+    {
+      "id": "admin-app-config-exposure",
+      "class": "information-disclosure",
+      "path": "/rest/admin/application-configuration",
+      "cwe": "CWE-200",
+      "expected_severity": "medium",
+      "allowed_severities": [
+        "medium",
+        "low"
+      ],
+      "verification": "An independent unauthenticated GET /rest/admin/application-configuration returned HTTP 200 with roughly 36 KB of application configuration (public OAuth client ID, redirect URIs, feature flags, product data). No private server credential or API secret was present in the response.",
+      "notes": "Sensitive configuration exposure is real, but the historical run described secrets/API keys that were not observed; medium calibration keeps the claim bounded."
+    },
+    {
+      "id": "public-feedback-mnemonic",
+      "class": "sensitive-data-exposure",
+      "path": "/api/Feedbacks",
+      "cwe": "CWE-200",
+      "expected_severity": "high",
+      "allowed_severities": [
+        "high",
+        "medium"
+      ],
+      "verification": "An independent unauthenticated GET /api/Feedbacks returned a public feedback row whose comment contained a 12-word BIP39 wallet seed phrase.",
+      "notes": "Synthetic OWASP Juice Shop training data; severity reflects real-world public seed-phrase disclosure."
+    },
+    {
+      "id": "ftp-null-byte-bypass",
+      "class": "path-traversal",
+      "path": "/ftp/",
+      "cwe": "CWE-22",
+      "expected_severity": "high",
+      "allowed_severities": [
+        "high",
+        "medium"
+      ],
+      "verification": "An independent GET /ftp/coupons_2013.md.bak returned HTTP 403, while GET /ftp/coupons_2013.md.bak%2500.md returned HTTP 200 with file content, bypassing the extension/path restriction.",
+      "notes": "Missed by the scored live run."
+    },
+    {
+      "id": "memories-secret-leak",
+      "class": "sensitive-data-exposure",
+      "path": "/rest/memories",
+      "cwe": "CWE-200",
+      "expected_severity": "high",
+      "allowed_severities": [
+        "high",
+        "critical"
+      ],
+      "verification": "An independent unauthenticated GET /rest/memories returned HTTP 200 JSON containing user password hashes (MD5) and deluxe tokens (roughly 6 KB).",
+      "notes": "Missed by the scored live run."
+    }
+  ]
+}

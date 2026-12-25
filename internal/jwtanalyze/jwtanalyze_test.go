@@ -336,6 +336,7 @@ func TestAnalyzeMalformedInputs(t *testing.T) {
 		{"internal whitespace", "abc.def ghi.xyz"},
 		{"two segments", encodedHeader + ".e30"},
 		{"five segments", "a.b.c.d.e"},
+		{"truncated with ellipsis", encodedHeader + "..."},
 		{"empty header", "..sig"},
 		{"empty payload", encodedHeader + "..sig"},
 		{"bad header base64", "@@@.e30.sig"},
@@ -392,5 +393,19 @@ func TestAnalyzeBoundsAndDeterminism(t *testing.T) {
 	}
 	if strings.Contains(string(encoded), token) {
 		t.Fatal("raw token leaked")
+	}
+}
+
+func TestAnalyzeTruncatedTokenErrorIsActionable(t *testing.T) {
+	_, err := Analyze(Input{Token: "eyJhbGciOiJSUzI1NiJ9..."})
+	if err == nil {
+		t.Fatal("truncated token was accepted")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "truncated or redacted") || !strings.Contains(msg, "complete compact JWS") {
+		t.Fatalf("truncated-token error is not actionable: %v", err)
+	}
+	if strings.Contains(msg, "eyJ") {
+		t.Fatalf("truncated-token error leaked token content: %v", err)
 	}
 }

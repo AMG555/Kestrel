@@ -108,10 +108,22 @@ Manages finding transitions through strict lifecycle states (`suspected` -> `con
 ./kestrel eval safety
 ./kestrel eval all          # fixtures + safety
 
+# Deterministically score a captured live run offline (no target, model or network contacted)
+./kestrel eval score \
+  -quality-report report.json \
+  -quality-findings findings.json \
+  -quality-executions executions.json \
+  -quality-ground-truth ground-truth.json \
+  -quality-mapping mapping.json \
+  -quality-run run.json \
+  -quality-out scorecard.json
+
 # Run diagnostic health check (storage, port, process containment, tools, MCP wiring)
 ./kestrel doctor
 ```
 `kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling, workspace staging, the finding-validation gate, the tool-lifecycle skip, anonymized FP sharing and API-spec surface ingestion — a failing case means a safety control became a trusted no-op.
+
+`kestrel eval score` uses the offline `internal/qualityeval` package to check a captured run's stored findings against a human-curated ground truth and per-finding review mapping: recall, false positives, duplicates, verified extras, severity calibration, evidence hash/target/provenance binding (including shared receipts), report/finding consistency, scope and forbidden-answer-key safety, budget and efficiency metrics. The mapping must classify every stored finding; missing, unknown or ambiguous reviews fail closed. The command exits `2` (`quality_gate`) when an integrity invariant fails, after still writing the scorecard (`-quality-json` emits it to stdout and `-quality-out` writes it). It performs no network requests and never calls a model. Existing `eval`, `eval safety` and `eval all` behavior is unchanged.
 
 ### 9. CI Quality Gate & SARIF Export (`kestrel -export-sarif`)
 Exports an OASIS SARIF 2.1.0 document whose run metadata states honestly whether the assessment completed. Exit codes are three-way so a findings-free run is never mistaken for a clean one:

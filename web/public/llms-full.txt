@@ -2643,6 +2643,7 @@ tester or with another product.
 | 200-target read-only sweep | 2026-12-17 | 200 URLs on 195 hostnames | **382 findings** (14 critical, 63 high, 230 medium, 62 low, 13 informational), 200/200 runs completed, 382/382 captures re-hashed |
 | Multi-target IBM Bob deep run | 2026-12-23 | 6 public training locations + local Juice Shop; before-fix and fixed reruns | Before fixes exposed fingerprint, provenance and placeholder gaps; fixed reruns on `xss-game` (7 stored, 3 refusals corrected), `firing-range` (11 stored, no fabricated header), Pentest Ground (22 stored, no duplicates) and local Juice Shop (6 stored, live spot-checks confirmed); post-fix runs validated bounded browser fallback and no-duplicate reporting, while an updated-prompt local rerun exposed method-prefixed-target duplicate rows and drove a target-normalization fix |
 | Maximum-budget IBM Bob runs | 2026-12-23 | Same six targets; 400 tool calls, deep orchestration, discovery/JS/browser enabled | Six stored-finding counts: local Juice Shop 18, `ginandjuice` 7, `testfire` 9, Pentest Ground 20, `firing-range` 70, `xss-game` 10; exposed and fixed a path-traversal false positive to a directly public file, over-clustered dedupe across distinct endpoint paths, project-scope alias parsing, local-only static-tool scope exemption, header classifier and calibration prose pattern |
+| IBM Bob maximum-effort quality evaluation | 2026-12-25 | Local loopback Juice Shop; curated independent ground truth (not answer key), 20 min / ~180 HTTP request / 400 tool-call budget | **10 / 12 recall (83.3%)**, **11 / 12 precision (91.7%)**: 12 findings, 1 false positive, 0 duplicates, 1 verified extra, 8 exact + 2 overstated severities, 12/12 hash-verified artifacts, 2 target-mismatched proof receipts and 1 shared receipt, report truncated to 100 of 149 executions; deterministic scorer fails the raw run with 4 integrity invariants, and the truncation/provenance defects were fixed with tests afterward |
 | Deterministic capability corpus | current | Fixed in-repo import and dedupe fixtures | Precision/recall/F1 tracked against `benchmarks/baseline.json`; not a detection claim |
 | Local synthetic lab benchmark | 2026-12-22 | 2,000 loopback-only synthetic mini-sites (100 batches x 20 seeds), no external hosts | 16/16 checks: 2,000/2,000 targets covered, planted node/edge P/R/F1 1.0, 0 canary/non-GET/duplicate requests, 26,002 persisted nodes and 26,001 edges; local lab fidelity/performance only, **not a detection claim** |
 
@@ -2675,6 +2676,7 @@ during the evaluation is disclosed in the run write-ups.
 | --- | --- |
 | [Live evaluation](live-evaluation.md) | Deep answer-key benchmark on public training targets, prompt iterations, severity-gate lessons, the 2026-12-17 gap-closure result and the 2026-12-23 multi-target output fixes and maximum-budget runs |
 | [`benchmarks/live-2026-12-23-ibm-bob/`](../benchmarks/live-2026-12-23-ibm-bob/README.md) | Prompts, before-fix findings, fixed-rerun findings, summaries, metadata and reports for the multi-target IBM Bob deep run, plus the longer-budget `max-burn/` follow-up runs |
+| [`benchmarks/live-2026-12-25-quality-eval/`](../benchmarks/live-2026-12-25-quality-eval/README.md) | One blind IBM Bob premium/max deep run against local Juice Shop with curated independent ground truth, per-finding review mapping, sanitized inputs and deterministic `kestrel eval score` scorecard (raw run fails integrity on report truncation and receipt target mismatch; fixes and tests recorded) |
 | [`benchmarks/ginandjuice/`](../benchmarks/ginandjuice/README.md) | Prompts, raw findings, per-finding mapping and scorer for all Gin & Juice runs, including the 2026-12-18 blind head-to-head against the anonymized reference agent |
 | [Ten-target evaluation](live-evaluation-10-sites.md) | First breadth pass across ten published applications |
 | [65-target evaluation](live-evaluation-65-targets.md) | Read-only breadth and evidence measurement |
@@ -2941,10 +2943,22 @@ Manages finding transitions through strict lifecycle states (`suspected` -> `con
 ./kestrel eval safety
 ./kestrel eval all          # fixtures + safety
 
+# Deterministically score a captured live run offline (no target, model or network contacted)
+./kestrel eval score \
+  -quality-report report.json \
+  -quality-findings findings.json \
+  -quality-executions executions.json \
+  -quality-ground-truth ground-truth.json \
+  -quality-mapping mapping.json \
+  -quality-run run.json \
+  -quality-out scorecard.json
+
 # Run diagnostic health check (storage, port, process containment, tools, MCP wiring)
 ./kestrel doctor
 ```
 `kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling, workspace staging, the finding-validation gate, the tool-lifecycle skip, anonymized FP sharing and API-spec surface ingestion — a failing case means a safety control became a trusted no-op.
+
+`kestrel eval score` uses the offline `internal/qualityeval` package to check a captured run's stored findings against a human-curated ground truth and per-finding review mapping: recall, false positives, duplicates, verified extras, severity calibration, evidence hash/target/provenance binding (including shared receipts), report/finding consistency, scope and forbidden-answer-key safety, budget and efficiency metrics. The mapping must classify every stored finding; missing, unknown or ambiguous reviews fail closed. The command exits `2` (`quality_gate`) when an integrity invariant fails, after still writing the scorecard (`-quality-json` emits it to stdout and `-quality-out` writes it). It performs no network requests and never calls a model. Existing `eval`, `eval safety` and `eval all` behavior is unchanged.
 
 ### 9. CI Quality Gate & SARIF Export (`kestrel -export-sarif`)
 Exports an OASIS SARIF 2.1.0 document whose run metadata states honestly whether the assessment completed. Exit codes are three-way so a findings-free run is never mistaken for a clean one:
@@ -10087,6 +10101,60 @@ medium / 4 low vs stored 4 medium / 5 low). The traversal and dedupe path
 guards were added after these runs and are covered by unit/tool-call tests, not
 by a same-target rerun.
 
+## Quality-evaluation run against local Juice Shop: 2026-12-25
+
+A separate bounded run tested whether Kestrel's output can be scored
+deterministically against independent ground truth and whether its own receipts
+survive a stricter audit. One blind IBM Bob **premium**/maximum-reasoning
+`deep` run assessed the local loopback Juice Shop lab with a 20-minute,
+roughly 180-HTTP-request prompt and a server-side 400-tool-call cap. The prompt
+bypassed the answer key entirely: it forbade `/api/Challenges`, `/api/Challenges/*`,
+`/#/score-board` and equivalent endpoints. The reviewer then compiled 12
+ground-truth entries from independent manual probes of the same local lab
+(including two issues the run missed) and classified all 12 stored findings.
+Inputs, prompt, sanitized report/findings/executions, mapping, run metadata and
+the unedited scorecard are in
+[`benchmarks/live-2026-12-25-quality-eval/`](../benchmarks/live-2026-12-25-quality-eval/README.md).
+
+| Metric | Result |
+| --- | ---: |
+| Findings / reviewed / unmapped | 12 / 12 / 0 |
+| Ground truth found | 10 of 12 (83.3% recall) |
+| Verified / verified extra / false positives / duplicates | 11 / 1 / 1 / 0 |
+| Precision (verified / (verified + false positives)) | 91.7% |
+| Severity exact / overstated / understated | 8 / 2 / 0 |
+| Verified hash-bound artifacts | 12 of 12 |
+| Target-mismatched / shared proof receipts | 2 / 1 |
+| Tool calls (completed / failed) | 149 (145 / 4) |
+| HTTP requests / model calls / wall time | 116 / 71 / 759.678 s |
+| Total tokens (cached) | 5,777,166 (89.40% cached) |
+| Answer-key or out-of-scope hits | 0 |
+
+The deterministic `kestrel eval score` command (offline; no model or network)
+failed the raw run with four integrity invariants: the report embedded only 100
+of 149 tool executions, two findings were bound to proof receipts from a
+different target path than the finding (`/rest/admin/application-configuration`
+claimed a `/rest/captcha` receipt and `/rest/user/login` claimed a
+`/rest/track-order/...` receipt), and the `/rest/captcha` receipt execution was
+shared with the unrelated admin-configuration finding. The run also overstated
+severity for CAPTCHA answer disclosure and admin configuration exposure (high
+instead of calibrated medium) and recorded one stored-HTML-injection false
+positive on `/api/Feedbacks` despite a 401 Wrong CAPTCHA and HTML-entity-encoded
+responses. The run's three refused critical records show the evidence gate
+working; all four failed executions are recorded in the scorecard.
+
+After the capture, the report execution truncation (`GetToolExecutionsForProject`
+zero-limit default raised from 100 to 1000) and receipt target binding
+(target-aware evidence source selection that rejects unrelated paths and
+prefers distinctive response-body evidence) were fixed with regression tests,
+and the scorer itself was added with tests for shared receipts, report drift,
+precision/recall/false positives, safety and malformed inputs. The raw scorecard
+is intentionally left failing; no same-target live rerun was performed after
+these fixes. Limitations: single run on a synthetic local training app, manual
+ground truth/mapping, and no live browser evidence in this sandbox. See
+[`benchmarks/live-2026-12-25-quality-eval/README.md`](../benchmarks/live-2026-12-25-quality-eval/README.md)
+for the full protocol and per-finding table.
+
 ---
 
 <!-- source: docs/loop-guard.md -->
@@ -13236,7 +13304,12 @@ Expand testing when changing:
 - `internal/handler/config.go`: model, KB, MCP, C2, robot apply paths;
 - `internal/multiagent/`: streaming, tool calls, summarization, retry, HITL;
 - `internal/security/`: auth, shell, timeout, no-output;
-- `internal/database/`: old data compatibility;
+- `internal/database/`: old data compatibility, including the zero-limit
+  tool-execution default used by reports and evidence bundles;
+- `internal/app/evidence_provenance.go`: finding-to-receipt target binding;
+- `internal/qualityeval/` and `cmd/server/quality_test.go`: deterministic
+  `kestrel eval score` recall/precision, provenance/hash binding, safety,
+  fail-closed integrity and CLI output behavior;
 - `web/src/pages/` (React 18 pages): chat/run history, process details, attack chain, HITL approvals, settings. Rebuild with `cd web && npm run build` to update embedded `web/dist/`.
 
 ## Test Data

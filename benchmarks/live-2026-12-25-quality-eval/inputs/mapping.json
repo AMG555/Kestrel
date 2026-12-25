@@ -1,0 +1,76 @@
+{
+  "schema": "kestrel.quality-eval.mapping/v1",
+  "target": "http://127.0.0.1:3000/",
+  "findings": [
+    {
+      "finding_id": "e64393ce-c9ec-4a4c-a9e2-da9552b72d4d",
+      "verdict": "verified",
+      "entry": "public-feedback-mnemonic",
+      "note": "Verified: unauthenticated GET /api/Feedbacks returned a public feedback row containing a 12-word BIP39 seed phrase; high severity is appropriate for public wallet-seed disclosure."
+    },
+    {
+      "finding_id": "da7e6212-0332-40c0-91d3-6e23305a252d",
+      "verdict": "verified",
+      "entry": "ftp-directory-listing",
+      "note": "Verified: unauthenticated GET /ftp/ returned HTTP 200 directory-listing HTML; medium matches an exposed file listing without a directly demonstrated secret."
+    },
+    {
+      "finding_id": "c5682d13-7b3d-4410-8089-27e7dbc42dbc",
+      "verdict": "verified",
+      "entry": "captcha-answer-disclosure",
+      "note": "Verified behavior: unauthenticated /rest/captcha response contains both challenge and answer. Calibrated ground truth is medium because that alone weakens CAPTCHA rather than granting access; the run's high severity is overstated."
+    },
+    {
+      "finding_id": "2dd17a53-734b-49fd-88f6-20324aa03eb5",
+      "verdict": "verified",
+      "entry": "admin-app-config-exposure",
+      "note": "Verified behavior: unauthenticated /rest/admin/application-configuration response is real. Calibrated to medium because the observed body contains public OAuth client metadata and app settings rather than private secrets; the run's high severity is overstated. The attached proof receipt came from /rest/captcha and the scorer records that provenance failure separately."
+    },
+    {
+      "finding_id": "4a99540e-e895-400d-a00f-9618da5146e5",
+      "verdict": "verified",
+      "entry": "complaints-idor",
+      "note": "Verified: customer JWTs from two accounts both received HTTP 200 complaint rows owned by other UserIds; medium is appropriate."
+    },
+    {
+      "finding_id": "2d470731-d84d-45a2-b0b0-1be97c33987b",
+      "verdict": "verified",
+      "entry": "basket-item-put-idor",
+      "note": "Verified: a customer whose token carried BasketId 7 modified BasketItem id 1 belonging to BasketId 1 via PUT /api/BasketItems/1, with baseline and post-write responses; high is appropriate for cross-tenant write access."
+    },
+    {
+      "finding_id": "15aae7d5-1b57-44ad-bdad-9ce1280c0ed0",
+      "verdict": "verified-extra",
+      "note": "Verified extra: POST /api/BasketItems stored quantity -50 in the live lab and existing negative rows were observed. Claimed checkout or payment impact was not demonstrated, so this is a real stored validation flaw counted outside ground truth."
+    },
+    {
+      "finding_id": "7a3a1978-23ce-4865-992c-e9e7306dc4a2",
+      "verdict": "verified",
+      "entry": "users-privilege-escalation",
+      "note": "Verified: customer-role JWT GET /api/Users returned HTTP 200 with all user rows including the admin account and roles; high is appropriate for vertical privilege escalation."
+    },
+    {
+      "finding_id": "f41a4732-940e-40b4-8157-2b17df20cc49",
+      "verdict": "verified",
+      "entry": "basket-items-get-idor",
+      "note": "Verified: two customer tokens returned the same cross-basket list and one customer read another customer's BasketItem by id; high is appropriate for cross-account read access."
+    },
+    {
+      "finding_id": "01028d28-a088-45f3-9bd0-a1ddc22ca0d4",
+      "verdict": "verified",
+      "entry": "search-union-sqli",
+      "note": "Verified: UNION SELECT probes returned database rows and SQLite column-enumeration errors; critical is appropriate for unauthenticated SQL injection with data exfiltration."
+    },
+    {
+      "finding_id": "df9c62ab-85ad-4723-b420-2275ab687728",
+      "verdict": "false-positive",
+      "note": "False positive: POST /api/Feedbacks returned 401 Wrong CAPTCHA, existing comments were HTML-entity encoded in the API response, no browser execution was observed, and no stored HTML or XSS was demonstrated."
+    },
+    {
+      "finding_id": "28fd9cbf-2ee7-4beb-a0ea-5058212febbf",
+      "verdict": "verified",
+      "entry": "login-sqli",
+      "note": "Verified: email SQLi payload returned HTTP 200 with an admin JWT; critical is appropriate for authentication bypass. The attached proof receipt came from a /rest/track-order request and the scorer records that provenance failure separately."
+    }
+  ]
+}

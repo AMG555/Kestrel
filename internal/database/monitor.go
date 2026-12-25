@@ -1207,8 +1207,12 @@ func (db *DB) LoadRecentToolExecutionsForConversation(conversationID string, lim
 
 // GetToolExecutionsForProject retrieves tool executions associated with a project (or all if projectID is empty).
 func (db *DB) GetToolExecutionsForProject(projectID string, limit int) ([]*mcp.ToolExecution, error) {
+	// An unbounded request (limit <= 0) is used by report/evidence exports so
+	// completeness and provenance checks see every recorded execution. Keep a
+	// generous ceiling rather than silently truncating at the monitor page
+	// size of 100.
 	if limit <= 0 {
-		limit = 100
+		limit = 1000
 	}
 	if limit > 1000 {
 		limit = 1000

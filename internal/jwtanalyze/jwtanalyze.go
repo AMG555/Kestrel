@@ -212,12 +212,20 @@ func Analyze(in Input) (Result, error) {
 	}
 	result.TokenBytes = len(token)
 
+	if strings.Contains(token, "...") || strings.Contains(token, "…") {
+		return Result{}, errors.New("token appears truncated or redacted (contains an ellipsis); pass the complete compact JWS token with 3 dot-separated segments")
+	}
+
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		if len(parts) == 5 {
 			return Result{}, errors.New("token is not a compact JWS: got 5 dot-separated segments (encrypted JWE tokens are not decoded)")
 		}
-		return Result{}, fmt.Errorf("token is not a compact JWS: expected 3 dot-separated segments, got %d", len(parts))
+		hint := ""
+		if len(parts) > 3 {
+			hint = " (token may be truncated or redacted; pass the complete compact JWS)"
+		}
+		return Result{}, fmt.Errorf("token is not a compact JWS: expected 3 dot-separated segments, got %d%s", len(parts), hint)
 	}
 	if parts[0] == "" {
 		return Result{}, errors.New("token header segment is empty")

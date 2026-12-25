@@ -460,3 +460,57 @@ medium / 4 low vs stored 4 medium / 5 low). The traversal and dedupe path
 guards were added after these runs and are covered by unit/tool-call tests, not
 by a same-target rerun.
 
+## Quality-evaluation run against local Juice Shop: 2026-12-25
+
+A separate bounded run tested whether Kestrel's output can be scored
+deterministically against independent ground truth and whether its own receipts
+survive a stricter audit. One blind IBM Bob **premium**/maximum-reasoning
+`deep` run assessed the local loopback Juice Shop lab with a 20-minute,
+roughly 180-HTTP-request prompt and a server-side 400-tool-call cap. The prompt
+bypassed the answer key entirely: it forbade `/api/Challenges`, `/api/Challenges/*`,
+`/#/score-board` and equivalent endpoints. The reviewer then compiled 12
+ground-truth entries from independent manual probes of the same local lab
+(including two issues the run missed) and classified all 12 stored findings.
+Inputs, prompt, sanitized report/findings/executions, mapping, run metadata and
+the unedited scorecard are in
+[`benchmarks/live-2026-12-25-quality-eval/`](../benchmarks/live-2026-12-25-quality-eval/README.md).
+
+| Metric | Result |
+| --- | ---: |
+| Findings / reviewed / unmapped | 12 / 12 / 0 |
+| Ground truth found | 10 of 12 (83.3% recall) |
+| Verified / verified extra / false positives / duplicates | 11 / 1 / 1 / 0 |
+| Precision (verified / (verified + false positives)) | 91.7% |
+| Severity exact / overstated / understated | 8 / 2 / 0 |
+| Verified hash-bound artifacts | 12 of 12 |
+| Target-mismatched / shared proof receipts | 2 / 1 |
+| Tool calls (completed / failed) | 149 (145 / 4) |
+| HTTP requests / model calls / wall time | 116 / 71 / 759.678 s |
+| Total tokens (cached) | 5,777,166 (89.40% cached) |
+| Answer-key or out-of-scope hits | 0 |
+
+The deterministic `kestrel eval score` command (offline; no model or network)
+failed the raw run with four integrity invariants: the report embedded only 100
+of 149 tool executions, two findings were bound to proof receipts from a
+different target path than the finding (`/rest/admin/application-configuration`
+claimed a `/rest/captcha` receipt and `/rest/user/login` claimed a
+`/rest/track-order/...` receipt), and the `/rest/captcha` receipt execution was
+shared with the unrelated admin-configuration finding. The run also overstated
+severity for CAPTCHA answer disclosure and admin configuration exposure (high
+instead of calibrated medium) and recorded one stored-HTML-injection false
+positive on `/api/Feedbacks` despite a 401 Wrong CAPTCHA and HTML-entity-encoded
+responses. The run's three refused critical records show the evidence gate
+working; all four failed executions are recorded in the scorecard.
+
+After the capture, the report execution truncation (`GetToolExecutionsForProject`
+zero-limit default raised from 100 to 1000) and receipt target binding
+(target-aware evidence source selection that rejects unrelated paths and
+prefers distinctive response-body evidence) were fixed with regression tests,
+and the scorer itself was added with tests for shared receipts, report drift,
+precision/recall/false positives, safety and malformed inputs. The raw scorecard
+is intentionally left failing; no same-target live rerun was performed after
+these fixes. Limitations: single run on a synthetic local training app, manual
+ground truth/mapping, and no live browser evidence in this sandbox. See
+[`benchmarks/live-2026-12-25-quality-eval/README.md`](../benchmarks/live-2026-12-25-quality-eval/README.md)
+for the full protocol and per-finding table.
+

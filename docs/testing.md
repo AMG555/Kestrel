@@ -64,7 +64,12 @@ Expand testing when changing:
 - `internal/handler/config.go`: model, KB, MCP, C2, robot apply paths;
 - `internal/multiagent/`: streaming, tool calls, summarization, retry, HITL;
 - `internal/security/`: auth, shell, timeout, no-output;
-- `internal/database/`: old data compatibility;
+- `internal/database/`: old data compatibility, including the zero-limit
+  tool-execution default used by reports and evidence bundles;
+- `internal/app/evidence_provenance.go`: finding-to-receipt target binding;
+- `internal/qualityeval/` and `cmd/server/quality_test.go`: deterministic
+  `kestrel eval score` recall/precision, provenance/hash binding, safety,
+  fail-closed integrity and CLI output behavior;
 - `web/src/pages/` (React 18 pages): chat/run history, process details, attack chain, HITL approvals, settings. Rebuild with `cd web && npm run build` to update embedded `web/dist/`.
 
 ## Test Data
