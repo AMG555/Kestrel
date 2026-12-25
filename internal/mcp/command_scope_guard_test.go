@@ -70,6 +70,18 @@ func TestCommandScopeBlockedResult(t *testing.T) {
 	}); got != nil {
 		t.Fatalf("local header analysis must not be scope-blocked, got %+v", got)
 	}
+	// Local WordPress capture analysis takes page/readme/stylesheet/JSON text
+	// whose content can contain arbitrary URLs and host-looking references.
+	if got := commandScopeBlockedResult("analyze_wordpress_capture", map[string]interface{}{
+		"url":  "https://in.example.com/wp-content/plugins/demo/readme.txt",
+		"html": `<link href="https://evil.test/wp-content/themes/other/style.css">`,
+		"readmes": []interface{}{map[string]interface{}{
+			"slug":    "demo",
+			"content": "=== Demo ===\nStable tag: 1.0.0\nSee https://evil.test/docs",
+		}},
+	}); got != nil {
+		t.Fatalf("local WordPress surface analysis must not be scope-blocked, got %+v", got)
+	}
 	if got := toolGuardBlockedResult(testToolGuard(t, true), "record_vulnerability", map[string]interface{}{
 		"description": "Outdated nginx; see https://nvd.nist.gov/vuln for details",
 	}); got != nil {

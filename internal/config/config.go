@@ -110,6 +110,12 @@ type Config struct {
 	// network request is made and cookie values are never returned; results
 	// are leads, not findings or coverage.
 	HeaderAnalysis HeaderAnalysisConfig `yaml:"header_analysis,omitempty" json:"header_analysis,omitempty"`
+	// WordPressSurface gates optional passive, local-only inventory of
+	// WordPress component references in caller-supplied captures. Off by
+	// default: with enabled=false analyze_wordpress_capture is not registered.
+	// No network request is made, no plugin/theme vulnerability database is
+	// queried and results are passive hints, not findings or coverage.
+	WordPressSurface WordPressSurfaceConfig `yaml:"wordpress_surface,omitempty" json:"wordpress_surface,omitempty"`
 	// CodeReview gates optional deterministic, local-only review of a supplied
 	// unified diff. Off by default: with enabled=false review_code_diff is not
 	// registered. No code is executed and no repository or network is accessed;
@@ -703,6 +709,16 @@ type ReflectionAnalysisConfig struct {
 // observations for responses it already fetched without making extra requests.
 // Cookie values are never returned or stored; leads are not findings.
 type HeaderAnalysisConfig struct {
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+}
+
+// WordPressSurfaceConfig configures optional passive, local-only inventory of
+// WordPress component references in caller-supplied page, REST route-index,
+// plugin readme and theme stylesheet captures (see internal/wpsurface). Disabled
+// by default. When enabled it registers analyze_wordpress_capture. No network
+// request is made, no vulnerability database is consulted and results are
+// passive hints, never installation proof, findings or coverage.
+type WordPressSurfaceConfig struct {
 	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 }
 

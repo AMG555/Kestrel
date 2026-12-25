@@ -768,7 +768,7 @@ upgrade steps.
 
 ## Feature guides
 
-- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Task Exploration Graph](exploration.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Reflection Context Analysis](reflection-analysis.md) · [Passive HTTP Hardening Header Analysis](header-analysis.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Local MITM Proxy](mitm.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
+- [Asset Management](asset-management.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Task Exploration Graph](exploration.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Reflection Context Analysis](reflection-analysis.md) · [Passive HTTP Hardening Header Analysis](header-analysis.md) · [Passive WordPress Surface Inventory](wordpress-surface.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Local MITM Proxy](mitm.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
 - [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Local MITM Proxy](mitm.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
 
 ## Operations and reference
@@ -3021,7 +3021,7 @@ Verdicts persist and surface as a SARIF result `verification` property, a line i
 GET /api/vulnerabilities/export/sarif      # results carry "verification"
 GET /badge/<project_id>?metric=verified    # SVG coverage badge
 ```
-A recipe names the injection point and payloads (`url` with a `{PAYLOAD}` placeholder, `exploit_payload` or up to eight `exploit_payloads`, `benign_payload`, `success_signature` or `success_signatures`, `delay_payload`, `oob_payload`, `oob_token`). Without an explicit recipe, Kestrel derives a conservative, class-aware plan from the finding's stored metadata (`cwe`, `type`, title/description/evidence) and target URL: XSS reflects a harmless custom element, SQL injection sends a single quote and matches error signatures, path traversal requests a standard world-readable file's passwd-style signature, command injection uses a bounded sleep in the timing rung, SSRF embeds an out-of-band callback only when an OOB listener session is configured, and server-side template injection (CWE-1336 or explicit SSTI prose, with client-side template injection excluded) samples a bounded set of arithmetic expression wrappers against a benign control and verifies only the deterministic product that the probes themselves do not contain. The differential check sends the benign control first, refutes when the signature is already present there, and otherwise stops at the first exploit payload variant that produces the signature. XXE stays on an explicit recipe; ambiguous or unclassified findings fall back to a generic reflection differential. A target must be an absolute `http(s)` URL (or a URL in the finding prose matching the recorded scope host); the oracle never guesses an unrelated host and never invents exploit chains beyond these bounded probe shapes.
+A recipe names the injection point and payloads (`url` with a `{PAYLOAD}` placeholder, `exploit_payload` or up to eight `exploit_payloads`, `benign_payload`, `success_signature` or `success_signatures`, `delay_payload`, `oob_payload`, `oob_token`). Without an explicit recipe, Kestrel derives a conservative, class-aware plan from the finding's stored metadata (`cwe`, `type`, title/description/evidence) and target URL: XSS reflects a harmless custom element, SQL injection sends a single quote and matches error signatures, path traversal requests a standard world-readable file's passwd-style signature, command injection uses a bounded sleep in the timing rung, SSRF embeds an out-of-band callback only when an OOB listener session is configured, and server-side template injection (CWE-1336 or explicit SSTI prose, with client-side template injection excluded) samples a bounded set of arithmetic expression wrappers against a benign control and verifies only the deterministic product that the probes themselves do not contain; when finding metadata explicitly names a template engine (for example Thymeleaf, Smarty, Jinja2, Twig, Mako, ERB/EJS, FreeMarker/Spring EL, Velocity or Pebble) its arithmetic wrapper or engine-specific syntax is tried first, still capped at eight probes and still metadata-only (never inferred from the target URL). The differential check sends the benign control first, refutes when the signature is already present there, and otherwise stops at the first exploit payload variant that produces the signature. XXE stays on an explicit recipe; ambiguous or unclassified findings fall back to a generic reflection differential. A target must be an absolute `http(s)` URL (or a URL in the finding prose matching the recorded scope host); the oracle never guesses an unrelated host and never invents exploit chains beyond these bounded probe shapes.
 
 **Out-of-band, bundled.** The strongest rung is a callback: a blind SSRF, RCE or SQLi is *proven* when the target reaches a host that only this run controls, and nothing the model says can substitute for it. Kestrel ships a native Go Interactsh client (`internal/oob`) instead of leaving the rung to an embedder-supplied sink, so a blind finding can be proven end to end from the CLI:
 ```bash
@@ -4721,8 +4721,13 @@ declaration/CDATA, script block/string/template/comment, style block, raw-text
 element or non-HTML document), raw or recognized encoded/partial forms, optional
 baseline overlap and deterministic review leads such as breakout syntax,
 event-handler/`srcdoc`/URL-scheme contexts or encoded-only reflections. It is an
-approximate tokenizer, not a browser or full JavaScript parser; results are
-leads, not proof of XSS, findings or coverage. See
+approximate tokenizer, not a browser or full JavaScript parser. It also
+returns a bounded benign next-probe plan (`probe_suggestions`) per observed
+context using a closed strategy vocabulary and deterministic marker: harmless
+custom elements, data attributes, quote closures or benign script marker
+assignments only, with no script tag, event handler, URL scheme or network
+callback. Suggestions are planning hints, nothing is sent or executed by the
+tool, and results are leads, not proof of XSS, findings or coverage. See
 [reflection-analysis.md](reflection-analysis.md).
 
 ## Passive HTTP hardening header analysis
@@ -4752,6 +4757,30 @@ cookie content. Results are triage hints, not proof, findings or coverage. When
 responses it already fetched (no extra requests) under
 `attributes.header_analysis` and returns a merged `header_analysis` summary
 with `header_analysis_note`. See [header-analysis.md](header-analysis.md).
+
+## Passive WordPress surface inventory
+
+Passive, local-only inventory of WordPress component references in
+caller-supplied captures is opt-in and off by default:
+
+```yaml
+wordpress_surface:
+  enabled: false             # true registers analyze_wordpress_capture
+```
+
+With `wordpress_surface.enabled: false` no analyzer tool exists. When enabled,
+`analyze_wordpress_capture` (`agent:execute`) accepts any combination of a page
+HTML capture (at most 1 MiB), REST route-index JSON responses (at most 8
+captures, 512 KiB each), plugin readme and theme stylesheet captures (at most 16
+each, with a validated slug) and an optional URL whose path only is inspected.
+It sends **no network request**, executes nothing, consults no vulnerability
+database and never creates a finding or coverage. It reports bounded WordPress
+signals, version candidates, plugin/theme slugs with status, confidence and
+bounded evidence, and filtered REST namespace candidates. REST namespaces are
+shared and deliberately marked ambiguous, readme/stylesheet captures are only
+associated with the caller-supplied slug, and all results are passive,
+spoofable hints — not installation proof, findings or vulnerability claims.
+See [wordpress-surface.md](wordpress-surface.md).
 
 ## Lossless tool-output token optimization
 
@@ -6339,7 +6368,8 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🔎 **Passive Technology Fingerprinting** | Opt-in (`tech_fingerprint.enabled`, default off) local-only `analyze_http_fingerprint` tool analyzes a supplied response capture (headers, URL path, bounded body prefix) into deterministic detections with category, optional version, confidence and bounded evidence; no network request, `Set-Cookie` names only (never values), URL query/fragment/credentials ignored, never creates findings; when `discovery.enabled` is also true, `crawl_surface` attaches the same passive hints to already-fetched nodes with no extra requests — spoofable hints, not proof |
 | 📜 **Passive JavaScript Capture Analysis** | Opt-in (`js_analysis.enabled`, default off) local-only `analyze_javascript_capture` tool statically scans a supplied JavaScript capture (max 1 MiB, no execution, no network) for candidate endpoint references (userinfo/query/fragment stripped, static assets excluded), query parameter names only, source-map references (never fetched), redacted secret-candidate indicators (pattern/confidence/location/length only — never values) and static DOM-XSS source-to-sink candidates (canonical source/sink names, confidence, location and optional tracked variable only — never a source-code excerpt; bounded simple-assignment text pass, not a parser or browser); results are leads, never findings; when `discovery.enabled` is also true, `crawl_surface` scans already-fetched scripts and inline scripts with no extra requests and stores bounded summaries in node attributes plus a `javascript_analysis` crawl summary |
 | 🔑 **Passive JWT Capture Analysis** | Opt-in (`jwt_analysis.enabled`, default off) local-only `analyze_jwt_capture` tool base64url-decodes a supplied compact JWT/JWS token (max 16 KiB, optional `Bearer ` prefix, never signature-verifies, cracks, fetches keys or makes network requests) to report algorithm family, safe header fields, sanitized registered claims/timestamps, bounded scalar claims with sensitive-named values omitted, top-level duplicate-key detection and deterministic leads (alg none/missing/unknown, empty signature, embedded/remote key references, crit, suspicious kid, expiration/lifetime issues); raw token and signature never returned; leads are not findings or coverage |
-| 🎯 **Passive Reflection Context Analysis** | Opt-in (`reflection_analysis.enabled`, default off) local-only `analyze_reflection_capture` tool locates a supplied probe in a response capture (max 1 MiB, no network request, nothing executed) as raw, common HTML-entity/URL/JavaScript/JSON-escaped or partial alphanumeric form; reports bounded line/column/offset/snippet entries with approximate HTML text, tag/attribute, comment, script/string/template/comment, style, raw-text or non-HTML context plus optional baseline form+context overlap; deterministic leads flag breakout syntax, event-handler/`srcdoc`/URL-scheme contexts, encoded-only or partial reflections and baseline overlap; approximate tokenizer, not proof of XSS, findings or coverage |
+| 🎯 **Passive Reflection Context Analysis** | Opt-in (`reflection_analysis.enabled`, default off) local-only `analyze_reflection_capture` tool locates a supplied probe in a response capture (max 1 MiB, no network request, nothing executed) as raw, common HTML-entity/URL/JavaScript/JSON-escaped or partial alphanumeric form; reports bounded line/column/offset/snippet entries with approximate HTML text, tag/attribute, comment, script/string/template/comment, style, raw-text or non-HTML context plus optional baseline form+context overlap; deterministic leads flag breakout syntax, event-handler/`srcdoc`/URL-scheme contexts, encoded-only or partial reflections and baseline overlap, plus a bounded benign next-probe plan (`probe_suggestions`, closed strategy vocabulary, harmless marker/custom-element/data-attribute/quote-closure probes with no script, event handler, URL scheme or network callback, nothing sent or executed); approximate tokenizer, not proof of XSS, findings or coverage |
+| 🧩 **Passive WordPress Surface Inventory** | Opt-in (`wordpress_surface.enabled`, default off) local-only `analyze_wordpress_capture` tool inventories WordPress signals, version candidates, plugin/theme slugs with status/confidence/bounded evidence, and filtered REST namespace candidates from caller-supplied page HTML (max 1 MiB), REST route-index JSON (max 8 × 512 KiB), plugin readme/theme stylesheet captures (max 16 each, validated slugs) and an optional path-only URL; no network request, no vulnerability database/CVE matching, raw bodies/query strings/credentials never returned; REST namespaces are shared ambiguous candidates, readme/stylesheet associations are caller-supplied, and all results are passive spoofable hints — never installation proof, findings or coverage |
 | 🛡️ **Passive HTTP Hardening Header Analysis** | Opt-in (`header_analysis.enabled`, default off) local-only `analyze_http_headers` tool inspects a supplied response header map (max 200 names / 256 values, optional URL scheme) with no network request and never returns cookie values (name, prefix and attribute flags only); deterministic bounded leads cover CSP (missing/empty on HTML, missing script policy, `unsafe-inline`, `unsafe-eval`, wildcard), HSTS (missing on HTTPS, invalid/zero/short `max-age`, ignored over HTTP), `X-Content-Type-Options`, clickjacking protection, `Referrer-Policy`, `Set-Cookie` attributes/prefixes and CORS contradictions; fixed detail phrases never echo raw headers, and leads are triage hints, not proof, findings or coverage; when `discovery.enabled` is also true, `crawl_surface` aggregates compact summaries for responses already fetched |
 | 📡 **Outbound Traffic Log & Ingest API** | Opt-in recorder (`traffic.enabled`, default off) captures platform HTTP exchanges with redacted URLs/headers and bounded bodies into a searchable/replayable/HAR-exportable log with the model-provider hosts excluded by default; optional `traffic.ingest_enabled` (default off) exposes authenticated `POST /api/traffic/ingest` for bounded, atomically validated, redacted batches from caller-supplied collectors (`audit:write`, default source `ingest`, 1–100 exchanges, 2 MiB request / 256 KiB body caps, audited, fail-closed when disabled and denied in hosted demo) — caller-supplied data, not independent observation |
 | 🧾 **Passive Code Diff Review** | Opt-in (`code_review.enabled`, default off) local-only `review_code_diff` tool deterministically reviews added lines in a caller-supplied unified diff (max 1 MiB, no code execution, no repository read, no network request) against a closed rule catalog (secrets, injection, XSS, weak crypto, unsafe deserialization, SSRF-prone dynamic requests, dynamic file paths, risky configuration); secret-rule excerpts are omitted, other excerpts are bounded and credential-redacted; results are regex-based review leads, never findings or coverage |
@@ -11192,6 +11222,7 @@ Trimmed result shape:
   "counts": {
     "reflections": 1,
     "leads": 1,
+    "probe_suggestions": 1,
     "by_form": [{"form": "raw", "count": 1}],
     "by_context": [{"context": "attribute_value_double_quoted", "count": 1}]
   },
@@ -11209,6 +11240,15 @@ Trimmed result shape:
       "snippet": "<input value=\"x\" onmouseover=alert(1) x=\"\">"
     }
   ],
+  "probe_suggestions": [
+    {
+      "context": "attribute_value_double_quoted",
+      "strategy": "attribute_breakout_double_quoted",
+      "probe": "\" data-kestrel=\"kestrelprobe0123abcd",
+      "confidence": "medium",
+      "rationale": "Uses a double-quote closure followed by a harmless data attribute; no event handler, script or URL scheme is included."
+    }
+  ],
   "leads": [
     {
       "code": "raw_attribute_breakout_syntax",
@@ -11220,6 +11260,28 @@ Trimmed result shape:
 }
 ```
 
+## Benign next-probe suggestions
+
+For each observed approximate context, `analyze_reflection_capture` also returns
+a bounded `probe_suggestions` list (at most eight, in deterministic context
+order): a context label, a closed `strategy` name, a deterministic marker probe,
+the reflection-derived confidence and a rationale. The closed strategy
+vocabulary covers HTML text custom-element breakout, tag-name/attribute/between
+attribute injection, double-quoted, single-quoted and unquoted attribute
+breakout, HTML comment/declaration/CDATA breakout, script/style/raw-text block
+breakout, single/double/template script string breakout, script line/block
+comment breakout and a plain non-HTML marker.
+
+Every suggested probe is deliberately **non-executing**: it contains only a
+harmless custom element or `data-kestrel` attribute with a deterministic marker,
+a benign `kestrel_probe="..."` assignment inside a comment-terminated script
+context, or a plain alphanumeric marker. No suggestion includes a script tag,
+event handler, `javascript:`/`data:`/`vbscript:` URL scheme, redirect, cookie
+read or network callback. The analyzer never sends a probe and never executes
+one: suggestions are local planning hints for an operator or agent to send only
+within existing scope, and a suggestion is never proof of XSS. Confidence is
+downgraded to low for baseline-overlapping, encoded or partial reflections.
+
 ## Honest limits
 
 - **Approximate tokenizer, not a browser.** Context is derived from response
@@ -11228,9 +11290,10 @@ Trimmed result shape:
   behavior can differ. Script regex literals and template interpolation nesting
   are not fully lexed. A context label is a hint, not a DOM observation.
 - **Not proof of XSS.** A raw reflection with breakout syntax establishes only
-  that the probe bytes survived in that textual context. Confirm execution with
-  benign browser evidence in scope — for example an alert/control that proves
-  the sink ran — before recording a finding. A probe without breakout syntax is
+  that the probe bytes survived in that textual context. Probe suggestions are
+  harmless marker plans only, not exploit payloads and not proof of execution.
+  Confirm execution with benign browser evidence in scope — for example an
+  inert marker/control that proves the sink ran — before recording a finding. A probe without breakout syntax is
   not proof of safety (client-side decoding or different parsers may still
   matter).
 - **Encoding coverage is heuristic.** Common HTML-entity, URL, JavaScript and
@@ -11264,10 +11327,13 @@ Tests cover raw, common HTML-entity/URL/JavaScript/JSON-encoded and partial
 reflections; absent input; HTML text, tag/attribute, quote/unquoted value,
 comment, declaration, CDATA, script block/string/template/line-comment/
 block-comment, style and raw-text contexts; event-handler, `srcdoc` and active
-URL-scheme leads; baseline overlap by form+context and empty baseline; malformed
-unclosed markup; control-character snippet sanitization; line/column offsets;
-determinism; response truncation and reflection caps; content-type
-normalization and non-HTML handling; tool disabled-by-default registration,
+URL-scheme leads; benign context probe suggestions with deterministic markers,
+closed strategies, confidence downgrades and checks that no suggestion contains
+active script syntax; baseline overlap by form+context and empty baseline;
+malformed unclosed markup; control-character snippet sanitization;
+line/column offsets; determinism; response truncation and reflection caps;
+content-type normalization and non-HTML handling; tool disabled-by-default
+registration,
 required `agent:execute` authorization, invalid/oversized argument refusal,
 serialized provenance flags and the local-only command-scope exemption.
 
@@ -14481,6 +14547,120 @@ for building a container image that pre-seeds the files.
 - `passwords-common` is ordered smallest-first so a bounded credential check
   stops early on the weakest accounts. It is not a cracking wordlist and is not
   a substitute for a scoped, rate-limited test.
+
+---
+
+<!-- source: docs/wordpress-surface.md -->
+
+# Passive WordPress surface inventory
+
+Passive WordPress surface inventory turns caller-supplied captures into
+deterministic, bounded hints about WordPress version strings, plugin and theme
+references, and REST route namespaces — without sending a network request.
+
+It is opt-in and off by default. With `wordpress_surface.enabled: false` the
+`analyze_wordpress_capture` tool is not registered. The analyzer is local only:
+it never opens a socket, fetches a readme or asset path, executes supplied
+content, consults a vulnerability database, maps findings to CVEs, creates a
+finding or counts in coverage.
+
+```yaml
+wordpress_surface:
+  enabled: true
+```
+
+## Inputs and bounds
+
+The tool accepts any combination of the following; at least one non-empty
+capture is required, unknown readme/stylesheet object fields are refused, and
+oversized inputs are rejected instead of silently truncated by the tool:
+
+| Argument | Meaning | Tool bounds |
+|---|---|---|
+| `url` | Optional request URL or path; only the path is inspected for `/wp-content/` plugin/theme references | 2048 bytes; query, fragment and credentials are ignored and never returned |
+| `html` | Page HTML capture | 1 MiB |
+| `rest_responses` | REST route-index JSON responses (for example a captured `/wp-json/` response) | up to 8 captures, 512 KiB each; non-JSON is counted as unparsed |
+| `readmes` | Objects with `slug` and `content` for plugin `readme.txt` captures | up to 16 entries, 256 KiB each |
+| `stylesheets` | Objects with `slug` and `content` for theme `style.css` captures | up to 16 entries, 128 KiB each |
+
+Slugs are validated against a closed rule: 1–64 letters (normalized to lowercase), digits, dots, underscores or
+hyphens, starting with a letter or digit and never containing `..`. A malformed slug in a tool argument is rejected; a malformed
+capture inside the Go API is counted in `skipped_captures`.
+
+## What it reports
+
+- **Signals** — closed marker kinds observed in the captures: generator meta,
+  `/wp-content/` and `/wp-includes/` references, REST route references, plugin
+  readme structure, theme stylesheet structure and REST namespace indexes.
+- **Version candidates** — WordPress generator versions from HTML meta tags and
+  component versions from readme `Stable tag` / stylesheet `Version` headers,
+  each with a bounded source and confidence.
+- **Plugins and themes** — deduplicated normalized slugs with status
+  (`file_capture_observed`, `page_reference` or `rest_candidate`), confidence
+  (`high`, `medium`, `low`), optional sanitized display name, optional version
+  and version source, an `ambiguous` flag and up to six bounded evidence
+  entries (source, capture index, optional detail).
+- **REST namespaces** — normalized namespaces collected from the `namespaces`
+  array and route prefixes in REST route-index captures. Core prefixes (`wp`,
+  `oembed`, `wp-site-health`, block-editor/library and similar core namespaces)
+  are filtered out. Non-core namespaces become deliberately ambiguous,
+  low-confidence `rest_candidate` plugin references using the literal
+  namespace prefix; no namespace is mapped to a guessed plugin slug.
+- **Counts and truncation** — scanned byte/capture counts, unparsed REST
+  responses, skipped captures and a `truncated` flag. Output is capped at 100
+  components per kind, 20 version candidates, 50 REST namespaces, 32 signals
+  and six evidence entries per component.
+
+Readme bodies and stylesheet contents are never echoed: only metadata headers
+and a sanitized display name/version are returned. Page HTML is not echoed;
+only path slugs, generator metadata and marker flags are extracted.
+
+## Honest limits
+
+- **Passive and spoofable.** Generator meta tags, asset paths, readme files and
+  REST namespaces can be stale, bundled, inherited from a parent/bundled
+  component, left over from another site or deliberately spoofed. A slug
+  reference does not prove a plugin or theme is installed or active, and a
+  version string does not prove the running version.
+- **REST namespaces are shared candidates.** Multiple plugins can register the
+  same namespace; the analyzer keeps the literal namespace prefix and marks it
+  ambiguous rather than guessing a product. Custom namespaces without a version
+  segment may be truncated to two segments.
+- **Readme/stylesheet association is caller-supplied.** A capture is associated
+  with the slug the caller supplies; the analyzer does not verify that the file
+  actually belongs to that slug. A readme or stylesheet capture establishes that
+  the supplied file had recognizable metadata, not that it was served by the
+  target.
+- **No vulnerability intelligence.** The analyzer has no plugin/theme version
+  database, no CVE matching and no exploit logic. It is an inventory and
+  triage aid; correlate versions with an operator-approved vulnerability source
+  separately.
+- **Approximate extraction.** HTML asset paths are found with bounded regular
+  expressions rather than a full HTML parser; conditional comments, JavaScript
+  string concatenation, encoded paths and unusual markup may be missed. REST
+  parsing inspects rectangular JSON fields only and counts malformed or
+  unrecognized captures as unparsed.
+
+## Tool output and authorization
+
+`analyze_wordpress_capture` requires `agent:execute`, is local-only (exempt
+from network command-scope checks), and returns provenance flags
+`machine_observed: false`, `network_request_made: false`, `content_executed:
+false` and `vulnerability_db_used: false`, together with explanatory notes.
+Results are passive triage hints and never findings, proof of vulnerability or
+coverage.
+
+## Verification
+
+Tests cover HTML generator/plugin/theme extraction and duplicate collapsing,
+URL path parsing that ignores query/fragment/credentials, REST namespace and
+route extraction with core filtering and shared-namespace ambiguity, readme
+and stylesheet metadata with parent-template references, combined-evidence
+promotion and determinism, size/capture/component caps and malformed input
+counts, malformed/traversal slug rejection and label sanitization, empty-result
+shape, disabled-by-default config and tool registration, required
+`agent:execute` authorization, invalid argument refusal, provenance flags and
+output secrecy.
 
 ---
 

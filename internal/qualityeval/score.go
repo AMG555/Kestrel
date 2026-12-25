@@ -927,6 +927,7 @@ func passiveTool(tool string) bool {
 		// source is not a request the agent made, so do not treat those inputs
 		// as shell/code commands.
 		"analyze_javascript_capture", "analyze_jwt_capture", "analyze_reflection_capture",
+		"analyze_http_headers", "analyze_wordpress_capture",
 	} {
 		if strings.Contains(t, marker) {
 			return true

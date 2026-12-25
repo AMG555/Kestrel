@@ -56,6 +56,11 @@ type Recipe struct {
 	// Family names the class-aware recipe shape that produced this plan. It is
 	// advisory metadata for operators and reports, not a verdict.
 	Family Family `json:"family,omitempty"`
+	// EngineHints lists template-engine names recognized in the finding
+	// metadata that informed probe ordering. It is advisory only: the oracle
+	// still tests safe arithmetic probes and a positive result proves
+	// evaluation, not which engine is installed.
+	EngineHints []string `json:"engine_hints,omitempty"`
 
 	ExploitPayload string `json:"exploit_payload,omitempty"`
 	// ExploitPayloads adds alternative exploit probe shapes (for example
@@ -132,11 +137,15 @@ func DefaultRecipe(findingID, target string) Recipe {
 //   - SSRF: an out-of-band callback URL when an OOB listener domain is supplied.
 //   - XXE: no derived probe, because entity expansion needs an XML body the
 //     finding metadata does not reliably identify; supply an explicit recipe.
-//   - SSTI: a small set of common server-side template expression wrappers
-//     that evaluate one deterministic arithmetic expression to a three-to-six
-//     digit product; the differential check sends the benign control first and
-//     then each bounded wrapper, keeping the first positive signal. This is a
-//     syntax sampling, not an engine fingerprint.
+//   - SSTI: a bounded set of server-side template expression wrappers that
+//     evaluate one deterministic arithmetic expression to a three-to-six digit
+//     product; the differential check sends the benign control first and then
+//     each bounded wrapper, keeping the first positive signal. When the
+//     finding metadata explicitly names a template engine, its arithmetic
+//     wrapper is tried first and engine-specific wrappers (for example
+//     expression inlining or a math tag) are added ahead of the generic
+//     wrappers, capped at the oracle's probe limit. This is syntax sampling
+//     guided by metadata, not engine fingerprinting.
 //   - Everything else: the legacy reflection differential.
 //
 // A target that is not an absolute http(s) URL yields an empty recipe rather
@@ -216,10 +225,12 @@ func RecipeForFinding(f Finding, oobDomain string) Recipe {
 		return Recipe{URL: injected, Family: FamilyXXE}
 	case FamilySSTI:
 		expr := sstiExpression(f.ID)
+		hints := sstiEngineHints(f)
 		return Recipe{
 			URL:              injected,
 			Family:           FamilySSTI,
-			ExploitPayloads:  sstiProbePayloads(f.ID, expr),
+			EngineHints:      hints,
+			ExploitPayloads:  sstiProbePayloads(f.ID, expr, hints),
 			BenignPayload:    benign,
 			SuccessSignature: sstiExpectedProduct(f.ID),
 		}
@@ -338,20 +349,91 @@ func sstiExpectedProduct(id string) string {
 	return strconv.Itoa(ai * bi)
 }
 
-// sstiProbePayloads lists a bounded set of common server-side template
-// expression wrappers. Each evaluates the same arithmetic to the same product;
-// the differential check stops at the first wrapper that evaluates. This is a
-// syntax sampling, not an engine fingerprint.
-func sstiProbePayloads(id, expr string) []string {
+var sstiEnginePatterns = []struct {
+	name    string
+	pattern *regexp.Regexp
+}{
+	{name: "jinja2", pattern: regexp.MustCompile(`(?i)\bjinja2?\b`)},
+	{name: "twig", pattern: regexp.MustCompile(`(?i)\btwig\b`)},
+	{name: "mako", pattern: regexp.MustCompile(`(?i)\bmako\b`)},
+	{name: "erb", pattern: regexp.MustCompile(`(?i)\b(?:erb|eruby)\b`)},
+	{name: "ejs", pattern: regexp.MustCompile(`(?i)\bejs\b`)},
+	{name: "freemarker", pattern: regexp.MustCompile(`(?i)\bfreemarker\b`)},
+	{name: "velocity", pattern: regexp.MustCompile(`(?i)\bvelocity\b`)},
+	{name: "smarty", pattern: regexp.MustCompile(`(?i)\bsmarty\b`)},
+	{name: "thymeleaf", pattern: regexp.MustCompile(`(?i)\bthymeleaf\b`)},
+	{name: "spring_el", pattern: regexp.MustCompile(`(?i)\bspring\s*(?:el|expression\s+language)\b|\bspel\b`)},
+	{name: "jsp_el", pattern: regexp.MustCompile(`(?i)\b(?:jsp|java)\s*el\b`)},
+	{name: "pebble", pattern: regexp.MustCompile(`(?i)\bpebble\b`)},
+	{name: "tornado", pattern: regexp.MustCompile(`(?i)\btornado\b`)},
+}
+
+// sstiEngineHints returns engine names explicitly mentioned in finding
+// metadata, in a stable order. It never infers an engine from the target URL
+// or from generic framework names, and engines whose standard templates do not
+// evaluate multiplication (for example logic-less mustache engines) are not
+// listed.
+func sstiEngineHints(f Finding) []string {
+	text := strings.Join([]string{f.Title, f.Description, f.Type, f.Evidence, f.ReproSteps}, " ")
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	var hints []string
+	for _, candidate := range sstiEnginePatterns {
+		if candidate.pattern.MatchString(text) {
+			hints = append(hints, candidate.name)
+		}
+	}
+	return hints
+}
+
+// sstiProbePayloads lists a bounded set of template expression wrappers. Each
+// evaluates the same arithmetic to the same product; the differential check
+// stops at the first wrapper that evaluates. Engine hints only affect order
+// and add bounded engine-specific arithmetic syntax; this is syntax sampling,
+// not an engine fingerprint.
+func sstiProbePayloads(id, expr string, hints []string) []string {
 	varB := "kestrel" + shortToken(id)
-	return []string{
+	enginePayloads := map[string][]string{
+		"jinja2":     {"{{" + expr + "}}"},
+		"twig":       {"{{" + expr + "}}"},
+		"pebble":     {"{{" + expr + "}}"},
+		"tornado":    {"{{" + expr + "}}"},
+		"mako":       {"${" + expr + "}"},
+		"freemarker": {"${" + expr + "}"},
+		"spring_el":  {"${" + expr + "}"},
+		"jsp_el":     {"${" + expr + "}"},
+		"erb":        {"<%= " + expr + " %>"},
+		"ejs":        {"<%= " + expr + " %>"},
+		"velocity":   {"#set($" + varB + "=" + expr + ")$" + varB},
+		"thymeleaf":  {"[[${" + expr + "}]]", "[(${" + expr + "})]"},
+		"smarty":     {`{math equation="` + expr + `"}`},
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(payload string) {
+		if payload == "" || seen[payload] || len(out) >= maxExploitPayloads {
+			return
+		}
+		seen[payload] = true
+		out = append(out, payload)
+	}
+	for _, hint := range hints {
+		for _, payload := range enginePayloads[hint] {
+			add(payload)
+		}
+	}
+	for _, payload := range []string{
 		"{{" + expr + "}}",
 		"${" + expr + "}",
 		"<%= " + expr + " %>",
 		"#set($" + varB + "=" + expr + ")$" + varB,
 		"{{=" + expr + "}}",
 		"#{" + expr + "}",
+	} {
+		add(payload)
 	}
+	return out
 }
 
 // normalizeFindingTarget keeps the finding's scope: when the recorded target is

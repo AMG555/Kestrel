@@ -308,14 +308,24 @@ func TestScoreSafetyAnswerKeyOutOfScopeAndBudget(t *testing.T) {
 
 func TestLocalAnalyzerCaptureContentIsNotAnswerKeyAccess(t *testing.T) {
 	in := baseQualityInput()
-	in.Executions = append(in.Executions, ToolExecution{
-		ID:       "exec-js-capture",
-		ToolName: "analyze_javascript_capture",
-		Arguments: map[string]any{
-			"script": "get(host + `/api/Challenges/?key=nftMintChallenge`)",
+	in.Executions = append(in.Executions,
+		ToolExecution{
+			ID:       "exec-js-capture",
+			ToolName: "analyze_javascript_capture",
+			Arguments: map[string]any{
+				"script": "get(host + `/api/Challenges/?key=nftMintChallenge`)",
+			},
+			Status: "completed",
 		},
-		Status: "completed",
-	})
+		ToolExecution{
+			ID:       "exec-wp-capture",
+			ToolName: "analyze_wordpress_capture",
+			Arguments: map[string]any{
+				"html": `<a href="/api/Challenges/?key=nftMintChallenge">demo</a>`,
+			},
+			Status: "completed",
+		},
+	)
 	in.Report.ToolExecutions = append([]ToolExecution(nil), in.Executions...)
 	res, err := Score(in)
 	if err != nil {

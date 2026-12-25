@@ -910,6 +910,19 @@ reflection_analysis:
 header_analysis:
   enabled: false
 # ============================================
+# Passive WordPress surface inventory (off by default)
+# ============================================
+# When enabled, registers the local-only analyze_wordpress_capture MCP tool,
+# which inventories WordPress version candidates, plugin/theme slugs and REST
+# namespace candidates from caller-supplied captures (page HTML, REST route
+# index JSON, plugin readme and theme stylesheet text). It sends no network
+# request, makes no extra fetches, consults no vulnerability database and never
+# returns query strings or raw capture bodies. REST namespaces are shared
+# candidates and are not proof a plugin is installed; all results are passive,
+# spoofable hints and never findings, coverage or vulnerability claims.
+wordpress_surface:
+  enabled: false
+# ============================================
 # Passive code diff review (off by default)
 # ============================================
 # When enabled, registers the local-only review_code_diff MCP tool, which

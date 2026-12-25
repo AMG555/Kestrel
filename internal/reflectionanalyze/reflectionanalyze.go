@@ -11,6 +11,8 @@ package reflectionanalyze
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -31,6 +33,7 @@ const (
 	MaxContentTypeBytes = 256
 
 	maxReflections       = 25
+	maxProbeSuggestions  = 8
 	maxSnippetRunes      = 160
 	snippetContextBytes  = 40
 	maxTagNameBytes      = 64
@@ -120,6 +123,28 @@ const (
 	LeadReflectionInNonHTML     = "reflection_in_non_html_content"
 )
 
+// Closed benign next-probe strategy vocabulary.
+const (
+	StrategyHTMLTextTagBreakout        = "html_text_tag_breakout"
+	StrategyAttributeInjection         = "attribute_injection"
+	StrategyTagNameAttributeInjection  = "tag_name_attribute_injection"
+	StrategyAttributeBreakoutDouble    = "attribute_breakout_double_quoted"
+	StrategyAttributeBreakoutSingle    = "attribute_breakout_single_quoted"
+	StrategyAttributeBreakoutUnquoted  = "attribute_breakout_unquoted"
+	StrategyCommentBreakout            = "comment_breakout"
+	StrategyDeclarationBreakout        = "declaration_breakout"
+	StrategyCDATABreakout              = "cdata_breakout"
+	StrategyScriptBlockBreakout        = "script_block_breakout"
+	StrategyScriptStringBreakoutSingle = "script_string_breakout_single_quoted"
+	StrategyScriptStringBreakoutDouble = "script_string_breakout_double_quoted"
+	StrategyScriptTemplateBreakout     = "script_template_literal_breakout"
+	StrategyScriptLineCommentBreakout  = "script_line_comment_breakout"
+	StrategyScriptBlockCommentBreakout = "script_block_comment_breakout"
+	StrategyStyleBlockBreakout         = "style_block_breakout"
+	StrategyRawTextBreakout            = "raw_text_element_breakout"
+	StrategyNonHTMLMarker              = "non_html_marker"
+)
+
 // Closed confidence vocabulary.
 const (
 	ConfidenceHigh   = "high"
@@ -171,25 +196,39 @@ type Lead struct {
 	Message    string `json:"message"`
 }
 
+// ProbeSuggestion is a benign, non-executing follow-up probe plan derived from
+// an observed approximate context. It contains only a harmless marker (for
+// example a custom element or data attribute) and never a script, event
+// handler, URL scheme or network callback. Sending a suggested probe is an
+// operator/agent action outside Analyze; no suggestion is proof of XSS.
+type ProbeSuggestion struct {
+	Context    string `json:"context"`
+	Strategy   string `json:"strategy"`
+	Probe      string `json:"probe"`
+	Confidence string `json:"confidence"`
+	Rationale  string `json:"rationale"`
+}
+
 // Result is the deterministic output of one Analyze call.
 type Result struct {
-	ProbeBytes             int            `json:"probe_bytes"`
-	ProbeTruncated         bool           `json:"probe_truncated,omitempty"`
-	ResponseScannedBytes   int            `json:"response_scanned_bytes"`
-	ResponseTruncated      bool           `json:"response_truncated,omitempty"`
-	BaselineProvided       bool           `json:"baseline_provided"`
-	BaselineScannedBytes   int            `json:"baseline_scanned_bytes"`
-	BaselineTruncated      bool           `json:"baseline_truncated,omitempty"`
-	ContentType            string         `json:"content_type,omitempty"`
-	ContentTypeClass       string         `json:"content_type_class"`
-	ContentTypeAssumedHTML bool           `json:"content_type_assumed_html,omitempty"`
-	ReflectionState        string         `json:"reflection_state"`
-	BaselineComparison     string         `json:"baseline_comparison"`
-	Reflections            []Reflection   `json:"reflections"`
-	FormCounts             []FormCount    `json:"form_counts"`
-	ContextCounts          []ContextCount `json:"context_counts"`
-	Leads                  []Lead         `json:"leads"`
-	Truncated              bool           `json:"truncated,omitempty"`
+	ProbeBytes             int               `json:"probe_bytes"`
+	ProbeTruncated         bool              `json:"probe_truncated,omitempty"`
+	ResponseScannedBytes   int               `json:"response_scanned_bytes"`
+	ResponseTruncated      bool              `json:"response_truncated,omitempty"`
+	BaselineProvided       bool              `json:"baseline_provided"`
+	BaselineScannedBytes   int               `json:"baseline_scanned_bytes"`
+	BaselineTruncated      bool              `json:"baseline_truncated,omitempty"`
+	ContentType            string            `json:"content_type,omitempty"`
+	ContentTypeClass       string            `json:"content_type_class"`
+	ContentTypeAssumedHTML bool              `json:"content_type_assumed_html,omitempty"`
+	ReflectionState        string            `json:"reflection_state"`
+	BaselineComparison     string            `json:"baseline_comparison"`
+	Reflections            []Reflection      `json:"reflections"`
+	FormCounts             []FormCount       `json:"form_counts"`
+	ContextCounts          []ContextCount    `json:"context_counts"`
+	ProbeSuggestions       []ProbeSuggestion `json:"probe_suggestions"`
+	Leads                  []Lead            `json:"leads"`
+	Truncated              bool              `json:"truncated,omitempty"`
 }
 
 type match struct {
@@ -228,6 +267,7 @@ func Analyze(in Input) Result {
 		Reflections:            []Reflection{},
 		FormCounts:             []FormCount{},
 		ContextCounts:          []ContextCount{},
+		ProbeSuggestions:       []ProbeSuggestion{},
 		Leads:                  []Lead{},
 	}
 
@@ -360,8 +400,197 @@ func Analyze(in Input) Result {
 
 	result.FormCounts = sortedFormCounts(formCounts)
 	result.ContextCounts = sortedContextCounts(contextCounts)
+	result.ProbeSuggestions = buildProbeSuggestions(probe, result.Reflections, result.ContextCounts)
 	result.Leads = buildLeads(result.Reflections, probe, result.ReflectionState)
 	return result
+}
+
+var probeContextStrategy = map[string]string{
+	ContextHTMLText:                   StrategyHTMLTextTagBreakout,
+	ContextTagName:                    StrategyTagNameAttributeInjection,
+	ContextBetweenAttributes:          StrategyAttributeInjection,
+	ContextAttributeName:              StrategyAttributeInjection,
+	ContextAttributeValueDoubleQuoted: StrategyAttributeBreakoutDouble,
+	ContextAttributeValueSingleQuoted: StrategyAttributeBreakoutSingle,
+	ContextAttributeValueUnquoted:     StrategyAttributeBreakoutUnquoted,
+	ContextHTMLComment:                StrategyCommentBreakout,
+	ContextDeclaration:                StrategyDeclarationBreakout,
+	ContextCDATASection:               StrategyCDATABreakout,
+	ContextScriptBlock:                StrategyScriptBlockBreakout,
+	ContextScriptStringSingle:         StrategyScriptStringBreakoutSingle,
+	ContextScriptStringDouble:         StrategyScriptStringBreakoutDouble,
+	ContextScriptTemplateLiteral:      StrategyScriptTemplateBreakout,
+	ContextScriptLineComment:          StrategyScriptLineCommentBreakout,
+	ContextScriptBlockComment:         StrategyScriptBlockCommentBreakout,
+	ContextStyleBlock:                 StrategyStyleBlockBreakout,
+	ContextRawTextElement:             StrategyRawTextBreakout,
+	ContextNonHTMLDocument:            StrategyNonHTMLMarker,
+}
+
+var probeStrategyRationale = map[string]string{
+	StrategyHTMLTextTagBreakout:        "Checks whether a harmless custom element reflects raw in HTML text; the probe contains no script, event handler or URL scheme.",
+	StrategyTagNameAttributeInjection:  "Checks whether tag-name context accepts a bounded attribute injection; only a data attribute and marker are included.",
+	StrategyAttributeInjection:         "Checks whether an attribute-name/between-attributes context accepts a benign data attribute with a unique marker.",
+	StrategyAttributeBreakoutDouble:    "Uses a double-quote closure followed by a harmless data attribute; no event handler, script or URL scheme is included.",
+	StrategyAttributeBreakoutSingle:    "Uses a single-quote closure followed by a harmless data attribute; no event handler, script or URL scheme is included.",
+	StrategyAttributeBreakoutUnquoted:  "Uses whitespace separation to add a harmless data attribute with a unique marker.",
+	StrategyCommentBreakout:            "Closes an HTML comment, adds a harmless custom element and reopens the comment to observe markup breakout.",
+	StrategyDeclarationBreakout:        "Closes a markup declaration and adds a harmless custom element with a unique marker.",
+	StrategyCDATABreakout:              "Closes a CDATA section and adds a harmless custom element with a unique marker.",
+	StrategyScriptBlockBreakout:        "Closes a script block and adds a harmless custom element; no script body is executed by the probe.",
+	StrategyScriptStringBreakoutSingle: "Uses a benign marker assignment with a comment boundary in a single-quoted script string; no alert, redirect or network call is included.",
+	StrategyScriptStringBreakoutDouble: "Uses a benign marker assignment with a comment boundary in a double-quoted script string; no alert, redirect or network call is included.",
+	StrategyScriptTemplateBreakout:     "Uses a benign marker assignment with a comment boundary after a template literal; no alert, redirect or network call is included.",
+	StrategyScriptLineCommentBreakout:  "Breaks a script line comment with a newline and benign marker assignment; no alert, redirect or network call is included.",
+	StrategyScriptBlockCommentBreakout: "Closes a script block comment and adds a benign marker assignment; no alert, redirect or network call is included.",
+	StrategyStyleBlockBreakout:         "Closes a style block and adds a harmless custom element; no CSS expression or script is included.",
+	StrategyRawTextBreakout:            "Closes the raw-text element and adds a harmless custom element with a unique marker.",
+	StrategyNonHTMLMarker:              "Uses a plain alphanumeric marker in a non-HTML document to observe reflection or transformation before interpreting markup syntax.",
+}
+
+func buildProbeSuggestions(probe string, reflections []Reflection, contextCounts []ContextCount) []ProbeSuggestion {
+	if len(reflections) == 0 || len(contextCounts) == 0 {
+		return []ProbeSuggestion{}
+	}
+	type contextState struct {
+		confidence string
+		tag        string
+	}
+	states := make(map[string]contextState)
+	for _, reflection := range reflections {
+		if _, ok := probeContextStrategy[reflection.Context]; !ok {
+			continue
+		}
+		state := states[reflection.Context]
+		if state.tag == "" && reflection.Context == ContextRawTextElement {
+			state.tag = safeTagName(reflection.Tag)
+		}
+		if probeConfidencePriority(reflectionConfidence(reflection)) > probeConfidencePriority(state.confidence) {
+			state.confidence = reflectionConfidence(reflection)
+		}
+		states[reflection.Context] = state
+	}
+	out := make([]ProbeSuggestion, 0, maxProbeSuggestions)
+	for _, count := range contextCounts {
+		if len(out) >= maxProbeSuggestions {
+			break
+		}
+		strategy, ok := probeContextStrategy[count.Context]
+		if !ok {
+			continue
+		}
+		state, seen := states[count.Context]
+		if !seen {
+			continue
+		}
+		token := suggestionToken(probe, count.Context)
+		probeText := benignProbeForStrategy(strategy, token, state.tag)
+		if probeText == "" {
+			continue
+		}
+		out = append(out, ProbeSuggestion{
+			Context:    count.Context,
+			Strategy:   strategy,
+			Probe:      probeText,
+			Confidence: state.confidence,
+			Rationale:  probeStrategyRationale[strategy],
+		})
+	}
+	return out
+}
+
+func suggestionToken(probe, context string) string {
+	sum := sha256.Sum256([]byte("kestrel-probe-suggestion:" + probe + "\x00" + context))
+	return "kestrelprobe" + hex.EncodeToString(sum[:4])
+}
+
+func benignProbeForStrategy(strategy, token, tag string) string {
+	switch strategy {
+	case StrategyHTMLTextTagBreakout:
+		return `<kestrel-probe data-kestrel="` + token + `">`
+	case StrategyTagNameAttributeInjection:
+		return ` data-kestrel="` + token + `"`
+	case StrategyAttributeInjection:
+		return `data-kestrel="` + token + `"`
+	case StrategyAttributeBreakoutDouble:
+		return `" data-kestrel="` + token
+	case StrategyAttributeBreakoutSingle:
+		return `' data-kestrel='` + token
+	case StrategyAttributeBreakoutUnquoted:
+		return ` data-kestrel=` + token
+	case StrategyCommentBreakout:
+		return `--><kestrel-probe data-kestrel="` + token + `"><!--`
+	case StrategyDeclarationBreakout:
+		return `><kestrel-probe data-kestrel="` + token + `">`
+	case StrategyCDATABreakout:
+		return `]]><kestrel-probe data-kestrel="` + token + `">`
+	case StrategyScriptBlockBreakout:
+		return `</script><kestrel-probe data-kestrel="` + token + `">`
+	case StrategyScriptStringBreakoutSingle:
+		return `';kestrel_probe="` + token + `";//`
+	case StrategyScriptStringBreakoutDouble:
+		return `";kestrel_probe="` + token + `";//`
+	case StrategyScriptTemplateBreakout:
+		return "`;kestrel_probe=\"" + token + "\";//"
+	case StrategyScriptLineCommentBreakout:
+		return "\nkestrel_probe=\"" + token + "\";//"
+	case StrategyScriptBlockCommentBreakout:
+		return `*/kestrel_probe="` + token + `";/*`
+	case StrategyStyleBlockBreakout:
+		return `</style><kestrel-probe data-kestrel="` + token + `">`
+	case StrategyRawTextBreakout:
+		if tag == "" {
+			tag = "textarea"
+		}
+		return `</` + tag + `><kestrel-probe data-kestrel="` + token + `">`
+	case StrategyNonHTMLMarker:
+		return token
+	default:
+		return ""
+	}
+}
+
+func safeTagName(raw string) string {
+	tag := strings.ToLower(strings.TrimSpace(raw))
+	if len(tag) == 0 || len(tag) > 32 {
+		return ""
+	}
+	for i := 0; i < len(tag); i++ {
+		c := tag[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+			return ""
+		}
+	}
+	if tag[0] < 'a' || tag[0] > 'z' {
+		return ""
+	}
+	return tag
+}
+
+func reflectionConfidence(reflection Reflection) string {
+	if reflection.Form != FormRaw {
+		return ConfidenceLow
+	}
+	if reflection.BaselineMatch == BaselineMatchAlsoInBaseline {
+		return ConfidenceLow
+	}
+	if reflection.BaselineMatch == BaselineMatchNew {
+		return ConfidenceHigh
+	}
+	return ConfidenceMedium
+}
+
+func probeConfidencePriority(s string) int {
+	switch s {
+	case ConfidenceHigh:
+		return 3
+	case ConfidenceMedium:
+		return 2
+	case ConfidenceLow:
+		return 1
+	default:
+		return 0
+	}
 }
 
 func normalizeContentType(raw string) (contentType, class string) {

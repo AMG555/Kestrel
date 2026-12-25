@@ -383,3 +383,132 @@ func TestOracleInconclusiveCarriesLastStepEvidence(t *testing.T) {
 		t.Fatalf("verdict=%q evidence=%q", res.Verdict, res.Evidence)
 	}
 }
+
+func TestSSTIRecipeOrdersEngineSpecificProbesFromMetadata(t *testing.T) {
+	cases := []struct {
+		name         string
+		finding      Finding
+		wantHint     string
+		wantFirst    string
+		wantContains string
+	}{
+		{
+			name: "thymeleaf inline",
+			finding: Finding{
+				ID: "v-thyme", Target: "https://t.example/greet?name=world", CWE: "CWE-1336",
+				Title: "Thymeleaf template injection in greeting",
+			},
+			wantHint:     "thymeleaf",
+			wantContains: "[[${",
+		},
+		{
+			name: "smarty math tag",
+			finding: Finding{
+				ID: "v-smarty", Target: "https://t.example/greet?name=world", Type: "SSTI",
+				Description: "Smarty rendering of the supplied name",
+			},
+			wantHint:     "smarty",
+			wantContains: `{math equation="`,
+		},
+		{
+			name: "spring el",
+			finding: Finding{
+				ID: "v-spel", Target: "https://t.example/greet?name=world", CWE: "CWE-1336",
+				Description: "Spring EL expression evaluated in view",
+			},
+			wantHint:  "spring_el",
+			wantFirst: "${",
+		},
+		{
+			name: "erb",
+			finding: Finding{
+				ID: "v-erb", Target: "https://t.example/greet?name=world", CWE: "CWE-1336",
+				Description: "ERB template injection",
+			},
+			wantHint:  "erb",
+			wantFirst: "<%= ",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := RecipeForFinding(tc.finding, "")
+			if got.Family != FamilySSTI {
+				t.Fatalf("family = %q", got.Family)
+			}
+			a, b := sstiArithmetic(tc.finding.ID)
+			expr := a + "*" + b
+			product := sstiExpectedProduct(tc.finding.ID)
+			foundHint := false
+			for _, hint := range got.EngineHints {
+				if hint == tc.wantHint {
+					foundHint = true
+				}
+			}
+			if !foundHint {
+				t.Fatalf("engine hints = %v, want %q", got.EngineHints, tc.wantHint)
+			}
+			if len(got.ExploitPayloads) == 0 || len(got.ExploitPayloads) > maxExploitPayloads {
+				t.Fatalf("payload count = %d", len(got.ExploitPayloads))
+			}
+			if tc.wantFirst != "" && !strings.HasPrefix(got.ExploitPayloads[0], tc.wantFirst) {
+				t.Fatalf("first payload = %q, want prefix %q", got.ExploitPayloads[0], tc.wantFirst)
+			}
+			foundContains := tc.wantContains == ""
+			for _, payload := range got.ExploitPayloads {
+				if strings.Contains(payload, product) {
+					t.Fatalf("probe %q leaked expected product", payload)
+				}
+				if tc.wantContains != "" && strings.Contains(payload, tc.wantContains) && strings.Contains(payload, expr) {
+					foundContains = true
+				}
+			}
+			if !foundContains {
+				t.Fatalf("payload list %#v lacks %q carrying %q", got.ExploitPayloads, tc.wantContains, expr)
+			}
+		})
+	}
+}
+
+func TestSSTIEngineHintsBoundedUniqueAndMetadataOnly(t *testing.T) {
+	all := Finding{
+		ID: "v-all", Target: "https://t.example/jinja?name=world", CWE: "CWE-1336",
+		Title:       "Template injection",
+		Description: "jinja2 twig mako erb ejs freemarker velocity smarty thymeleaf Spring EL JSP EL pebble tornado Handlebar Mustache",
+	}
+	got := RecipeForFinding(all, "")
+	if len(got.EngineHints) < 8 {
+		t.Fatalf("expected multiple engine hints, got %v", got.EngineHints)
+	}
+	for _, hint := range got.EngineHints {
+		if hint == "handlebar" || hint == "mustache" {
+			t.Fatalf("logic-less engine should not be treated as arithmetic-evaluating: %v", got.EngineHints)
+		}
+	}
+	if len(got.ExploitPayloads) != maxExploitPayloads {
+		t.Fatalf("payload count = %d, want cap %d", len(got.ExploitPayloads), maxExploitPayloads)
+	}
+	seen := map[string]bool{}
+	for _, payload := range got.ExploitPayloads {
+		if seen[payload] {
+			t.Fatalf("duplicate payload %q in %#v", payload, got.ExploitPayloads)
+		}
+		seen[payload] = true
+	}
+
+	// Engine names in the target URL alone must not drive hints.
+	urlOnly := RecipeForFinding(Finding{
+		ID: "v-url", Target: "https://t.example/jinja2/{{7*7}}?name=world", CWE: "CWE-1336",
+	}, "")
+	if len(urlOnly.EngineHints) != 0 {
+		t.Fatalf("target URL produced engine hints: %v", urlOnly.EngineHints)
+	}
+
+	// Client-side template injection still falls back to generic reflection,
+	// even when a server-side engine is also named.
+	csti := RecipeForFinding(Finding{
+		ID: "v-csti", Target: "https://t.example/page?q=1", Title: "Angular CSTI with Jinja2 note",
+	}, "")
+	if csti.Family != FamilyReflection || len(csti.EngineHints) != 0 {
+		t.Fatalf("CSTI classification = %q hints=%v", csti.Family, csti.EngineHints)
+	}
+}

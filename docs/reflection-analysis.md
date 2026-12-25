@@ -176,6 +176,7 @@ Trimmed result shape:
   "counts": {
     "reflections": 1,
     "leads": 1,
+    "probe_suggestions": 1,
     "by_form": [{"form": "raw", "count": 1}],
     "by_context": [{"context": "attribute_value_double_quoted", "count": 1}]
   },
@@ -193,6 +194,15 @@ Trimmed result shape:
       "snippet": "<input value=\"x\" onmouseover=alert(1) x=\"\">"
     }
   ],
+  "probe_suggestions": [
+    {
+      "context": "attribute_value_double_quoted",
+      "strategy": "attribute_breakout_double_quoted",
+      "probe": "\" data-kestrel=\"kestrelprobe0123abcd",
+      "confidence": "medium",
+      "rationale": "Uses a double-quote closure followed by a harmless data attribute; no event handler, script or URL scheme is included."
+    }
+  ],
   "leads": [
     {
       "code": "raw_attribute_breakout_syntax",
@@ -204,6 +214,28 @@ Trimmed result shape:
 }
 ```
 
+## Benign next-probe suggestions
+
+For each observed approximate context, `analyze_reflection_capture` also returns
+a bounded `probe_suggestions` list (at most eight, in deterministic context
+order): a context label, a closed `strategy` name, a deterministic marker probe,
+the reflection-derived confidence and a rationale. The closed strategy
+vocabulary covers HTML text custom-element breakout, tag-name/attribute/between
+attribute injection, double-quoted, single-quoted and unquoted attribute
+breakout, HTML comment/declaration/CDATA breakout, script/style/raw-text block
+breakout, single/double/template script string breakout, script line/block
+comment breakout and a plain non-HTML marker.
+
+Every suggested probe is deliberately **non-executing**: it contains only a
+harmless custom element or `data-kestrel` attribute with a deterministic marker,
+a benign `kestrel_probe="..."` assignment inside a comment-terminated script
+context, or a plain alphanumeric marker. No suggestion includes a script tag,
+event handler, `javascript:`/`data:`/`vbscript:` URL scheme, redirect, cookie
+read or network callback. The analyzer never sends a probe and never executes
+one: suggestions are local planning hints for an operator or agent to send only
+within existing scope, and a suggestion is never proof of XSS. Confidence is
+downgraded to low for baseline-overlapping, encoded or partial reflections.
+
 ## Honest limits
 
 - **Approximate tokenizer, not a browser.** Context is derived from response
@@ -212,9 +244,10 @@ Trimmed result shape:
   behavior can differ. Script regex literals and template interpolation nesting
   are not fully lexed. A context label is a hint, not a DOM observation.
 - **Not proof of XSS.** A raw reflection with breakout syntax establishes only
-  that the probe bytes survived in that textual context. Confirm execution with
-  benign browser evidence in scope — for example an alert/control that proves
-  the sink ran — before recording a finding. A probe without breakout syntax is
+  that the probe bytes survived in that textual context. Probe suggestions are
+  harmless marker plans only, not exploit payloads and not proof of execution.
+  Confirm execution with benign browser evidence in scope — for example an
+  inert marker/control that proves the sink ran — before recording a finding. A probe without breakout syntax is
   not proof of safety (client-side decoding or different parsers may still
   matter).
 - **Encoding coverage is heuristic.** Common HTML-entity, URL, JavaScript and
@@ -248,9 +281,12 @@ Tests cover raw, common HTML-entity/URL/JavaScript/JSON-encoded and partial
 reflections; absent input; HTML text, tag/attribute, quote/unquoted value,
 comment, declaration, CDATA, script block/string/template/line-comment/
 block-comment, style and raw-text contexts; event-handler, `srcdoc` and active
-URL-scheme leads; baseline overlap by form+context and empty baseline; malformed
-unclosed markup; control-character snippet sanitization; line/column offsets;
-determinism; response truncation and reflection caps; content-type
-normalization and non-HTML handling; tool disabled-by-default registration,
+URL-scheme leads; benign context probe suggestions with deterministic markers,
+closed strategies, confidence downgrades and checks that no suggestion contains
+active script syntax; baseline overlap by form+context and empty baseline;
+malformed unclosed markup; control-character snippet sanitization;
+line/column offsets; determinism; response truncation and reflection caps;
+content-type normalization and non-HTML handling; tool disabled-by-default
+registration,
 required `agent:execute` authorization, invalid/oversized argument refusal,
 serialized provenance flags and the local-only command-scope exemption.

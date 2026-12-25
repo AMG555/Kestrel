@@ -458,8 +458,13 @@ declaration/CDATA, script block/string/template/comment, style block, raw-text
 element or non-HTML document), raw or recognized encoded/partial forms, optional
 baseline overlap and deterministic review leads such as breakout syntax,
 event-handler/`srcdoc`/URL-scheme contexts or encoded-only reflections. It is an
-approximate tokenizer, not a browser or full JavaScript parser; results are
-leads, not proof of XSS, findings or coverage. See
+approximate tokenizer, not a browser or full JavaScript parser. It also
+returns a bounded benign next-probe plan (`probe_suggestions`) per observed
+context using a closed strategy vocabulary and deterministic marker: harmless
+custom elements, data attributes, quote closures or benign script marker
+assignments only, with no script tag, event handler, URL scheme or network
+callback. Suggestions are planning hints, nothing is sent or executed by the
+tool, and results are leads, not proof of XSS, findings or coverage. See
 [reflection-analysis.md](reflection-analysis.md).
 
 ## Passive HTTP hardening header analysis
@@ -489,6 +494,30 @@ cookie content. Results are triage hints, not proof, findings or coverage. When
 responses it already fetched (no extra requests) under
 `attributes.header_analysis` and returns a merged `header_analysis` summary
 with `header_analysis_note`. See [header-analysis.md](header-analysis.md).
+
+## Passive WordPress surface inventory
+
+Passive, local-only inventory of WordPress component references in
+caller-supplied captures is opt-in and off by default:
+
+```yaml
+wordpress_surface:
+  enabled: false             # true registers analyze_wordpress_capture
+```
+
+With `wordpress_surface.enabled: false` no analyzer tool exists. When enabled,
+`analyze_wordpress_capture` (`agent:execute`) accepts any combination of a page
+HTML capture (at most 1 MiB), REST route-index JSON responses (at most 8
+captures, 512 KiB each), plugin readme and theme stylesheet captures (at most 16
+each, with a validated slug) and an optional URL whose path only is inspected.
+It sends **no network request**, executes nothing, consults no vulnerability
+database and never creates a finding or coverage. It reports bounded WordPress
+signals, version candidates, plugin/theme slugs with status, confidence and
+bounded evidence, and filtered REST namespace candidates. REST namespaces are
+shared and deliberately marked ambiguous, readme/stylesheet captures are only
+associated with the caller-supplied slug, and all results are passive,
+spoofable hints — not installation proof, findings or vulnerability claims.
+See [wordpress-surface.md](wordpress-surface.md).
 
 ## Lossless tool-output token optimization
 

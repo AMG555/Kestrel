@@ -352,13 +352,16 @@ is in [docs/features.md](docs/features.md).
   capture analysis (`js_analysis`), JWT header/claim inspection
   (`jwt_analysis`), reflection context/encoding classification
   (`reflection_analysis`), HTTP hardening header analysis
-  (`header_analysis`), unified-diff code review (`code_review`) and
+  (`header_analysis`), WordPress surface inventory (`wordpress_surface`),
+  unified-diff code review (`code_review`) and
   source-tree scanning with `kestrel sast` (`sast`). Where applicable, matched
   secret values or excerpts are omitted or redacted; reflection snippets are
   bounded, control-stripped excerpts of the caller-supplied capture and should
   be treated as untrusted data. Header analysis never returns cookie values or
-  raw header content. None executes code, follows symlinks or records a
-  finding.
+  raw header content. WordPress inventory reports passive component/version
+  references and shared REST namespace candidates with no vulnerability
+  database matching and no network fetch. None executes code, follows symlinks
+  or records a finding.
 - **Propose-only auto-fix.** `propose_fix` and `/api/fix-proposals`
   (`autofix.enabled`, default off) apply a strict unified diff only to a
   disposable bounded copy, optionally run operator-allowlisted tests, and persist

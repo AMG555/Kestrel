@@ -32,7 +32,8 @@ func registerReflectionAnalysisTools(mcpServer *mcp.Server, cfg *config.Config, 
 			"Sends NO network request and executes neither HTML nor JavaScript. " +
 			"Locates exact raw occurrences of the probe and common HTML-entity, URL, JavaScript-escape and JSON-escape encodings (or an alphanumeric token when only a partial transformation is present), then reports bounded line/column/offset/snippet entries with an approximate context (HTML text, tag/attribute area, quoted/unquoted attribute value, comment, declaration/CDATA, script block/string/template/comment, style block, raw-text element, or non-HTML document). " +
 			"The tokenizer is approximate, not a browser or JavaScript parser; context is the state at the start of the matched probe and does not prove browser execution. Optional baseline comparison marks occurrences whose form and context also appear in the baseline so static content is not mistaken for input-derived reflection. " +
-			"Returns deterministic leads for context breakout syntax, event-handler/srcdoc/URL-scheme (javascript/data-html/data-svg/vbscript) contexts, encoded-only or partial reflections, baseline overlap and non-HTML content; leads are review hints, not proof of vulnerability, never findings and never coverage. Verify any suspected XSS in scope with benign execution evidence before recording it.",
+			"Returns deterministic leads for context breakout syntax, event-handler/srcdoc/URL-scheme (javascript/data-html/data-svg/vbscript) contexts, encoded-only or partial reflections, baseline overlap and non-HTML content, plus a bounded benign next-probe plan (probe_suggestions) per observed context: harmless custom-element, data-attribute, quote-closure or marker probes only, with no script, event handler, URL scheme or network callback included and nothing executed. " +
+			"Leads and probe suggestions are review hints, not proof of vulnerability, never findings and never coverage. Any follow-up probe must be sent only within existing scope; verify suspected XSS with benign execution evidence before recording it.",
 		ShortDescription: "Local reflection context and encoding classification from a response capture",
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -139,18 +140,21 @@ func registerReflectionAnalysisTools(mcpServer *mcp.Server, cfg *config.Config, 
 			"baseline_comparison":       result.BaselineComparison,
 			"analysis_truncated":        result.Truncated,
 			"counts": map[string]interface{}{
-				"reflections": len(result.Reflections),
-				"leads":       len(result.Leads),
-				"by_form":     result.FormCounts,
-				"by_context":  result.ContextCounts,
+				"reflections":       len(result.Reflections),
+				"leads":             len(result.Leads),
+				"probe_suggestions": len(result.ProbeSuggestions),
+				"by_form":           result.FormCounts,
+				"by_context":        result.ContextCounts,
 			},
-			"reflections": result.Reflections,
-			"leads":       result.Leads,
+			"reflections":       result.Reflections,
+			"probe_suggestions": result.ProbeSuggestions,
+			"leads":             result.Leads,
 			"notes": []string{
 				"Local text/markup analysis of the supplied captures only: no network request was made and neither HTML nor JavaScript was executed. This is not a browser parser or a full JavaScript parser; context is the approximate state at the start of each matched probe and can differ from browser error recovery or dynamic DOM behavior.",
 				"Reflections and leads are triage hints, not proof of a vulnerability or coverage. Raw reflection syntax in a risky context still needs scoped browser/execution evidence; encoded or baseline-present reflections may still matter at a client-side decoding sink, and a missing breakout lead does not prove safety.",
 				"Encoded-form matching covers common HTML-entity, URL, JavaScript-escape and JSON-escape variants plus a bounded partial alphanumeric-token fallback; other transformations may be missed. Output is bounded to 25 reflections with line/column/offset and a sanitized snippet from the supplied capture; snippet text is untrusted capture data.",
 				"Supplying a baseline marks occurrences whose form and context count appears in the baseline; text-count comparison is a heuristic and can be confounded by dynamic content, repeated markers or tokenized pages. Check truncation flags before relying on a comparison.",
+				"Probe suggestions are local planning hints derived from the approximate context of the supplied reflection: each contains only a deterministic marker with a harmless custom element, data attribute, benign assignment or quote closure. No suggestion contains a script tag, event handler, URL scheme or network callback, nothing is sent or executed by this tool, and a suggestion is not proof of XSS. Send follow-up probes only inside existing scope and verify with scoped execution evidence before recording a finding.",
 			},
 		}
 		return compactJSONResult(payload, false), nil

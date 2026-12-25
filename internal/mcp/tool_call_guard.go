@@ -62,6 +62,7 @@ var localOnlyToolNames = map[string]struct{}{
 	"analyze_jwt_capture":        {},
 	"analyze_reflection_capture": {},
 	"analyze_http_headers":       {},
+	"analyze_wordpress_capture":  {},
 	"analyze_image":              {},
 }
 

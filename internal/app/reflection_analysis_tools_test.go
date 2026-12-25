@@ -73,9 +73,10 @@ func TestReflectionAnalysisToolReturnsContextAndBaseline(t *testing.T) {
 			ByForm      []reflectionanalyze.FormCount    `json:"by_form"`
 			ByContext   []reflectionanalyze.ContextCount `json:"by_context"`
 		} `json:"counts"`
-		Reflections []reflectionanalyze.Reflection `json:"reflections"`
-		Leads       []reflectionanalyze.Lead       `json:"leads"`
-		Notes       []string                       `json:"notes"`
+		Reflections      []reflectionanalyze.Reflection      `json:"reflections"`
+		Leads            []reflectionanalyze.Lead            `json:"leads"`
+		ProbeSuggestions []reflectionanalyze.ProbeSuggestion `json:"probe_suggestions"`
+		Notes            []string                            `json:"notes"`
 	}
 	if err := json.Unmarshal([]byte(toolResultText(result)), &out); err != nil {
 		t.Fatal(err)
@@ -107,6 +108,9 @@ func TestReflectionAnalysisToolReturnsContextAndBaseline(t *testing.T) {
 	}
 	if !foundBreakout {
 		t.Fatalf("missing breakout lead: %+v", out.Leads)
+	}
+	if len(out.ProbeSuggestions) == 0 || out.ProbeSuggestions[0].Strategy != reflectionanalyze.StrategyAttributeBreakoutDouble || out.ProbeSuggestions[0].Confidence != reflectionanalyze.ConfidenceHigh || !strings.Contains(out.ProbeSuggestions[0].Probe, `data-kestrel="`) {
+		t.Fatalf("unexpected probe suggestions: %+v", out.ProbeSuggestions)
 	}
 
 	again, _, err := server.CallTool(context.Background(), builtin.ToolAnalyzeReflectionCapture, map[string]interface{}{

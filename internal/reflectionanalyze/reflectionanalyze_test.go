@@ -513,3 +513,190 @@ func TestAnalyzeAdditionalCalibrationCases(t *testing.T) {
 		}
 	})
 }
+
+func suggestionByContext(t *testing.T, got Result, context string) ProbeSuggestion {
+	t.Helper()
+	for _, suggestion := range got.ProbeSuggestions {
+		if suggestion.Context == context {
+			return suggestion
+		}
+	}
+	t.Fatalf("no suggestion for context %q in %+v", context, got.ProbeSuggestions)
+	return ProbeSuggestion{}
+}
+
+func TestAnalyzeBuildsBenignContextProbeSuggestions(t *testing.T) {
+	cases := []struct {
+		name         string
+		probe        string
+		response     string
+		contentType  string
+		baseline     string
+		wantContext  string
+		wantStrategy string
+		wantProbeSub string
+		wantConf     string
+	}{
+		{
+			name:         "html text",
+			probe:        "kestrelmarker",
+			response:     "<p>kestrelmarker</p>",
+			contentType:  "text/html",
+			wantContext:  ContextHTMLText,
+			wantStrategy: StrategyHTMLTextTagBreakout,
+			wantProbeSub: `<kestrel-probe data-kestrel="kestrelprobe`,
+			wantConf:     ConfidenceMedium,
+		},
+		{
+			name:         "double quoted attribute with new baseline",
+			probe:        "kestrelmarker",
+			response:     `<input value="kestrelmarker">`,
+			baseline:     `<input value="baseline">`,
+			contentType:  "text/html",
+			wantContext:  ContextAttributeValueDoubleQuoted,
+			wantStrategy: StrategyAttributeBreakoutDouble,
+			wantProbeSub: `" data-kestrel="kestrelprobe`,
+			wantConf:     ConfidenceHigh,
+		},
+		{
+			name:         "script single quoted string",
+			probe:        "kestrelmarker",
+			response:     `<script>var x='kestrelmarker';</script>`,
+			contentType:  "text/html",
+			wantContext:  ContextScriptStringSingle,
+			wantStrategy: StrategyScriptStringBreakoutSingle,
+			wantProbeSub: `';kestrel_probe="kestrelprobe`,
+			wantConf:     ConfidenceMedium,
+		},
+		{
+			name:         "raw text element",
+			probe:        "kestrelmarker",
+			response:     `<textarea>kestrelmarker</textarea>`,
+			contentType:  "text/html",
+			wantContext:  ContextRawTextElement,
+			wantStrategy: StrategyRawTextBreakout,
+			wantProbeSub: `</textarea><kestrel-probe data-kestrel="kestrelprobe`,
+			wantConf:     ConfidenceMedium,
+		},
+		{
+			name:         "non html marker",
+			probe:        "kestrelmarker",
+			response:     `{"value":"kestrelmarker"}`,
+			contentType:  "application/json",
+			wantContext:  ContextNonHTMLDocument,
+			wantStrategy: StrategyNonHTMLMarker,
+			wantProbeSub: "kestrelprobe",
+			wantConf:     ConfidenceMedium,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result := Analyze(Input{
+				Probe:            tc.probe,
+				Response:         []byte(tc.response),
+				Baseline:         []byte(tc.baseline),
+				BaselineProvided: tc.baseline != "",
+				ContentType:      tc.contentType,
+			})
+			suggestion := suggestionByContext(t, result, tc.wantContext)
+			if suggestion.Strategy != tc.wantStrategy || suggestion.Confidence != tc.wantConf {
+				t.Fatalf("suggestion = %+v", suggestion)
+			}
+			if !strings.Contains(suggestion.Probe, tc.wantProbeSub) || !strings.Contains(suggestion.Probe, suggestionToken(tc.probe, tc.wantContext)) {
+				t.Fatalf("probe = %q, want substring %q", suggestion.Probe, tc.wantProbeSub)
+			}
+			if suggestion.Rationale == "" {
+				t.Fatal("rationale missing")
+			}
+			lower := strings.ToLower(suggestion.Probe)
+			for _, forbidden := range []string{"<script", "alert(", "fetch(", "xmlhttprequest", "javascript:", "onerror", "onload", "http://", "https://"} {
+				if strings.Contains(lower, forbidden) {
+					t.Fatalf("benign suggestion contains %q: %q", forbidden, suggestion.Probe)
+				}
+			}
+		})
+	}
+}
+
+func TestAnalyzeSuggestionConfidenceDowngradesBaselineAndEncoded(t *testing.T) {
+	base := Analyze(Input{
+		Probe:            "kestrelmarker",
+		Response:         []byte(`<p>kestrelmarker</p>`),
+		Baseline:         []byte(`<p>kestrelmarker</p>`),
+		BaselineProvided: true,
+		ContentType:      "text/html",
+	})
+	if got := suggestionByContext(t, base, ContextHTMLText); got.Confidence != ConfidenceLow {
+		t.Fatalf("baseline-present suggestion confidence = %q", got.Confidence)
+	}
+	encoded := Analyze(Input{
+		Probe:       "kestrel<marker>",
+		Response:    []byte(`<p>x&lt;kestrel&lt;marker&gt;</p>`),
+		ContentType: "text/html",
+	})
+	// An entity-encoded probe is matched by form, not as raw text inside a
+	// custom element; whatever context is reported must retain low confidence.
+	for _, suggestion := range encoded.ProbeSuggestions {
+		if suggestion.Confidence != ConfidenceLow {
+			t.Fatalf("encoded suggestion confidence = %+v", suggestion)
+		}
+	}
+	absent := Analyze(Input{Probe: "notpresent", Response: []byte(`<p>plain</p>`), ContentType: "text/html"})
+	if len(absent.ProbeSuggestions) != 0 {
+		t.Fatalf("absent reflection produced suggestions: %+v", absent.ProbeSuggestions)
+	}
+	if json, _ := json.Marshal(absent); strings.Contains(string(json), `"probe_suggestions":null`) {
+		t.Fatalf("empty probe_suggestions should encode as an array: %s", json)
+	}
+}
+
+func TestAnalyzeProbeSuggestionsBoundAndAvoidActiveSyntax(t *testing.T) {
+	contexts := []string{
+		ContextHTMLText, ContextTagName, ContextBetweenAttributes, ContextAttributeName,
+		ContextAttributeValueDoubleQuoted, ContextAttributeValueSingleQuoted,
+		ContextAttributeValueUnquoted, ContextHTMLComment, ContextDeclaration,
+		ContextCDATASection, ContextScriptBlock, ContextScriptStringSingle,
+		ContextScriptStringDouble, ContextScriptTemplateLiteral,
+		ContextScriptLineComment, ContextScriptBlockComment, ContextStyleBlock,
+		ContextRawTextElement, ContextNonHTMLDocument,
+	}
+	for _, context := range contexts {
+		for _, strategy := range probeContextStrategy {
+			probe := benignProbeForStrategy(strategy, "kestrelprobe12345678", "textarea")
+			if probe == "" {
+				t.Fatalf("strategy %q produced empty probe", strategy)
+			}
+			lower := strings.ToLower(probe)
+			for _, forbidden := range []string{"<script", "alert(", "fetch(", "xmlhttprequest", "javascript:", "onerror", "onload", "http://", "https://"} {
+				if strings.Contains(lower, forbidden) {
+					t.Fatalf("strategy %q/%q contains %q: %q", context, strategy, forbidden, probe)
+				}
+			}
+		}
+	}
+
+	reflections := make([]Reflection, 0, len(contexts))
+	counts := make([]ContextCount, 0, len(contexts))
+	for _, context := range contexts {
+		reflections = append(reflections, Reflection{Context: context, Tag: "textarea", Form: FormRaw})
+		counts = append(counts, ContextCount{Context: context, Count: 1})
+	}
+	first := buildProbeSuggestions("marker", reflections, counts)
+	second := buildProbeSuggestions("marker", reflections, counts)
+	if len(first) != maxProbeSuggestions {
+		t.Fatalf("suggestion count = %d, want cap %d", len(first), maxProbeSuggestions)
+	}
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("suggestions not deterministic:\n%+v\n%+v", first, second)
+	}
+	seenContexts := map[string]bool{}
+	for _, suggestion := range first {
+		if seenContexts[suggestion.Context] {
+			t.Fatalf("duplicate context %q", suggestion.Context)
+		}
+		seenContexts[suggestion.Context] = true
+		if !strings.Contains(suggestion.Probe, "kestrelprobe") {
+			t.Fatalf("suggestion lacks marker: %+v", suggestion)
+		}
+	}
+}
