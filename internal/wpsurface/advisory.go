@@ -217,15 +217,15 @@ func normalizeAdvisory(raw Advisory) (Advisory, error) {
 	return a, nil
 }
 
-func normalizeAdvisoryVersion(field, raw string) (string, bool, error) {
-	version := strings.TrimSpace(raw)
+func normalizeAdvisoryVersion(field, raw string) (version string, ok bool, err error) {
+	version = strings.TrimSpace(raw)
 	if version == "" {
 		return "", false, nil
 	}
 	if len(version) > maxVersionBytes {
 		return "", false, fmt.Errorf("%s exceeds %d bytes", field, maxVersionBytes)
 	}
-	if _, ok := parseVersionNumbers(version); !ok {
+	if _, valid := parseVersionNumbers(version); !valid {
 		return "", false, fmt.Errorf("%s must be a dotted numeric version such as 1.2.3", field)
 	}
 	return version, true, nil
