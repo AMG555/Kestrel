@@ -688,6 +688,51 @@ while the container has no network, a read-only root, dropped capabilities and
 resource limits. See `security.sandbox` in `config.example.yaml` and the
 [security model](security-model.md).
 
+## Hardened runtime profile
+
+The individual sandbox, process-isolation and egress-scope controls can be
+enabled separately. `security.hardened.enabled: true` (off by default) requires
+all of them together and fails closed if any prerequisite is missing or cannot
+be enforced on this host:
+
+```yaml
+security:
+  hardened:
+    enabled: true              # off by default; fail-closed bundle
+  scope_file: scope.yaml       # relative to this config; -scope-file overrides
+  process_isolation:
+    mode: required
+    cgroup_root: auto          # delegated cgroup v2 root; required
+  sandbox:
+    mode: required             # refuse start-up if confinement is unavailable
+    backend: process           # or container (runtime + local image required)
+    read_only: true            # process backend: Landlock filesystem confinement
+    deny_network: true         # process backend: seccomp denies sockets/io_uring
+    # container:
+    #   runtime: auto
+    #   image: kestrel-sandbox:latest
+```
+
+The process sandbox's `deny_network` applies whenever the sandbox is on,
+independently of `read_only`: it installs a seccomp filter (Linux amd64/arm64)
+that returns `EPERM` for TCP/UDP/raw/Unix sockets, `socketpair`,
+bind/listen/accept/connect, send/receive, socket options and
+`io_uring_setup`/`enter`/`register`; children inherit the filter, and tools
+still work normally inside the ephemeral directory. The container backend
+already enforces network denial with `--network none` and a read-only root.
+
+The scope file must be readable, set `options.fail_closed: true` and
+`options.block_cloud_metadata: true`, and declare at least one `in_scope`
+CIDR, domain or URL. `-allow-imds` and `-scope-exempt` are refused when the
+profile is enabled. The egress guard stops unconditionally exempting loopback
+in hardened mode — `options.allow_localhost` and the scope rules decide
+localhost/`127.0.0.1`/`::1`, while model-provider plumbing (and configured AI
+channel base URLs, alert bots and the optional web-search provider host) stay
+exempt so integrations work. `kestrel preflight` runs a blocking `Hardened
+Profile` check and `kestrel doctor` reports the same prerequisites and the
+actual host posture with remediation. See the
+[security model](security-model.md#hardened-runtime-profile).
+
 ## Multi-identity access comparison
 
 The multi-identity access comparison tool is opt-in and off by default:

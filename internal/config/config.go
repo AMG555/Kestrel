@@ -2079,6 +2079,13 @@ type SandboxConfig struct {
 	// backend; defaults to true whenever the sandbox is on. The container
 	// backend always uses a read-only root filesystem.
 	ReadOnly *bool `yaml:"read_only,omitempty" json:"read_only,omitempty"`
+	// DenyNetwork denies all network system calls to tool subprocesses with a
+	// seccomp BPF filter on Linux amd64/arm64. It is enforced whenever the
+	// sandbox is on, independently of read_only: sockets (TCP, UDP, raw and
+	// Unix), socketpair, send/receive/bind/listen/accept/connect and io_uring
+	// are refused and inherited by every child. The container backend always
+	// runs with --network none.
+	DenyNetwork bool `yaml:"deny_network,omitempty" json:"deny_network,omitempty"`
 	// UID/GID, when both non-zero, drop a tool to that unprivileged identity
 	// for the process backend (needs privilege).
 	UID int `yaml:"uid,omitempty" json:"uid,omitempty"`
@@ -2109,8 +2116,24 @@ type SandboxContainerConfig struct {
 	User string `yaml:"user,omitempty" json:"user,omitempty"`
 }
 
+// HardenedConfig enables the opt-in hardened sandbox/egress profile. When
+// enabled, start-up and preflight fail closed unless process isolation and the
+// tool sandbox are both required and enforceable, and a fail-closed scope file
+// with cloud metadata blocking and at least one in-scope rule is configured.
+type HardenedConfig struct {
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+}
+
 type SecurityConfig struct {
 	ProcessIsolation ProcessIsolationConfig `yaml:"process_isolation,omitempty" json:"process_isolation"`
+	// Hardened turns on the fail-closed hardened sandbox/egress profile
+	// (off by default).
+	Hardened HardenedConfig `yaml:"hardened,omitempty" json:"hardened,omitempty"`
+	// ScopeFile is the engagement scope document enforced for network egress
+	// and required by the hardened profile. A relative path is resolved against
+	// the config file's directory; -scope-file takes precedence on the command
+	// line.
+	ScopeFile string `yaml:"scope_file,omitempty" json:"scope_file,omitempty"`
 	// Sandbox is the ephemeral per-run tool sandbox (see internal/toolsandbox).
 	Sandbox SandboxConfig `yaml:"sandbox,omitempty" json:"sandbox,omitempty"`
 
@@ -2887,6 +2910,12 @@ func Load(path string) (*Config, error) {
 	// directory so a relative `auth_session_file` behaves like `tools_dir`.
 	if p := strings.TrimSpace(cfg.Security.AuthSessionFile); p != "" && !filepath.IsAbs(p) {
 		cfg.Security.AuthSessionFile = filepath.Join(filepath.Dir(path), p)
+	}
+
+	// The security scope file resolves against the config file's directory so a
+	// relative `security.scope_file` behaves the same wherever the server starts.
+	if p := strings.TrimSpace(cfg.Security.ScopeFile); p != "" && !filepath.IsAbs(p) {
+		cfg.Security.ScopeFile = filepath.Join(filepath.Dir(path), p)
 	}
 
 	// The source-scan root resolves against the config file's directory like

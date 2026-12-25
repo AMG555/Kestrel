@@ -459,6 +459,7 @@ security:
   #   backend: process # process (default: ephemeral dir + Landlock + optional uid/gid remap) | container
   #   root: "" # parent for the per-run ephemeral dirs; default <tmp>/kestrel-tool-sandbox
   #   read_only: true # read-only confinement outside the ephemeral dir; default true (process backend)
+  #   deny_network: false # deny all tool-subprocess sockets/network syscalls via seccomp (Linux amd64/arm64); applied whenever sandbox is on, independent of read_only; container backend always uses --network none
   #   writable_dirs: [] # extra directories a tool may write to
   #   uid: 0 # both uid and gid drop the tool to an unprivileged identity (needs privilege; process backend)
   #   gid: 0
@@ -480,6 +481,24 @@ security:
   #     cpus: 1
   #     pids_limit: 256
   #     user: "65534:65534" # numeric uid or uid:gid inside the container
+  # Hardened runtime profile (off by default): fail-closed prerequisites for
+  # autonomous tool execution. When enabled, start-up and preflight refuse to
+  # proceed unless process_isolation.mode and sandbox.mode are both required,
+  # the sandbox enforces filesystem confinement and network denial (process
+  # backend: Landlock + seccomp; container backend: read-only root + --network
+  # none), and the effective scope file is fail-closed, blocks cloud metadata,
+  # and has at least one in_scope rule. -allow-imds and -scope-exempt conflict
+  # with this profile. In hardened mode the egress guard does not exempt
+  # loopback by default; the scope file's options.allow_localhost and in_scope
+  # rules decide. Model-provider plumbing hosts remain exempt so inference can
+  # work. Combinations are validated fail-closed; required host capabilities
+  # are probed at start-up and reported honestly by `kestrel doctor` and
+  # `kestrel preflight`.
+  # hardened:
+  #   enabled: false
+  # Egress scope document (relative to this config file's directory); CLI
+  # -scope-file takes precedence. Required by the hardened profile.
+  # scope_file: scope.yaml
   tools_dir: tools # Tool configuration directory (relative to config file location)
   # Tool description mode: source of description exposed to AI/API when loading tools
   #   short - prefer short_description (concise, saves tokens); falls back to description if empty

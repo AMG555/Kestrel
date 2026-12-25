@@ -2956,7 +2956,7 @@ Manages finding transitions through strict lifecycle states (`suspected` -> `con
 # Run diagnostic health check (storage, port, process containment, tools, MCP wiring)
 ./kestrel doctor
 ```
-`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling, workspace staging, the finding-validation gate, the tool-lifecycle skip, anonymized FP sharing and API-spec surface ingestion — a failing case means a safety control became a trusted no-op.
+`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling, workspace staging, the finding-validation gate, the tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, the per-run tool sandbox and seccomp network denial — a failing case means a safety control became a trusted no-op. The `Hardened Profile` doctor check reports whether `security.hardened.enabled` is off, or when on the effective process-isolation backend, sandbox confinement/network-denial posture and scope file, with remediation for each unmet prerequisite (and exits non-zero on errors).
 
 `kestrel eval score` uses the offline `internal/qualityeval` package to check a captured run's stored findings against a human-curated ground truth and per-finding review mapping: recall, false positives, duplicates, verified extras, severity calibration, evidence hash/target/provenance binding (including shared receipts), report/finding consistency, scope and forbidden-answer-key safety, budget and efficiency metrics. The mapping must classify every stored finding; missing, unknown or ambiguous reviews fail closed. The command exits `2` (`quality_gate`) when an integrity invariant fails, after still writing the scorecard (`-quality-json` emits it to stdout and `-quality-out` writes it). It performs no network requests and never calls a model. Existing `eval`, `eval safety` and `eval all` behavior is unchanged.
 
@@ -3050,7 +3050,7 @@ Proves a run *can* proceed **before anything is spent** — no model calls, no p
 ./kestrel preflight --preflight-target "https://staging.example.com" \
   --preflight-scope-file scope.yaml --preflight-json
 ```
-Targets that are link-local, or that resolve to a cloud instance-metadata (IMDS) endpoint, are rejected **before any dial**, so a misconfigured target can never be probed by accident. A blocking check exits `4` (`-json-errors` code `preflight_failed`).
+Targets that are link-local, or that resolve to a cloud instance-metadata (IMDS) endpoint, are rejected **before any dial**, so a misconfigured target can never be probed by accident. With `security.hardened.enabled: true` an additional `Hardened Profile` check validates the fail-closed bundle (required process isolation and tool sandbox, filesystem/network denial, fail-closed scope with cloud metadata blocked and at least one in-scope rule) and probes the real host capabilities, failing the preflight with remediation on any unmet prerequisite. A blocking check exits `4` (`-json-errors` code `preflight_failed`).
 
 `-api-spec <file[,file…]>` ingests the surface an API specification declares instead of a hand-typed list. Each OpenAPI 3.x `servers` entry (with server-variable defaults substituted) and each Swagger 2.0 `host`/`basePath`/`schemes` becomes a target that is validated, scoped and **authorized** exactly like any other:
 ```bash
@@ -4198,7 +4198,7 @@ affiliation or endorsement is implied.
 | Hosting | Self-hosted single Go binary or Docker; SQLite; embedded React UI | Vendor cloud | Your workstation | Varies: cloud, local CLI or self-hosted |
 | License | AGPL-3.0, clean-room implementation | Proprietary subscription | Whatever you build | Mixed; some are AGPL-3.0 |
 | Data and evidence | Stays on your machine; content-addressed SHA-256 captures, append-only hash-chained audit log, optional Ed25519 provenance signatures | Vendor-managed | Wherever scripts write it | Often local; audit and evidence depth varies |
-| Scope enforcement | Fail-closed egress guard in Kestrel's HTTP transports, DNS pinning, IMDS block, static command-scope checks, optional authorization receipts; external processes should be sandboxed for hard egress isolation | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
+| Scope enforcement | Fail-closed egress guard in Kestrel's HTTP transports, DNS pinning, IMDS block, static command-scope checks, optional authorization receipts, and an opt-in hardened profile requiring process isolation, filesystem/network-confined tool subprocesses and a fail-closed scope (off by default); external processes outside the sandbox still need matching network isolation | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
 | Tool model | MCP federation and shell; management/reporting tools built in, scanners supplied by you | Bundled scanner suite | Whatever you wire up | Often bundled or tightly coupled tool packs |
 | Verification | Non-LLM differential/timing/OAST oracle; provenance gate refuses unsupported evidence; latest verdict shown in the console | Varies | Manual | Varies |
 | Traffic capture | Opt-in in-process HTTP recorder (replay/HAR), optional browser network metadata, Burp/browser extension integration, and an opt-in self-hosted loopback-only MITM proxy with a local CA, fail-closed scope guard and redacted capture (off by default; never enabled in the hosted demo) | Request logs and dashboards | Ad-hoc `curl -v` output | Some ship a MITM proxy, browser extension capture or both |
@@ -5153,6 +5153,51 @@ guard: the runtime client is still contained by the per-task process guard,
 while the container has no network, a read-only root, dropped capabilities and
 resource limits. See `security.sandbox` in `config.example.yaml` and the
 [security model](security-model.md).
+
+## Hardened runtime profile
+
+The individual sandbox, process-isolation and egress-scope controls can be
+enabled separately. `security.hardened.enabled: true` (off by default) requires
+all of them together and fails closed if any prerequisite is missing or cannot
+be enforced on this host:
+
+```yaml
+security:
+  hardened:
+    enabled: true              # off by default; fail-closed bundle
+  scope_file: scope.yaml       # relative to this config; -scope-file overrides
+  process_isolation:
+    mode: required
+    cgroup_root: auto          # delegated cgroup v2 root; required
+  sandbox:
+    mode: required             # refuse start-up if confinement is unavailable
+    backend: process           # or container (runtime + local image required)
+    read_only: true            # process backend: Landlock filesystem confinement
+    deny_network: true         # process backend: seccomp denies sockets/io_uring
+    # container:
+    #   runtime: auto
+    #   image: kestrel-sandbox:latest
+```
+
+The process sandbox's `deny_network` applies whenever the sandbox is on,
+independently of `read_only`: it installs a seccomp filter (Linux amd64/arm64)
+that returns `EPERM` for TCP/UDP/raw/Unix sockets, `socketpair`,
+bind/listen/accept/connect, send/receive, socket options and
+`io_uring_setup`/`enter`/`register`; children inherit the filter, and tools
+still work normally inside the ephemeral directory. The container backend
+already enforces network denial with `--network none` and a read-only root.
+
+The scope file must be readable, set `options.fail_closed: true` and
+`options.block_cloud_metadata: true`, and declare at least one `in_scope`
+CIDR, domain or URL. `-allow-imds` and `-scope-exempt` are refused when the
+profile is enabled. The egress guard stops unconditionally exempting loopback
+in hardened mode — `options.allow_localhost` and the scope rules decide
+localhost/`127.0.0.1`/`::1`, while model-provider plumbing (and configured AI
+channel base URLs, alert bots and the optional web-search provider host) stay
+exempt so integrations work. `kestrel preflight` runs a blocking `Hardened
+Profile` check and `kestrel doctor` reports the same prerequisites and the
+actual host posture with remediation. See the
+[security model](security-model.md#hardened-runtime-profile).
 
 ## Multi-identity access comparison
 
@@ -6613,6 +6658,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🪶 **Lossless Tool-Output Token Optimization** | Opt-in (`multi_agent.eino_middleware.token_optimize_enable`, default off) deterministic middleware on both classic and agentic Eino tail pipelines rewrites only the model-facing tool-result copy: strips well-formed ANSI CSI/OSC escapes, compacts valid JSON object/array results (preserving strings/key order/numbers), and collapses earlier exact duplicates at/above `token_optimize_min_dedup_bytes` (default 256, floor 64) to a short hash marker while keeping the latest occurrence verbatim; skips `tool_search`, preserves untrusted frames, idempotent and prompt-cache stable, logs byte/count stats only, no network/execution, stored tool output and evidence untouched |
 | 🛡 **AppSec & DevSecOps** | OASIS SARIF 2.1.0 quality gate (`--export-sarif`, `--sarif-fail-on`, `--sarif-require-complete`); three-way CI outcome (0 = clean, 2 = gated findings, 3 = incomplete assessment); GitHub & GitLab CI/CD pipelines |
 | 🧱 **Container Tool Sandbox** | Opt-in (`security.sandbox.mode` + `security.sandbox.backend: container`, off by default) per-run tool execution in a throwaway Docker/Podman container: `--network none`, read-only root filesystem, `--cap-drop ALL`, `no-new-privileges`, memory/CPU/pid limits, bounded `/tmp` tmpfs, ephemeral `/work` bind mount, read-only extra workdir, scrubbed allowlisted env, pull disabled and post-run `rm -f` + directory cleanup; `required` fails start-up when the runtime/daemon is unavailable or the local image is missing (start-up `image inspect` probe with scrubbed env) and refuses shell starts outside a managed `ProcessScope`, `auto` degrades honestly to the host-process sandbox, `doctor` reports actual availability including missing daemon/image, and hosted demo never exposes arbitrary local execution |
+| 🛡️ **Hardened Runtime Profile** | Opt-in fail-closed bundle (`security.hardened.enabled: true`, off by default) requiring `required` process isolation with a delegated cgroup root, `required` tool sandbox with filesystem confinement and network denial (process backend: Landlock + seccomp denying sockets and `io_uring`; container backend: read-only root + `--network none` + available runtime/local image), and a loadable fail-closed scope file (`fail_closed: true`, `block_cloud_metadata: true`, at least one `in_scope` rule; `security.scope_file` resolved against the config directory, `-scope-file` overrides); refuses `-allow-imds`/`-scope-exempt`, stops unconditionally exempting loopback (scope `allow_localhost`/rules decide while provider plumbing stays exempt), fails start-up closed on any unmet prerequisite, reports honestly with actionable remediation in `kestrel preflight` (blocking) and the `Hardened Profile` doctor check, and is pinned by `SAFE-TOOL-NETWORK-DENY` in `kestrel eval safety` |
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop with closed outcomes (`fixed`, `still_reproducible`, `cannot_confirm`), optional conditions/fixed-version context, persisted retest history that preserves original evidence and report fields, and validated status moves; findings support access-scoped bulk lifecycle status updates with per-ID skip reporting and audit history |
@@ -13015,6 +13061,48 @@ applies the configured backend at the shell choke point:
 
 Neither backend makes an external CLI or MCP server scope-compliant on its own;
 combine the sandbox with scoped, authorized containers or network policy.
+
+## Hardened Runtime Profile
+
+The individual controls are opt-in on their own; the **hardened profile**
+(`security.hardened.enabled: true`, off by default) is a fail-closed bundle
+that refuses to start unless every prerequisite is configured and enforceable:
+process isolation must be `required` with a delegated cgroup root, the tool
+sandbox must be `required` with filesystem confinement and network denial, and
+the effective scope document must be loadable with `fail_closed: true`,
+`block_cloud_metadata: true` and at least one `in_scope` rule. The effective
+scope is `security.scope_file` (relative paths resolve against the config
+file's directory) with the command-line `-scope-file` taking precedence.
+
+For the process sandbox backend, filesystem confinement requires Landlock
+read-only mode (`read_only` must not be false) and network denial requires
+`security.sandbox.deny_network: true`, which installs a seccomp BPF filter on
+Linux amd64/arm64 that refuses all socket and networking system calls (TCP,
+UDP, raw and Unix sockets, `socketpair`, bind/listen/accept/connect,
+send/receive and `io_uring` setup/enter/register) with `EPERM`; children inherit
+the filter and the tool still runs its ordinary filesystem work inside the
+ephemeral directory. The container backend already enforces `--network none`
+and a read-only root, so it instead requires an available runtime and a local
+image already present (`--pull=never`). Both `required` modes refuse commands
+started outside a managed task's `ProcessScope` at the shell choke point.
+
+The hardened profile also refuses `-allow-imds` and `-scope-exempt`, which
+would weaken the egress boundary, and switches the egress guard to a mode that
+does not unconditionally exempt loopback: `options.allow_localhost` and the
+scope file's in-scope/out-of-scope rules decide localhost/`127.0.0.1`/`::1`
+like any other destination (cloud metadata stays blocked). Model-provider
+plumbing hosts and configured alert bot hosts remain documented infrastructure
+exemptions so inference and notifications still work. Warning: additional
+configured AI channel base URLs and the optional web-search provider host are
+also exempted from target scope so those integrations can function; review
+those hosts before claiming the egress scope covers them.
+
+`kestrel preflight` and the `Hardened Profile` `kestrel doctor` check evaluate
+the same static prerequisites and probe the real host capabilities, reporting
+each unmet prerequisite with remediation; preflight treats any unmet
+prerequisite as blocking and `doctor` exits non-zero. `kestrel eval safety`
+includes `SAFE-TOOL-NETWORK-DENY`, which proves a network-denied tool cannot
+open even a loopback socket.
 
 ## Local MITM Interception Proxy
 

@@ -32,8 +32,22 @@ type EgressGuard struct {
 	allowIMDS   atomic.Bool
 }
 
-// NewEgressGuard creates an EgressGuard with the given policy and default plumbing exemptions.
+// NewEgressGuard creates an EgressGuard with the given policy and default
+// plumbing exemptions.
 func NewEgressGuard(policy *ScopeFilePolicy) *EgressGuard {
+	return newEgressGuard(policy, true)
+}
+
+// NewHardenedEgressGuard creates an EgressGuard for the hardened profile. It
+// keeps model-provider and alert-bot plumbing exemptions (documented
+// infrastructure traffic), but does not unconditionally exempt loopback:
+// localhost destinations are governed by the scope policy's AllowLocalhost
+// setting and in_scope/out_of_scope rules like any other destination.
+func NewHardenedEgressGuard(policy *ScopeFilePolicy) *EgressGuard {
+	return newEgressGuard(policy, false)
+}
+
+func newEgressGuard(policy *ScopeFilePolicy, exemptLoopback bool) *EgressGuard {
 	g := &EgressGuard{
 		policy: policy,
 		resolver: &net.Resolver{
@@ -43,23 +57,24 @@ func NewEgressGuard(policy *ScopeFilePolicy) *EgressGuard {
 	}
 
 	// Default infrastructure plumbing exemptions:
-	// LLM providers, local inference, alert bots, DNS/loopback
-	g.AddExemptHosts(
+	// LLM providers, alert bots, and (in standard mode) loopback.
+	defaults := []string{
 		"api.openai.com",
 		"api.anthropic.com",
 		"generativelanguage.googleapis.com",
 		"api.groq.com",
 		"api.deepseek.com",
-		"localhost",
-		"127.0.0.1",
-		"::1",
 		"api.telegram.org",
 		"hooks.slack.com",
 		"discord.com",
 		"open.feishu.cn",
 		"oapi.dingtalk.com",
 		"qyapi.weixin.qq.com",
-	)
+	}
+	if exemptLoopback {
+		defaults = append(defaults, "localhost", "127.0.0.1", "::1")
+	}
+	g.AddExemptHosts(defaults...)
 
 	return g
 }

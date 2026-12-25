@@ -17,6 +17,7 @@ import (
 	"kestrel/internal/configschema"
 	"kestrel/internal/database"
 	"kestrel/internal/demoguard"
+	"kestrel/internal/hardened"
 	"kestrel/internal/livebrowser"
 	"kestrel/internal/mcpinstall"
 	"kestrel/internal/mitm"
@@ -54,8 +55,16 @@ type Report struct {
 	Timestamp   time.Time     `json:"timestamp"`
 }
 
+// doctorHardenedProbes is a seam for doctor tests; production uses the real
+// kernel/runtime capability probes.
+var doctorHardenedProbes = hardened.DefaultProbes
+
 // RunDiagnostics executes system health checks against environment and configuration.
 func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
+	return runDiagnostics(ctx, cfg, hardened.ScopePath(cfg, ""))
+}
+
+func runDiagnostics(ctx context.Context, cfg *config.Config, scopeFile string) *Report {
 	rep := &Report{
 		Timestamp: time.Now(),
 	}
@@ -73,7 +82,7 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 	rep.addCheck(checkPort(cfg))
 
 	// 5. Process Isolation Backend
-	rep.addCheck(checkProcessIsolation(ctx))
+	rep.addCheck(checkProcessIsolation(ctx, cfg))
 
 	// 6. Security & Session Secret
 	rep.addCheck(checkSecurity(cfg))
@@ -105,6 +114,9 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 	// 14. Per-run tool sandbox
 	rep.addCheck(checkToolSandbox(cfg))
 
+	// 14b. Hardened sandbox/egress profile
+	rep.addCheck(checkHardenedProfile(ctx, cfg, scopeFile))
+
 	// 15. Live browser backend
 	rep.addCheck(checkLiveBrowser(cfg))
 
@@ -119,7 +131,13 @@ func RunDiagnostics(ctx context.Context, cfg *config.Config) *Report {
 // the CLI, which knows the config file path; RunDiagnostics stays path-free for
 // embedders that only hold a *Config.
 func RunDiagnosticsWithConfig(ctx context.Context, cfg *config.Config, configPath string) *Report {
-	rep := RunDiagnostics(ctx, cfg)
+	return RunDiagnosticsWithConfigAndScope(ctx, cfg, configPath, hardened.ScopePath(cfg, ""))
+}
+
+// RunDiagnosticsWithConfigAndScope is RunDiagnosticsWithConfig with an explicit
+// effective scope file (for example the command line -scope-file override).
+func RunDiagnosticsWithConfigAndScope(ctx context.Context, cfg *config.Config, configPath, scopeFile string) *Report {
+	rep := runDiagnostics(ctx, cfg, scopeFile)
 	rep.addCheck(checkUnknownConfigKeys(configPath))
 	rep.addCheck(checkConfigSchema(configPath))
 	return rep
@@ -279,23 +297,7 @@ func checkToolSandbox(cfg *config.Config) CheckResult {
 	if strings.ToLower(strings.TrimSpace(sb.Backend)) == "container" {
 		details := fmt.Sprintf("mode %s; backend container; image %q", mode, sb.Container.Image)
 		unmet := false
-		runtimeName, probeErr := toolsandbox.ProbeContainerRuntime(toolsandbox.Policy{
-			Mode:         sb.Mode,
-			Backend:      "container",
-			Root:         sb.Root,
-			WritableDirs: sb.WritableDirs,
-			ReadOnly:     sb.ReadOnly,
-			UID:          sb.UID,
-			GID:          sb.GID,
-			Container: toolsandbox.ContainerPolicy{
-				Runtime:   sb.Container.Runtime,
-				Image:     sb.Container.Image,
-				MemoryMB:  sb.Container.MemoryMB,
-				CPUs:      sb.Container.CPUs,
-				PidsLimit: sb.Container.PidsLimit,
-				User:      sb.Container.User,
-			},
-		})
+		runtimeName, probeErr := toolsandbox.ProbeContainerRuntime(hardened.SandboxPolicy(sb))
 		if probeErr != nil {
 			details += "; " + probeErr.Error()
 			unmet = true
@@ -308,6 +310,9 @@ func checkToolSandbox(cfg *config.Config) CheckResult {
 			details += fmt.Sprintf("; runtime %s available and image present locally", runtimeName)
 		}
 		details += "; enforces --network none, read-only root, cap-drop ALL, no-new-privileges, resource limits and scrubbed env"
+		if sb.DenyNetwork {
+			details += "; deny_network requested (inherently enforced by --network none)"
+		}
 		status := StatusOK
 		if unmet {
 			status = StatusWarn
@@ -325,6 +330,21 @@ func checkToolSandbox(cfg *config.Config) CheckResult {
 			details += "; read-only confinement requested but unavailable on this host"
 			unmet = true
 		}
+	} else {
+		details += "; filesystem confinement disabled (read_only: false)"
+	}
+	if sb.DenyNetwork {
+		if toolsandbox.NetworkDenySupported() {
+			details += "; network denial available (seccomp: no sockets or io_uring)"
+		} else {
+			details += "; network denial requested but unavailable on this host (seccomp on Linux amd64/arm64)"
+			unmet = true
+			if mode == "required" {
+				details += " (required mode fails start-up)"
+			} else {
+				details += " (auto leaves tool subprocess networking allowed)"
+			}
+		}
 	}
 	if remap {
 		if toolsandbox.RemapPermitted() {
@@ -339,6 +359,52 @@ func checkToolSandbox(cfg *config.Config) CheckResult {
 		status = StatusWarn
 	}
 	return CheckResult{Name: name, Status: status, Description: "Ephemeral per-run tool sandbox", Details: details}
+}
+
+// checkHardenedProfile reports the opt-in hardened sandbox/egress profile
+// honestly: disabled is informational, while an enabled profile whose
+// prerequisites are unmet is an error because start-up would fail closed.
+func checkHardenedProfile(ctx context.Context, cfg *config.Config, scopeFile string) CheckResult {
+	const name = "Hardened Profile"
+	if cfg == nil || !hardened.Enabled(cfg) {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Fail-closed hardened sandbox/egress profile",
+			Details:     "off (set security.hardened.enabled: true to require process isolation, filesystem/network tool confinement and a fail-closed egress scope)",
+		}
+	}
+	probes := doctorHardenedProbes()
+	checkCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	res := hardened.Evaluate(checkCtx, cfg, scopeFile, probes)
+	if res.OK() {
+		details := fmt.Sprintf("enabled; process isolation required (%s); sandbox required (%s); scope %s (fail_closed=true, block_cloud_metadata=true); loopback governed by scope rules rather than a guard exemption",
+			res.ProcessBackend, res.SandboxDetails, res.ScopeFile)
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Fail-closed hardened sandbox/egress profile",
+			Details:     details,
+		}
+	}
+	msgs := make([]string, 0, len(res.Issues))
+	seenRem := make(map[string]bool)
+	var rem []string
+	for _, issue := range res.Issues {
+		msgs = append(msgs, "["+issue.Area+"] "+issue.Message)
+		if issue.Remediation != "" && !seenRem[issue.Remediation] {
+			seenRem[issue.Remediation] = true
+			rem = append(rem, issue.Remediation)
+		}
+	}
+	return CheckResult{
+		Name:        name,
+		Status:      StatusFail,
+		Description: "Fail-closed hardened sandbox/egress profile",
+		Details:     fmt.Sprintf("enabled but prerequisites are unmet: %s", strings.Join(msgs, "; ")),
+		Remediation: strings.Join(rem, " "),
+	}
 }
 
 // sandboxEnabled reports whether a sandbox mode string turns the sandbox on,
@@ -838,11 +904,15 @@ func checkPort(cfg *config.Config) CheckResult {
 	}
 }
 
-func checkProcessIsolation(ctx context.Context) CheckResult {
+func checkProcessIsolation(ctx context.Context, cfg *config.Config) CheckResult {
 	checkCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	backend, err := processguard.Check(checkCtx)
+	opts := processguard.Options{}
+	if cfg != nil {
+		opts = hardened.ProcessIsolationOptions(cfg.Security.ProcessIsolation)
+	}
+	backend, err := processguard.CheckWithOptions(checkCtx, opts)
 	if err != nil {
 		return CheckResult{
 			Name:        "Process Isolation",
@@ -853,11 +923,23 @@ func checkProcessIsolation(ctx context.Context) CheckResult {
 		}
 	}
 
+	details := fmt.Sprintf("Enforced via %s backend", backend)
+	if cfg != nil {
+		mode := strings.TrimSpace(cfg.Security.ProcessIsolation.Mode)
+		if mode == "" {
+			mode = "auto"
+		}
+		details += fmt.Sprintf(" (configured mode %s", mode)
+		if root := strings.TrimSpace(cfg.Security.ProcessIsolation.CgroupRoot); root != "" {
+			details += fmt.Sprintf(", cgroup_root %s", root)
+		}
+		details += ")"
+	}
 	return CheckResult{
 		Name:        "Process Isolation",
 		Status:      StatusOK,
 		Description: "OS-level task confinement",
-		Details:     fmt.Sprintf("Enforced via %s backend", backend),
+		Details:     details,
 	}
 }
 

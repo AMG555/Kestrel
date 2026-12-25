@@ -25,6 +25,7 @@ import (
 	"kestrel/internal/authorization"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/hardened"
 	"kestrel/internal/toolguard"
 )
 
@@ -85,6 +86,13 @@ type Options struct {
 	// Scope, when set, is evaluated in addition to the mandatory link-local /
 	// metadata block; targets outside it FAIL.
 	Scope *toolguard.ScopeFilePolicy
+	// HardenedScopeFile is the effective scope file path used by the hardened
+	// profile check when security.hardened.enabled is true. When empty, the
+	// configured security.scope_file is used.
+	HardenedScopeFile string
+	// HardenedProbes overrides the hardened profile's host capability probes
+	// (tests and embedders); nil uses the real kernel/runtime probes.
+	HardenedProbes *hardened.Probes
 	// RequiredPrograms are executables expected on PATH (missing => warn).
 	RequiredPrograms []string
 	// AllowLinkLocal permits link-local targets (e.g. a local lab). Cloud
@@ -123,6 +131,7 @@ func Run(ctx context.Context, opts Options) *Report {
 	}
 
 	rep.add(checkConfig(opts.Config))
+	rep.add(checkHardened(ctx, opts))
 	rep.add(checkCredential(opts.Config))
 
 	if opts.Config != nil {
@@ -251,6 +260,46 @@ func checkConfig(cfg *config.Config) Check {
 // checkCredential verifies a model credential is configured without calling the
 // provider. A missing credential is a warning because some targets can be
 // assessed by the deterministic tool path alone.
+// checkHardened validates the opt-in hardened sandbox/egress profile. Disabled
+// profile is reported as OK/off; enabled profile FAILS the preflight unless
+// every prerequisite is configured and enforceable on this host.
+func checkHardened(ctx context.Context, opts Options) Check {
+	const name = "Hardened Profile"
+	cfg := opts.Config
+	if cfg == nil || !hardened.Enabled(cfg) {
+		return Check{
+			Name: name, Category: "security", Status: StatusOK,
+			Details: "off (set security.hardened.enabled: true to require process isolation, filesystem/network tool confinement and a fail-closed egress scope)",
+		}
+	}
+	probes := hardened.DefaultProbes()
+	if opts.HardenedProbes != nil {
+		probes = *opts.HardenedProbes
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	res := hardened.Evaluate(checkCtx, cfg, opts.HardenedScopeFile, probes)
+	if res.OK() {
+		details := fmt.Sprintf("enabled; process isolation required (%s); sandbox required (%s); scope %s (fail_closed=true, block_cloud_metadata=true)", res.ProcessBackend, res.SandboxDetails, res.ScopeFile)
+		return Check{Name: name, Category: "security", Status: StatusOK, Details: details}
+	}
+	msgs := make([]string, 0, len(res.Issues))
+	seenRem := make(map[string]bool)
+	var rem []string
+	for _, issue := range res.Issues {
+		msgs = append(msgs, "["+issue.Area+"] "+issue.Message)
+		if issue.Remediation != "" && !seenRem[issue.Remediation] {
+			seenRem[issue.Remediation] = true
+			rem = append(rem, issue.Remediation)
+		}
+	}
+	return Check{
+		Name: name, Category: "security", Status: StatusFail,
+		Details:     strings.Join(msgs, "; "),
+		Remediation: strings.Join(rem, " "),
+	}
+}
+
 func checkCredential(cfg *config.Config) Check {
 	if cfg == nil {
 		return Check{Name: "Model Credential", Category: "llm", Status: StatusWarn, Details: "configuration not loaded; credential not checked"}

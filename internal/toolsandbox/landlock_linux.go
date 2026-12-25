@@ -112,11 +112,9 @@ func landlockAddPathRule(rulesetFD int, path string, access uint64) error {
 	return nil
 }
 
-// applySandbox confines the calling thread (and every process it subsequently
+// applyLandlock confines the calling thread (and every process it subsequently
 // spawns) to read-only access everywhere except the declared writable paths.
-// It must be called immediately before exec so the tool and its children
-// inherit the restriction and nothing Kestrel itself needs is constrained.
-func applySandbox(sp spec) error {
+func applyLandlock(sp spec) error {
 	abi, err := landlockABI()
 	if err != nil {
 		return fmt.Errorf("tool sandbox: probe landlock: %w", err)
@@ -153,6 +151,29 @@ func applySandbox(sp spec) error {
 	_, _, e := unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, uintptr(fd), 0, 0)
 	if e != 0 {
 		return fmt.Errorf("tool sandbox: restrict self: %w", e)
+	}
+	return nil
+}
+
+// applySandbox confines the calling thread (and every process it subsequently
+// spawns) according to sp. The filesystem and network restrictions are
+// independent: a network-only sandbox applies just the seccomp filter, and a
+// filesystem-only sandbox applies just Landlock. It must be called immediately
+// before exec so the tool and its children inherit the restrictions and nothing
+// Kestrel itself needs is constrained.
+func applySandbox(sp spec) error {
+	if !sp.EnforceFS && !sp.DenyNetwork {
+		return fmt.Errorf("%w: empty sandbox ruleset", errUnsupported)
+	}
+	if sp.EnforceFS {
+		if err := applyLandlock(sp); err != nil {
+			return err
+		}
+	}
+	if sp.DenyNetwork {
+		if err := applyNetworkDenial(); err != nil {
+			return err
+		}
 	}
 	return nil
 }

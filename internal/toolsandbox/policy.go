@@ -102,6 +102,14 @@ type Policy struct {
 	// whenever the sandbox is on, because a working directory a tool can leave
 	// while writing anywhere else is not isolation.
 	ReadOnly *bool `yaml:"read_only,omitempty" json:"read_only,omitempty"`
+	// DenyNetwork denies all network-related system calls to the tool and every
+	// process it spawns, using a seccomp BPF filter on Linux amd64/arm64. The
+	// filter blocks socket creation (TCP, UDP, raw and Unix), socketpair,
+	// bind/listen/accept/connect, send/receive/shutdown and io_uring, so an
+	// external tool cannot open or use a socket even when it tries to background
+	// a child. It is enforced by the route only when the sandbox is on; the
+	// container backend always runs with --network none.
+	DenyNetwork bool `yaml:"deny_network,omitempty" json:"deny_network,omitempty"`
 	// UID and GID, when both are greater than zero, drop the tool to that
 	// unprivileged identity. This needs the privilege to change identity; a host
 	// without it leaves the remap unenforced (or fails, in required mode).
@@ -145,6 +153,11 @@ func (p Policy) readOnly() bool {
 // remap reports whether a uid/gid remap is requested.
 func (p Policy) remap() bool {
 	return p.UID > 0 && p.GID > 0
+}
+
+// denyNetwork reports whether tool-subprocess network denial is requested.
+func (p Policy) denyNetwork() bool {
+	return p.DenyNetwork
 }
 
 // enabled reports whether the sandbox does anything at all.
@@ -324,6 +337,36 @@ var configured = struct {
 	policy Policy
 }{}
 
+// Validate checks a policy against this host, failing closed in required mode
+// when the requested confinement or network denial cannot be applied. It does
+// not change the process-wide configured policy, so doctor and preflight checks
+// can probe a deployment without arming or disarming the sandbox.
+func Validate(p Policy) error {
+	p, err := normalize(p)
+	if err != nil {
+		return err
+	}
+	if !p.required() {
+		return nil
+	}
+	if p.enabled() && p.Backend == "container" {
+		if _, err := ProbeContainerRuntime(p); err != nil {
+			return fmt.Errorf("tool sandbox: mode required but %w", err)
+		}
+		return nil
+	}
+	if p.readOnly() && !landlockSupported() {
+		return fmt.Errorf("tool sandbox: mode required but read-only confinement (landlock) is unavailable on this host")
+	}
+	if p.denyNetwork() && !networkDenySupported() {
+		return fmt.Errorf("tool sandbox: mode required but network denial (seccomp on Linux amd64/arm64) is unavailable on this host")
+	}
+	if p.remap() && !credentialPermitted() {
+		return fmt.Errorf("tool sandbox: mode required but uid/gid remap needs privilege this process does not have")
+	}
+	return nil
+}
+
 // Configure validates a policy and records it for the process, failing closed
 // when required mode asks for confinement the host cannot provide. It is called
 // once at start-up, mirroring the process-isolation configuration, so a
@@ -334,19 +377,8 @@ func Configure(p Policy) error {
 	if err != nil {
 		return err
 	}
-	if p.required() {
-		if p.enabled() && p.Backend == "container" {
-			if _, err := ProbeContainerRuntime(p); err != nil {
-				return fmt.Errorf("tool sandbox: mode required but %w", err)
-			}
-		} else {
-			if p.readOnly() && !landlockSupported() {
-				return fmt.Errorf("tool sandbox: mode required but read-only confinement (landlock) is unavailable on this host")
-			}
-			if p.remap() && !credentialPermitted() {
-				return fmt.Errorf("tool sandbox: mode required but uid/gid remap needs privilege this process does not have")
-			}
-		}
+	if err := Validate(p); err != nil {
+		return err
 	}
 	configured.Lock()
 	configured.policy = p

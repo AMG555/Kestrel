@@ -24,6 +24,7 @@ import (
 	"kestrel/internal/evidence"
 	"kestrel/internal/findings"
 	"kestrel/internal/fpshare"
+	"kestrel/internal/hardened"
 	"kestrel/internal/importer"
 	"kestrel/internal/initcmd"
 	"kestrel/internal/logger"
@@ -1114,6 +1115,10 @@ func main() {
 	if localConfig.Created {
 		termout.PrintConfigCreated()
 	}
+	// The effective egress scope is the command line override when given,
+	// otherwise the configured security.scope_file (resolved by config.Load
+	// against the config file's directory).
+	effectiveScopeFile := hardened.ScopePath(cfg, *scopeFilePath)
 
 	// A key YAML does not recognize is silently ignored, so a mistyped guard
 	// becomes a no-op with no error. Surface it once at start-up.
@@ -1580,15 +1585,26 @@ func main() {
 		fail(err, clierr.CodeConfig, 1, "Failed to configure JWT secret")
 	}
 
+	// Flags that explicitly weaken the egress boundary conflict with the
+	// hardened profile and are refused before any preflight, doctor run or
+	// server start.
+	if err := checkHardenedFlagConflicts(cfg, *allowIMDS, *scopeExempt); err != nil {
+		fail(err, clierr.CodeConfig, 2, "Hardened profile")
+	}
+
 	if isPreflightSubcommand || *preflightFlag {
-		if err := runPreflight(context.Background(), cfg, *preflightTargets, *preflightAPISpec, *preflightScopeFile, *authorizationReceiptsFlag, *preflightAllowLinkLocal, *requireAuthorizationFlag, *preflightTimeout, *preflightJSON); err != nil {
+		preflightScope := strings.TrimSpace(*preflightScopeFile)
+		if preflightScope == "" {
+			preflightScope = effectiveScopeFile
+		}
+		if err := runPreflight(context.Background(), cfg, *preflightTargets, *preflightAPISpec, preflightScope, *authorizationReceiptsFlag, *preflightAllowLinkLocal, *requireAuthorizationFlag, *preflightTimeout, *preflightJSON); err != nil {
 			fail(err, clierr.CodePreflightFailed, 4, "Preflight failed")
 		}
 		return
 	}
 
 	if isDoctorSubcommand || *doctorFlag {
-		rep := doctor.RunDiagnosticsWithConfig(context.Background(), cfg, cp)
+		rep := doctor.RunDiagnosticsWithConfigAndScope(context.Background(), cfg, cp, effectiveScopeFile)
 		doctor.PrintReport(os.Stdout, rep)
 		if rep.HasErrors {
 			fail(errors.New("doctor detected one or more errors"), clierr.CodeRuntime, 1, "Doctor")
@@ -1648,11 +1664,19 @@ func main() {
 		return
 	}
 
+	// The hardened profile fails closed on any unmet static prerequisite
+	// (process isolation, sandbox confinement/network denial, scope document)
+	// before egress is armed or any request is accepted. Host capabilities are
+	// validated by Configure and the process-isolation check below.
+	if err := validateHardenedConfig(cfg, effectiveScopeFile); err != nil {
+		fail(err, clierr.CodeConfig, 2, "Hardened profile")
+	}
+
 	// Network egress guard is unconditionally active: blocks IMDS/link-local by default
 	var scopePolicy *toolguard.ScopeFilePolicy
-	if strings.TrimSpace(*scopeFilePath) != "" {
+	if effectiveScopeFile != "" {
 		var err error
-		scopePolicy, err = toolguard.LoadScopeFile(strings.TrimSpace(*scopeFilePath))
+		scopePolicy, err = toolguard.LoadScopeFile(effectiveScopeFile)
 		if err != nil {
 			fail(err, clierr.CodeConfig, 2, "Scope file error")
 		}
@@ -1728,6 +1752,9 @@ func main() {
 	}
 
 	egressGuard := toolguard.NewEgressGuard(scopePolicy)
+	if hardened.Enabled(cfg) {
+		egressGuard = toolguard.NewHardenedEgressGuard(scopePolicy)
+	}
 	if *allowIMDS {
 		egressGuard.SetAllowIMDS(true)
 	}
@@ -1755,8 +1782,8 @@ func main() {
 	}
 	toolguard.SetGlobalEgressGuard(egressGuard)
 	if scopePolicy != nil {
-		fmt.Fprintf(os.Stderr, "[SCOPE GUARD] Enforcing network-layer egress policy from %s (target=%q, in_scope_cidrs=%d, in_scope_domains=%d, out_of_scope_cidrs=%d, fail_closed=%v, allow_imds=%v)\n",
-			*scopeFilePath, scopePolicy.TargetName, len(scopePolicy.InScopeCIDRs), len(scopePolicy.InScopeDomains), len(scopePolicy.OutOfScopeCIDRs), scopePolicy.FailClosed, *allowIMDS)
+		fmt.Fprintf(os.Stderr, "[SCOPE GUARD] Enforcing network-layer egress policy from %s (target=%q, in_scope_cidrs=%d, in_scope_domains=%d, out_of_scope_cidrs=%d, fail_closed=%v, allow_imds=%v, hardened=%v)\n",
+			effectiveScopeFile, scopePolicy.TargetName, len(scopePolicy.InScopeCIDRs), len(scopePolicy.InScopeDomains), len(scopePolicy.OutOfScopeCIDRs), scopePolicy.FailClosed, *allowIMDS, hardened.Enabled(cfg))
 	} else {
 		fmt.Fprintf(os.Stderr, "[EGRESS GUARD] Enforcing baseline network protection (cloud metadata IMDS blocked, allow_imds=%v)\n", *allowIMDS)
 	}
@@ -1854,6 +1881,9 @@ func main() {
 	}
 
 	if *checkIsolation {
+		if err := validateHardenedConfig(cfg, effectiveScopeFile); err != nil {
+			fail(err, clierr.CodeConfig, 2, "Hardened profile")
+		}
 		if err := configureProcessIsolation(cfg); err != nil {
 			fail(err, clierr.CodeRuntime, 1, "")
 		}
@@ -1889,7 +1919,7 @@ func main() {
 		if projID == "" && *projectFlag != "" {
 			projID = *projectFlag
 		}
-		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, *scopeFilePath, *authorizationTargetFlag)
+		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, effectiveScopeFile, *authorizationTargetFlag)
 		if authErr != nil {
 			fail(authErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
 		}
@@ -1904,7 +1934,7 @@ func main() {
 		if outFile == "" {
 			outFile = *outFlag
 		}
-		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, *scopeFilePath, *authorizationTargetFlag)
+		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, effectiveScopeFile, *authorizationTargetFlag)
 		if authErr != nil {
 			fail(authErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
 		}
@@ -1926,7 +1956,7 @@ func main() {
 		if projID == "" && *projectFlag != "" {
 			projID = *projectFlag
 		}
-		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, *scopeFilePath, *authorizationTargetFlag)
+		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, effectiveScopeFile, *authorizationTargetFlag)
 		if authErr != nil {
 			fail(authErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
 		}
@@ -1948,7 +1978,7 @@ func main() {
 		if projID == "" && *projectFlag != "" {
 			projID = *projectFlag
 		}
-		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, *scopeFilePath, *authorizationTargetFlag)
+		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, effectiveScopeFile, *authorizationTargetFlag)
 		if authErr != nil {
 			fail(authErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
 		}
@@ -2015,7 +2045,7 @@ func main() {
 		if projID == "" {
 			projID = *projectFlag
 		}
-		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, *scopeFilePath, *authorizationTargetFlag)
+		evidence, authErr := loadExportAuthorization(*authorizationReceiptsFlag, effectiveScopeFile, *authorizationTargetFlag)
 		if authErr != nil {
 			fail(authErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
 		}
@@ -2246,7 +2276,7 @@ func main() {
 		if err != nil {
 			fail(err, clierr.CodeAuthorizationInvalid, 5, "Authorization")
 		}
-		scopeDigest, digestErr := digestIfSet(*scopeFilePath)
+		scopeDigest, digestErr := digestIfSet(effectiveScopeFile)
 		if digestErr != nil {
 			fail(digestErr, clierr.CodeAuthorizationInvalid, 5, "Authorization")
 		}
@@ -2636,29 +2666,45 @@ func readHiddenPassword(prompt string) (string, error) {
 }
 
 func configureProcessIsolation(cfg *config.Config) error {
-	isolation := cfg.Security.ProcessIsolation
-	return processguard.Configure(processguard.Options{Mode: isolation.Mode, CgroupRoot: isolation.CgroupRoot, MaxProcesses: isolation.MaxProcesses, MemoryMaxBytes: isolation.MemoryMaxBytes, CPUQuotaMicros: isolation.CPUQuotaMicros})
+	return processguard.Configure(hardened.ProcessIsolationOptions(cfg.Security.ProcessIsolation))
 }
 
 func configureToolSandbox(cfg *config.Config) error {
-	sandbox := cfg.Security.Sandbox
-	return toolsandbox.Configure(toolsandbox.Policy{
-		Mode:         sandbox.Mode,
-		Backend:      sandbox.Backend,
-		Root:         sandbox.Root,
-		WritableDirs: sandbox.WritableDirs,
-		ReadOnly:     sandbox.ReadOnly,
-		UID:          sandbox.UID,
-		GID:          sandbox.GID,
-		Container: toolsandbox.ContainerPolicy{
-			Runtime:   sandbox.Container.Runtime,
-			Image:     sandbox.Container.Image,
-			MemoryMB:  sandbox.Container.MemoryMB,
-			CPUs:      sandbox.Container.CPUs,
-			PidsLimit: sandbox.Container.PidsLimit,
-			User:      sandbox.Container.User,
+	return toolsandbox.Configure(hardened.SandboxPolicy(cfg.Security.Sandbox))
+}
+
+// checkHardenedFlagConflicts refuses command-line flags that would weaken the
+// hardened egress boundary.
+func checkHardenedFlagConflicts(cfg *config.Config, allowIMDS bool, scopeExempt string) error {
+	if !hardened.Enabled(cfg) {
+		return nil
+	}
+	if allowIMDS {
+		return errors.New("-allow-imds conflicts with security.hardened.enabled: true (cloud metadata access is forbidden in hardened mode)")
+	}
+	if strings.TrimSpace(scopeExempt) != "" {
+		return errors.New("-scope-exempt conflicts with security.hardened.enabled: true (extra host exemptions weaken the enforced egress scope)")
+	}
+	return nil
+}
+
+// validateHardenedConfig enforces the hardened profile's static prerequisites
+// (required process isolation with a delegated root, required sandbox with
+// filesystem confinement and network denial, and a fail-closed scope document).
+// Host capability checks run in Configure and the process-isolation probe.
+func validateHardenedConfig(cfg *config.Config, scopeFile string) error {
+	if !hardened.Enabled(cfg) {
+		return nil
+	}
+	res := hardened.Evaluate(context.Background(), cfg, scopeFile, hardened.Probes{
+		CheckProcessIsolation: func(context.Context, processguard.Options) (string, error) {
+			return "checked at start-up", nil
+		},
+		CheckSandbox: func(toolsandbox.Policy) (string, error) {
+			return "checked at start-up", nil
 		},
 	})
+	return hardened.IssueError(res.Issues)
 }
 
 type qualityGateFailedError struct {
@@ -3771,13 +3817,14 @@ func runPreflight(ctx context.Context, cfg *config.Config, targetsCSV, specFiles
 	}
 
 	rep := preflight.Run(ctx, preflight.Options{
-		Config:         cfg,
-		Targets:        targets,
-		SpecFiles:      specFiles,
-		Scope:          scope,
-		AllowLinkLocal: allowLinkLocal,
-		Timeout:        timeout,
-		Authorization:  authOpts,
+		Config:            cfg,
+		Targets:           targets,
+		SpecFiles:         specFiles,
+		Scope:             scope,
+		HardenedScopeFile: scopeFile,
+		AllowLinkLocal:    allowLinkLocal,
+		Timeout:           timeout,
+		Authorization:     authOpts,
 	})
 
 	if jsonOut {

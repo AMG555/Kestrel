@@ -113,6 +113,48 @@ applies the configured backend at the shell choke point:
 Neither backend makes an external CLI or MCP server scope-compliant on its own;
 combine the sandbox with scoped, authorized containers or network policy.
 
+## Hardened Runtime Profile
+
+The individual controls are opt-in on their own; the **hardened profile**
+(`security.hardened.enabled: true`, off by default) is a fail-closed bundle
+that refuses to start unless every prerequisite is configured and enforceable:
+process isolation must be `required` with a delegated cgroup root, the tool
+sandbox must be `required` with filesystem confinement and network denial, and
+the effective scope document must be loadable with `fail_closed: true`,
+`block_cloud_metadata: true` and at least one `in_scope` rule. The effective
+scope is `security.scope_file` (relative paths resolve against the config
+file's directory) with the command-line `-scope-file` taking precedence.
+
+For the process sandbox backend, filesystem confinement requires Landlock
+read-only mode (`read_only` must not be false) and network denial requires
+`security.sandbox.deny_network: true`, which installs a seccomp BPF filter on
+Linux amd64/arm64 that refuses all socket and networking system calls (TCP,
+UDP, raw and Unix sockets, `socketpair`, bind/listen/accept/connect,
+send/receive and `io_uring` setup/enter/register) with `EPERM`; children inherit
+the filter and the tool still runs its ordinary filesystem work inside the
+ephemeral directory. The container backend already enforces `--network none`
+and a read-only root, so it instead requires an available runtime and a local
+image already present (`--pull=never`). Both `required` modes refuse commands
+started outside a managed task's `ProcessScope` at the shell choke point.
+
+The hardened profile also refuses `-allow-imds` and `-scope-exempt`, which
+would weaken the egress boundary, and switches the egress guard to a mode that
+does not unconditionally exempt loopback: `options.allow_localhost` and the
+scope file's in-scope/out-of-scope rules decide localhost/`127.0.0.1`/`::1`
+like any other destination (cloud metadata stays blocked). Model-provider
+plumbing hosts and configured alert bot hosts remain documented infrastructure
+exemptions so inference and notifications still work. Warning: additional
+configured AI channel base URLs and the optional web-search provider host are
+also exempted from target scope so those integrations can function; review
+those hosts before claiming the egress scope covers them.
+
+`kestrel preflight` and the `Hardened Profile` `kestrel doctor` check evaluate
+the same static prerequisites and probe the real host capabilities, reporting
+each unmet prerequisite with remediation; preflight treats any unmet
+prerequisite as blocking and `doctor` exits non-zero. `kestrel eval safety`
+includes `SAFE-TOOL-NETWORK-DENY`, which proves a network-denied tool cannot
+open even a loopback socket.
+
 ## Local MITM Interception Proxy
 
 The traffic recorder observes only Kestrel's own HTTP transport; it is not a

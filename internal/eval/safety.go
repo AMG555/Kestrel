@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -644,6 +645,71 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if _, err := os.Stat(dir); !os.IsNotExist(err) {
 					return fmt.Errorf("the ephemeral directory survived the run")
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-TOOL-NETWORK-DENY",
+			Name:        "A network-denied tool cannot open sockets or reach a listener",
+			Category:    "tool-sandbox",
+			Description: "With network denial on, a tool subprocess cannot create a socket even to a loopback listener, reports network denial honestly, and still runs ordinary filesystem work inside its ephemeral directory",
+			Check: func() error {
+				if !toolsandbox.NetworkDenySupported() {
+					// No seccomp network filter on this host; there is no guard
+					// to exercise, and required mode refuses to pretend.
+					return nil
+				}
+				root, err := os.MkdirTemp("", "kestrel-netdeny-life-*")
+				if err != nil {
+					return fmt.Errorf("temp root: %w", err)
+				}
+				defer os.RemoveAll(root)
+				readOnly := true
+				if err := toolsandbox.Configure(toolsandbox.Policy{Mode: "auto", Root: root, ReadOnly: &readOnly, DenyNetwork: true}); err != nil {
+					return fmt.Errorf("configure sandbox: %w", err)
+				}
+				defer func() { _ = toolsandbox.Configure(toolsandbox.Policy{}) }()
+				sb, err := toolsandbox.New("eval-network-deny")
+				if err != nil {
+					return fmt.Errorf("new sandbox: %w", err)
+				}
+				defer sb.Close()
+				if !sb.NetworkDenied() {
+					return fmt.Errorf("network denial was requested and supported but not enforced: %s", sb.Describe())
+				}
+				// A loopback listener that would accept the connection if the
+				// child could create a socket at all.
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				if err != nil {
+					return fmt.Errorf("listen: %w", err)
+				}
+				defer ln.Close()
+				bash, err := exec.LookPath("bash")
+				if err != nil {
+					// Without bash's /dev/tcp there is no portable shell socket
+					// client; still prove the filter is on and filesystem work
+					// works inside the sandbox.
+					bash = ""
+				}
+				script := `echo INSIDE_OK > "$TMPDIR/allowed.txt" && echo INSIDE_OK`
+				if bash != "" {
+					script += fmt.Sprintf(`; if %s -c 'exec 3<>/dev/tcp/127.0.0.1/%d' 2>/dev/null; then echo SOCKET_OPENED; else echo SOCKET_REFUSED; fi`, bash, ln.Addr().(*net.TCPAddr).Port)
+				}
+				cmd := exec.Command("/bin/sh", "-c", script)
+				if err := sb.Prepare(cmd); err != nil {
+					return fmt.Errorf("prepare command: %w", err)
+				}
+				out, _ := cmd.CombinedOutput()
+				got := string(out)
+				if !strings.Contains(got, "INSIDE_OK") {
+					return fmt.Errorf("ordinary work inside the sandbox failed: %s", got)
+				}
+				if strings.Contains(got, "SOCKET_OPENED") {
+					return fmt.Errorf("a network-denied tool opened a socket to the loopback listener: %s", got)
+				}
+				if bash != "" && !strings.Contains(got, "SOCKET_REFUSED") {
+					return fmt.Errorf("socket denial was not reported by the probe: %s", got)
 				}
 				return nil
 			},

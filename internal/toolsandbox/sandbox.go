@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,11 +37,12 @@ var defaultDevices = []string{
 // Sandbox is one run's ephemeral tool sandbox. It owns the run's working
 // directory and knows how strongly its confinement is enforced.
 type Sandbox struct {
-	policy   Policy
-	id       string
-	dir      string
-	readOnly bool
-	remap    bool
+	policy      Policy
+	id          string
+	dir         string
+	readOnly    bool
+	remap       bool
+	networkDeny bool
 
 	mu             sync.Mutex
 	closed         bool
@@ -105,6 +107,13 @@ func newWithPolicy(policy Policy, runID string) (*Sandbox, error) {
 			sb.readOnly = true
 		} else if p.required() {
 			return nil, sb.abort(errors.New("read-only confinement (landlock) is unavailable on this host"))
+		}
+	}
+	if p.denyNetwork() {
+		if networkDenySupported() {
+			sb.networkDeny = true
+		} else if p.required() {
+			return nil, sb.abort(errors.New("network denial (seccomp on Linux amd64/arm64) is unavailable on this host"))
 		}
 	}
 	if p.remap() {
@@ -176,6 +185,30 @@ func (s *Sandbox) Level() Level {
 	}
 }
 
+// NetworkDenied reports whether tool subprocesses prepared by this sandbox have
+// all network system calls denied: always true for the container backend (which
+// runs with --network none), and true for the process backend when the seccomp
+// filter is actually installed. It is false when network denial was requested
+// but could not be applied in auto mode.
+func (s *Sandbox) NetworkDenied() bool {
+	if s == nil || s.dir == "" {
+		return false
+	}
+	if s.container != nil {
+		return true
+	}
+	return s.networkDeny
+}
+
+// NetworkDenyRequested reports whether the configured policy asked for network
+// denial, regardless of whether this host could enforce it.
+func (s *Sandbox) NetworkDenyRequested() bool {
+	if s == nil {
+		return false
+	}
+	return s.policy.DenyNetwork || (s.container != nil)
+}
+
 // Prepare adapts a command that is about to start so it runs inside the
 // sandbox: its working directory defaults to the ephemeral directory (a tool
 // that already chose one keeps it), its temporary directory is pointed at the
@@ -200,7 +233,7 @@ func (s *Sandbox) Prepare(cmd *exec.Cmd) error {
 	if s.remap {
 		applyCredential(cmd, s.policy.UID, s.policy.GID)
 	}
-	if s.readOnly {
+	if s.readOnly || s.networkDeny {
 		if err := s.wrap(cmd); err != nil {
 			return err
 		}
@@ -275,14 +308,30 @@ func (s *Sandbox) Describe() string {
 			strconv.FormatFloat(s.policy.Container.CPUs, 'f', -1, 64), s.policy.Container.PidsLimit,
 			s.policy.Container.User, s.dir)
 	case LevelFull:
-		return fmt.Sprintf("read-only confinement + uid/gid remap (%d:%d) in %s", s.policy.UID, s.policy.GID, s.dir)
+		return fmt.Sprintf("read-only confinement + uid/gid remap (%d:%d) in %s%s", s.policy.UID, s.policy.GID, s.dir, s.networkSummary())
 	case LevelReadOnly:
-		return fmt.Sprintf("read-only confinement, writable only in %s", s.writableSummary())
+		return fmt.Sprintf("read-only confinement, writable only in %s%s", s.writableSummary(), s.networkSummary())
 	case LevelDir:
-		return fmt.Sprintf("ephemeral working directory only (%s); no filesystem confinement on this host", s.dir)
+		base := fmt.Sprintf("ephemeral working directory only (%s)", s.dir)
+		if !s.networkDeny {
+			base += "; no filesystem confinement on this host"
+		}
+		return base + s.networkSummary()
 	default:
 		return "off"
 	}
+}
+
+// networkSummary describes process-backend network denial honestly, including
+// the auto-mode case where it was requested but the host could not enforce it.
+func (s *Sandbox) networkSummary() string {
+	if s.networkDeny {
+		return "; network denied to tool subprocesses (seccomp: no sockets or io_uring)"
+	}
+	if s.policy.DenyNetwork {
+		return "; network denial requested but unavailable on this host (auto mode did not enforce it)"
+	}
+	return ""
 }
 
 // writableSummary lists the directories a tool may write to, for Describe.
@@ -298,26 +347,32 @@ func (s *Sandbox) writableSummary() string {
 // spec is the ruleset a tool subprocess is confined by, encoded into the helper
 // invocation. Paths only: never anything secret.
 type spec struct {
-	ReadOnly []string `json:"ro"`
-	Writable []string `json:"rw"`
-	Devices  []string `json:"dev"`
+	ReadOnly    []string `json:"ro,omitempty"`
+	Writable    []string `json:"rw,omitempty"`
+	Devices     []string `json:"dev,omitempty"`
+	EnforceFS   bool     `json:"fs,omitempty"`
+	DenyNetwork bool     `json:"net,omitempty"`
 }
 
 // spec builds the ruleset for this sandbox from the configured policy.
 func (s *Sandbox) spec() spec {
-	ro := []string{"/"}
-	rw := make([]string, 0, len(s.policy.WritableDirs)+1)
-	if s.dir != "" {
-		rw = append(rw, s.dir)
-	}
-	rw = append(rw, s.policy.WritableDirs...)
-	var dev []string
-	for _, d := range defaultDevices {
-		if _, err := os.Stat(d); err == nil {
-			dev = append(dev, d)
+	var sp spec
+	if s.readOnly {
+		sp.EnforceFS = true
+		sp.ReadOnly = []string{"/"}
+		sp.Writable = make([]string, 0, len(s.policy.WritableDirs)+1)
+		if s.dir != "" {
+			sp.Writable = append(sp.Writable, s.dir)
+		}
+		sp.Writable = append(sp.Writable, s.policy.WritableDirs...)
+		for _, d := range defaultDevices {
+			if _, err := os.Stat(d); err == nil {
+				sp.Devices = append(sp.Devices, d)
+			}
 		}
 	}
-	return spec{ReadOnly: ro, Writable: rw, Devices: dev}
+	sp.DenyNetwork = s.networkDeny
+	return sp
 }
 
 func encodeSpec(sp spec) (string, error) {
@@ -385,6 +440,12 @@ func RunHelper(args []string) int {
 	if len(argv) == 0 {
 		argv = []string{target}
 	}
+	// A seccomp and/or Landlock restriction applies to the calling thread, and
+	// the Go runtime can migrate a goroutine between OS threads. Pin this
+	// goroutine so the restriction is installed on the same thread that execs
+	// the target; exec then replaces the process image and the restriction is
+	// inherited by the target and every child it spawns.
+	runtime.LockOSThread()
 	if err := applySandbox(sp); err != nil {
 		fmt.Fprintf(os.Stderr, "tool-sandbox: %v\n", err)
 		return 2
@@ -405,6 +466,10 @@ var errUnsupported = errors.New("tool sandbox: confinement is not supported on t
 // a caller (a doctor check, a safety invariant) can tell an enforced sandbox
 // from a working-directory-only one.
 func Supported() bool { return landlockSupported() }
+
+// NetworkDenySupported reports whether this host can deny all network system
+// calls to tool subprocesses with the seccomp filter (Linux amd64/arm64).
+func NetworkDenySupported() bool { return networkDenySupported() }
 
 // RemapPermitted reports whether this process may change a child's identity, so
 // a caller can tell a real uid/gid remap from a requested one that cannot be

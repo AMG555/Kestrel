@@ -22,9 +22,10 @@ func TestLandlockEnforcesReadOnly(t *testing.T) {
 	allow := t.TempDir()
 	deny := t.TempDir()
 	enc, err := encodeSpec(spec{
-		ReadOnly: []string{"/"},
-		Writable: []string{allow},
-		Devices:  []string{"/dev/null"},
+		ReadOnly:  []string{"/"},
+		Writable:  []string{allow},
+		Devices:   []string{"/dev/null"},
+		EnforceFS: true,
 	})
 	if err != nil {
 		t.Fatal(err)

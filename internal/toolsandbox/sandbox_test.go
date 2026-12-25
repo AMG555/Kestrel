@@ -189,7 +189,7 @@ func TestPrepareWrapsWhenConfinementIsAvailable(t *testing.T) {
 }
 
 func TestSpecRoundTrip(t *testing.T) {
-	in := spec{ReadOnly: []string{"/"}, Writable: []string{"/tmp/x"}, Devices: []string{"/dev/null"}}
+	in := spec{ReadOnly: []string{"/"}, Writable: []string{"/tmp/x"}, Devices: []string{"/dev/null"}, EnforceFS: true, DenyNetwork: true}
 	enc, err := encodeSpec(in)
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +201,7 @@ func TestSpecRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(out.ReadOnly, ",") != "/" || strings.Join(out.Writable, ",") != "/tmp/x" {
+	if strings.Join(out.ReadOnly, ",") != "/" || strings.Join(out.Writable, ",") != "/tmp/x" || !out.EnforceFS || !out.DenyNetwork {
 		t.Fatalf("round trip changed the spec: %+v", out)
 	}
 }
