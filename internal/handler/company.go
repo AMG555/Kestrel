@@ -155,7 +155,7 @@ func companyErrorStatus(err error) int {
 	}
 }
 
-// CreateCompany POST /api/companies
+// CreateCompany POST /api/companies.
 func (h *CompanyHandler) CreateCompany(c *gin.Context) {
 	session, ok := security.CurrentSession(c)
 	if !ok {
@@ -189,7 +189,7 @@ func (h *CompanyHandler) CreateCompany(c *gin.Context) {
 	c.JSON(http.StatusOK, created)
 }
 
-// ListCompanies GET /api/companies
+// ListCompanies GET /api/companies.
 func (h *CompanyHandler) ListCompanies(c *gin.Context) {
 	session, ok := security.CurrentSession(c)
 	if !ok {
@@ -238,7 +238,7 @@ func (h *CompanyHandler) ListCompanies(c *gin.Context) {
 	})
 }
 
-// GetCompany GET /api/companies/:id
+// GetCompany GET /api/companies/:id.
 func (h *CompanyHandler) GetCompany(c *gin.Context) {
 	companyID := strings.TrimSpace(c.Param("id"))
 	session, ok := h.requireCompanyAccess(c, companyID, "company:read")
@@ -254,7 +254,7 @@ func (h *CompanyHandler) GetCompany(c *gin.Context) {
 	c.JSON(http.StatusOK, company)
 }
 
-// UpdateCompany PUT /api/companies/:id
+// UpdateCompany PUT /api/companies/:id.
 func (h *CompanyHandler) UpdateCompany(c *gin.Context) {
 	companyID := strings.TrimSpace(c.Param("id"))
 	session, ok := h.requireCompanyAccess(c, companyID, "company:write")
@@ -295,7 +295,7 @@ func (h *CompanyHandler) UpdateCompany(c *gin.Context) {
 	c.JSON(http.StatusOK, company)
 }
 
-// DeleteCompany DELETE /api/companies/:id
+// DeleteCompany DELETE /api/companies/:id.
 func (h *CompanyHandler) DeleteCompany(c *gin.Context) {
 	companyID := strings.TrimSpace(c.Param("id"))
 	if _, ok := h.requireCompanyAccess(c, companyID, "company:delete"); !ok {
@@ -313,7 +313,7 @@ func (h *CompanyHandler) DeleteCompany(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "detached_projects": true})
 }
 
-// ListCompanyProjects GET /api/companies/:id/projects
+// ListCompanyProjects GET /api/companies/:id/projects.
 func (h *CompanyHandler) ListCompanyProjects(c *gin.Context) {
 	companyID := strings.TrimSpace(c.Param("id"))
 	session, ok := h.requireCompanyAccess(c, companyID, "company:read")
@@ -357,7 +357,7 @@ func (h *CompanyHandler) ListCompanyProjects(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"projects": projects, "total": total, "limit": limit, "offset": offset})
 }
 
-// AttachProject POST /api/companies/:id/projects
+// AttachProject POST /api/companies/:id/projects.
 func (h *CompanyHandler) AttachProject(c *gin.Context) {
 	companyID := strings.TrimSpace(c.Param("id"))
 	session, ok := h.requireCompanyAccess(c, companyID, "company:write")
@@ -397,7 +397,7 @@ func (h *CompanyHandler) AttachProject(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "company_id": companyID, "project_id": projectID, "attached": attached})
 }
 
-// DetachProject DELETE /api/companies/:id/projects/:projectId
+// DetachProject DELETE /api/companies/:id/projects/:projectId.
 func (h *CompanyHandler) DetachProject(c *gin.Context) {
 	companyID := strings.TrimSpace(c.Param("id"))
 	projectID := strings.TrimSpace(c.Param("projectId"))
@@ -426,7 +426,7 @@ func (h *CompanyHandler) DetachProject(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "company_id": companyID, "project_id": projectID, "detached": detached})
 }
 
-// ListCompanyAssets GET /api/companies/:id/assets
+// ListCompanyAssets GET /api/companies/:id/assets.
 func (h *CompanyHandler) ListCompanyAssets(c *gin.Context) {
 	companyID := strings.TrimSpace(c.Param("id"))
 	session, ok := h.requireCompanyAccess(c, companyID, "company:read")
@@ -469,7 +469,7 @@ func (h *CompanyHandler) ListCompanyAssets(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"assets": assets, "total": total, "page": page, "page_size": pageSize, "total_pages": totalPages})
 }
 
-// ListCompanyVulnerabilities GET /api/companies/:id/vulnerabilities
+// ListCompanyVulnerabilities GET /api/companies/:id/vulnerabilities.
 func (h *CompanyHandler) ListCompanyVulnerabilities(c *gin.Context) {
 	companyID := strings.TrimSpace(c.Param("id"))
 	session, ok := h.requireCompanyAccess(c, companyID, "company:read")
