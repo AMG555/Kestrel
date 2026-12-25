@@ -255,6 +255,9 @@ func applyConstraints(root *ValueSchema) {
 	setRange(root, "security.sandbox.container.memory_mb", 0, 1048576)
 	setRange(root, "security.sandbox.container.cpus", 0, 256)
 	setRange(root, "security.sandbox.container.pids_limit", 0, 65535)
+	setRange(root, "companies.max_sync_bytes", 0, 4194304)
+	setRange(root, "companies.max_sync_assets", 0, 5000)
+	setRange(root, "companies.max_sync_projects", 0, 500)
 	setRange(root, "dedupe.evidence_containment", 0, 1)
 	setRange(root, "dedupe.evidence_jaccard", 0, 1)
 }

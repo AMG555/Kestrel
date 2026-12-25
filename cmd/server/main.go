@@ -101,6 +101,7 @@ func main() {
 	isDedupeSubcommand := false
 	isPlaybookSubcommand := false
 	isThreatModelSubcommand := false
+	isCompanySubcommand := false
 	isEvidenceSubcommand := false
 	isNotifySubcommand := false
 	isAgentGraphSubcommand := false
@@ -157,6 +158,8 @@ func main() {
 	var confirmArgVulnID string
 	var playbookActionArg string
 	var playbookNameArg string
+	var companyActionArg string
+	var companyArgs []string
 	var threatModelActionArg string
 	var threatModelTargetArg string
 	var evidenceActionArg string
@@ -449,6 +452,19 @@ func main() {
 			} else {
 				os.Args = append(os.Args[:1], os.Args[2:]...)
 			}
+		case "company", "companies":
+			isCompanySubcommand = true
+			args := os.Args[2:]
+			i := 0
+			if i < len(args) && !strings.HasPrefix(args[i], "-") {
+				companyActionArg = strings.ToLower(strings.TrimSpace(args[i]))
+				i++
+			}
+			for i < len(args) && !strings.HasPrefix(args[i], "-") {
+				companyArgs = append(companyArgs, args[i])
+				i++
+			}
+			os.Args = append(os.Args[:1], args[i:]...)
 		case "threat-model", "threatmodel":
 			isThreatModelSubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
@@ -735,6 +751,13 @@ func main() {
 	var playbookJSONFlag = flag.Bool("playbook-json", false, "Emit playbook listings/results as JSON (with `playbook`)")
 	var threatModelFileFlag = flag.String("threat-model-file", "", "Path to a JSON threat model to store, or - for stdin (with `threat-model set`)")
 	var threatModelJSONFlag = flag.Bool("threat-model-json", false, "Emit threat-model output as JSON (with `threat-model`)")
+	var companyNameFlag = flag.String("company-name", "", "Company display name (with `company create` / `company update`)")
+	var companySlugFlag = flag.String("company-slug", "", "Company slug (with `company create` / `company update`)")
+	var companyDescriptionFlag = flag.String("company-description", "", "Company description (with `company create` / `company update`)")
+	var companyFileFlag = flag.String("company-file", "", "Offline inventory JSON payload path, or - for stdin (with `company sync`)")
+	var companyQueryFlag = flag.String("company-query", "", "Filter companies by name, slug, description or ID (with `company list`)")
+	var companyLimitFlag = flag.Int("company-limit", 50, "Maximum companies to list (with `company list`)")
+	var companyJSONFlag = flag.Bool("company-json", false, "Emit company command output as JSON")
 	var evidenceJSONFlag = flag.Bool("evidence-json", false, "Emit evidence output as JSON (with `evidence`)")
 	var notifyJSONFlag = flag.Bool("notify-json", false, "Emit notify output as JSON (with `notify`)")
 	var agentGraphJSONFlag = flag.Bool("agent-graph-json", false, "Emit agent-graph output as JSON (with `agent-graph`)")
@@ -1349,6 +1372,32 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Playbook")
+		}
+		return
+	}
+
+	// `company`: manage the cross-task company/project hierarchy. Attach/detach
+	// and overview run offline against the configured database; `sync` imports
+	// a bounded, caller-supplied inventory payload only when explicitly enabled.
+	if isCompanySubcommand {
+		opts := companyCommandOptions{
+			Action:      companyActionArg,
+			Args:        companyArgs,
+			Name:        *companyNameFlag,
+			Slug:        *companySlugFlag,
+			Description: *companyDescriptionFlag,
+			File:        *companyFileFlag,
+			Query:       *companyQueryFlag,
+			Limit:       *companyLimitFlag,
+			JSON:        *companyJSONFlag,
+		}
+		if err := runCompanyCommand(os.Stdout, opts, cfg); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage {
+				exit = 2
+			}
+			fail(err, code, exit, "Company")
 		}
 		return
 	}

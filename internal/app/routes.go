@@ -46,6 +46,7 @@ func setupRoutes(
 	vulnerabilityHandler *handler.VulnerabilityHandler,
 	assetHandler *handler.AssetHandler,
 	projectHandler *handler.ProjectHandler,
+	companyHandler *handler.CompanyHandler,
 	workflowHandler *handler.WorkflowHandler,
 	webshellHandler *handler.WebShellHandler,
 	chatUploadsHandler *handler.ChatUploadsHandler,
@@ -595,6 +596,20 @@ func setupRoutes(
 		protected.POST("/vulnerabilities", vulnerabilityHandler.CreateVulnerability)
 		protected.PUT("/vulnerabilities/:id", vulnerabilityHandler.UpdateVulnerability)
 		protected.DELETE("/vulnerabilities/:id", vulnerabilityHandler.DeleteVulnerability)
+
+		// cross-task company / project hierarchy
+		protected.GET("/companies", companyHandler.ListCompanies)
+		protected.POST("/companies", companyHandler.CreateCompany)
+		protected.GET("/companies/:id", companyHandler.GetCompany)
+		protected.PUT("/companies/:id", companyHandler.UpdateCompany)
+		protected.DELETE("/companies/:id", companyHandler.DeleteCompany)
+		protected.GET("/companies/:id/projects", companyHandler.ListCompanyProjects)
+		protected.POST("/companies/:id/projects", companyHandler.AttachProject)
+		protected.DELETE("/companies/:id/projects/:projectId", companyHandler.DetachProject)
+		protected.GET("/companies/:id/assets", companyHandler.ListCompanyAssets)
+		protected.GET("/companies/:id/vulnerabilities", companyHandler.ListCompanyVulnerabilities)
+		protected.GET("/companies/:id/overview", companyHandler.GetCompanyOverview)
+		protected.POST("/companies/:id/sync", companyHandler.SyncInventory)
 
 		// project management and fact blackboard
 		protected.GET("/projects/dashboard-summary", projectHandler.GetDashboardSummary)

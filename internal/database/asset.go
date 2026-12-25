@@ -60,6 +60,7 @@ type AssetListFilter struct {
 	Status             string
 	Protocol           string
 	ProjectID          string
+	CompanyID          string
 	Source             string
 	Tag                string
 	Host               string
@@ -190,6 +191,17 @@ func (e *AssetValidationError) Error() string { return e.Message }
 
 func assetValidationErrorf(format string, args ...interface{}) error {
 	return &AssetValidationError{Message: fmt.Sprintf(format, args...)}
+}
+
+// ValidateAssetInput normalizes and validates one caller-supplied asset record
+// without writing it. It is used by bounded offline importers (for example
+// company inventory sync) to reject a whole batch before any write occurs.
+func ValidateAssetInput(a *Asset) error {
+	if a == nil {
+		return assetValidationErrorf("asset cannot be nil")
+	}
+	normalizeAsset(a)
+	return validateAsset(a)
 }
 
 func validateAsset(a *Asset) error {
@@ -449,6 +461,10 @@ func assetWhere(filter AssetListFilter, access RBACListAccess) (string, []interf
 	if filter.ProjectID != "" {
 		query += " AND assets.project_id = ?"
 		args = append(args, filter.ProjectID)
+	}
+	if companyID := strings.TrimSpace(filter.CompanyID); companyID != "" {
+		query += " AND assets.project_id IN (SELECT project_id FROM company_projects WHERE company_id = ?)"
+		args = append(args, companyID)
 	}
 	if filter.Source != "" {
 		query += " AND LOWER(assets.source) = LOWER(?)"

@@ -214,6 +214,8 @@ func permissionForRequest(method, fullPath string) string {
 	case strings.HasPrefix(path, "/vulnerability-alerts"):
 		// This endpoint only changes the authenticated user's own preference.
 		return "vulnerability:read"
+	case strings.HasPrefix(path, "/companies"):
+		return crudPermission(method, "company")
 	case strings.HasPrefix(path, "/projects"):
 		return crudPermission(method, "project")
 	case strings.HasPrefix(path, "/webshell"):
@@ -280,6 +282,8 @@ func resourceAllowed(c *gin.Context, db *database.DB) bool {
 		// carry owners. A module write permission with assigned/own scope must
 		// not silently become a process-global administrative capability.
 		return session.Scope == database.RBACScopeAll
+	case strings.HasPrefix(path, "/companies/:id"):
+		return db.UserCanAccessResource(session.UserID, session.Scope, "company", c.Param("id"))
 	case strings.HasPrefix(path, "/projects/:id"):
 		return db.UserCanAccessResource(session.UserID, session.Scope, "project", c.Param("id"))
 	case strings.HasPrefix(path, "/conversations/:id"):

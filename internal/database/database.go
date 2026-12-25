@@ -434,6 +434,31 @@ func (db *DB) initTables() error {
 		updated_at DATETIME NOT NULL
 	);`
 
+	// cross-task company workspace hierarchy: a company groups projects and
+	// provides company-owned/assigned RBAC without widening project access.
+	createCompaniesTable := `
+	CREATE TABLE IF NOT EXISTS companies (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		slug TEXT NOT NULL UNIQUE,
+		description TEXT NOT NULL DEFAULT '',
+		owner_user_id TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	// one company per project: project_id is unique so a project cannot be
+	// attached to two companies at once.
+	createCompanyProjectsTable := `
+	CREATE TABLE IF NOT EXISTS company_projects (
+		company_id TEXT NOT NULL,
+		project_id TEXT NOT NULL UNIQUE,
+		added_at DATETIME NOT NULL,
+		PRIMARY KEY (company_id, project_id),
+		FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+		FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+	);`
+
 	// create project facts table (blackboard)
 	createProjectFactsTable := `
 	CREATE TABLE IF NOT EXISTS project_facts (
@@ -1349,6 +1374,9 @@ func (db *DB) initTables() error {
 	CREATE INDEX IF NOT EXISTS idx_exploration_edges_project ON exploration_edges(project_id, from_node_id, to_node_id);
 	CREATE INDEX IF NOT EXISTS idx_exploration_anchors_node ON exploration_anchors(project_id, node_id);
 	CREATE INDEX IF NOT EXISTS idx_hitl_turbo_states_expires ON hitl_turbo_states(enabled, expires_at);
+	CREATE INDEX IF NOT EXISTS idx_companies_slug ON companies(slug);
+	CREATE INDEX IF NOT EXISTS idx_companies_owner ON companies(owner_user_id);
+	CREATE INDEX IF NOT EXISTS idx_company_projects_company ON company_projects(company_id);
 	`
 
 	tx, err := db.Begin()
@@ -1374,6 +1402,8 @@ func (db *DB) initTables() error {
 		{"knowledge_retrieval_logs", createKnowledgeRetrievalLogsTable},
 		{"robot_user_sessions", createRobotUserSessionsTable},
 		{"projects", createProjectsTable},
+		{"companies", createCompaniesTable},
+		{"company_projects", createCompanyProjectsTable},
 		{"project_facts", createProjectFactsTable},
 		{"project_fact_edges", createProjectFactEdgesTable},
 		{"decision_log", createDecisionLogTable},

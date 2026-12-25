@@ -83,14 +83,17 @@ concepts involved.
 
 **Where other agentic security tools can be ahead:** if you want a prebuilt
 scanning toolchain shipped in the box, an interception proxy enabled out of the
-box, a company-scoped cross-task asset hierarchy with sync connectors, reusable
+box, live network sync connectors to external CMDB/asset inventories, reusable
 task categories/templates/archives, optional native-binary analysis sidecars,
 one-click installer assets, a managed cloud service or automatic source-code
 patching as the primary UX, another tool may fit better today. Kestrel can run
 an opt-in loopback-only local MITM proxy with its own CA and capture traffic in
 process, record browser network metadata, ship declarative tool recipes and
 wordlists, and orchestrate scanners you install; it does not bundle a scanner
-suite or enable interception by default. Its focus is authorized,
+suite or enable interception by default. Its company/project hierarchy groups
+projects under a company with independent access filtering, and its inventory
+sync is an opt-in offline caller-supplied JSON import — not a live connector to
+an external asset system. Its focus is authorized,
 evidence-driven testing with tools and egress controls you own.
 
 ## What both share

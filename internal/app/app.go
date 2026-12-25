@@ -342,6 +342,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	registerVulnerabilityTools(mcpServer, db, findingsStore, log.Logger)
 	registerAssetTools(mcpServer, db, log.Logger)
 	registerProjectFactTools(mcpServer, db, cfg, log.Logger)
+	registerCompanyTools(mcpServer, db, log.Logger)
 	registerTestCoverageTools(mcpServer, db, cfg, log.Logger)
 	registerDiscoveryTools(mcpServer, db, cfg, log.Logger)
 	registerExplorationTools(mcpServer, db, cfg, log.Logger)
@@ -671,6 +672,14 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	projectHandler := handler.NewProjectHandler(db, log.Logger)
 	projectHandler.SetAuthManager(authManager)
 	projectHandler.SetAudit(auditSvc)
+	companyHandler := handler.NewCompanyHandler(db, log.Logger)
+	companyHandler.SetAudit(auditSvc)
+	companyHandler.SetInventorySync(
+		cfg.Companies.InventorySyncEnabled,
+		cfg.Companies.EffectiveMaxSyncBytes(),
+		cfg.Companies.EffectiveMaxSyncAssets(),
+		cfg.Companies.EffectiveMaxSyncProjects(),
+	)
 	projectHandler.SetInterceptionConfig(cfg)
 	rbacHandler := handler.NewRBACHandler(db, log.Logger)
 	rbacHandler.SetAudit(auditSvc)
@@ -812,6 +821,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		registerVulnerabilityTools(mcpServer, db, findingsStore, log.Logger)
 		registerAssetTools(mcpServer, db, log.Logger)
 		registerProjectFactTools(mcpServer, db, cfg, log.Logger)
+		registerCompanyTools(mcpServer, db, log.Logger)
 		registerTestCoverageTools(mcpServer, db, cfg, log.Logger)
 		registerDiscoveryTools(mcpServer, db, cfg, log.Logger)
 		registerExplorationTools(mcpServer, db, cfg, log.Logger)
@@ -934,6 +944,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		vulnerabilityHandler,
 		assetHandler,
 		projectHandler,
+		companyHandler,
 		workflowHandler,
 		webshellHandler,
 		chatUploadsHandler,

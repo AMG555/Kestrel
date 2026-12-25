@@ -2359,6 +2359,272 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 					},
 				},
 			},
+			"/api/companies": map[string]interface{}{
+				"get": map[string]interface{}{
+					"tags":        []string{"Company Hierarchy"},
+					"summary":     "list accessible companies",
+					"description": "Lists companies the caller can read. Each company's project_count counts only attached projects the caller can independently read; company assignment never grants project access.",
+					"operationId": "listCompanies",
+					"parameters": []map[string]interface{}{
+						{"name": "search", "in": "query", "schema": map[string]interface{}{"type": "string"}},
+						{"name": "limit", "in": "query", "schema": map[string]interface{}{"type": "integer", "default": 50, "maximum": 500}},
+						{"name": "offset", "in": "query", "schema": map[string]interface{}{"type": "integer", "default": 0}},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "accessible companies with accessible project counts"},
+						"401": map[string]interface{}{"description": "Unauthorized"},
+						"403": map[string]interface{}{"description": "Missing company:read permission"},
+					},
+				},
+				"post": map[string]interface{}{
+					"tags":        []string{"Company Hierarchy"},
+					"summary":     "create company",
+					"description": "Creates a company and makes the caller its owner. Requires company:write permission (assigned scope creates an owned company).",
+					"operationId": "createCompany",
+					"requestBody": map[string]interface{}{
+						"required": true,
+						"content": map[string]interface{}{
+							"application/json": map[string]interface{}{
+								"schema": map[string]interface{}{
+									"type": "object",
+									"properties": map[string]interface{}{
+										"name":        map[string]interface{}{"type": "string"},
+										"slug":        map[string]interface{}{"type": "string", "description": "optional lowercase slug; derived from name when omitted"},
+										"description": map[string]interface{}{"type": "string"},
+									},
+									"required": []string{"name"},
+								},
+							},
+						},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "company created"},
+						"400": map[string]interface{}{"description": "Validation failed"},
+						"401": map[string]interface{}{"description": "Unauthorized"},
+						"403": map[string]interface{}{"description": "Missing company:write permission"},
+						"409": map[string]interface{}{"description": "Slug already exists"},
+					},
+				},
+			},
+			"/api/companies/{id}": map[string]interface{}{
+				"get": map[string]interface{}{
+					"tags": []string{"Company Hierarchy"}, "summary": "Get company", "operationId": "getCompany",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "company metadata with accessible project_count"},
+						"403": map[string]interface{}{"description": "Company access denied or missing company:read"},
+						"404": map[string]interface{}{"description": "Company not found"},
+					},
+				},
+				"put": map[string]interface{}{
+					"tags": []string{"Company Hierarchy"}, "summary": "Update company", "operationId": "updateCompany",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+					},
+					"requestBody": map[string]interface{}{
+						"required": true,
+						"content": map[string]interface{}{
+							"application/json": map[string]interface{}{
+								"schema": map[string]interface{}{
+									"type": "object",
+									"properties": map[string]interface{}{
+										"name":        map[string]interface{}{"type": "string"},
+										"slug":        map[string]interface{}{"type": "string"},
+										"description": map[string]interface{}{"type": "string"},
+									},
+								},
+							},
+						},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "company updated"},
+						"400": map[string]interface{}{"description": "Validation failed"},
+						"403": map[string]interface{}{"description": "Company access denied or missing company:write"},
+						"404": map[string]interface{}{"description": "Company not found"},
+						"409": map[string]interface{}{"description": "Slug already exists"},
+					},
+				},
+				"delete": map[string]interface{}{
+					"tags": []string{"Company Hierarchy"}, "summary": "Delete company", "operationId": "deleteCompany",
+					"description": "Deletes the company and detaches its projects without deleting them.",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "company deleted; projects detached"},
+						"403": map[string]interface{}{"description": "Company access denied or missing company:delete"},
+						"404": map[string]interface{}{"description": "Company not found"},
+					},
+				},
+			},
+			"/api/companies/{id}/projects": map[string]interface{}{
+				"get": map[string]interface{}{
+					"tags": []string{"Company Hierarchy"}, "summary": "List company projects", "operationId": "listCompanyProjects",
+					"description": "Lists projects attached to the company that the caller can independently read.",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+						{"name": "status", "in": "query", "schema": map[string]interface{}{"type": "string"}},
+						{"name": "search", "in": "query", "schema": map[string]interface{}{"type": "string"}},
+						{"name": "limit", "in": "query", "schema": map[string]interface{}{"type": "integer", "default": 50, "maximum": 500}},
+						{"name": "offset", "in": "query", "schema": map[string]interface{}{"type": "integer", "default": 0}},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "accessible attached projects"},
+						"403": map[string]interface{}{"description": "Company access denied or missing company:read"},
+						"404": map[string]interface{}{"description": "Company not found"},
+					},
+				},
+				"post": map[string]interface{}{
+					"tags": []string{"Company Hierarchy"}, "summary": "Attach project to company", "operationId": "attachCompanyProject",
+					"description": "Attaches a project to the company. Requires company:write and independent project:write access to the target project; a project can belong to at most one company.",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+					},
+					"requestBody": map[string]interface{}{
+						"required": true,
+						"content": map[string]interface{}{
+							"application/json": map[string]interface{}{
+								"schema": map[string]interface{}{
+									"type": "object",
+									"properties": map[string]interface{}{
+										"project_id": map[string]interface{}{"type": "string"},
+									},
+									"required": []string{"project_id"},
+								},
+							},
+						},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "project attached (or already attached)"},
+						"400": map[string]interface{}{"description": "Invalid request"},
+						"403": map[string]interface{}{"description": "Company or project access denied"},
+						"404": map[string]interface{}{"description": "Company or project not found"},
+						"409": map[string]interface{}{"description": "Project already attached to another company"},
+					},
+				},
+			},
+			"/api/companies/{id}/projects/{projectId}": map[string]interface{}{
+				"delete": map[string]interface{}{
+					"tags": []string{"Company Hierarchy"}, "summary": "Detach project from company", "operationId": "detachCompanyProject",
+					"description": "Detaches a project from the company without deleting the project. Requires company:delete and independent project:write access.",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+						{"name": "projectId", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "project detached (or was not attached)"},
+						"403": map[string]interface{}{"description": "Company or project access denied"},
+						"404": map[string]interface{}{"description": "Company not found"},
+					},
+				},
+			},
+			"/api/companies/{id}/assets": map[string]interface{}{
+				"get": map[string]interface{}{
+					"tags": []string{"Company Hierarchy"}, "summary": "List company assets", "operationId": "listCompanyAssets",
+					"description": "Lists assets in projects attached to the company, filtered by the caller's independent asset access (via asset:read). Supports the same filters as the global asset list.",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+						{"name": "page", "in": "query", "schema": map[string]interface{}{"type": "integer", "default": 1}},
+						{"name": "page_size", "in": "query", "schema": map[string]interface{}{"type": "integer", "default": 20, "maximum": 100}},
+						{"name": "q", "in": "query", "schema": map[string]interface{}{"type": "string"}},
+						{"name": "project_id", "in": "query", "schema": map[string]interface{}{"type": "string"}},
+						{"name": "risk_level", "in": "query", "schema": map[string]interface{}{"type": "string"}},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "accessible assets in company projects"},
+						"400": map[string]interface{}{"description": "Invalid filter"},
+						"403": map[string]interface{}{"description": "Company access denied or missing company:read"},
+						"404": map[string]interface{}{"description": "Company not found"},
+					},
+				},
+			},
+			"/api/companies/{id}/vulnerabilities": map[string]interface{}{
+				"get": map[string]interface{}{
+					"tags": []string{"Company Hierarchy"}, "summary": "List company vulnerabilities", "operationId": "listCompanyVulnerabilities",
+					"description": "Lists vulnerabilities in projects attached to the company, filtered by the caller's independent vulnerability access (via vulnerability:read).",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+						{"name": "limit", "in": "query", "schema": map[string]interface{}{"type": "integer", "default": 20, "maximum": 100}},
+						{"name": "offset", "in": "query", "schema": map[string]interface{}{"type": "integer", "default": 0}},
+						{"name": "severity", "in": "query", "schema": map[string]interface{}{"type": "string"}},
+						{"name": "status", "in": "query", "schema": map[string]interface{}{"type": "string"}},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "accessible vulnerabilities in company projects"},
+						"403": map[string]interface{}{"description": "Company access denied or missing company:read"},
+						"404": map[string]interface{}{"description": "Company not found"},
+					},
+				},
+			},
+			"/api/companies/{id}/overview": map[string]interface{}{
+				"get": map[string]interface{}{
+					"tags": []string{"Company Hierarchy"}, "summary": "Get company overview", "operationId": "getCompanyOverview",
+					"description": "Aggregated cross-task counts and accessible projects for the company. Each resource type is included only when the caller holds its read permission and is filtered through the caller's own access scope.",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "company overview scoped to accessible resources"},
+						"403": map[string]interface{}{"description": "Company access denied or missing company:read"},
+						"404": map[string]interface{}{"description": "Company not found"},
+					},
+				},
+			},
+			"/api/companies/{id}/sync": map[string]interface{}{
+				"post": map[string]interface{}{
+					"tags": []string{"Company Hierarchy"}, "summary": "Sync offline company inventory", "operationId": "syncCompanyInventory",
+					"description": "Opt-in, offline inventory import from a caller-supplied JSON payload (no network access). Disabled by default and fails closed with 403 while companies.inventory_sync_enabled is false. Requires company:write, project:write and asset:write; attaches only projects the caller can write and imports whitelisted asset fields into company-attached projects. Payload is bounded by companies.max_sync_bytes, max_sync_assets and max_sync_projects.",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+					},
+					"requestBody": map[string]interface{}{
+						"required": true,
+						"content": map[string]interface{}{
+							"application/json": map[string]interface{}{
+								"schema": map[string]interface{}{
+									"type":                 "object",
+									"additionalProperties": false,
+									"properties": map[string]interface{}{
+										"source":      map[string]interface{}{"type": "string", "description": "source label recorded in audit (default offline-inventory)"},
+										"project_ids": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
+										"assets": map[string]interface{}{
+											"type": "array",
+											"items": map[string]interface{}{
+												"type":                 "object",
+												"additionalProperties": false,
+												"properties": map[string]interface{}{
+													"project_id": map[string]interface{}{"type": "string"},
+													"host":       map[string]interface{}{"type": "string"}, "ip": map[string]interface{}{"type": "string"},
+													"port": map[string]interface{}{"type": "integer"}, "domain": map[string]interface{}{"type": "string"},
+													"protocol": map[string]interface{}{"type": "string"}, "title": map[string]interface{}{"type": "string"},
+													"server": map[string]interface{}{"type": "string"}, "country": map[string]interface{}{"type": "string"},
+													"province": map[string]interface{}{"type": "string"}, "city": map[string]interface{}{"type": "string"},
+													"responsible_person": map[string]interface{}{"type": "string"}, "department": map[string]interface{}{"type": "string"},
+													"business_system": map[string]interface{}{"type": "string"}, "environment": map[string]interface{}{"type": "string"},
+													"criticality": map[string]interface{}{"type": "string"}, "status": map[string]interface{}{"type": "string"},
+													"source": map[string]interface{}{"type": "string"}, "source_query": map[string]interface{}{"type": "string"},
+													"tags": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
+												},
+												"required": []string{"project_id"},
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "sync completed; digest, attachment count and asset import counts returned"},
+						"400": map[string]interface{}{"description": "Invalid or bounded payload"},
+						"403": map[string]interface{}{"description": "Sync disabled, company/project/asset permission denied, or missing sync permission"},
+						"404": map[string]interface{}{"description": "Company or project not found"},
+						"409": map[string]interface{}{"description": "Project already attached to another company"},
+						"413": map[string]interface{}{"description": "Payload exceeds configured byte cap"},
+					},
+				},
+			},
 			"/api/projects": map[string]interface{}{
 				"get": map[string]interface{}{
 					"tags":        []string{"Project Management"},

@@ -195,6 +195,10 @@ type Config struct {
 	// inspection, search, replay and HAR export. Off by default; see
 	// internal/traffic.
 	Traffic TrafficConfig `yaml:"traffic,omitempty" json:"traffic,omitempty"`
+	// Companies configures the cross-task company/project hierarchy. The
+	// hierarchy itself is always available; its offline inventory sync endpoint
+	// is opt-in and fails closed while disabled.
+	Companies CompaniesConfig `yaml:"companies,omitempty" json:"companies,omitempty"`
 	// MITM configures the optional local HTTP interception proxy: a
 	// loopback-only CONNECT/TLS proxy with its own local CA, an explicit
 	// allowlist/scope guard and bounded, redacted capture into the traffic
@@ -390,6 +394,39 @@ type TrafficConfig struct {
 	// below are excluded, so enabling the log does not capture model prompts;
 	// set this to override that list.
 	ExcludeHosts []string `yaml:"exclude_hosts,omitempty" json:"exclude_hosts,omitempty"`
+}
+
+// CompaniesConfig configures the cross-task company hierarchy. Inventory sync
+// is an offline, caller-supplied JSON import: no network request is made and
+// no external asset source is queried. It is disabled by default and refuses
+// requests while disabled (fail closed).
+type CompaniesConfig struct {
+	// InventorySyncEnabled exposes POST /api/companies/:id/sync and
+	// `kestrel company sync`. Off by default.
+	InventorySyncEnabled bool `yaml:"inventory_sync_enabled,omitempty" json:"inventory_sync_enabled,omitempty"`
+	// MaxSyncBytes bounds the raw sync payload size (default 1 MiB, hard cap 4 MiB).
+	MaxSyncBytes int `yaml:"max_sync_bytes,omitempty" json:"max_sync_bytes,omitempty"`
+	// MaxSyncAssets bounds the number of asset records in one sync payload
+	// (default 1000, hard cap 5000).
+	MaxSyncAssets int `yaml:"max_sync_assets,omitempty" json:"max_sync_assets,omitempty"`
+	// MaxSyncProjects bounds the number of project attachments in one sync
+	// payload (default 100, hard cap 500).
+	MaxSyncProjects int `yaml:"max_sync_projects,omitempty" json:"max_sync_projects,omitempty"`
+}
+
+// EffectiveMaxSyncBytes returns the bounded raw payload cap for inventory sync.
+func (c CompaniesConfig) EffectiveMaxSyncBytes() int {
+	return boundedInt(c.MaxSyncBytes, 1024*1024, 1024, 4*1024*1024)
+}
+
+// EffectiveMaxSyncAssets returns the bounded asset-record cap for inventory sync.
+func (c CompaniesConfig) EffectiveMaxSyncAssets() int {
+	return boundedInt(c.MaxSyncAssets, 1000, 1, 5000)
+}
+
+// EffectiveMaxSyncProjects returns the bounded project attachment cap for inventory sync.
+func (c CompaniesConfig) EffectiveMaxSyncProjects() int {
+	return boundedInt(c.MaxSyncProjects, 100, 1, 500)
 }
 
 // defaultTrafficExcludeHosts are the model-provider endpoints excluded from

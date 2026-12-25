@@ -179,6 +179,12 @@ const (
 	// Bundled wordlists (see internal/wordlist)
 	ToolWordlistList = "wordlist_list"
 	ToolWordlistGet  = "wordlist_get"
+
+	// Cross-task company / project hierarchy (read-only aggregation)
+	ToolListCompanies      = "list_companies"
+	ToolGetCompany         = "get_company"
+	ToolGetCompanyOverview = "get_company_overview"
+	ToolQueryCompanyAssets = "query_company_assets"
 )
 
 // IsBuiltinTool checks whether a tool name is a built-in tool.
@@ -293,7 +299,11 @@ func IsBuiltinTool(toolName string) bool {
 		ToolBrowserNetwork,
 		ToolBrowserExportNetwork,
 		ToolWordlistList,
-		ToolWordlistGet:
+		ToolWordlistGet,
+		ToolListCompanies,
+		ToolGetCompany,
+		ToolGetCompanyOverview,
+		ToolQueryCompanyAssets:
 		return true
 	default:
 		return false
@@ -416,5 +426,10 @@ func GetAllBuiltinTools() []string {
 		// Bundled wordlists
 		ToolWordlistList,
 		ToolWordlistGet,
+		// Cross-task company hierarchy
+		ToolListCompanies,
+		ToolGetCompany,
+		ToolGetCompanyOverview,
+		ToolQueryCompanyAssets,
 	}
 }

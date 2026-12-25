@@ -344,7 +344,7 @@ exploration:
 ```
 
 With `exploration.enabled: false` no exploration tool is registered, no graph
-row is written and the default tool count is unchanged (156 on a zero-config
+row is written and the default tool count is unchanged (160 on a zero-config
 server). When enabled on a self-hosted deployment, every tool requires the
 current conversation to be bound to a project and authorizes against that
 project (`project:write` for writes and claims, `project:read` for reading the
@@ -844,6 +844,33 @@ source `browser`; it is ineffective without `browser.network_capture`, requires
 stores metadata only (pending and non-`http(s)` entries are reported as
 skipped). `browser.*` is read at start-up. See
 [live-browser.md](live-browser.md).
+
+## Companies and cross-task asset hierarchy
+
+Companies group existing projects for cross-task reporting. Company membership
+never grants access to the projects or their resources, and the four company
+MCP tools are always registered (the default tool count already includes them).
+Inventory sync is an offline, caller-supplied JSON import and is disabled by
+default:
+
+```yaml
+companies:
+  inventory_sync_enabled: false   # true exposes POST /api/companies/:id/sync and `kestrel company sync`
+  max_sync_bytes: 1048576         # raw payload cap, default 1 MiB, min 1 KiB, hard cap 4 MiB
+  max_sync_assets: 1000           # asset records per payload, default 1000, hard cap 5000
+  max_sync_projects: 100          # project attachments per payload, default 100, hard cap 500
+```
+
+With `companies.inventory_sync_enabled: false` the sync endpoint and CLI fail
+closed (`403` / `config` error) without reading the payload or writing
+anything. When enabled, sync validates the bounded payload, requires
+`company:write` over the company plus independent `project:write` and
+`asset:write` access for every affected project, attaches only projects the
+caller can write, imports whitelisted asset fields through the normal
+deduplicating asset importer, rolls back attachments made by a failed request,
+and audits the source label, SHA-256 digest and counts without logging the
+payload or asset values. It makes no network request and never contacts an
+external CMDB or asset service. See [companies.md](companies.md).
 
 ## Recommended Values
 

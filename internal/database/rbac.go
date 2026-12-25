@@ -24,6 +24,7 @@ const (
 )
 
 var rbacAssignableResourceTables = map[string]string{
+	"company":       "companies",
 	"project":       "projects",
 	"conversation":  "conversations",
 	"vulnerability": "vulnerabilities",
@@ -204,6 +205,7 @@ func (db *DB) migrateRBACOwnershipColumns() error {
 		stmt  string
 	}{
 		{"projects", "owner_user_id", "ALTER TABLE projects ADD COLUMN owner_user_id TEXT"},
+		{"companies", "owner_user_id", "ALTER TABLE companies ADD COLUMN owner_user_id TEXT"},
 		{"conversations", "owner_user_id", "ALTER TABLE conversations ADD COLUMN owner_user_id TEXT"},
 		{"vulnerabilities", "owner_user_id", "ALTER TABLE vulnerabilities ADD COLUMN owner_user_id TEXT"},
 		{"webshell_connections", "owner_user_id", "ALTER TABLE webshell_connections ADD COLUMN owner_user_id TEXT"},
@@ -639,6 +641,8 @@ func (db *DB) userCanAccessC2ViaParent(userID, scope, resourceType, resourceID s
 func (db *DB) userOwnsResource(userID, resourceType, resourceID string) bool {
 	table := ""
 	switch resourceType {
+	case "company":
+		table = "companies"
 	case "project":
 		table = "projects"
 	case "conversation":
@@ -668,6 +672,8 @@ func (db *DB) SetResourceOwner(resourceType, resourceID, userID string) error {
 	}
 	table := ""
 	switch resourceType {
+	case "company":
+		table = "companies"
 	case "project":
 		table = "projects"
 	case "conversation":
@@ -692,6 +698,8 @@ func (db *DB) SetResourceOwner(resourceType, resourceID, userID string) error {
 func (db *DB) GetResourceOwner(resourceType, resourceID string) string {
 	table := ""
 	switch strings.TrimSpace(resourceType) {
+	case "company":
+		table = "companies"
 	case "project":
 		table = "projects"
 	case "conversation":
@@ -749,6 +757,10 @@ func (db *DB) ListAssignableRBACResourcesPage(resourceType, search string, limit
 
 	var query string
 	switch resourceType {
+	case "company":
+		query = `SELECT id, name, slug FROM companies
+			WHERE LOWER(name) LIKE ? ESCAPE '\' OR LOWER(slug) LIKE ? ESCAPE '\' OR LOWER(id) LIKE ? ESCAPE '\'
+			ORDER BY updated_at DESC LIMIT ? OFFSET ?`
 	case "project":
 		query = `SELECT id, name, status FROM projects
 			WHERE LOWER(name) LIKE ? ESCAPE '\' OR LOWER(id) LIKE ? ESCAPE '\'
@@ -780,7 +792,7 @@ func (db *DB) ListAssignableRBACResourcesPage(resourceType, search string, limit
 	}
 
 	queryArgs := []interface{}{pattern, pattern}
-	if resourceType == "asset" {
+	if resourceType == "asset" || resourceType == "company" {
 		queryArgs = append(queryArgs, pattern)
 	}
 	queryArgs = append(queryArgs, limit, offset)
@@ -812,6 +824,8 @@ func (db *DB) CountAssignableRBACResources(resourceType, search string) (int, er
 	).Replace(strings.TrimSpace(search))) + "%"
 	var query string
 	switch resourceType {
+	case "company":
+		query = `SELECT COUNT(*) FROM companies WHERE LOWER(name) LIKE ? ESCAPE '\' OR LOWER(slug) LIKE ? ESCAPE '\' OR LOWER(id) LIKE ? ESCAPE '\'`
 	case "project":
 		query = `SELECT COUNT(*) FROM projects WHERE LOWER(name) LIKE ? ESCAPE '\' OR LOWER(id) LIKE ? ESCAPE '\'`
 	case "conversation":
@@ -829,7 +843,7 @@ func (db *DB) CountAssignableRBACResources(resourceType, search string) (int, er
 	}
 	var total int
 	queryArgs := []interface{}{pattern, pattern}
-	if resourceType == "asset" {
+	if resourceType == "asset" || resourceType == "company" {
 		queryArgs = append(queryArgs, pattern)
 	}
 	if err := db.QueryRow(query, queryArgs...).Scan(&total); err != nil {
@@ -906,6 +920,8 @@ func (db *DB) lookupRBACResourceOptionsByIDs(resourceType string, ids []string) 
 
 	var query string
 	switch resourceType {
+	case "company":
+		query = `SELECT id, name, slug FROM companies WHERE id IN (` + placeholders + `)`
 	case "project":
 		query = `SELECT id, name, status FROM projects WHERE id IN (` + placeholders + `)`
 	case "conversation":
@@ -1082,6 +1098,7 @@ func (db *DB) AssignResourcesToUserAuto(userID string, resourceIDs []string) (in
 	}
 
 	typeTablePairs := []struct{ resourceType, table string }{
+		{"company", "companies"},
 		{"project", "projects"}, {"conversation", "conversations"},
 		{"vulnerability", "vulnerabilities"}, {"webshell", "webshell_connections"},
 		{"asset", "assets"},

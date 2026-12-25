@@ -1133,6 +1133,22 @@ traffic:
   #   - api.anthropic.com
 
 # ============================================
+# Cross-task company / project hierarchy
+# ============================================
+# A company groups projects and carries its own owner/assignment RBAC
+# (company:read / company:write / company:delete). Being assigned to a company
+# never grants access to the projects attached to it: company aggregates
+# (projects, assets, vulnerabilities, overview) only include resources the
+# caller can independently access. Company inventory sync is an offline,
+# caller-supplied JSON asset import and is disabled by default; while disabled
+# POST /api/companies/:id/sync and `kestrel company sync` refuse requests.
+companies:
+  # inventory_sync_enabled: false  # expose POST /api/companies/:id/sync (company:write + asset:write)
+  # max_sync_bytes: 1048576        # raw payload cap, min 1024, hard cap 4 MiB
+  # max_sync_assets: 1000          # asset records per payload, hard cap 5000
+  # max_sync_projects: 100         # project attachments per payload, hard cap 500
+
+# ============================================
 # HITL interception policy, per-task turbo and scope gate (off by default)
 # ============================================
 # Additive approval-policy layer over the existing human-in-the-loop flow. It

@@ -347,3 +347,27 @@ interception:
 		t.Fatalf("valid interception config flagged: %v", v)
 	}
 }
+
+func TestValidateCompanySyncBounds(t *testing.T) {
+	t.Parallel()
+	got := mustValidate(t, []byte(`
+companies:
+  inventory_sync_enabled: true
+  max_sync_bytes: 9000000
+  max_sync_assets: 99999
+  max_sync_projects: 9999
+`))
+	want := map[string]bool{
+		"companies.max_sync_bytes":    true,
+		"companies.max_sync_assets":   true,
+		"companies.max_sync_projects": true,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("violations = %v, want %d", got, len(want))
+	}
+	for _, v := range got {
+		if !want[v.Path] {
+			t.Fatalf("unexpected violation %q (all: %v)", v.Path, got)
+		}
+	}
+}

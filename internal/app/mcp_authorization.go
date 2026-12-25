@@ -92,6 +92,18 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			// The lists are bundled content, but handing them to a run is part
 			// of executing a tool, so it needs the same permission as a run.
 			return require("agent:execute")
+		case builtin.ToolListCompanies:
+			return require("company:read")
+		case builtin.ToolGetCompany, builtin.ToolGetCompanyOverview:
+			return resource("company:read", "company", "company_id")
+		case builtin.ToolQueryCompanyAssets:
+			if err := require("company:read"); err != nil {
+				return err
+			}
+			if err := require("asset:read"); err != nil {
+				return err
+			}
+			return resource("company:read", "company", "company_id")
 		case builtin.ToolListTraffic, builtin.ToolGetTraffic:
 			// The traffic log is an audit artifact of the platform's own
 			// requests, so reading it needs the audit-read permission.

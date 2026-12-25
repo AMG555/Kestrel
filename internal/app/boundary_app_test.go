@@ -147,8 +147,8 @@ func TestBoundaryZeroConfigDefaultsAndToolCount(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &health); err != nil {
 		t.Fatal(err)
 	}
-	if health.Demo || len(health.Tools) != 156 {
-		t.Fatalf("zero-config health demo=%v tools=%d, want 156", health.Demo, len(health.Tools))
+	if health.Demo || len(health.Tools) != 160 {
+		t.Fatalf("zero-config health demo=%v tools=%d, want 160", health.Demo, len(health.Tools))
 	}
 	for _, tool := range health.Tools {
 		if strings.HasPrefix(tool, "exploration") {
@@ -375,7 +375,7 @@ func TestBoundaryHostedDemoRefusesNewCapabilities(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &health); err != nil {
 		t.Fatal(err)
 	}
-	if !health.Demo || health.ToolsRegistered != 156 || len(health.Tools) != 0 {
+	if !health.Demo || health.ToolsRegistered != 160 || len(health.Tools) != 0 {
 		t.Fatalf("demo health = %+v", health)
 	}
 

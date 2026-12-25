@@ -961,6 +961,32 @@ secret-rule excerpts are omitted and other excerpts are bounded and
 credential-redacted. Results are review leads — not findings, not proof and
 never coverage. See `docs/sast.md` and the `sast:` block in `config.example.yaml`.
 
+### 74. Companies (`kestrel company`)
+
+Companies group projects across tasks without granting access to them. All
+actions work offline against the configured SQLite database and output JSON
+with `-company-json`:
+
+```bash
+./kestrel company list [-company-query acme] [-company-limit 50]
+./kestrel company create -company-name "Acme Labs" [-company-slug acme-labs] [-company-description "..."]
+./kestrel company show <company-id-or-slug>
+./kestrel company update <company-id-or-slug> [-company-name ...] [-company-slug ...] [-company-description ...]
+./kestrel company attach <company-id-or-slug> <project-id>
+./kestrel company detach <company-id-or-slug> <project-id>
+./kestrel company overview <company-id-or-slug>
+./kestrel company delete <company-id-or-slug>
+./kestrel company sync <company-id-or-slug> -company-file <path|->
+```
+
+Deleting a company detaches its projects without deleting them. Inventory sync
+requires `companies.inventory_sync_enabled: true` in the configuration and
+fails closed otherwise; the payload is bounded JSON (`source`, `project_ids`,
+whitelisted asset fields) with no network access, and the summary reports the
+payload SHA-256 digest and import counts. Usage errors exit `2`, not-found
+references exit `3`, and sync errors never leave partial attachments behind.
+See [companies.md](companies.md).
+
 ## See also
 
 - [API Reference](api-reference.md) and [API Recipes](api-recipes.md)
