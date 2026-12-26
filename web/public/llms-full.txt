@@ -769,7 +769,7 @@ upgrade steps.
 ## Feature guides
 
 - [Asset Management](asset-management.md) · [Companies and Cross-Task Asset Hierarchy](companies.md) · [Surface Coverage](surface-coverage.md) · [Discovery Graph](discovery.md) · [Task Exploration Graph](exploration.md) · [Passive Technology Fingerprinting](tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](js-analysis.md) · [Passive JWT Capture Analysis](jwt-analysis.md) · [Passive Reflection Context Analysis](reflection-analysis.md) · [Passive HTTP Hardening Header Analysis](header-analysis.md) · [Passive WordPress Surface Inventory](wordpress-surface.md) · [Passive Code Diff Review](code-review.md) · [Passive Source Scan](sast.md) · [Propose-Only Auto-Fix](autofix.md) · [Local MITM Proxy](mitm.md) · [Lossless Tool-Output Token Optimization](token-optimization.md) · [API Inventory, Review & Test Planning](api-testing.md) · [Multi-Identity Access Comparison](identity-testing.md) · [Email Alerts](email-alerts.md) · [Finding Evidence](finding-evidence.md) · [Finding Merge](finding-merge.md) · [Repeat-Call Guard](loop-guard.md) · [Web Search](web-search.md) · [Trace Search](trace-search.md) · [Knowledge Base](knowledge-base.md) · [Robot / Chatbot](robot.md) · [Vision](VISION.md)
-- [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Local MITM Proxy](mitm.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md)
+- [WebShell](webshell.md) · [C2](c2.md) · [MCP Federation](mcp-federation.md) · [Outbound Traffic Log](traffic-log.md) · [Local MITM Proxy](mitm.md) · [Live Browser](live-browser.md) · [Bundled Wordlists](wordlists.md) · [Engagement Task Templates](task-templates.md)
 
 ## Operations and reference
 
@@ -2232,6 +2232,7 @@ solves the same problem another way on purpose.
 | Operation-level OpenAPI/Swagger declared inventory tied to testing coverage, with declaration review and deterministic test planning | `internal/apispec` operation parser (OpenAPI 3.x / Swagger 2.0 local `$ref`, parameter merge, security semantics, deterministic bounded operation metadata), declaration review rules (`review.go`) and declaration-derived risk-area test planning (`plan.go`) + `app/api_testing_tools.go` (`ingest_api_spec` / `list_api_operations` / `record_api_operation_test` / `get_api_coverage` / `review_api_spec` / `plan_api_tests`, `api_testing.enabled` default off) + `database/api_inventory.go` per-project inventories with no raw specification persisted; exact canonical `METHOD /path` match to the agent-reported coverage ledger, untested declarations never counted as tested; review observations and plan items are local declaration metadata, not findings or proof | added (2026-12) |
 | Multi-identity access comparison for broken-access-control leads | `internal/identitytest` (bounded read-only GET/HEAD comparison through fail-closed project scope + DNS-pinned transport, secret-free observations) + `app/identity_tools.go` (`compare_identity_access`, `identity_testing.enabled` default off) using `authsession` cookie sessions and `${VAR}`-expanded profile headers; descriptive observations, not a vulnerability verdict | added (2026-12) |
 | Optional live-browser network capture and explicit traffic-log export | `internal/livebrowser/network.go` default-off bounded request metadata (`browser_network`, `GET /api/browser/:id/network`; redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, filters and cursor polling) + `network_export.go` explicit metadata-only copy into `database.TrafficStore` with source `browser` via `browser_export_network` / `POST /api/browser/:id/network/export` behind separate default-off `browser.network_capture_to_traffic`, `browser:control` + `audit:write`, pending/non-http(s) skipped counters, cursor and demo refusal; observations only, not testing or replay | added (2026-12) |
+| Reusable engagement task categories, templates, typed relations and checksummed archives | `internal/tasktemplate` closed nine-category vocabulary and nine original embedded templates (recommending existing tool recipes, wordlists, playbooks and scan modes, pinned to the real registries), strict fail-closed operator directory loading, deterministic checksummed ZIP export/inspect/import with atomic writes + `app/tasktemplate_tools.go` opt-in read-only `list_task_templates` / `get_task_template` (`task_templates.enabled` default off, `workflow:read`) + `kestrel task-template` offline CLI; inert guidance only, no upstream template content, scanner suite or external vulnerability database | added (2026-12) |
 | Traffic replay | `replay` command over recorded tool executions | present |
 | Prompt-injection handling | Tool output treated as data; provenance gate checks claims against output; `internal/eval/safety.go` cases | different (no injected banner in every tool result) |
 | Reports and exports | Markdown, PDF, SARIF 2.1.0, JSON, CEF, STIX, bundle | present |
@@ -3836,6 +3837,38 @@ payload SHA-256 digest and import counts. Usage errors exit `2`, not-found
 references exit `3`, and sync errors never leave partial attachments behind.
 See [companies.md](companies.md).
 
+### 75. Engagement Task Templates (`kestrel task-template`)
+
+Kestrel ships a closed category vocabulary and nine embedded **engagement task
+templates** — inert starting points that name existing tool recipes, bundled
+wordlists, shipped playbooks and scan modes, with typed `prerequisite` /
+`follow_up` / `related` relations. The command works offline against the
+embedded catalog and any explicit operator directory, with no server,
+datastore or config file:
+
+```bash
+./kestrel task-template list
+./kestrel task-template list web
+./kestrel task-template show web-app-baseline
+./kestrel task-template categories
+./kestrel task-template list -task-template-dir ./my-templates -task-template-json
+./kestrel task-template export -task-template-out ./templates.zip
+./kestrel task-template inspect ./templates.zip
+./kestrel task-template import ./templates.zip -task-template-dir ./my-templates
+./kestrel task-template import ./templates.zip -task-template-dir ./my-templates -task-template-overwrite
+```
+
+Archives are deterministic ZIPs of canonical template JSON with a
+`manifest.json` and `checksums.sha256`; `inspect` verifies every bound before
+reporting anything and writes nothing, while `import` validates the whole
+archive first and writes atomically, refusing differing files unless
+`-task-template-overwrite` is given. Invalid or symlinked operator directories
+and archives fail closed. Templates never install tools, widen scope or run
+anything; the optional `task_templates.enabled` setting registers two
+read-only MCP tools (`list_task_templates` / `get_task_template`, `workflow:read`)
+only when enabled, leaving the default MCP tool count unchanged. See
+[task-templates.md](task-templates.md).
+
 ## See also
 
 - [API Reference](api-reference.md) and [API Recipes](api-recipes.md)
@@ -4213,7 +4246,7 @@ affiliation or endorsement is implied.
 | License | AGPL-3.0, clean-room implementation | Proprietary subscription | Whatever you build | Mixed; some are AGPL-3.0 |
 | Data and evidence | Stays on your machine; content-addressed SHA-256 captures, append-only hash-chained audit log, optional Ed25519 provenance signatures | Vendor-managed | Wherever scripts write it | Often local; audit and evidence depth varies |
 | Scope enforcement | Fail-closed egress guard in Kestrel's HTTP transports, DNS pinning, IMDS block, static command-scope checks, optional authorization receipts, and an opt-in hardened profile requiring process isolation, filesystem/network-confined tool subprocesses and a fail-closed scope (off by default); external processes outside the sandbox still need matching network isolation | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
-| Tool model | MCP federation and shell; management/reporting tools built in, scanners supplied by you | Bundled scanner suite | Whatever you wire up | Often bundled or tightly coupled tool packs |
+| Tool model | MCP federation and shell; management/reporting tools built in, scanners supplied by you, plus an offline catalog of inert engagement task templates recommending existing recipes/wordlists/playbooks | Bundled scanner suite | Whatever you wire up | Often bundled or tightly coupled tool packs |
 | Verification | Non-LLM differential/timing/OAST oracle; provenance gate refuses unsupported evidence; latest verdict shown in the console | Varies | Manual | Varies |
 | Traffic capture | Opt-in in-process HTTP recorder (replay/HAR), optional browser network metadata, opt-in saved-session cookie injection for authenticated browser capture and metadata-only export, Burp/browser extension integration, and an opt-in self-hosted loopback-only MITM proxy with a local CA, fail-closed scope guard and redacted capture (off by default; never enabled in the hosted demo) | Request logs and dashboards | Ad-hoc `curl -v` output | Some ship a MITM proxy, browser extension capture or both |
 | Reporting | One canonical document drives Markdown, PDF, HTML, JSON and OASIS SARIF 2.1.0; CEF and STIX 2.1 | Vendor templates | Rebuilt per script | Usually Markdown/JSON; SARIF support varies |
@@ -4280,18 +4313,26 @@ concepts involved.
   configured `ai.channels` deterministically. Unknown channel references fail
   the run closed; strict mode keeps failover off; the hosted demo remains a
   bounded single-channel showcase.
+- **Packaged engagement templates:** a closed category vocabulary, embedded
+  task templates that point at existing tool recipes, bundled wordlists,
+  playbooks and scan modes, typed prerequisite/follow-up/related relations and
+  deterministic checksummed archives — offline via `kestrel task-template` and
+  opt-in to the agent through read-only tools. They are inert guidance: no
+  bundled scanner suite and no external vulnerability database.
 
 **Where other agentic security tools can be ahead:** if you want a prebuilt
 scanning toolchain shipped in the box, an interception proxy enabled out of the
-box, live network sync connectors to external CMDB/asset inventories, reusable
-task categories/templates/archives, optional native-binary analysis sidecars,
+box, live network sync connectors to external CMDB/asset inventories, a hosted
+or community template marketplace, optional native-binary analysis sidecars,
 one-click installer assets, a managed cloud service or automatic source-code
 patching as the primary UX, another tool may fit better today. Kestrel can run
 an opt-in loopback-only local MITM proxy with its own CA and capture traffic in
 process, inject a saved login session into the live browser for authenticated
-capture, record browser network metadata, ship declarative tool recipes and
-wordlists, and orchestrate scanners you install; it does not bundle a scanner
-suite or enable interception by default. Its company/project hierarchy groups
+capture, record browser network metadata, ship declarative tool recipes,
+bundled wordlists and an offline engagement task-template catalog with
+checksummed archives, and orchestrate scanners you install; it does not bundle
+a scanner suite, sync templates from a remote service or enable interception by
+default. Its company/project hierarchy groups
 projects under a company with independent access filtering, and its inventory
 sync is an opt-in offline caller-supplied JSON import — not a live connector to
 an external asset system. Its focus is authorized,
@@ -5340,6 +5381,31 @@ stored in the traffic log with source `mitm` (readable at
 exposed. `GET /api/mitm/status` and `GET /api/mitm/ca.crt` require `mitm:read`;
 hosted demo startup refuses an enabled MITM proxy and its routes are denied. See
 [mitm.md](mitm.md).
+
+## Engagement task templates
+
+The reusable engagement task-template catalog is opt-in for the agent and off
+by default:
+
+```yaml
+task_templates:
+  enabled: false               # true registers list_task_templates / get_task_template
+  # dir: data/task_templates  # optional operator *.json directory, relative to this config
+```
+
+With `task_templates.enabled: false` the server reads no operator directory and
+registers no task-template MCP tools, so the zero-config tool count is
+unchanged. When enabled the shipped catalog (nine templates in nine closed
+categories) is combined with the optional `dir` at start-up; an unreadable,
+malformed, symlinked or conflicting directory fails start-up closed rather than
+serving a partial catalog. The read-only tools require `workflow:read` and
+return `id`, `title`, `category`, `summary`, `tags`, origin and resolved
+`prerequisite` / `follow_up` / `related` relations. Templates are inert
+guidance: they never widen scope, install tools or run anything themselves, and
+scope/egress/approval/budget rules still apply. The `kestrel task-template`
+CLI works offline against the embedded catalog plus any explicit
+`-task-template-dir`, and exports/inspects deterministic checksummed archives.
+See [task-templates.md](task-templates.md).
 
 ## Live browser and network capture
 
@@ -6649,6 +6715,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🥊 **Confirmation Agent** | An adversarial confirm/refute negotiation over a claim: a challenger objects from the finding's recorded shape, the claimant answers, and a deterministic ruling returns `confirmed` / `refuted` / `unresolved` — asymmetric, so silence never refutes; the `confirm_finding` MCP tool runs it inside a swarm and `kestrel confirm` runs it over a project |
 | 🧬 **Semantic Dedupe** | `dedupe_findings` / `kestrel dedupe` group near-duplicate findings (a paraphrased title, reworded evidence, the same weakness on the same target) deterministically and read-only — an annotation that never merges, edits or removes a finding, with an `Adjudicator` seam for a model to judge the ambiguous band |
 | 📖 **Playbooks** | `kestrel playbook list\|show\|install\|dry-run` ships named presets over the workflow engine (quick recon, web assessment, findings digest, regression re-test) — validated by the engine's own graph validator and seeded idempotently, so a common job is one command; the `list_playbooks` / `get_playbook` / `install_playbook` MCP tools give the agent the same reach from inside a conversation |
+| 🗂️ **Engagement Task Templates** | Closed 9-category vocabulary (`recon`, `web`, `api`, `identity`, `network`, `cloud`, `code`, `triage`, `retest`) and nine embedded templates that recommend existing tool recipes, bundled wordlists, playbooks and scan modes with typed `prerequisite`/`follow_up`/`related` relations; strict fail-closed operator directory loading (symlink/traversal/duplicate/cycle/built-in-collision refusal, bounded size/count), deterministic checksummed ZIP export/inspect/import with atomic conflict-safe writes, offline `kestrel task-template list\|show\|categories\|export\|inspect\|import`, and opt-in read-only MCP tools (`task_templates.enabled`, default off, `workflow:read`) registered only when enabled so the zero-config tool count stays 160; inert guidance only — never installs tools, widens scope or runs anything, no bundled scanner suite or external vulnerability database |
 | 🧠 **Threat Models** | `get_threat_model` / `upsert_threat_model` / `list_threat_models` and `kestrel threat-model` store a reusable threat model keyed by the **normalized** identity of a target (host or CIDR network), so a later run reuses the trust boundaries, entry points and threats a previous run recorded instead of rebuilding them |
 | 🧾 **Verifiable Evidence** | `bind_finding_evidence` / `get_finding_evidence` and `kestrel evidence list\|get\|verify` bind the exact bytes that prove a finding — a request/response capture, a command and its output — content-addressed (SHA-256) and role-tagged, re-verified on read and export so a tampered or truncated capture is flagged rather than trusted; a ref naming a `tool_execution_id` is filled from the recorded execution and marked `machine_observed`, while agent-supplied bytes stay `agent_reported`. A finding accepted by the provenance gate is bound automatically: the matching execution's output becomes a `proof` artifact with its `source_execution_id`, so the report says `captured` and re-hashes the receipt at export |
 | 📬 **Agent Mailbox** | `send_agent_message` / `check_agent_messages` / `ack_agent_message` let the agents of one run talk by name — a bounded, closed-kind message with an optional wait — so a supervisor tree is debuggable: a sub-agent can hand off a finding or flag a problem and know a peer read it |
@@ -13558,6 +13625,193 @@ it as a floor on what was touched, not as a measure of depth: pair it with the
 run's assessment reasons and, when `test_coverage.enabled` is on, the
 agent-reported endpoint x risk-area ledger above, which answers the depth
 question with an explicit `agent_reported` label and machine reconciliation.
+
+---
+
+<!-- source: docs/task-templates.md -->
+
+# Engagement task templates
+
+Kestrel ships a small, embedded catalog of **engagement task templates**: inert
+starting points for repeatable authorized work, grouped by a closed category
+vocabulary and linked to one another by typed relations. A template carries an
+instruction, names existing tool recipes, bundled wordlists, an optional
+shipped playbook and scan mode, and may declare relations to other templates.
+
+A template is guidance data — never an executable artifact. It never widens
+scope, installs a tool, starts a run or changes a guard. Scope, egress,
+approval, budget and RBAC rules apply to every action an operator or agent
+takes after reading one.
+
+## Categories
+
+The category vocabulary is closed:
+
+| Category | Scope |
+|---|---|
+| `recon` | Map the authorized surface and record facts without exploitation. |
+| `web` | Review a web surface for common weaknesses and capture evidence candidates. |
+| `api` | Inventory declared and observed API endpoints and review their input and boundary handling. |
+| `identity` | Review authentication, cookie/token handling and access-control boundaries. |
+| `network` | Map reachable network services and review exposed ports and protocols. |
+| `cloud` | Review cloud, Kubernetes and container configuration for exposure and hardening gaps. |
+| `code` | Review source, dependencies and infrastructure configuration without executing it. |
+| `triage` | Consolidate findings, check evidence and verification state, and produce a digest. |
+| `retest` | Re-test a previously reported finding and record what changed. |
+
+## What ships
+
+Nine templates are compiled into the binary:
+
+| Template id | Category | What it starts | Recommended recipes / playbook |
+|---|---|---|---|
+| `recon-surface` | `recon` | In-scope host and endpoint mapping, facts recorded, no exploitation | `subfinder`, `amass`, `tlsx`, `nmap`; `subdomains-common`; playbook `quick-recon`; scan mode `quick` |
+| `web-app-baseline` | `web` | Web application review and evidence capture | `gobuster`, `ffuf`, `nuclei`, `nikto`, `http-framework-test`; `paths-common`, `params-common`; playbook `web-assessment`; scan mode `standard` |
+| `api-surface-review` | `api` | Declared and observed API surface review | `api-schema-analyzer`, `graphql-scanner`, `arjun`, `ffuf`, `http-framework-test`, `jwt-analyzer`; `api-paths-common`, `params-common`; scan mode `standard` |
+| `identity-boundary-review` | `identity` | Login, session and role-boundary review | `http-framework-test`, `jwt-analyzer`, `ffuf`; `api-paths-common`; scan mode `standard` |
+| `network-exposure-review` | `network` | Reachable network service and exposure review | `nmap`, `tlsx`, `enum4linux-ng`; `subdomains-common`; scan mode `standard` |
+| `cloud-posture-review` | `cloud` | Read-only cloud, Kubernetes and container configuration review | `prowler`, `scout-suite`, `kube-bench`, `trivy`, `checkov`, `terrascan`; scan mode `standard` |
+| `source-code-review` | `code` | Source tree or diff review without execution | `semgrep`, `checkov`, `trivy`; scan mode `standard` |
+| `findings-triage` | `triage` | Findings digest with evidence/verification state and coverage gaps | playbook `findings-digest`; scan mode `quick` |
+| `regression-retest` | `retest` | Re-test of a previously reported finding | `http-framework-test`, `nuclei`; `paths-common`; playbook `regression-retest`; scan mode `quick` |
+
+Recommended names refer to existing registries: the shipped `tools/*.yaml`
+recipes, the bundled wordlists (`internal/wordlist`), the shipped playbooks
+(`internal/playbook`) and the scan-depth tiers (`internal/scanmode`). Tests pin
+every reference against those registries so a rename cannot leave a dangling
+recommendation. Recommending a recipe never installs it — Kestrel still does
+not bundle a scanner suite.
+
+## Relations
+
+Relations use a closed kind vocabulary and are validated as a set:
+
+- `prerequisite` — the target template should run before this one.
+- `follow_up` — the target template is a suggested next step.
+- `related` — a non-ordering cross-reference.
+
+A template may not relate to itself, a relation target must exist in the loaded
+catalog, duplicate relation entries are rejected, and `prerequisite`/`follow_up`
+edges may not form a cycle. `related` edges do not impose ordering.
+
+## Operator templates
+
+Operators can add their own templates as regular `*.json` files named
+`<id>.json` in a directory. Loading is strict and fails closed: the whole
+directory must consist only of valid, non-symlink `*.json` files (no
+subdirectories, dotfiles, stray files or oversize files), each template must
+validate against the schema, and an operator template may relate to a shipped
+template but may not reuse a built-in id, orphan a relation or introduce a
+cycle.
+
+Templates are bounded: at most 64 in the catalog (built-ins included), 64 KiB
+per JSON template file, 120-char title, 400-char summary, 4000-char
+instruction, 12 tags, 16 recommended entries and 16 relations per template,
+with single-line and multiline controls applied to text fields.
+
+```yaml
+task_templates:
+  enabled: false               # default; true registers the read-only MCP tools
+  # dir: data/task_templates  # optional operator directory; relative to this config file
+```
+
+With `task_templates.enabled: false` the server reads no operator directory and
+registers no task-template MCP tools, so the default MCP tool count is
+unchanged. When `enabled: true` the server loads the shipped catalog plus `dir`
+at start-up; an unreadable or invalid directory fails start-up closed instead
+of silently serving a partial catalog. The directory setting is resolved
+against the config file directory.
+
+## Archives
+
+Templates can be exported, inspected and imported as deterministic ZIP
+archives containing inert JSON only:
+
+- `manifest.json` — format identifier `kestrelai.task-template-archive`,
+  format version `1.0`, archive id, creation time and one item per template
+  with its path, template id and content hash;
+- `checksums.sha256` — canonical sorted checksums;
+- `templates/<id>.json` — one canonical template per file, sorted by id.
+
+Exporting the same template set produces byte-identical archives. Inspection
+verifies every bound before returning anything: 2 MiB compressed size, 4 MiB
+total extracted size, at most 130 entries, 64 KiB per template, 256 KiB
+manifest, 64 KiB checksums; it refuses path traversal or absolute paths,
+duplicate entries, unexpected files, symlink entries, unsupported compression,
+checksum mismatches, invalid templates, built-in id collisions, relation
+cycles and catalog conflicts. Nothing is written by `inspect`.
+
+`import` writes the validated templates atomically into an explicit target
+directory. Existing files with identical bytes are reported as unchanged;
+different bytes are refused as a conflict unless `-task-template-overwrite` is
+given. All files are staged and renamed only after the whole archive
+validates, so a rejected archive cannot leave partial imports behind. Stable
+error codes (`TTPL_ARCHIVE_REQUIRED`, `TTPL_ARCHIVE_TOO_LARGE`,
+`TTPL_ARCHIVE_INVALID`, `TTPL_ARCHIVE_UNSUPPORTED`, `TTPL_ARCHIVE_CHECKSUM`,
+`TTPL_ARCHIVE_INVALID_TEMPLATE`, `TTPL_ARCHIVE_CONFLICT`,
+`TTPL_ARCHIVE_BUILTIN_COLLISION`, `TTPL_ARCHIVE_INVALID_CATALOG`,
+`TTPL_ARCHIVE_IO`) let scripts branch without parsing prose.
+
+## CLI
+
+The CLI works offline against the embedded catalog and any explicit operator
+directory, with no server, datastore or config file:
+
+```sh
+kestrel task-template list
+kestrel task-template list web
+kestrel task-template show web-app-baseline
+kestrel task-template categories
+kestrel task-template list -task-template-dir ./my-templates -task-template-json
+kestrel task-template export -task-template-out ./templates.zip
+kestrel task-template export web-app-baseline findings-triage -task-template-out ./subset.zip
+kestrel task-template inspect ./templates.zip
+kestrel task-template import ./templates.zip -task-template-dir ./my-templates
+kestrel task-template import ./templates.zip -task-template-dir ./my-templates -task-template-overwrite
+```
+
+`export` with no ids exports the whole catalog; with ids it requires the
+selected set to be self-contained (all relation targets included) and valid.
+`list`/`show`/`categories`/`export` accept `-task-template-dir` to combine the
+shipped catalog with an explicit operator directory; `import` requires
+`-task-template-dir` as the target. Every action supports
+`-task-template-json`; usage errors exit `2`, not-found ids exit `3`, and
+export/import/archive failures exit `1`.
+
+## For agents
+
+When `task_templates.enabled` is true, two read-only MCP tools are registered:
+
+| Tool | What it does |
+|---|---|
+| `list_task_templates` | Lists templates, optionally filtered by a category id, with id, title, category, summary, tags, origin and relations, plus the closed category vocabulary with per-category counts. |
+| `get_task_template` | Returns one full template by id with resolved relation targets (title/category/origin), recommended recipes, wordlists, playbook and scan mode. |
+
+Both require `workflow:read`, matching the read-only playbook tools. They
+return errors for an unknown category, unknown id or missing id rather than an
+empty result. The catalog is loaded once at start-up; changing `enabled` or
+`dir` requires a restart to take effect entirely.
+
+## Limits and boundaries
+
+- **Guidance, not execution or proof.** Templates do not run tools, create
+  findings, assert coverage or change scope. They are operator-facing starting
+  points and agent context, not a scan result.
+- **No bundled scanner suite.** Recommended names point at existing Kestrel
+  recipes you install and run yourself. Kestrel does not vendor third-party
+  scanners or their templates.
+- **No external vulnerability database.** Templates carry no CVE/NVD lookup,
+  no automatic advisory matching, no CVSS or exploit logic and no external
+  network fetch.
+- **Out of scope.** WiFi phishing/rogue-AP/jamming, debugger/exploit
+  development, Metasploit RPC bridges, C2/ATT&CK expansion and active
+  plugin/theme probing are deliberately not template categories.
+- **Archives are data, not plugins.** The archive format cannot carry
+  executable content; any script, binary or unexpected path is rejected at
+  inspection.
+- **Operator directory is trusted local state, validated strictly.** The
+  directory is read only when explicitly configured and enabled; it is not a
+  remote sync target or marketplace.
 
 ---
 

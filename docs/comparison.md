@@ -13,7 +13,7 @@ affiliation or endorsement is implied.
 | License | AGPL-3.0, clean-room implementation | Proprietary subscription | Whatever you build | Mixed; some are AGPL-3.0 |
 | Data and evidence | Stays on your machine; content-addressed SHA-256 captures, append-only hash-chained audit log, optional Ed25519 provenance signatures | Vendor-managed | Wherever scripts write it | Often local; audit and evidence depth varies |
 | Scope enforcement | Fail-closed egress guard in Kestrel's HTTP transports, DNS pinning, IMDS block, static command-scope checks, optional authorization receipts, and an opt-in hardened profile requiring process isolation, filesystem/network-confined tool subprocesses and a fail-closed scope (off by default); external processes outside the sandbox still need matching network isolation | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
-| Tool model | MCP federation and shell; management/reporting tools built in, scanners supplied by you | Bundled scanner suite | Whatever you wire up | Often bundled or tightly coupled tool packs |
+| Tool model | MCP federation and shell; management/reporting tools built in, scanners supplied by you, plus an offline catalog of inert engagement task templates recommending existing recipes/wordlists/playbooks | Bundled scanner suite | Whatever you wire up | Often bundled or tightly coupled tool packs |
 | Verification | Non-LLM differential/timing/OAST oracle; provenance gate refuses unsupported evidence; latest verdict shown in the console | Varies | Manual | Varies |
 | Traffic capture | Opt-in in-process HTTP recorder (replay/HAR), optional browser network metadata, opt-in saved-session cookie injection for authenticated browser capture and metadata-only export, Burp/browser extension integration, and an opt-in self-hosted loopback-only MITM proxy with a local CA, fail-closed scope guard and redacted capture (off by default; never enabled in the hosted demo) | Request logs and dashboards | Ad-hoc `curl -v` output | Some ship a MITM proxy, browser extension capture or both |
 | Reporting | One canonical document drives Markdown, PDF, HTML, JSON and OASIS SARIF 2.1.0; CEF and STIX 2.1 | Vendor templates | Rebuilt per script | Usually Markdown/JSON; SARIF support varies |
@@ -80,18 +80,26 @@ concepts involved.
   configured `ai.channels` deterministically. Unknown channel references fail
   the run closed; strict mode keeps failover off; the hosted demo remains a
   bounded single-channel showcase.
+- **Packaged engagement templates:** a closed category vocabulary, embedded
+  task templates that point at existing tool recipes, bundled wordlists,
+  playbooks and scan modes, typed prerequisite/follow-up/related relations and
+  deterministic checksummed archives — offline via `kestrel task-template` and
+  opt-in to the agent through read-only tools. They are inert guidance: no
+  bundled scanner suite and no external vulnerability database.
 
 **Where other agentic security tools can be ahead:** if you want a prebuilt
 scanning toolchain shipped in the box, an interception proxy enabled out of the
-box, live network sync connectors to external CMDB/asset inventories, reusable
-task categories/templates/archives, optional native-binary analysis sidecars,
+box, live network sync connectors to external CMDB/asset inventories, a hosted
+or community template marketplace, optional native-binary analysis sidecars,
 one-click installer assets, a managed cloud service or automatic source-code
 patching as the primary UX, another tool may fit better today. Kestrel can run
 an opt-in loopback-only local MITM proxy with its own CA and capture traffic in
 process, inject a saved login session into the live browser for authenticated
-capture, record browser network metadata, ship declarative tool recipes and
-wordlists, and orchestrate scanners you install; it does not bundle a scanner
-suite or enable interception by default. Its company/project hierarchy groups
+capture, record browser network metadata, ship declarative tool recipes,
+bundled wordlists and an offline engagement task-template catalog with
+checksummed archives, and orchestrate scanners you install; it does not bundle
+a scanner suite, sync templates from a remote service or enable interception by
+default. Its company/project hierarchy groups
 projects under a company with independent access filtering, and its inventory
 sync is an opt-in offline caller-supplied JSON import — not a live connector to
 an external asset system. Its focus is authorized,

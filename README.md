@@ -306,7 +306,9 @@ is in [docs/features.md](docs/features.md).
   management tools, external MCP servers, per-role allowlists, generic
   tool-search/describe/call dispatch, `kestrel mcp` client wiring, consumable
   skill packs, workspace staging with SHA-256 provenance, playbooks, workflow
-  graphs, batch tasks, threat models and attack-chain DAG templates.
+  graphs, reusable engagement task templates (closed categories, typed
+  relations and checksummed archives), batch tasks, threat models and
+  attack-chain DAG templates.
 - **Token efficiency.** Anthropic prompt-prefix caching, on-demand tool search,
   tool-output reduction/spill, context summarization and soft budgets, plus
   opt-in lossless model-facing tool-output optimization (ANSI stripping, JSON
@@ -404,7 +406,8 @@ is in [docs/features.md](docs/features.md).
   `kestrel config validate`.
 - **Operated, not just launched.** Preflight checks, `doctor`, dependency-free
   TUI launcher, scan modes, signed SSRF-guarded webhooks, email alerts, SIEM
-  exports, robot integrations, knowledge-base retrieval, wordlists, trace search,
+  exports, robot integrations, knowledge-base retrieval, wordlists, engagement
+  task templates with checksummed archives, trace search,
   opt-in web search, run bundle browser and backup/upgrade helpers. All
   safety-sensitive capabilities ship off by default unless an operator explicitly
   enables them; required modes fail closed.
@@ -416,8 +419,10 @@ Kestrel ships built-in **management** tools — asset/vulnerability CRUD
 structured decision log (`record_decision`), knowledge-base search,
 tool-execution control, batch tasks, opt-in C2/WebShell tool sets, workflow
 preset and workspace-staging tools (`list_playbooks` / `get_playbook` /
-`install_playbook`, `stage_workspace_file`), and content-addressed finding
-evidence tools (`bind_finding_evidence` / `get_finding_evidence`).
+`install_playbook`, `stage_workspace_file`), opt-in read-only task-template
+tools (`list_task_templates` / `get_task_template`, registered only when
+`task_templates.enabled` is set), and content-addressed finding evidence tools
+(`bind_finding_evidence` / `get_finding_evidence`).
 
 The core process exposes **no built-in network reconnaissance or exploitation
 tools**; those capabilities come from **external tools registered through MCP
@@ -1006,6 +1011,7 @@ Kestrel/
 │   ├── scanmode/           Named scan-depth tiers over run knobs
 │   ├── security/           RBAC middleware, shell executor, cleanup registry
 │   ├── steering/           Live operator steering directives for a running scan
+│   ├── tasktemplate/       Engagement task templates, categories, relations, archives
 │   ├── termout/            Terminal output formatting and streaming
 │   ├── threatmodel/        Threat-model store keyed by normalized target identity
 │   ├── tui/                Dependency-free interactive launcher
@@ -1045,7 +1051,7 @@ MCP, workflows and packages.
 - [Benchmarks and live evaluation](docs/benchmarks.md) — results, raw data and caveats
 - [Security Model](docs/security-model.md) · [Security Hardening](docs/security-hardening.md) · [Deployment](docs/deployment.md)
 - [Configuration](docs/configuration.md) · [API Reference](docs/api-reference.md) · [API Inventory, Review & Test Planning](docs/api-testing.md) · [Task Exploration Graph](docs/exploration.md) · [HITL Interception Policy](docs/interception.md) · [Passive Technology Fingerprinting](docs/tech-fingerprinting.md) · [Passive JavaScript Capture Analysis](docs/js-analysis.md) · [Passive JWT Capture Analysis](docs/jwt-analysis.md) · [Passive Reflection Context Analysis](docs/reflection-analysis.md) · [Passive HTTP Hardening Header Analysis](docs/header-analysis.md) · [Passive Code Diff Review](docs/code-review.md) · [Passive Source Scan](docs/sast.md) · [Propose-Only Auto-Fix](docs/autofix.md) · [Local MITM Proxy](docs/mitm.md) · [Lossless Tool-Output Token Optimization](docs/token-optimization.md) · [MCP Federation](docs/mcp-federation.md)
-- [Finding Evidence](docs/finding-evidence.md) · [Architecture](docs/architecture.md) · [Attribution & Licensing](docs/attribution.md)
+- [Engagement Task Templates](docs/task-templates.md) · [Finding Evidence](docs/finding-evidence.md) · [Architecture](docs/architecture.md) · [Attribution & Licensing](docs/attribution.md)
 - Machine-readable docs: [`llms.txt`](llms.txt) and [`llms-full.txt`](llms-full.txt)
 
 ## FAQ

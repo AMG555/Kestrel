@@ -860,6 +860,31 @@ exposed. `GET /api/mitm/status` and `GET /api/mitm/ca.crt` require `mitm:read`;
 hosted demo startup refuses an enabled MITM proxy and its routes are denied. See
 [mitm.md](mitm.md).
 
+## Engagement task templates
+
+The reusable engagement task-template catalog is opt-in for the agent and off
+by default:
+
+```yaml
+task_templates:
+  enabled: false               # true registers list_task_templates / get_task_template
+  # dir: data/task_templates  # optional operator *.json directory, relative to this config
+```
+
+With `task_templates.enabled: false` the server reads no operator directory and
+registers no task-template MCP tools, so the zero-config tool count is
+unchanged. When enabled the shipped catalog (nine templates in nine closed
+categories) is combined with the optional `dir` at start-up; an unreadable,
+malformed, symlinked or conflicting directory fails start-up closed rather than
+serving a partial catalog. The read-only tools require `workflow:read` and
+return `id`, `title`, `category`, `summary`, `tags`, origin and resolved
+`prerequisite` / `follow_up` / `related` relations. Templates are inert
+guidance: they never widen scope, install tools or run anything themselves, and
+scope/egress/approval/budget rules still apply. The `kestrel task-template`
+CLI works offline against the embedded catalog plus any explicit
+`-task-template-dir`, and exports/inspects deterministic checksummed archives.
+See [task-templates.md](task-templates.md).
+
 ## Live browser and network capture
 
 The operator-visible browser and its optional network capture are separate

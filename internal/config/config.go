@@ -213,6 +213,13 @@ type Config struct {
 	// on start-up so content-discovery tools have a path to read even when the
 	// host has no wordlists installed. Off by default; see internal/wordlist.
 	Wordlists WordlistConfig `yaml:"wordlists,omitempty" json:"wordlists,omitempty"`
+	// TaskTemplates enables Kestrel's reusable engagement task templates: a
+	// closed category vocabulary, shipped templates that recommend existing
+	// tool recipes/wordlists/playbooks, typed relations, and checksummed
+	// archives. Off by default: with it disabled the MCP tools are not
+	// registered and an operator directory is not read. See
+	// internal/tasktemplate.
+	TaskTemplates TaskTemplateConfig `yaml:"task_templates,omitempty" json:"task_templates,omitempty"`
 	// Email sends an alert over SMTP when a finding at or above a chosen
 	// severity is recorded, so a team without a webhook receiver still hears
 	// about a critical finding. Off by default; see internal/mailer.
@@ -282,6 +289,20 @@ type WordlistConfig struct {
 	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 	// Dir is where the lists are written, so a scanner can be handed a real
 	// path. Empty means data/wordlists under the process's working directory.
+	Dir string `yaml:"dir,omitempty" json:"dir,omitempty"`
+}
+
+// TaskTemplateConfig configures reusable engagement task templates (see
+// internal/tasktemplate). It is off by default: the shipped templates remain
+// available to the CLI, but the MCP tools are not registered and no operator
+// directory is read until enabled.
+type TaskTemplateConfig struct {
+	// Enabled registers the read-only task template MCP tools.
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// Dir is an optional operator directory of additional template JSON files.
+	// Relative paths resolve against the config file directory. When set, the
+	// whole directory must be valid or startup fails closed; when empty only
+	// the shipped templates are used.
 	Dir string `yaml:"dir,omitempty" json:"dir,omitempty"`
 }
 
@@ -2985,6 +3006,11 @@ func Load(path string) (*Config, error) {
 	// too, so a `templates_dir: templates` behaves like `tools_dir`.
 	if d := strings.TrimSpace(cfg.AttackChain.TemplatesDir); d != "" && !filepath.IsAbs(d) {
 		cfg.AttackChain.TemplatesDir = filepath.Join(filepath.Dir(path), d)
+	}
+
+	// Optional operator task templates resolve the same way.
+	if d := strings.TrimSpace(cfg.TaskTemplates.Dir); d != "" && !filepath.IsAbs(d) {
+		cfg.TaskTemplates.Dir = filepath.Join(filepath.Dir(path), d)
 	}
 
 	// External MCP: migrate + expand environment variables

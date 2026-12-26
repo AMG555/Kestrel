@@ -196,6 +196,10 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			return authorizeProjectTool(ctx, principal, db, "vulnerability:read")
 		case builtin.ToolListPlaybooks, builtin.ToolGetPlaybook:
 			return require("workflow:read")
+		case builtin.ToolListTaskTemplates, builtin.ToolGetTaskTemplate:
+			// Task templates are inert methodology guidance, readable by anyone
+			// who can already read workflows and playbooks.
+			return require("workflow:read")
 		case builtin.ToolInstallPlaybook:
 			return require("workflow:write")
 		case builtin.ToolStageWorkspaceFile:

@@ -1274,6 +1274,22 @@ wordlists:
   # dir: data/wordlists          # where the lists are written
 
 # ============================================
+# Task templates (off by default)
+# ============================================
+# Reusable engagement starting points: a closed category vocabulary, shipped
+# templates that recommend existing tool recipes, wordlists and playbooks,
+# typed relations (prerequisite / follow_up / related), and deterministic
+# checksummed archives. Templates are inert guidance: they never widen scope,
+# install tools or run by themselves; scope, egress, approval and budget rules
+# still apply. `kestrel task-template` reads the shipped catalog offline.
+# Enabling registers the read-only list_task_templates / get_task_template MCP
+# tools. An optional dir of operator *.json templates is loaded fail-closed;
+# disabled reads nothing and registers no MCP tools.
+task_templates:
+  enabled: false
+  # dir: data/task_templates     # optional operator templates directory
+
+# ============================================
 # Email alerts for new findings (off by default)
 # ============================================
 # When a finding at or above min_severity is recorded — by the agent or from the

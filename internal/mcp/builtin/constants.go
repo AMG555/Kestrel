@@ -181,6 +181,11 @@ const (
 	ToolWordlistList = "wordlist_list"
 	ToolWordlistGet  = "wordlist_get"
 
+	// Opt-in engagement task templates (see internal/tasktemplate). Registered
+	// only when task_templates.enabled is set.
+	ToolListTaskTemplates = "list_task_templates"
+	ToolGetTaskTemplate   = "get_task_template"
+
 	// Cross-task company / project hierarchy (read-only aggregation)
 	ToolListCompanies      = "list_companies"
 	ToolGetCompany         = "get_company"
@@ -302,6 +307,8 @@ func IsBuiltinTool(toolName string) bool {
 		ToolBrowserCaptureAuthenticated,
 		ToolWordlistList,
 		ToolWordlistGet,
+		ToolListTaskTemplates,
+		ToolGetTaskTemplate,
 		ToolListCompanies,
 		ToolGetCompany,
 		ToolGetCompanyOverview,
@@ -429,6 +436,9 @@ func GetAllBuiltinTools() []string {
 		// Bundled wordlists
 		ToolWordlistList,
 		ToolWordlistGet,
+		// Opt-in engagement task templates
+		ToolListTaskTemplates,
+		ToolGetTaskTemplate,
 		// Cross-task company hierarchy
 		ToolListCompanies,
 		ToolGetCompany,

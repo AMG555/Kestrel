@@ -548,6 +548,67 @@ func TestLoadResolvesAttackChainTemplatesDirRelativeToConfig(t *testing.T) {
 	}
 }
 
+func TestLoadResolvesTaskTemplatesDirAndDefaultsOff(t *testing.T) {
+	// The shipped example config keeps task templates off by default.
+	shipped, err := Load(filepath.Join("..", "..", "config.example.yaml"))
+	if err != nil {
+		t.Fatalf("load shipped example config: %v", err)
+	}
+	if shipped.TaskTemplates.Enabled || shipped.TaskTemplates.Dir != "" {
+		t.Fatalf("shipped task_templates = %+v, want disabled with no dir", shipped.TaskTemplates)
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+	}
+	write(strings.Join([]string{
+		"auth:",
+		"  session_duration_hours: 12",
+		"server:",
+		"  host: 127.0.0.1",
+		"  port: 8080",
+		"task_templates:",
+		"  enabled: true",
+		"  dir: custom-templates",
+		"",
+	}, "\n"))
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.TaskTemplates.Enabled {
+		t.Fatal("TaskTemplates.Enabled = false, want true")
+	}
+	if want := filepath.Join(dir, "custom-templates"); cfg.TaskTemplates.Dir != want {
+		t.Fatalf("relative TaskTemplates.Dir = %q, want %q", cfg.TaskTemplates.Dir, want)
+	}
+
+	abs := filepath.Join(dir, "absolute-templates")
+	write(strings.Join([]string{
+		"auth:",
+		"  session_duration_hours: 12",
+		"server:",
+		"  host: 127.0.0.1",
+		"  port: 8080",
+		"task_templates:",
+		"  enabled: true",
+		"  dir: " + abs,
+		"",
+	}, "\n"))
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load absolute: %v", err)
+	}
+	if cfg.TaskTemplates.Dir != abs {
+		t.Fatalf("absolute TaskTemplates.Dir = %q, want %q", cfg.TaskTemplates.Dir, abs)
+	}
+}
+
 func TestHitlEffectiveAuditBackend(t *testing.T) {
 	if got := (HitlConfig{}).EffectiveAuditBackend(); got != HitlAuditBackendOpenAI {
 		t.Fatalf("empty backend = %q, want openai", got)

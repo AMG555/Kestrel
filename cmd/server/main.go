@@ -118,11 +118,14 @@ func main() {
 	isTUICommand := false
 	isTrafficSubcommand := false
 	isWordlistsSubcommand := false
+	isTaskTemplateSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
 	var skillsArgNames []string
 	var wordlistsActionArg string
 	var wordlistsNameArg string
+	var taskTemplateActionArg string
+	var taskTemplateArgs []string
 	var authorizeActionArg string
 	var authActionArg string
 	var verifyArgVulnID string
@@ -547,6 +550,22 @@ func main() {
 				i++
 			}
 			os.Args = append(os.Args[:1], args[i:]...)
+		case "task-template", "task-templates", "tasktemplate":
+			// `task-template <list|show|categories|export|inspect|import>
+			// [args...] [flags]`: collect the action and positional arguments
+			// before flag.Parse sees the flags.
+			isTaskTemplateSubcommand = true
+			args := os.Args[2:]
+			i := 0
+			if i < len(args) && !strings.HasPrefix(args[i], "-") {
+				taskTemplateActionArg = strings.ToLower(strings.TrimSpace(args[i]))
+				i++
+			}
+			for i < len(args) && !strings.HasPrefix(args[i], "-") {
+				taskTemplateArgs = append(taskTemplateArgs, args[i])
+				i++
+			}
+			os.Args = append(os.Args[:1], args[i:]...)
 		case "traffic":
 			isTrafficSubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
@@ -719,6 +738,10 @@ func main() {
 	var wordlistsQueryFlag = flag.String("wordlists-query", "", "Only show entries containing this text (with `wordlists show`)")
 	var wordlistsLimitFlag = flag.Int("wordlists-limit", 0, "Maximum entries to show (with `wordlists show`; default 100, maximum 1000)")
 	var wordlistsJSONFlag = flag.Bool("wordlists-json", false, "Emit the wordlists command result as JSON")
+	var taskTemplateDirFlag = flag.String("task-template-dir", "", "Operator task-template directory to include (with `task-template list/show/categories/export`) or write into (with `task-template import`)")
+	var taskTemplateOutFlag = flag.String("task-template-out", "", "Destination archive path (with `task-template export`)")
+	var taskTemplateOverwriteFlag = flag.Bool("task-template-overwrite", false, "Replace an existing operator template file with different content (with `task-template import`)")
+	var taskTemplateJSONFlag = flag.Bool("task-template-json", false, "Emit the task-template command result as JSON")
 	var stageAsFlag = flag.String("as", "", "Destination name inside the workspace for a single staged file (with the `stage` subcommand)")
 	var stageWorkspaceRootFlag = flag.String("workspace-root", "", "Override agent.workspace_root_dir for staging (with `stage`)")
 	var stageMaxBytesFlag = flag.Int64("max-bytes", 0, "Per-file staging size cap in bytes (with `stage`; default 256 MiB)")
@@ -983,6 +1006,30 @@ func main() {
 		}
 		if err := runWordlistsCommand(os.Stdout, opts); err != nil {
 			fail(err, clierr.CodeUsage, 2, "Wordlists")
+		}
+		return
+	}
+
+	// `task-template`: list, inspect, export and import engagement task
+	// templates. Runs offline before config load, like wordlists: the shipped
+	// catalog is embedded and operator templates are read only from the
+	// explicit -task-template-dir or an imported archive.
+	if isTaskTemplateSubcommand {
+		opts := taskTemplateCommandOptions{
+			Action:    taskTemplateActionArg,
+			Args:      taskTemplateArgs,
+			Dir:       *taskTemplateDirFlag,
+			Out:       *taskTemplateOutFlag,
+			Overwrite: *taskTemplateOverwriteFlag,
+			JSON:      *taskTemplateJSONFlag,
+		}
+		if err := runTaskTemplateCommand(os.Stdout, opts); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage || code == clierr.CodeConfig {
+				exit = 2
+			}
+			fail(err, code, exit, "Task templates")
 		}
 		return
 	}

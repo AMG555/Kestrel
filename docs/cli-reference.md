@@ -1001,6 +1001,38 @@ payload SHA-256 digest and import counts. Usage errors exit `2`, not-found
 references exit `3`, and sync errors never leave partial attachments behind.
 See [companies.md](companies.md).
 
+### 75. Engagement Task Templates (`kestrel task-template`)
+
+Kestrel ships a closed category vocabulary and nine embedded **engagement task
+templates** — inert starting points that name existing tool recipes, bundled
+wordlists, shipped playbooks and scan modes, with typed `prerequisite` /
+`follow_up` / `related` relations. The command works offline against the
+embedded catalog and any explicit operator directory, with no server,
+datastore or config file:
+
+```bash
+./kestrel task-template list
+./kestrel task-template list web
+./kestrel task-template show web-app-baseline
+./kestrel task-template categories
+./kestrel task-template list -task-template-dir ./my-templates -task-template-json
+./kestrel task-template export -task-template-out ./templates.zip
+./kestrel task-template inspect ./templates.zip
+./kestrel task-template import ./templates.zip -task-template-dir ./my-templates
+./kestrel task-template import ./templates.zip -task-template-dir ./my-templates -task-template-overwrite
+```
+
+Archives are deterministic ZIPs of canonical template JSON with a
+`manifest.json` and `checksums.sha256`; `inspect` verifies every bound before
+reporting anything and writes nothing, while `import` validates the whole
+archive first and writes atomically, refusing differing files unless
+`-task-template-overwrite` is given. Invalid or symlinked operator directories
+and archives fail closed. Templates never install tools, widen scope or run
+anything; the optional `task_templates.enabled` setting registers two
+read-only MCP tools (`list_task_templates` / `get_task_template`, `workflow:read`)
+only when enabled, leaving the default MCP tool count unchanged. See
+[task-templates.md](task-templates.md).
+
 ## See also
 
 - [API Reference](api-reference.md) and [API Recipes](api-recipes.md)

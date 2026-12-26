@@ -40,6 +40,7 @@ import (
 	"kestrel/internal/security"
 	"kestrel/internal/skillpackage"
 	"kestrel/internal/storage"
+	"kestrel/internal/tasktemplate"
 	"kestrel/internal/toolguard"
 	"kestrel/internal/traffic"
 	"kestrel/internal/triage"
@@ -240,6 +241,24 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		}
 	}
 
+	// Engagement task templates: inert methodology guidance that recommends
+	// existing tool recipes, wordlists and playbooks. When enabled the shipped
+	// catalog plus an optional operator directory must validate as a whole at
+	// start-up (fail closed); when disabled no directory is read and no MCP
+	// tools are added. The read-only tools are registered below.
+	var taskTemplateCatalog *tasktemplate.Catalog
+	if cfg.TaskTemplates.Enabled {
+		taskTemplateCatalog, err = tasktemplate.LoadCatalog(cfg.TaskTemplates.Dir)
+		if err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("loading task templates: %w", err)
+		}
+		log.Logger.Info("task templates enabled",
+			zap.Int("templates", len(taskTemplateCatalog.Templates())),
+			zap.String("dir", cfg.TaskTemplates.Dir),
+		)
+	}
+
 	// auth manager (RBAC mounted after database initialization)
 	jwtSecret := strings.TrimSpace(cfg.Auth.JWTSecret)
 	if jwtSecret == "" {
@@ -383,6 +402,9 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		registerBrowserAuthCaptureTool(mcpServer, browserManager, cfg, trafficStore, log.Logger)
 	}
 	registerWordlistTools(mcpServer, wordlistLibrary, log.Logger)
+	if taskTemplateCatalog != nil {
+		registerTaskTemplateTools(mcpServer, taskTemplateCatalog, log.Logger)
+	}
 
 	// create external MCP manager (using same storage as internal MCP server)
 	externalMCPMgr := mcp.NewExternalMCPManagerWithStorage(log.Logger, db)
@@ -867,6 +889,9 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 			registerBrowserAuthCaptureTool(mcpServer, browserManager, cfg, trafficStore, log.Logger)
 		}
 		registerWordlistTools(mcpServer, wordlistLibrary, log.Logger)
+		if cfg.TaskTemplates.Enabled && taskTemplateCatalog != nil {
+			registerTaskTemplateTools(mcpServer, taskTemplateCatalog, log.Logger)
+		}
 		return nil
 	}
 	configHandler.SetVulnerabilityToolRegistrar(vulnerabilityRegistrar)
