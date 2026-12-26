@@ -153,7 +153,10 @@ func TestRunBenchErrors(t *testing.T) {
 }
 
 func TestRunBenchSyntheticSmall(t *testing.T) {
-	t.Parallel()
+	// The synthetic report measures process-wide resource deltas (open fds and
+	// runtime.NumGoroutine); running it alongside sibling parallel tests makes
+	// those deltas reflect their goroutines, not the benchmark's. Keep this test
+	// sequential so the bounded-resource checks stay deterministic under -race.
 	var out bytes.Buffer
 	if err := runBenchCommand(&out, benchCommandOptions{Action: "synthetic", Targets: 2, BatchSize: 2}); err != nil {
 		t.Fatalf("synthetic text: %v", err)

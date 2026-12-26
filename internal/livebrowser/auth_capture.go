@@ -110,7 +110,7 @@ func (s *Session) InjectAuthCookies(ctx context.Context, sess *authsession.Sessi
 // prepareAuthCookies validates a saved session and turns its cookies into
 // Network.setCookies parameters. It fails closed on any out-of-scope or
 // malformed cookie rather than silently dropping part of the session.
-func prepareAuthCookies(sess *authsession.Session, now time.Time) (string, []preparedAuthCookie, int, error) {
+func prepareAuthCookies(sess *authsession.Session, now time.Time) (loginHost string, prepared []preparedAuthCookie, skippedExpired int, err error) {
 	if sess == nil {
 		return "", nil, 0, fmt.Errorf("%w: no saved session", ErrAuthSessionInvalid)
 	}
@@ -129,7 +129,7 @@ func prepareAuthCookies(sess *authsession.Session, now time.Time) (string, []pre
 	if (scheme != "http" && scheme != "https") || u.Host == "" || u.Hostname() == "" {
 		return "", nil, 0, fmt.Errorf("%w: login URL must be an absolute http(s) URL", ErrAuthSessionInvalid)
 	}
-	loginHost := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	loginHost = strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if loginHost == "" {
 		return "", nil, 0, fmt.Errorf("%w: login URL has no host", ErrAuthSessionInvalid)
 	}
@@ -139,8 +139,8 @@ func prepareAuthCookies(sess *authsession.Session, now time.Time) (string, []pre
 		return "", nil, 0, fmt.Errorf("%w: %d saved cookies exceeds the limit of %d", ErrAuthSessionInvalid, len(sess.Cookies), maxAuthCookies)
 	}
 
-	prepared := make([]preparedAuthCookie, 0, len(sess.Cookies))
-	skippedExpired := 0
+	prepared = make([]preparedAuthCookie, 0, len(sess.Cookies))
+	skippedExpired = 0
 	for i, c := range sess.Cookies {
 		if !validCookieName(c.Name) {
 			return "", nil, 0, fmt.Errorf("%w: saved cookie %d has an invalid name", ErrAuthSessionInvalid, i+1)
