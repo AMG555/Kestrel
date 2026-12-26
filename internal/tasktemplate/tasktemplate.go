@@ -143,8 +143,8 @@ func isRefName(name string) bool {
 	return len(name) >= 1 && len(name) <= MaxReferenceNameLength && refNamePattern.MatchString(name)
 }
 
-func validSingleLine(value string, max int) bool {
-	if strings.TrimSpace(value) == "" || utf8.RuneCountInString(value) > max {
+func validSingleLine(value string, limit int) bool {
+	if strings.TrimSpace(value) == "" || utf8.RuneCountInString(value) > limit {
 		return false
 	}
 	if value != strings.TrimSpace(value) {
@@ -158,8 +158,8 @@ func validSingleLine(value string, max int) bool {
 	return true
 }
 
-func validMultiline(value string, max int) bool {
-	if strings.TrimSpace(value) == "" || utf8.RuneCountInString(value) > max {
+func validMultiline(value string, limit int) bool {
+	if strings.TrimSpace(value) == "" || utf8.RuneCountInString(value) > limit {
 		return false
 	}
 	for _, r := range value {
@@ -570,7 +570,7 @@ var builtinTemplates = []Template{
 		ID:       "findings-triage",
 		Title:    "Findings Triage and Digest",
 		Category: "triage",
-		Summary:  "Check evidence and verification state, review near-duplicates, and summarise coverage gaps.",
+		Summary:  "Check evidence and verification state, review near-duplicates, and summarize coverage gaps.",
 		Tags:     []string{"triage", "reporting"},
 		Instruction: "Consolidate the project's current findings: check their evidence and verification state, review " +
 			"near-duplicate clusters without suppressing any finding, and list what remains unverified or out of " +
