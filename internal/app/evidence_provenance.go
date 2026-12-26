@@ -519,10 +519,31 @@ var executionTargetKeys = map[string]bool{
 	"seeds": true, "urls": true,
 }
 
+// executionHeaderKeys are argument keys that carry request headers. Values
+// under these keys are only inspected for explicit path-override headers below;
+// authorization cookies and other header values are never treated as target
+// paths.
+var executionHeaderKeys = map[string]bool{
+	"header": true, "headers": true, "request_header": true, "request_headers": true,
+}
+
+// executionPathOverrideHeaders are request headers that reverse proxies route
+// on while the tool argument URL still names the front-door path. A finding for
+// the routed path is backed by that execution only when the header explicitly
+// names the path; arbitrary headers cannot make an unrelated response relevant.
+var executionPathOverrideHeaders = map[string]bool{
+	"x-original-url":   true,
+	"x-rewrite-url":    true,
+	"x-original-path":  true,
+	"x-original-uri":   true,
+	"x-forwarded-path": true,
+	"x-forwarded-uri":  true,
+}
+
 // executionRequestPaths extracts normalized request paths from a tool call's
-// structured target arguments. It only inspects explicit target keys so a
-// SQLi payload or body field that happens to contain a URL cannot make an
-// unrelated execution look relevant.
+// structured target arguments. It only inspects explicit target keys and path
+// override headers so a SQLi payload, authorization value or body field that
+// happens to contain a URL cannot make an unrelated execution look relevant.
 func executionRequestPaths(args map[string]interface{}) []string {
 	if len(args) == 0 {
 		return nil
@@ -547,6 +568,26 @@ func executionRequestPaths(args map[string]interface{}) []string {
 			}
 		}
 	}
+	var addOverrideHeaderPaths func(v interface{})
+	addOverrideHeaderPaths = func(v interface{}) {
+		switch t := v.(type) {
+		case map[string]interface{}:
+			keys := make([]string, 0, len(t))
+			for k := range t {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				if executionPathOverrideHeaders[strings.ToLower(strings.TrimSpace(k))] {
+					add(t[k])
+				}
+			}
+		case []interface{}:
+			for _, item := range t {
+				addOverrideHeaderPaths(item)
+			}
+		}
+	}
 	var walk func(v interface{})
 	walk = func(v interface{}) {
 		switch t := v.(type) {
@@ -558,9 +599,12 @@ func executionRequestPaths(args map[string]interface{}) []string {
 			sort.Strings(keys)
 			for _, k := range keys {
 				lk := strings.ToLower(strings.TrimSpace(k))
-				if executionTargetKeys[lk] {
+				switch {
+				case executionTargetKeys[lk]:
 					add(t[k])
-				} else {
+				case executionHeaderKeys[lk]:
+					addOverrideHeaderPaths(t[k])
+				default:
 					walk(t[k])
 				}
 			}

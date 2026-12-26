@@ -109,7 +109,10 @@ This is one bounded run of each tool on one target. It does not claim parity
 with any other product, does not erase the earlier 8/22 blind baseline, and is
 not a statistically stable ranking. It also exposed a real Kestrel recording
 false rejection: the live-verified `/admin` bypass was correct work that the
-provenance gate refused to store.
+provenance gate refused to store. A follow-up provenance fix allows explicit
+URL-override headers to establish request-path relevance while still refusing
+evidence for unrelated paths; the recorded score above remains the historical
+run score.
 
 ## Scorer
 
