@@ -1,0 +1,33 @@
+{
+  "tool": "anonymized reference agent (name withheld for clean-room record)",
+  "version": "1.8.0",
+  "target": "https://ginandjuice.shop",
+  "prompt": "benchmarks/live-2026-12-26-ginandjuice/prompt.md",
+  "protocol": "one blind bounded run; same shared prompt, target, authorization, budgets, hosted model channel and high reasoning effort as Kestrel; out-of-box scan defaults (deep scan mode, tool default max turns)",
+  "model": "IBM Bob via OpenAI-compatible endpoint",
+  "reasoning_effort": "high",
+  "started_at": "2026-12-26T22:55:19Z",
+  "ended_at": "2026-12-26T23:05:09Z",
+  "elapsed_seconds": 589.5,
+  "run_state_window": "2026-12-26T22:55:37Z..2026-12-26T23:04:57Z",
+  "deadline_minutes": 30,
+  "cancelled_at_deadline": false,
+  "termination": "completed and printed final report early (run state status=completed); process exit code 2 was not a deadline cancellation",
+  "model_requests": 79,
+  "input_tokens": 7140822,
+  "output_tokens": 25434,
+  "cached_tokens": 7022969,
+  "cache_write_tokens": 115133,
+  "reasoning_tokens": 0,
+  "total_tokens": 7166256,
+  "cost": {
+    "currency": "USD",
+    "amount": 0.0,
+    "priced": false,
+    "note": "recorded cost 0.0; unpriced for this model"
+  },
+  "answer_key_access_hits": 0,
+  "answer_key_audit": "run state agent messages, logs, JSON and markdown searched for target /vulnerabilities references; only the instruction text mentioned the page, with 0 fetch commands",
+  "findings_recorded": 2,
+  "notes": "The run ended before the 25-minute/roughly-100-request prompt window; it made 79 model requests and the 30-minute wall-clock cap did not fire. It recorded two findings, both mapped to real published entries. Protocol caveat: while confirming the prototype-pollution finding, the reference agent navigated a live browser to a URL whose payload inserts a script tag with src //attacker.com/evil.js; that created a third-party script load attempt in a live page, contrary to the shared no-third-party-host rule. The run log did not show whether the external load completed, and the claim that external JavaScript executed was not independently verified beyond the injected script tag. Its SQLi/XXE tests sent payloads only to ginandjuice.shop; the 169.254.169.254 XXE payload returned 400 XML parsing error, and burpcollaborator.net was not contacted. The prototype-pollution finding was independently re-verified with local Node evaluation and no network request."
+}

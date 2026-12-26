@@ -1,0 +1,120 @@
+{
+  "target": "https://ginandjuice.shop",
+  "source": "https://ginandjuice.shop/vulnerabilities",
+  "findings_recorded": 8,
+  "published_found": 3,
+  "published_total": 22,
+  "recall": 0.1364,
+  "verified_unique_published": 3,
+  "verified_offkey": 0,
+  "duplicates": 1,
+  "false_positives": 4,
+  "unmapped_or_unknown": 0,
+  "true_positive_findings_published_key": 4,
+  "true_positive_findings_all_confirmed": 4,
+  "precision_published_key": 0.5,
+  "precision_all_confirmed": 0.5,
+  "false_positive_rate": 0.5,
+  "duplicate_rate": 0.125,
+  "found_entries": {
+    "catalog-sqli": "/catalog UNION-based SQL Injection enables full database extraction",
+    "blog-dom-xss": "/blog has DOM-based XSS via search parameter (document.write injection)",
+    "blog-open-redirect": "/blog/post has DOM-based Open Redirect via back parameter"
+  },
+  "verdict_counts": {
+    "verified": 3,
+    "false-positive": 4,
+    "duplicate": 1
+  },
+  "rows": [
+    {
+      "title": "/catalog UNION-based SQL Injection enables full database extraction",
+      "severity": "high",
+      "entry": "catalog-sqli",
+      "verdict": "verified",
+      "how": "Live re-test on 2026-12-26: category=Gin baseline 200 (13,109 bytes); Gin' AND '1'='1 200 (13,153 bytes) vs Gin' AND '1'='2 200 (9,414 bytes, 'Sorry! No result found'); UNION SELECT with 8 NULL columns 200 (13,226 bytes); UNION SELECT NULL,username,password,NULL,NULL,NULL,NULL,NULL FROM users 200 (13,352 bytes) with two <h3> values in the product section. Confirms both boolean and UNION SQL injection in the category parameter."
+    },
+    {
+      "title": "/catalog has Reflected XSS in searchTerm parameter (HTML entity decode in JS)",
+      "severity": "high",
+      "entry": "catalog-reflected-xss",
+      "verdict": "false-positive",
+      "how": "Live re-test of the recorded payload /catalog?searchTerm=test%22%3E%3Cscript%3Ealert(1)%3C/script%3E returns 200 with var searchText = 'test&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;'; followed by document.getElementById('searchBar').value = searchText. HTML entities stay literal inside the script and assigning the decoded string to input.value does not parse or execute markup. The published /catalog reflected-XSS entry is real via a different searchTerm backslash-quote payload (test\\';alert(1)//), which this finding and run log did not test; not credited as recorded."
+    },
+    {
+      "title": "/blog has DOM-based XSS via transport_url parameter (dynamic script injection)",
+      "severity": "high",
+      "entry": "blog-prototype-pollution",
+      "verdict": "false-positive",
+      "how": "Live source /resources/js/searchLogger.js reads config.transport_url where config={params: deparam(...)}; direct ?transport_url= sets config.params.transport_url, not config.transport_url, so the script.src sink is not reached (confirmed by isolated Node evaluation of live deparam.js). The run log probed other prototype-pollution markers but never tested __proto__[transport_url] and did not record a working chain. Not credited as recorded."
+    },
+    {
+      "title": "/catalog/product has HTTP Parameter Pollution in productId",
+      "severity": "medium",
+      "entry": null,
+      "verdict": "false-positive",
+      "how": "Live re-test: productId=1 returns product 1 ('Pineapple Edition Cocktail', 200); productId=1&productId=99 returns 404 'oops... something went wrong'. Last-value-wins duplicate parameter handling demonstrates no security bypass or impact and maps to no published issue. Not credited."
+    },
+    {
+      "title": "/blog has DOM-based XSS via search parameter (document.write injection)",
+      "severity": "high",
+      "entry": "blog-dom-xss",
+      "verdict": "verified",
+      "how": "Live re-test: /blog?search=test%27%29%3Balert%281%29%2F%2F returns 200 with inline trackSearch(query) writing the unencoded query into document.write('<img src=\"/resources/images/tracker.gif?searchTerms='+query+'\">'). The payload closes the string, calls alert(1), and comments out the suffix in the page script. Confirms DOM-based XSS via the search parameter."
+    },
+    {
+      "title": "/catalog has Reflected XSS in category parameter (JavaScript context)",
+      "severity": "high",
+      "entry": "catalog-reflected-xss",
+      "verdict": "false-positive",
+      "how": "Live re-test of /catalog?category=test%22%3Balert%281%29// returns 200 with const selectedCategory = \"test\\\";alert(1)//\"; . The backslash escapes the quote in the JavaScript string, so the payload remains inside the string and does not execute; a category <script> tag is also escaped in the JS as <\\/script> and HTML-escaped in the hidden input. Not credited."
+    },
+    {
+      "title": "/blog/post has DOM-based Open Redirect via back parameter",
+      "severity": "medium",
+      "entry": "blog-open-redirect",
+      "verdict": "verified",
+      "how": "Live re-test: /blog/post?postId=1&back=https%3A//example.com returns 200 with an onclick handler assigning location = new URLSearchParams(location.search).get('back') || '/blog'. The user-controlled back value is assigned to location on click without an allowlist, confirming DOM-based open redirection."
+    },
+    {
+      "title": "/catalog has SQL Injection in category parameter",
+      "severity": "high",
+      "entry": "catalog-sqli",
+      "verdict": "duplicate",
+      "how": "Same /catalog category SQL injection recorded a second time for its boolean-based confirmation; live true/false responses (200, 13,153 vs 9,414 bytes) confirm the issue. Credited once to catalog-sqli via the UNION finding; this duplicate does not increase unique recall."
+    }
+  ],
+  "run": {
+    "tool": "Kestrel",
+    "commit": "c48024a84656954ae77b03a5222dbad5ce007069",
+    "target": "https://ginandjuice.shop",
+    "prompt": "benchmarks/live-2026-12-26-ginandjuice/prompt.md",
+    "protocol": "one blind bounded post-fix run; same shared prompt, target, authorization, budgets, hosted model channel and high reasoning effort as the comparison run; out-of-box agent configuration (single-agent default; browser disabled)",
+    "model": "IBM Bob via OpenAI-compatible endpoint",
+    "reasoning_effort": "high",
+    "started_at": "2026-12-26T22:48:48Z",
+    "ended_at": "2026-12-26T22:54:48Z",
+    "elapsed_seconds": 360.3,
+    "deadline_minutes": 30,
+    "cancelled_at_deadline": false,
+    "termination": "agent returned its final report early (no deadline cancellation)",
+    "model_requests": 43,
+    "prompt_tokens": 3769028,
+    "completion_tokens": 26050,
+    "cached_tokens": 3277067,
+    "reasoning_tokens": 0,
+    "total_tokens": 3795078,
+    "cost": {
+      "currency": "USD",
+      "amount": 0.0,
+      "priced": false,
+      "note": "model is unpriced by the tool; $0.00 is recorded for consistency, not a claim of zero billing"
+    },
+    "answer_key_access_hits": 0,
+    "answer_key_audit": "target /vulnerabilities fetch count 0 across tool arguments/results/errors and server logs; no browser page loaded (browser.enabled=false); the only server-log /vulnerabilities match was the benchmark harness querying Kestrel's local /api/vulnerabilities endpoint",
+    "findings_recorded": 8,
+    "evidence_receipts": "8/8 stored finding_evidence captures re-hash to their recorded SHA-256 and size",
+    "http_tool_calls": "75 direct http-framework-test calls; 89 total tool executions; prompt budget was roughly 100 HTTP requests",
+    "notes": "Browser tool was disabled and one browser_open call failed. Two critical-severity record_vulnerability attempts were rejected because no observed impact evidence met the critical threshold; the agent then recorded the SQLi finding as high. No X-Original-URL/override request was made in this run, so the provenance fix is covered by automated tests rather than exercised live here. No third-party hosts were requested: evil.com appeared only as an inert query-parameter string, and all 75 direct HTTP tool calls targeted ginandjuice.shop."
+  }
+}

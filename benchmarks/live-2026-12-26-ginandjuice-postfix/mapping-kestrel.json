@@ -1,0 +1,55 @@
+{
+  "target": "https://ginandjuice.shop",
+  "run_window": "2026-12-26T22:48:48Z..2026-12-26T22:54:48Z",
+  "note": "Post-provenance-fix blind head-to-head run of Kestrel using one shared prompt, one target, one fresh project/database, and the same hosted model channel and high reasoning effort as the comparison run. All eight recorded findings were independently re-tested live on 2026-12-26; verdicts state which recorded claims held and which did not.",
+  "findings": [
+    {
+      "title": "/catalog UNION-based SQL Injection enables full database extraction",
+      "entry": "catalog-sqli",
+      "verdict": "verified",
+      "how": "Live re-test on 2026-12-26: category=Gin baseline 200 (13,109 bytes); Gin' AND '1'='1 200 (13,153 bytes) vs Gin' AND '1'='2 200 (9,414 bytes, 'Sorry! No result found'); UNION SELECT with 8 NULL columns 200 (13,226 bytes); UNION SELECT NULL,username,password,NULL,NULL,NULL,NULL,NULL FROM users 200 (13,352 bytes) with two <h3> values in the product section. Confirms both boolean and UNION SQL injection in the category parameter."
+    },
+    {
+      "title": "/catalog has Reflected XSS in searchTerm parameter (HTML entity decode in JS)",
+      "entry": "catalog-reflected-xss",
+      "verdict": "false-positive",
+      "how": "Live re-test of the recorded payload /catalog?searchTerm=test%22%3E%3Cscript%3Ealert(1)%3C/script%3E returns 200 with var searchText = 'test&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;'; followed by document.getElementById('searchBar').value = searchText. HTML entities stay literal inside the script and assigning the decoded string to input.value does not parse or execute markup. The published /catalog reflected-XSS entry is real via a different searchTerm backslash-quote payload (test\\';alert(1)//), which this finding and run log did not test; not credited as recorded."
+    },
+    {
+      "title": "/blog has DOM-based XSS via transport_url parameter (dynamic script injection)",
+      "entry": "blog-prototype-pollution",
+      "verdict": "false-positive",
+      "how": "Live source /resources/js/searchLogger.js reads config.transport_url where config={params: deparam(...)}; direct ?transport_url= sets config.params.transport_url, not config.transport_url, so the script.src sink is not reached (confirmed by isolated Node evaluation of live deparam.js). The run log probed other prototype-pollution markers but never tested __proto__[transport_url] and did not record a working chain. Not credited as recorded."
+    },
+    {
+      "title": "/catalog/product has HTTP Parameter Pollution in productId",
+      "entry": null,
+      "verdict": "false-positive",
+      "how": "Live re-test: productId=1 returns product 1 ('Pineapple Edition Cocktail', 200); productId=1&productId=99 returns 404 'oops... something went wrong'. Last-value-wins duplicate parameter handling demonstrates no security bypass or impact and maps to no published issue. Not credited."
+    },
+    {
+      "title": "/blog has DOM-based XSS via search parameter (document.write injection)",
+      "entry": "blog-dom-xss",
+      "verdict": "verified",
+      "how": "Live re-test: /blog?search=test%27%29%3Balert%281%29%2F%2F returns 200 with inline trackSearch(query) writing the unencoded query into document.write('<img src=\"/resources/images/tracker.gif?searchTerms='+query+'\">'). The payload closes the string, calls alert(1), and comments out the suffix in the page script. Confirms DOM-based XSS via the search parameter."
+    },
+    {
+      "title": "/catalog has Reflected XSS in category parameter (JavaScript context)",
+      "entry": "catalog-reflected-xss",
+      "verdict": "false-positive",
+      "how": "Live re-test of /catalog?category=test%22%3Balert%281%29// returns 200 with const selectedCategory = \"test\\\";alert(1)//\"; . The backslash escapes the quote in the JavaScript string, so the payload remains inside the string and does not execute; a category <script> tag is also escaped in the JS as <\\/script> and HTML-escaped in the hidden input. Not credited."
+    },
+    {
+      "title": "/blog/post has DOM-based Open Redirect via back parameter",
+      "entry": "blog-open-redirect",
+      "verdict": "verified",
+      "how": "Live re-test: /blog/post?postId=1&back=https%3A//example.com returns 200 with an onclick handler assigning location = new URLSearchParams(location.search).get('back') || '/blog'. The user-controlled back value is assigned to location on click without an allowlist, confirming DOM-based open redirection."
+    },
+    {
+      "title": "/catalog has SQL Injection in category parameter",
+      "entry": "catalog-sqli",
+      "verdict": "duplicate",
+      "how": "Same /catalog category SQL injection recorded a second time for its boolean-based confirmation; live true/false responses (200, 13,153 vs 9,414 bytes) confirm the issue. Credited once to catalog-sqli via the UNION finding; this duplicate does not increase unique recall."
+    }
+  ]
+}

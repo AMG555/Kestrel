@@ -29,6 +29,7 @@ tester or with another product.
 | Gin & Juice Shop targeted gap closure | 2026-12-17 | Fresh DB, 8 disclosed gap-driven passes | **21 / 22** published entries; 26 merged findings, 21 unique verified, 4 duplicates, 1 false positive |
 | Gin & Juice Shop blind head-to-head | 2026-12-18 | One shared blind prompt, same model channel and budgets, sequential runs | **Kestrel 6 / 22** (6 findings, 100% precision); **anonymized reference agent 3 / 22** (3 findings, 100% precision); both after ~7 minutes, 0 answer-key hits |
 | Gin & Juice Shop blind head-to-head (second run) | 2026-12-26 | Same shared blind prompt, target, model channel, reasoning effort and budgets, sequential runs | **Kestrel 2 / 22** (2 findings, 100% precision); **anonymized reference agent 3 / 22** (4 findings, 75% precision, 1 false positive); answer-key hits 0 on both; Kestrel also live-verified `/admin` bypass but provenance rejected all 9 record attempts, disclosed outside the recorded score |
+| Gin & Juice Shop blind head-to-head after provenance fix | 2026-12-26 | Same shared blind prompt, target, model channel, reasoning effort and budgets, sequential runs; Kestrel commit `c48024a` | **Kestrel 3 / 22** (8 findings, 3 unique verified, 4 false positives, 1 duplicate, 50% precision); **anonymized reference agent 2 / 22** (2 findings, 100% precision); answer-key hits 0 on both; reference run's third-party script-tag load attempt disclosed as a protocol caveat |
 | Ten public test targets | 2026-12-16 | 10 apps, 20-call / 8-minute budget each | 33 findings across 10 targets, 2 critical, 11 high |
 | 65-target read-only sweep | 2026-12-16 | 65 URLs on 60 hostnames | 144 findings, 65/65 runs completed, 144/144 captures re-hashed |
 | 100-target read-only sweep | 2026-12-16 | 100 URLs on 95 hostnames | 210 findings, 100/100 runs completed, 210/210 captures re-hashed |
@@ -47,7 +48,9 @@ A second blind head-to-head on 2026-12-26 used the same shared prompt, target,
 model channel, reasoning effort and budgets; its record, mappings and separate
 disclosure of Kestrel's live-verified but unrecorded `/admin` bypass are in
 [`benchmarks/live-2026-12-26-ginandjuice/README.md`](../benchmarks/live-2026-12-26-ginandjuice/README.md).
-Both are single bounded data points and do not replace the independent blind
+A third run with Kestrel's provenance fix (`c48024a`) is in
+[`benchmarks/live-2026-12-26-ginandjuice-postfix/README.md`](../benchmarks/live-2026-12-26-ginandjuice-postfix/README.md).
+All are single bounded data points and do not replace the independent blind
 baseline of 8 / 22.
 
 Read the two earlier Gin & Juice rows together: **8 / 22 is the blind recall baseline**.
@@ -75,6 +78,7 @@ during the evaluation is disclosed in the run write-ups.
 | [`benchmarks/live-2026-12-25-quality-eval/`](../benchmarks/live-2026-12-25-quality-eval/README.md) | One blind IBM Bob premium/max deep run against local Juice Shop with curated independent ground truth, per-finding review mapping, sanitized inputs and deterministic `kestrel eval score` scorecard (raw run fails integrity on report truncation and receipt target mismatch; fixes and tests recorded) |
 | [`benchmarks/ginandjuice/`](../benchmarks/ginandjuice/README.md) | Prompts, raw findings, per-finding mapping and scorer for all Gin & Juice runs, including the 2026-12-18 blind head-to-head against the anonymized reference agent |
 | [`benchmarks/live-2026-12-26-ginandjuice/`](../benchmarks/live-2026-12-26-ginandjuice/README.md) | Second blind head-to-head on Gin & Juice with prompt, sanitized findings, mappings, metadata and scores for both Kestrel and the anonymized reference agent |
+| [`benchmarks/live-2026-12-26-ginandjuice-postfix/`](../benchmarks/live-2026-12-26-ginandjuice-postfix/README.md) | Third blind head-to-head after Kestrel's provenance fix, with sanitized findings, mappings, metadata, scores and protocol caveats for both arms |
 | [Ten-target evaluation](live-evaluation-10-sites.md) | First breadth pass across ten published applications |
 | [65-target evaluation](live-evaluation-65-targets.md) | Read-only breadth and evidence measurement |
 | [100-target evaluation](live-evaluation-100-targets.md) | Read-only sweep with server-enforced tool-call cap |

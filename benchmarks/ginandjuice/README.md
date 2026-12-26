@@ -324,6 +324,12 @@ It is a separate bounded data point with its own raw findings, mappings and
 scores; it also discloses a live-verified Kestrel `/admin` bypass that the
 provenance gate rejected and therefore did not record.
 
+A third blind head-to-head, run with Kestrel's provenance fix (`c48024a`),
+is recorded in
+[`../live-2026-12-26-ginandjuice-postfix/README.md`](../live-2026-12-26-ginandjuice-postfix/README.md).
+It is another separate bounded data point with its own raw findings, mappings,
+scores and protocol caveats.
+
 ## What this does and does not prove
 
 It proves the findings Kestrel records on a live target are real and
