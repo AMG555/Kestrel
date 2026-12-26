@@ -88,6 +88,16 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 		case builtin.ToolBrowserOpen, builtin.ToolBrowserSnapshot, builtin.ToolBrowserAct, builtin.ToolBrowserClose:
 			// Driving a browser is a tool-execution action on a live session.
 			return require("browser:control")
+		case builtin.ToolBrowserCaptureAuthenticated:
+			// Authenticated capture drives a browser with the saved session.
+			// Exporting observed traffic also writes the audit-visible store.
+			if err := require("browser:control"); err != nil {
+				return err
+			}
+			if mcpAuthorizationBool(args, "export") {
+				return require("audit:write")
+			}
+			return nil
 		case builtin.ToolWordlistList, builtin.ToolWordlistGet:
 			// The lists are bundled content, but handing them to a run is part
 			// of executing a tool, so it needs the same permission as a run.
@@ -572,4 +582,16 @@ func mcpAuthorizationConversationID(ctx context.Context) string {
 func mcpAuthorizationString(args map[string]interface{}, key string) string {
 	value, _ := args[key].(string)
 	return strings.TrimSpace(value)
+}
+
+func mcpAuthorizationBool(args map[string]interface{}, key string) bool {
+	switch value := args[key].(type) {
+	case bool:
+		return value
+	case string:
+		normalized := strings.ToLower(strings.TrimSpace(value))
+		return normalized == "true" || normalized == "1" || normalized == "yes"
+	default:
+		return false
+	}
 }

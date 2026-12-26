@@ -1252,6 +1252,7 @@ browser:
   # allow_private: false          # a local lab target; metadata stays blocked
   # network_capture: false        # bounded browser request metadata (no headers/cookies/bodies)
   # network_capture_to_traffic: false # opt-in export of captured metadata to traffic log (source "browser")
+  # auth_capture_enabled: false   # inject saved security.auth_session_file cookies (one-shot capture or existing session; demo refused)
   # width: 1280
   # height: 800
   # idle_timeout_seconds: 600     # a session no viewer or actor touches

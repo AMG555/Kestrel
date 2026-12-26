@@ -328,6 +328,9 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 			)
 		}
 	}
+	if cfg.Browser.AuthCaptureEnabled && strings.TrimSpace(cfg.Security.AuthSessionFile) == "" {
+		log.Logger.Warn("browser.auth_capture_enabled is true but security.auth_session_file is empty; authenticated browser capture will fail closed")
+	}
 
 	// The findings store is one interface over two backends: the durable
 	// database, and — when findings.cache is enabled — an in-process hot backend
@@ -375,6 +378,9 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	registerBrowserTools(mcpServer, browserManager, log.Logger)
 	if cfg.Browser.NetworkCaptureToTraffic && !demoguard.Global().Enabled() {
 		registerBrowserTrafficExportTool(mcpServer, browserManager, trafficStore, log.Logger)
+	}
+	if cfg.Browser.AuthCaptureEnabled && !demoguard.Global().Enabled() {
+		registerBrowserAuthCaptureTool(mcpServer, browserManager, cfg, trafficStore, log.Logger)
 	}
 	registerWordlistTools(mcpServer, wordlistLibrary, log.Logger)
 
@@ -776,6 +782,8 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	browserHandler := handler.NewBrowserHandler(browserManager, log.Logger)
 	browserHandler.SetTrafficStore(trafficStore)
 	browserHandler.SetNetworkCaptureToTraffic(cfg.Browser.NetworkCaptureToTraffic)
+	browserHandler.SetAuthCapture(cfg.Browser.AuthCaptureEnabled)
+	browserHandler.SetAuthSessionFile(cfg.Security.AuthSessionFile)
 	browserHandler.SetAudit(auditSvc)
 
 	// create App instance (some fields populated later)
@@ -854,6 +862,9 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		registerBrowserTools(mcpServer, browserManager, log.Logger)
 		if cfg.Browser.NetworkCaptureToTraffic && !demoguard.Global().Enabled() {
 			registerBrowserTrafficExportTool(mcpServer, browserManager, trafficStore, log.Logger)
+		}
+		if cfg.Browser.AuthCaptureEnabled && !demoguard.Global().Enabled() {
+			registerBrowserAuthCaptureTool(mcpServer, browserManager, cfg, trafficStore, log.Logger)
 		}
 		registerWordlistTools(mcpServer, wordlistLibrary, log.Logger)
 		return nil

@@ -100,12 +100,21 @@ When `browser.enabled`, `browser.network_capture` and
 `browser.network_capture_to_traffic` are all true, an operator or agent can
 explicitly copy bounded captured browser request metadata into this log with
 source `"browser"` through `POST /api/browser/:id/network/export` or the
-`browser_export_network` MCP tool. It requires `browser:control` and
-`audit:write`, is denied in hosted demo mode, and only stores completed or
-failed `http(s)` observations (method, redacted URL, host/scheme, status,
-duration and failure text); pending requests and non-`http(s)` schemes are
-reported as skipped and no headers, cookies, bodies or network requests are
-involved. See [live-browser.md](live-browser.md).
+`browser_export_network` MCP tool. The same metadata-only export can run at the
+end of a turnkey authenticated one-shot capture:
+`POST /api/browser/auth-capture` with `export: true` (or the
+`browser_capture_authenticated` MCP tool with `url` + `export: true`) injects
+the saved `security.auth_session_file` cookies (default-off
+`browser.auth_capture_enabled`), navigates once, requires both capture flags,
+and stores the same filtered metadata with source `"browser"`. Export requires
+`browser:control` and `audit:write`, is denied in hosted demo mode, and only
+stores completed or failed `http(s)` observations (method, redacted URL,
+host/scheme, status, duration and failure text); pending requests and
+non-`http(s)` schemes are reported as skipped and no headers, cookies, bodies or
+network requests (other than the requested browser navigation itself) are
+involved. Cookie values from the saved session are sent to the browser but are
+never stored in the traffic log or returned. See
+[live-browser.md](live-browser.md).
 
 ## Ingesting observed traffic
 

@@ -15,7 +15,7 @@ affiliation or endorsement is implied.
 | Scope enforcement | Fail-closed egress guard in Kestrel's HTTP transports, DNS pinning, IMDS block, static command-scope checks, optional authorization receipts, and an opt-in hardened profile requiring process isolation, filesystem/network-confined tool subprocesses and a fail-closed scope (off by default); external processes outside the sandbox still need matching network isolation | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
 | Tool model | MCP federation and shell; management/reporting tools built in, scanners supplied by you | Bundled scanner suite | Whatever you wire up | Often bundled or tightly coupled tool packs |
 | Verification | Non-LLM differential/timing/OAST oracle; provenance gate refuses unsupported evidence; latest verdict shown in the console | Varies | Manual | Varies |
-| Traffic capture | Opt-in in-process HTTP recorder (replay/HAR), optional browser network metadata, Burp/browser extension integration, and an opt-in self-hosted loopback-only MITM proxy with a local CA, fail-closed scope guard and redacted capture (off by default; never enabled in the hosted demo) | Request logs and dashboards | Ad-hoc `curl -v` output | Some ship a MITM proxy, browser extension capture or both |
+| Traffic capture | Opt-in in-process HTTP recorder (replay/HAR), optional browser network metadata, opt-in saved-session cookie injection for authenticated browser capture and metadata-only export, Burp/browser extension integration, and an opt-in self-hosted loopback-only MITM proxy with a local CA, fail-closed scope guard and redacted capture (off by default; never enabled in the hosted demo) | Request logs and dashboards | Ad-hoc `curl -v` output | Some ship a MITM proxy, browser extension capture or both |
 | Reporting | One canonical document drives Markdown, PDF, HTML, JSON and OASIS SARIF 2.1.0; CEF and STIX 2.1 | Vendor templates | Rebuilt per script | Usually Markdown/JSON; SARIF support varies |
 | CI/CD | Three-way SARIF gate, GitHub Action, bundles and headless CLI | Platform integrations | Custom | Varies |
 | Cost | Infrastructure + your model/tool costs | Per-seat or per-scan subscription | Infrastructure + model/tool costs | Infrastructure + model/tool costs |
@@ -88,7 +88,8 @@ task categories/templates/archives, optional native-binary analysis sidecars,
 one-click installer assets, a managed cloud service or automatic source-code
 patching as the primary UX, another tool may fit better today. Kestrel can run
 an opt-in loopback-only local MITM proxy with its own CA and capture traffic in
-process, record browser network metadata, ship declarative tool recipes and
+process, inject a saved login session into the live browser for authenticated
+capture, record browser network metadata, ship declarative tool recipes and
 wordlists, and orchestrate scanners you install; it does not bundle a scanner
 suite or enable interception by default. Its company/project hierarchy groups
 projects under a company with independent access filtering, and its inventory

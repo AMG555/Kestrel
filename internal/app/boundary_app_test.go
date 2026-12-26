@@ -359,6 +359,7 @@ func TestBoundaryHostedDemoRefusesNewCapabilities(t *testing.T) {
 		cfg.Interception.Turbo.Enabled = true
 		cfg.Exploration.Enabled = true
 		cfg.Traffic.IngestEnabled = true
+		cfg.Browser.AuthCaptureEnabled = true
 	})
 	// Even if a deployment config accidentally enables opt-in features, the
 	// hosted demo exposes the same bounded baseline toolset and refuses the

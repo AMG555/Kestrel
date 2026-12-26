@@ -325,7 +325,13 @@ is in [docs/features.md](docs/features.md).
   `browser.network_capture` metadata (default off). `kestrel auth login` saves a
   cookie-only session `0600` and `kestrel auth validate` re-proves it before a
   run; the session can feed live web tools through the
-  `${KESTREL_AUTH_COOKIES}` placeholder.
+  `${KESTREL_AUTH_COOKIES}` placeholder, and the default-off
+  `browser.auth_capture_enabled` option injects it into a turnkey
+  authenticated one-shot browser capture or an existing session
+  (`browser_capture_authenticated`, `POST /api/browser/auth-capture`,
+  `POST /api/browser/:id/auth`) with login-host scoping, expired-cookie
+  skipping, fail-closed empty/invalid refusal, value-free summaries and
+  optional metadata-only traffic export (hosted demo refused; off by default).
 - **Access-control and out-of-band testing.** Opt-in multi-identity comparison
   (default off) sends the same read-only request under configured identities and
   returns descriptive observations, never verdicts. A native Interactsh client
@@ -1070,8 +1076,9 @@ configuration-only validation. `kestrel verify` adds a non-LLM
 differential/timing/OAST oracle. See [docs/finding-evidence.md](docs/finding-evidence.md).
 
 **Can Kestrel test authenticated apps and integrate with CI?** Yes — save a
-cookie session with `kestrel auth login`, feed it to web tools, and gate CI with
-SARIF 2.1.0 (exit codes 0/2/3), CEF/STIX exports or the included GitHub Action.
+cookie session with `kestrel auth login`, feed it to web tools and optionally
+inject it into an opt-in live browser capture, and gate CI with SARIF 2.1.0
+(exit codes 0/2/3), CEF/STIX exports or the included GitHub Action.
 
 More answers: [docs/faq.md](docs/faq.md).
 

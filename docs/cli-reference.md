@@ -643,6 +643,20 @@ security:
 
 The placeholder is resolved by the tool executor at invocation time, not by a shell, so it works for a `security.Executor`-run CLI whose arguments never pass through `sh`. The shipped `http-framework-test` tool — the Python/`httpx` request tool the agent uses for direct HTTP — defaults its `cookies` parameter to `${KESTREL_AUTH_COOKIES}`, so it is authenticated out of the box once `auth_session_file` is set; a tool can opt in the same way (a fixed argument or a parameter default), and the `exec` command string is expanded too, so `curl -H "Cookie: ${KESTREL_AUTH_COOKIES}"` also carries it. The value is read from the session file on each call, so a `kestrel auth login` that refreshes the session after the server started takes effect on the next tool call; with no file configured — or an unreadable one — the placeholder resolves to the empty string and the tool runs unauthenticated rather than failing. Only cookies are ever exposed, never the login credential.
 
+**Authenticated browser capture.** The same saved session can be injected into the opt-in live browser (`browser.enabled: true` plus `browser.auth_capture_enabled: true`, both off by default) without passing cookie values or a file path in an API request:
+
+```yaml
+security:
+  auth_session_file: session.json
+browser:
+  enabled: true
+  auth_capture_enabled: true          # default false; hosted demo refuses it
+  network_capture: false              # needed only for metadata capture
+  network_capture_to_traffic: false   # needed only to export metadata to the traffic log
+```
+
+With those flags, `POST /api/browser/auth-capture` performs a turnkey one-shot capture (`url`, optional `conversation_id`, optional `export: true`), `POST /api/browser/:id/auth` injects the cookies into an existing session for interactive browsing, and the `browser_capture_authenticated` MCP tool exposes both modes. Cookies are scoped to the saved login host (or a validated parent domain), expired cookies are skipped and counted, zero usable cookies fail closed, and only counts and cookie names/domains/paths/flags are returned or audited — values are never returned or logged. Exporting from a one-shot capture additionally requires `browser.network_capture`, `browser.network_capture_to_traffic` and `audit:write`, and stores metadata only. See [live-browser.md](live-browser.md).
+
 **Comparing multiple identities.** Several saved sessions can be compared on the same read-only request through the opt-in `identity_testing` configuration (default off). Configure named profiles pointing at separate `kestrel auth login -auth-state` files (and/or bearer headers using `${ENV_VAR}` expansion), then let the agent call `compare_identity_access` with an in-scope URL and two to four identity names (including the reserved unauthenticated `anonymous`). The tool sends only `GET`/`HEAD`, enforces the project's fail-closed `scope_json` with a DNS-pinned transport, and returns status, metadata, body SHA-256 and a descriptive comparison observation without returning or logging credentials. See [Multi-Identity Access Comparison](identity-testing.md).
 
 ### 55. Confirmation Agent (`kestrel confirm` / `confirm_finding`)

@@ -316,6 +316,12 @@ type BrowserConfig struct {
 	// default and ineffective unless NetworkCapture is also true; only
 	// metadata is stored and no headers, cookies or bodies are invented.
 	NetworkCaptureToTraffic bool `yaml:"network_capture_to_traffic,omitempty" json:"network_capture_to_traffic,omitempty"`
+	// AuthCaptureEnabled allows injecting the cookie session saved by
+	// `kestrel auth login` (security.auth_session_file) into a live browser
+	// session or running a one-shot authenticated capture and optional metadata
+	// export. Off by default; hosted demo mode always refuses it. Cookie values
+	// are sent to the browser over DevTools but are never returned or logged.
+	AuthCaptureEnabled bool `yaml:"auth_capture_enabled,omitempty" json:"auth_capture_enabled,omitempty"`
 	// Width and Height are the captured viewport in CSS pixels.
 	Width  int `yaml:"width,omitempty" json:"width,omitempty"`
 	Height int `yaml:"height,omitempty" json:"height,omitempty"`

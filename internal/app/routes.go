@@ -393,7 +393,9 @@ func setupRoutes(
 		if app != nil && app.browserHandler != nil {
 			protected.GET("/browser", security.RequirePermission("browser:read"), app.browserHandler.List)
 			protected.POST("/browser", security.RequirePermission("browser:control"), app.browserHandler.Create)
+			protected.POST("/browser/auth-capture", security.RequirePermission("browser:control"), app.browserHandler.AuthCapture)
 			protected.GET("/browser/:id", security.RequirePermission("browser:read"), app.browserHandler.Get)
+			protected.POST("/browser/:id/auth", security.RequirePermission("browser:control"), app.browserHandler.AuthSession)
 			protected.DELETE("/browser/:id", security.RequirePermission("browser:control"), app.browserHandler.Close)
 			protected.GET("/browser/:id/snapshot", security.RequirePermission("browser:read"), app.browserHandler.Snapshot)
 			protected.GET("/browser/:id/network", security.RequirePermission("browser:read"), app.browserHandler.Network)

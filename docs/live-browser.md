@@ -21,6 +21,7 @@ browser:
   # allow_private: false         # a local lab target; metadata stays blocked
   # network_capture: false       # bounded request metadata for browser_network
   # network_capture_to_traffic: false # explicit export of captured metadata to traffic log
+  # auth_capture_enabled: false  # inject saved security.auth_session_file cookies (demo refused)
   width: 1280
   height: 800
   idle_timeout_seconds: 600
@@ -56,7 +57,8 @@ page.
 
 ## What the agent gets
 
-Six MCP tools:
+Eight MCP tools (two are registered only when their default-off configuration
+flags are enabled):
 
 | Tool | What it does |
 | --- | --- |
@@ -67,6 +69,7 @@ Six MCP tools:
 | `browser_close` | Close the session and its throwaway profile. |
 | `browser_network` | Read bounded captured request metadata when `browser.network_capture` is enabled: XHR/fetch API calls, documents, scripts, assets and WebSockets with method, redacted URL, resource type, status, MIME type, timing, redirect and failure state. |
 | `browser_export_network` | When `browser.network_capture_to_traffic` is also enabled, copy completed/failed `http(s)` captured metadata from one session into the durable traffic log with source `browser`; pending and non-`http(s)` entries are reported as skipped, and no headers, cookies, bodies or network requests are involved. |
+| `browser_capture_authenticated` | When `browser.auth_capture_enabled` is true, inject the cookie session saved by `kestrel auth login` (`security.auth_session_file`) either into an existing session (`session_id`, no navigation) or into a turnkey one-shot capture (`url`, with optional metadata-only `export`). Returns a value-free auth summary (login host, injected/skipped counts, cookie names/domains/paths/flags only). |
 
 ### Bounded navigation and stalled pages
 
@@ -144,6 +147,81 @@ and reports `next_sequence` so callers can advance a cursor without duplicates.
 An export is an observation copied from the browser capture, not proof of
 testing or a replay.
 
+### Authenticated capture from a saved login
+
+An application behind a login needs the authenticated view, not the login page.
+When `browser.auth_capture_enabled: true` (default `false`) the live browser can
+inject the cookie session produced by `kestrel auth login` and configured
+through `security.auth_session_file` (resolved relative to the config file).
+The API and MCP tool never accept a session-file path from the caller: only the
+operator-configured file is read, freshly on each call, so a refreshed login is
+picked up without restarting the server.
+
+The cookies are sent to the browser over DevTools `Network.setCookies` and are
+validated fail-closed first:
+
+- **Bounded shape.** At most 200 cookies; names and values must be valid cookie
+  octets without control characters or `;`, with size caps on name, value,
+  domain and path. The session schema version and saved `LoginURL` must be
+  valid `http(s)`.
+- **Scoped to the login host.** A cookie with no saved `Domain` stays a
+  host-only cookie (sent with `url`, no `domain` attribute), so the browser
+  does not widen it to subdomains. An explicit `Domain` must equal the saved
+  login host or be a parent domain of it (for example `.example.com` for
+  `app.example.com`); unrelated or sibling domains, bare/public-suffix-like
+  names and IP login hosts with domain cookies are rejected rather than
+  guessed.
+- **Expiry and emptiness.** Cookies past their saved expiry are skipped and
+  counted as `skipped_expired`; if no usable cookie remains the call fails
+  closed instead of navigating unauthenticated. Malformed cookies reject the
+  whole injection.
+- **No value disclosure.** Results, audit records and errors report only
+  `login_host`, counts and cookie summaries (`name`, `domain`, `path`,
+  `host_only`, `secure`, `http_only`). Cookie values are never returned or
+  logged; errors do not echo them. A DevTools failure returns `502` on the HTTP
+  route without the value.
+
+Two surfaces share that injection path:
+
+- **Turnkey one-shot capture** — `POST /api/browser/auth-capture` with
+  `{"url":"https://app.example.com/dashboard"}` (MCP
+  `browser_capture_authenticated` without `session_id`). It creates a throwaway
+  session, injects the saved cookies, navigates through the same
+  `CheckNavigation` guard as `browser_open` (http/https only, cloud metadata and
+  private/loopback addresses refused unless `allow_private` is explicitly on),
+  takes a snapshot, optionally captures the bounded network metadata, optionally
+  exports it to the traffic log, and closes the session on every success or
+  failure path. The response carries `session_closed: true` and the final
+  closed status. Refused navigation targets fail before a browser session is
+  launched.
+- **Inject into an existing session** — `POST /api/browser/:id/auth` (MCP
+  `browser_capture_authenticated` with `session_id`) injects the cookies into
+  the session without navigating or closing it, for interactive post-login
+  browsing. Export is not accepted in this mode; inject first and then use
+  `browser_network` / `browser_export_network` explicitly.
+
+Exporting from a one-shot capture reuses the existing metadata-only export
+flags and permissions: `browser.network_capture` and
+`browser.network_capture_to_traffic` must both be true, the route already
+requires `browser:control` and the handler additionally requires `audit:write`
+(the MCP authorizer requires `audit:write` whenever `export` is true), and
+only completed/failed `http(s)` request metadata is stored with source
+`browser` — no headers, cookies, post data or bodies are captured or invented.
+With `browser.network_capture_to_traffic: false` or `browser.network_capture:
+false`, `export: true` is refused with `403` instead of silently doing nothing.
+
+`browser.auth_capture_enabled` defaults to `false`; when it is false the HTTP
+routes answer `403` and `browser_capture_authenticated` is not registered, so
+the zero-config MCP tool count is unchanged. `security.auth_session_file` being
+empty is also a `403` fail-closed refusal; a missing or invalid saved session
+file is `400`; refused targets are `400`; an unavailable browser is `503`.
+Hosted demo mode refuses both routes (`403`, `"demo": true`) and skips the tool
+entirely even if a deployment config turns the flag on. An injected session is
+not proof that the target still accepts it — a stale cookie can still land back
+on the login page. Check the returned page, or re-prove the saved session with
+`kestrel auth validate`, before relying on authenticated coverage; the capture
+is observation, not vulnerability proof.
+
 ## HTTP API
 
 All routes require a session and are permission-checked: reading needs
@@ -159,6 +237,8 @@ All routes require a session and are permission-checked: reading needs
 | `GET /api/browser/:id/snapshot` | URL, title, bounded text, and interactive elements with x/y/width/height. |
 | `GET /api/browser/:id/network` | Bounded captured request metadata (`resource_type`, `method`, `state`, `contains`, `since_sequence`, `limit` query parameters); reports `enabled: false` when `browser.network_capture` is off. |
 | `POST /api/browser/:id/network/export` | Copy bounded captured metadata into the traffic log as source `browser` (default-off `browser.network_capture_to_traffic`; requires `browser:control` + `audit:write`; JSON body supports the same filters plus `since_sequence` and `limit`; refuses `state: pending`). |
+| `POST /api/browser/auth-capture` | Turnkey authenticated one-shot capture: create a throwaway session, inject the saved `security.auth_session_file` cookies, navigate the requested `url`, snapshot, optionally capture/export metadata (`export: true` also needs `browser.network_capture`, `browser.network_capture_to_traffic` and `audit:write`), and close the session on every path (default-off `browser.auth_capture_enabled`; demo refused). |
+| `POST /api/browser/:id/auth` | Inject the saved `security.auth_session_file` cookies into an existing session without navigating or closing it (default-off `browser.auth_capture_enabled`; demo refused). |
 | `GET /api/browser/:id/frame` | One JPEG of the viewport. |
 | `GET /api/browser/:id/stream` | `multipart/x-mixed-replace` frame stream for a client that can send the auth header. |
 | `POST /api/browser/:id/control` | `{"controller":"operator"}` or `"agent"`. |
@@ -193,6 +273,12 @@ image URL.
   and never reads headers, cookies, post data or bodies even when on; URLs pass
   through the shared redaction helper. Export to the traffic log is a separate
   default-off opt-in and still stores metadata only.
+- **Saved-session injection is opt-in and value-private.** It is off unless
+  `browser.auth_capture_enabled` is true, reads only the configured
+  `security.auth_session_file`, pins cookies to the saved login host (or a
+  validated parent domain), skips expired cookies, fails closed when no usable
+  cookie remains, and never returns, logs or audits cookie values. A request
+  cannot choose another session file or supply cookie values.
 
 ## What it is not
 
@@ -214,3 +300,8 @@ image URL.
   receipt or a replayable request/response capture.
 - **Not a full proxy or HAR capture.** It does not read bodies, replay captured
   requests, intercept TLS, capture WebSocket frames or store a HAR file.
+- **Not a credential manager or an authentication oracle.** It injects the
+  cookies from a saved `kestrel auth login` session; it does not replay login
+  credentials, refresh cookies, bypass MFA, or prove that the target accepted
+  the session. Validate the saved session and inspect the captured page before
+  drawing conclusions.

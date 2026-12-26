@@ -6,6 +6,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,9 +14,11 @@ import (
 	"time"
 
 	"kestrel/internal/audit"
+	"kestrel/internal/authsession"
 	"kestrel/internal/database"
 	"kestrel/internal/demoguard"
 	"kestrel/internal/livebrowser"
+	"kestrel/internal/security"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -23,11 +26,13 @@ import (
 
 // BrowserHandler serves the live browser API.
 type BrowserHandler struct {
-	manager      *livebrowser.Manager
-	logger       *zap.Logger
-	trafficStore *database.TrafficStore
-	toTraffic    bool
-	audit        *audit.Service
+	manager            *livebrowser.Manager
+	logger             *zap.Logger
+	trafficStore       *database.TrafficStore
+	toTraffic          bool
+	authCaptureEnabled bool
+	authSessionFile    string
+	audit              *audit.Service
 }
 
 // NewBrowserHandler returns a handler over the manager. A nil or disabled
@@ -57,6 +62,23 @@ func (h *BrowserHandler) SetNetworkCaptureToTraffic(enabled bool) {
 func (h *BrowserHandler) SetAudit(s *audit.Service) {
 	if h != nil {
 		h.audit = s
+	}
+}
+
+// SetAuthCapture enables authenticated browser capture. It is off unless
+// browser.auth_capture_enabled is true; the saved session path still comes
+// only from security.auth_session_file.
+func (h *BrowserHandler) SetAuthCapture(enabled bool) {
+	if h != nil {
+		h.authCaptureEnabled = enabled
+	}
+}
+
+// SetAuthSessionFile sets the configured saved cookie session file that
+// authenticated capture may read. API requests never supply a path.
+func (h *BrowserHandler) SetAuthSessionFile(path string) {
+	if h != nil {
+		h.authSessionFile = strings.TrimSpace(path)
 	}
 }
 
@@ -197,9 +219,7 @@ func (h *BrowserHandler) Navigate(c *gin.Context) {
 	if err != nil {
 		// A refused navigation is the caller's mistake; a browser failure is
 		// upstream. Distinguish them so the console can show the right thing.
-		if strings.Contains(err.Error(), "refusing") || strings.Contains(err.Error(), "not http or https") ||
-			strings.Contains(err.Error(), "url is empty") || strings.Contains(err.Error(), "url has no host") ||
-			strings.Contains(err.Error(), "private address") {
+		if isBrowserNavigationRefusal(err) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
@@ -340,6 +360,190 @@ func (h *BrowserHandler) NetworkExport(c *gin.Context) {
 		"ids":             result.IDs,
 		"note":            "Metadata-only observations from the browser capture; no headers, cookies or bodies were captured or stored.",
 	})
+}
+
+// authCaptureGate checks demo refusal, browser availability, the default-off
+// auth capture flag and the configured session file. It writes the error
+// response and returns false when the feature cannot be used.
+func (h *BrowserHandler) authCaptureGate(c *gin.Context) bool {
+	if demoguard.Global().Enabled() {
+		c.JSON(http.StatusForbidden, gin.H{"error": "authenticated browser capture is unavailable in hosted demo mode", "demo": true})
+		return false
+	}
+	if !h.availability(c) {
+		return false
+	}
+	if h == nil || !h.authCaptureEnabled {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error":   "authenticated browser capture is not enabled in this configuration",
+			"enabled": false,
+		})
+		return false
+	}
+	if strings.TrimSpace(h.authSessionFile) == "" {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error":   "authenticated browser capture requires security.auth_session_file",
+			"enabled": false,
+		})
+		return false
+	}
+	return true
+}
+
+// loadConfiguredAuthSession reads the operator-configured saved cookie session
+// fresh on each call. No request parameter can choose or override the path.
+func (h *BrowserHandler) loadConfiguredAuthSession(c *gin.Context) (*authsession.Session, bool) {
+	sess, err := authsession.Load(strings.TrimSpace(h.authSessionFile))
+	if err != nil {
+		if h.logger != nil {
+			h.logger.Warn("saved authentication session is unavailable", zap.Error(err))
+		}
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "saved authentication session is unavailable or invalid (check security.auth_session_file)",
+		})
+		return nil, false
+	}
+	return sess, true
+}
+
+func isBrowserNavigationRefusal(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "refusing") || strings.Contains(msg, "not http or https") ||
+		strings.Contains(msg, "url is empty") || strings.Contains(msg, "url has no host") ||
+		strings.Contains(msg, "private address") || strings.Contains(msg, "parse url") ||
+		strings.Contains(msg, "resolve host") || strings.Contains(msg, "did not resolve")
+}
+
+// AuthCapture performs one turnkey authenticated browser capture: create a
+// throwaway session, inject the cookies from security.auth_session_file,
+// navigate, snapshot, optionally export metadata-only network observations and
+// close the session again on every path. Exporting requires the existing
+// browser.network_capture + browser.network_capture_to_traffic flags and the
+// audit:write permission. Cookie values are never returned or audited.
+func (h *BrowserHandler) AuthCapture(c *gin.Context) {
+	if !h.authCaptureGate(c) {
+		return
+	}
+	var body struct {
+		URL            string `json:"url"`
+		ConversationID string `json:"conversation_id"`
+		Export         bool   `json:"export"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body: " + err.Error()})
+		return
+	}
+	if strings.TrimSpace(body.URL) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "url is required"})
+		return
+	}
+	if body.Export {
+		if !security.SessionHasPermission(c, "audit:write") {
+			c.JSON(http.StatusForbidden, gin.H{"error": "insufficient permissions", "permission": "audit:write"})
+			return
+		}
+		if !h.toTraffic {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error":   "browser network export is not enabled in this configuration",
+				"enabled": false,
+			})
+			return
+		}
+		if h.trafficStore == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "traffic store unavailable"})
+			return
+		}
+		if !h.manager.NetworkCaptureEnabled() {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error":   "browser network capture is disabled (set browser.network_capture: true)",
+				"enabled": false,
+			})
+			return
+		}
+	}
+	sess, ok := h.loadConfiguredAuthSession(c)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 90*time.Second)
+	defer cancel()
+	result, err := livebrowser.CaptureAuthenticated(ctx, h.manager, livebrowser.AuthCaptureRequest{
+		URL:            strings.TrimSpace(body.URL),
+		ConversationID: strings.TrimSpace(body.ConversationID),
+		AuthSession:    sess,
+		Export:         body.Export,
+		Store:          h.trafficStore,
+		Now:            time.Now().UTC(),
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, livebrowser.ErrAuthSessionInvalid):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		case isBrowserNavigationRefusal(err):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		case errors.Is(err, livebrowser.ErrUnavailable):
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+		default:
+			h.fail(c, "auth capture", err)
+		}
+		return
+	}
+	if h.audit != nil {
+		details := map[string]interface{}{
+			"source":          "authenticated_capture",
+			"login_host":      result.Auth.LoginHost,
+			"injected":        result.Auth.Injected,
+			"skipped_expired": result.Auth.SkippedExpired,
+			"session_closed":  result.SessionClosed,
+		}
+		if result.Export != nil {
+			details["exported"] = result.Export.Ingested
+			details["skipped_pending"] = result.Export.SkippedPending
+			details["skipped_scheme"] = result.Export.SkippedScheme
+		}
+		h.audit.RecordOK(c, "browser", "auth_capture", "ran one-shot authenticated browser capture", "browser_session", result.SessionID, details)
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+// AuthSession injects the configured saved cookies into an existing live
+// session so an operator or agent can continue interactive post-login browsing.
+// It returns the same value-free summary as a one-shot capture and never
+// navigates by itself.
+func (h *BrowserHandler) AuthSession(c *gin.Context) {
+	if !h.authCaptureGate(c) {
+		return
+	}
+	s, ok := h.session(c)
+	if !ok {
+		return
+	}
+	sess, ok := h.loadConfiguredAuthSession(c)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
+	defer cancel()
+	result, err := s.InjectAuthCookies(ctx, sess, time.Now().UTC())
+	if err != nil {
+		if errors.Is(err, livebrowser.ErrAuthSessionInvalid) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		h.fail(c, "auth session", err)
+		return
+	}
+	if h.audit != nil {
+		h.audit.RecordOK(c, "browser", "auth_session", "injected saved authentication session into live browser session", "browser_session", s.ID, map[string]interface{}{
+			"login_host":      result.LoginHost,
+			"injected":        result.Injected,
+			"skipped_expired": result.SkippedExpired,
+		})
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 // Frame writes the current viewport as one JPEG.

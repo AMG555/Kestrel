@@ -870,6 +870,7 @@ browser:
   enabled: false          # true launches/attaches a live browser session
   # network_capture: false # true records bounded request metadata (no headers/cookies/bodies)
   # network_capture_to_traffic: false # true allows explicit export of captured metadata to the traffic log
+  # auth_capture_enabled: false # true injects security.auth_session_file cookies (one-shot or existing session; demo refused)
   # allow_private: false   # local lab only; cloud metadata stays blocked
   # max_sessions: 4
 ```
@@ -887,7 +888,17 @@ MCP tool for explicit export of the captured metadata into the traffic log as
 source `browser`; it is ineffective without `browser.network_capture`, requires
 `browser:control` + `audit:write`, is denied in hosted demo mode, and still
 stores metadata only (pending and non-`http(s)` entries are reported as
-skipped). `browser.*` is read at start-up. See
+skipped). `browser.auth_capture_enabled` is a fourth opt-in (default `false`)
+that lets `POST /api/browser/auth-capture`, `POST /api/browser/:id/auth` and
+the `browser_capture_authenticated` MCP tool inject the cookie session from
+`security.auth_session_file` into a throwaway one-shot capture or an existing
+session; the saved path is never supplied by a request, cookies are scoped to
+the saved login host (or a validated parent domain), expired cookies are
+skipped, zero usable cookies fail closed, values are never returned or logged,
+and hosted demo mode refuses the routes and registers no tool. One-shot
+`export: true` additionally requires `browser.network_capture` +
+`browser.network_capture_to_traffic` and `audit:write`. With all capture flags
+off the default tool count is unchanged. `browser.*` is read at start-up. See
 [live-browser.md](live-browser.md).
 
 ## Companies and cross-task asset hierarchy

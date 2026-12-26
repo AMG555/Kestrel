@@ -3478,6 +3478,20 @@ security:
 
 The placeholder is resolved by the tool executor at invocation time, not by a shell, so it works for a `security.Executor`-run CLI whose arguments never pass through `sh`. The shipped `http-framework-test` tool — the Python/`httpx` request tool the agent uses for direct HTTP — defaults its `cookies` parameter to `${KESTREL_AUTH_COOKIES}`, so it is authenticated out of the box once `auth_session_file` is set; a tool can opt in the same way (a fixed argument or a parameter default), and the `exec` command string is expanded too, so `curl -H "Cookie: ${KESTREL_AUTH_COOKIES}"` also carries it. The value is read from the session file on each call, so a `kestrel auth login` that refreshes the session after the server started takes effect on the next tool call; with no file configured — or an unreadable one — the placeholder resolves to the empty string and the tool runs unauthenticated rather than failing. Only cookies are ever exposed, never the login credential.
 
+**Authenticated browser capture.** The same saved session can be injected into the opt-in live browser (`browser.enabled: true` plus `browser.auth_capture_enabled: true`, both off by default) without passing cookie values or a file path in an API request:
+
+```yaml
+security:
+  auth_session_file: session.json
+browser:
+  enabled: true
+  auth_capture_enabled: true          # default false; hosted demo refuses it
+  network_capture: false              # needed only for metadata capture
+  network_capture_to_traffic: false   # needed only to export metadata to the traffic log
+```
+
+With those flags, `POST /api/browser/auth-capture` performs a turnkey one-shot capture (`url`, optional `conversation_id`, optional `export: true`), `POST /api/browser/:id/auth` injects the cookies into an existing session for interactive browsing, and the `browser_capture_authenticated` MCP tool exposes both modes. Cookies are scoped to the saved login host (or a validated parent domain), expired cookies are skipped and counted, zero usable cookies fail closed, and only counts and cookie names/domains/paths/flags are returned or audited — values are never returned or logged. Exporting from a one-shot capture additionally requires `browser.network_capture`, `browser.network_capture_to_traffic` and `audit:write`, and stores metadata only. See [live-browser.md](live-browser.md).
+
 **Comparing multiple identities.** Several saved sessions can be compared on the same read-only request through the opt-in `identity_testing` configuration (default off). Configure named profiles pointing at separate `kestrel auth login -auth-state` files (and/or bearer headers using `${ENV_VAR}` expansion), then let the agent call `compare_identity_access` with an in-scope URL and two to four identity names (including the reserved unauthenticated `anonymous`). The tool sends only `GET`/`HEAD`, enforces the project's fail-closed `scope_json` with a DNS-pinned transport, and returns status, metadata, body SHA-256 and a descriptive comparison observation without returning or logging credentials. See [Multi-Identity Access Comparison](identity-testing.md).
 
 ### 55. Confirmation Agent (`kestrel confirm` / `confirm_finding`)
@@ -4201,7 +4215,7 @@ affiliation or endorsement is implied.
 | Scope enforcement | Fail-closed egress guard in Kestrel's HTTP transports, DNS pinning, IMDS block, static command-scope checks, optional authorization receipts, and an opt-in hardened profile requiring process isolation, filesystem/network-confined tool subprocesses and a fail-closed scope (off by default); external processes outside the sandbox still need matching network isolation | Platform controls | Usually prompt-level only | Usually prompt- or app-level |
 | Tool model | MCP federation and shell; management/reporting tools built in, scanners supplied by you | Bundled scanner suite | Whatever you wire up | Often bundled or tightly coupled tool packs |
 | Verification | Non-LLM differential/timing/OAST oracle; provenance gate refuses unsupported evidence; latest verdict shown in the console | Varies | Manual | Varies |
-| Traffic capture | Opt-in in-process HTTP recorder (replay/HAR), optional browser network metadata, Burp/browser extension integration, and an opt-in self-hosted loopback-only MITM proxy with a local CA, fail-closed scope guard and redacted capture (off by default; never enabled in the hosted demo) | Request logs and dashboards | Ad-hoc `curl -v` output | Some ship a MITM proxy, browser extension capture or both |
+| Traffic capture | Opt-in in-process HTTP recorder (replay/HAR), optional browser network metadata, opt-in saved-session cookie injection for authenticated browser capture and metadata-only export, Burp/browser extension integration, and an opt-in self-hosted loopback-only MITM proxy with a local CA, fail-closed scope guard and redacted capture (off by default; never enabled in the hosted demo) | Request logs and dashboards | Ad-hoc `curl -v` output | Some ship a MITM proxy, browser extension capture or both |
 | Reporting | One canonical document drives Markdown, PDF, HTML, JSON and OASIS SARIF 2.1.0; CEF and STIX 2.1 | Vendor templates | Rebuilt per script | Usually Markdown/JSON; SARIF support varies |
 | CI/CD | Three-way SARIF gate, GitHub Action, bundles and headless CLI | Platform integrations | Custom | Varies |
 | Cost | Infrastructure + your model/tool costs | Per-seat or per-scan subscription | Infrastructure + model/tool costs | Infrastructure + model/tool costs |
@@ -4274,7 +4288,8 @@ task categories/templates/archives, optional native-binary analysis sidecars,
 one-click installer assets, a managed cloud service or automatic source-code
 patching as the primary UX, another tool may fit better today. Kestrel can run
 an opt-in loopback-only local MITM proxy with its own CA and capture traffic in
-process, record browser network metadata, ship declarative tool recipes and
+process, inject a saved login session into the live browser for authenticated
+capture, record browser network metadata, ship declarative tool recipes and
 wordlists, and orchestrate scanners you install; it does not bundle a scanner
 suite or enable interception by default. Its company/project hierarchy groups
 projects under a company with independent access filtering, and its inventory
@@ -5336,6 +5351,7 @@ browser:
   enabled: false          # true launches/attaches a live browser session
   # network_capture: false # true records bounded request metadata (no headers/cookies/bodies)
   # network_capture_to_traffic: false # true allows explicit export of captured metadata to the traffic log
+  # auth_capture_enabled: false # true injects security.auth_session_file cookies (one-shot or existing session; demo refused)
   # allow_private: false   # local lab only; cloud metadata stays blocked
   # max_sessions: 4
 ```
@@ -5353,7 +5369,17 @@ MCP tool for explicit export of the captured metadata into the traffic log as
 source `browser`; it is ineffective without `browser.network_capture`, requires
 `browser:control` + `audit:write`, is denied in hosted demo mode, and still
 stores metadata only (pending and non-`http(s)` entries are reported as
-skipped). `browser.*` is read at start-up. See
+skipped). `browser.auth_capture_enabled` is a fourth opt-in (default `false`)
+that lets `POST /api/browser/auth-capture`, `POST /api/browser/:id/auth` and
+the `browser_capture_authenticated` MCP tool inject the cookie session from
+`security.auth_session_file` into a throwaway one-shot capture or an existing
+session; the saved path is never supplied by a request, cookies are scoped to
+the saved login host (or a validated parent domain), expired cookies are
+skipped, zero usable cookies fail closed, values are never returned or logged,
+and hosted demo mode refuses the routes and registers no tool. One-shot
+`export: true` additionally requires `browser.network_capture` +
+`browser.network_capture_to_traffic` and `audit:write`. With all capture flags
+off the default tool count is unchanged. `browser.*` is read at start-up. See
 [live-browser.md](live-browser.md).
 
 ## Companies and cross-task asset hierarchy
@@ -6615,7 +6641,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 📁 **Projects** | Scoped work items with facts, attack chains, stats, and linked vulnerabilities |
 | 📥 **Workspace Staging** | `kestrel stage` copies operator wordlists/specs into the session workspace with path-safety guards (workspace confinement, symlink refusal, credential-path denial, size cap) and records SHA-256 provenance; the `stage_workspace_file` MCP tool gives the agent the same guarded staging from inside a conversation |
 | 👥 **Multi-Identity Access Comparison** | Opt-in (`identity_testing.enabled`, default off) `compare_identity_access` MCP tool sends the same read-only `GET`/`HEAD` request under two to four configured identities (saved `kestrel auth login` cookie sessions, env-expanded headers, or reserved `anonymous`) through a fail-closed project-scope, DNS-pinned client (no proxies, redirects not followed); returns bounded response metadata, body SHA-256, text preview and a descriptive observation vocabulary (`success_differs`, `identical_success`, `different_success_responses`, `identical_failure`, `different_failure_responses`, `request_error`) with credentials never returned or logged — a lead generator for broken-access-control testing, not a vulnerability verdict |
-| 🔑 **Authenticated Testing** | `kestrel auth login` performs one real login (form or JSON, with credentials supplied from the environment) and saves the cookie session 0600 — cookies only, never credentials; `kestrel auth validate` / `-validate-auth` re-proves it against an authenticated URL before a run is spent; setting `security.auth_session_file` feeds the session to the agent's live web tooling through the `${KESTREL_AUTH_COOKIES}` template placeholder (the shipped `http-framework-test` tool carries it by default) |
+| 🔑 **Authenticated Testing** | `kestrel auth login` performs one real login (form or JSON, with credentials supplied from the environment) and saves the cookie session 0600 — cookies only, never credentials; `kestrel auth validate` / `-validate-auth` re-proves it against an authenticated URL before a run is spent; setting `security.auth_session_file` feeds the session to the agent's live web tooling through the `${KESTREL_AUTH_COOKIES}` template placeholder (the shipped `http-framework-test` tool carries it by default); opt-in `browser.auth_capture_enabled` (default off, demo refused) injects that saved session into the live browser for a turnkey one-shot authenticated capture (`POST /api/browser/auth-capture`, `browser_capture_authenticated`) or an existing session (`POST /api/browser/:id/auth`) with login-host scoping, expiry filtering, fail-closed empty/invalid refusal, value-free summaries, and optional metadata-only traffic export |
 | 🔬 **PR Diff-Scope** | `kestrel diff-scope` turns a pull request's changed files (full git history) into the served target URLs a review scan should cover, and can write them as an enforced `scope.yaml` — no network, no datastore |
 | 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates, age-based edge freshness, `kestrel forge` drafts a template from an advisory with schema validation + human review, installed operator templates) |
 | ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
@@ -6641,7 +6667,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering; optional server-validated `cwe`/`cve`/`cvss_vector` fields with CVSS v3.1 base score calculation and persistence; expanding a finding shows its re-hashed evidence receipt and latest non-LLM oracle verdict, and self-hosted consoles can run the conservative verification recipe from the row |
 | 🗺️ **Agent-Reported Test Coverage** | Opt-in (`test_coverage.enabled`, default off) endpoint/component x risk-area ledger via `record_test_coverage` / `list_test_coverage`, persisted per project with closed risk-area and outcome vocabularies; always labelled `agent_reported` and reconciled in the canonical report against machine-observed executions and findings, while the host-level Surface Coverage ledger stays machine-derived and separate |
 | 🧭 **API Operation Inventory, Review & Test Planning** | Opt-in (`api_testing.enabled`, default off) `ingest_api_spec` parses an OpenAPI 3.x / Swagger 2.0 file from the confined project workspace (no network, no raw spec stored — metadata and SHA-256 only, bounded operations/params/tags/content types with disclosed truncation and unresolved refs), `list_api_operations` / `get_api_coverage` match declared operations to the agent-reported coverage ledger by exact canonical `METHOD /path` (untested declarations never count as tested), `record_api_operation_test` records verified-declared operation coverage with project-scoped finding links, `review_api_spec` returns deterministic declaration-level attention observations (never findings), and `plan_api_tests` derives a bounded operation-level test plan mapped to ledger risk areas and reconciles closed/open items |
-| 🖥️ **Live Browser & Network Capture** | Operator-visible shared Chromium session (`browser_*` tools, console frame stream, input lease with take-over/hand-back); optional `browser.network_capture` (default off) records bounded request metadata for SPA/XHR/fetch/WebSocket traffic through `browser_network` and `GET /api/browser/:id/network` — redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, cursor polling; separate default-off `browser.network_capture_to_traffic` lets `browser_export_network` / `POST /api/browser/:id/network/export` explicitly copy completed/failed http(s) metadata into the traffic log as source `browser` (`browser:control` + `audit:write`, pending/non-http(s) counted as skipped, demo refused, still metadata only) |
+| 🖥️ **Live Browser & Network Capture** | Operator-visible shared Chromium session (`browser_*` tools, console frame stream, input lease with take-over/hand-back); optional `browser.network_capture` (default off) records bounded request metadata for SPA/XHR/fetch/WebSocket traffic through `browser_network` and `GET /api/browser/:id/network` — redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, cursor polling; separate default-off `browser.network_capture_to_traffic` lets `browser_export_network` / `POST /api/browser/:id/network/export` explicitly copy completed/failed http(s) metadata into the traffic log as source `browser` (`browser:control` + `audit:write`, pending/non-http(s) counted as skipped, demo refused, still metadata only); default-off `browser.auth_capture_enabled` injects the saved `security.auth_session_file` cookie session via DevTools for one-shot authenticated capture or existing-session injection (`browser_capture_authenticated`, `POST /api/browser/auth-capture`, `POST /api/browser/:id/auth`), scoped to the saved login host/parent domain, skipping expired cookies, failing closed with no usable cookie, never returning/logging values, and optionally metadata-only exporting through the existing flags |
 | 🔒 **Local MITM Interception Proxy** | Opt-in (`mitm.enabled`, default off) loopback-only HTTP/HTTPS proxy with generated local ECDSA P-256 CA (key 0600, never exposed), per-host leaf certs, HTTP/1.1 and HTTP/2 interception, WebSocket tunnel with handshake capture, fail-closed allowlist/`scope_file` + pinned-DNS guard (cloud metadata always blocked; private/loopback denied unless `allow_private`), redacted bounded capture into the traffic log as source `mitm`, and `/api/mitm/status` + `/api/mitm/ca.crt` under `mitm:read`; no MCP tool, refused in hosted demo |
 | 🧭 **Task Exploration Graph & Intent Queue** | Opt-in (`exploration.enabled`, default off) persistent per-conversation graph of agent-stated `goal`/`intent`/`fact`/`finding`/`hint` nodes with closed lineage edges (`spawns`/`derived_from`/`yields`/`proves`), anchors validated against project-owned assets/findings/discovery surface nodes/facts, and an atomic claim/complete/release intent queue (`record_exploration_node`, `link_exploration_nodes`, `add_exploration_intent`, `claim_exploration_intent`, `update_exploration_intent`, `get_exploration_graph`) with optional `exploration.claim_lease_seconds` (default 0 off; hard cap 24h) so expired worker claims return to pending on the next claim; project-scoped RBAC, transactional per-project node/edge/open-intent caps, cascade cleanup, demo refusal; coordination metadata only — never proof, findings, coverage or widening of guards |
 | 🕸️ **Surface Discovery & Exploration Graph** | Opt-in (`discovery.enabled`, default off) bounded, `GET`-only, fail-closed-scope crawler (`crawl_surface`) plus persisted per-project graph (`list_surface_nodes`, `get_surface_graph`): pages, forms without submission, scripts, assets, robots/sitemaps and OpenAPI/Swagger declared endpoints; DNS-pinned transport, metadata/private-target refusal, hard page/depth/body/time limits; graph data is machine-observed discovery metadata, not proof of testing or exploitability |
@@ -8315,6 +8341,7 @@ browser:
   # allow_private: false         # a local lab target; metadata stays blocked
   # network_capture: false       # bounded request metadata for browser_network
   # network_capture_to_traffic: false # explicit export of captured metadata to traffic log
+  # auth_capture_enabled: false  # inject saved security.auth_session_file cookies (demo refused)
   width: 1280
   height: 800
   idle_timeout_seconds: 600
@@ -8350,7 +8377,8 @@ page.
 
 ## What the agent gets
 
-Six MCP tools:
+Eight MCP tools (two are registered only when their default-off configuration
+flags are enabled):
 
 | Tool | What it does |
 | --- | --- |
@@ -8361,6 +8389,7 @@ Six MCP tools:
 | `browser_close` | Close the session and its throwaway profile. |
 | `browser_network` | Read bounded captured request metadata when `browser.network_capture` is enabled: XHR/fetch API calls, documents, scripts, assets and WebSockets with method, redacted URL, resource type, status, MIME type, timing, redirect and failure state. |
 | `browser_export_network` | When `browser.network_capture_to_traffic` is also enabled, copy completed/failed `http(s)` captured metadata from one session into the durable traffic log with source `browser`; pending and non-`http(s)` entries are reported as skipped, and no headers, cookies, bodies or network requests are involved. |
+| `browser_capture_authenticated` | When `browser.auth_capture_enabled` is true, inject the cookie session saved by `kestrel auth login` (`security.auth_session_file`) either into an existing session (`session_id`, no navigation) or into a turnkey one-shot capture (`url`, with optional metadata-only `export`). Returns a value-free auth summary (login host, injected/skipped counts, cookie names/domains/paths/flags only). |
 
 ### Bounded navigation and stalled pages
 
@@ -8438,6 +8467,81 @@ and reports `next_sequence` so callers can advance a cursor without duplicates.
 An export is an observation copied from the browser capture, not proof of
 testing or a replay.
 
+### Authenticated capture from a saved login
+
+An application behind a login needs the authenticated view, not the login page.
+When `browser.auth_capture_enabled: true` (default `false`) the live browser can
+inject the cookie session produced by `kestrel auth login` and configured
+through `security.auth_session_file` (resolved relative to the config file).
+The API and MCP tool never accept a session-file path from the caller: only the
+operator-configured file is read, freshly on each call, so a refreshed login is
+picked up without restarting the server.
+
+The cookies are sent to the browser over DevTools `Network.setCookies` and are
+validated fail-closed first:
+
+- **Bounded shape.** At most 200 cookies; names and values must be valid cookie
+  octets without control characters or `;`, with size caps on name, value,
+  domain and path. The session schema version and saved `LoginURL` must be
+  valid `http(s)`.
+- **Scoped to the login host.** A cookie with no saved `Domain` stays a
+  host-only cookie (sent with `url`, no `domain` attribute), so the browser
+  does not widen it to subdomains. An explicit `Domain` must equal the saved
+  login host or be a parent domain of it (for example `.example.com` for
+  `app.example.com`); unrelated or sibling domains, bare/public-suffix-like
+  names and IP login hosts with domain cookies are rejected rather than
+  guessed.
+- **Expiry and emptiness.** Cookies past their saved expiry are skipped and
+  counted as `skipped_expired`; if no usable cookie remains the call fails
+  closed instead of navigating unauthenticated. Malformed cookies reject the
+  whole injection.
+- **No value disclosure.** Results, audit records and errors report only
+  `login_host`, counts and cookie summaries (`name`, `domain`, `path`,
+  `host_only`, `secure`, `http_only`). Cookie values are never returned or
+  logged; errors do not echo them. A DevTools failure returns `502` on the HTTP
+  route without the value.
+
+Two surfaces share that injection path:
+
+- **Turnkey one-shot capture** — `POST /api/browser/auth-capture` with
+  `{"url":"https://app.example.com/dashboard"}` (MCP
+  `browser_capture_authenticated` without `session_id`). It creates a throwaway
+  session, injects the saved cookies, navigates through the same
+  `CheckNavigation` guard as `browser_open` (http/https only, cloud metadata and
+  private/loopback addresses refused unless `allow_private` is explicitly on),
+  takes a snapshot, optionally captures the bounded network metadata, optionally
+  exports it to the traffic log, and closes the session on every success or
+  failure path. The response carries `session_closed: true` and the final
+  closed status. Refused navigation targets fail before a browser session is
+  launched.
+- **Inject into an existing session** — `POST /api/browser/:id/auth` (MCP
+  `browser_capture_authenticated` with `session_id`) injects the cookies into
+  the session without navigating or closing it, for interactive post-login
+  browsing. Export is not accepted in this mode; inject first and then use
+  `browser_network` / `browser_export_network` explicitly.
+
+Exporting from a one-shot capture reuses the existing metadata-only export
+flags and permissions: `browser.network_capture` and
+`browser.network_capture_to_traffic` must both be true, the route already
+requires `browser:control` and the handler additionally requires `audit:write`
+(the MCP authorizer requires `audit:write` whenever `export` is true), and
+only completed/failed `http(s)` request metadata is stored with source
+`browser` — no headers, cookies, post data or bodies are captured or invented.
+With `browser.network_capture_to_traffic: false` or `browser.network_capture:
+false`, `export: true` is refused with `403` instead of silently doing nothing.
+
+`browser.auth_capture_enabled` defaults to `false`; when it is false the HTTP
+routes answer `403` and `browser_capture_authenticated` is not registered, so
+the zero-config MCP tool count is unchanged. `security.auth_session_file` being
+empty is also a `403` fail-closed refusal; a missing or invalid saved session
+file is `400`; refused targets are `400`; an unavailable browser is `503`.
+Hosted demo mode refuses both routes (`403`, `"demo": true`) and skips the tool
+entirely even if a deployment config turns the flag on. An injected session is
+not proof that the target still accepts it — a stale cookie can still land back
+on the login page. Check the returned page, or re-prove the saved session with
+`kestrel auth validate`, before relying on authenticated coverage; the capture
+is observation, not vulnerability proof.
+
 ## HTTP API
 
 All routes require a session and are permission-checked: reading needs
@@ -8453,6 +8557,8 @@ All routes require a session and are permission-checked: reading needs
 | `GET /api/browser/:id/snapshot` | URL, title, bounded text, and interactive elements with x/y/width/height. |
 | `GET /api/browser/:id/network` | Bounded captured request metadata (`resource_type`, `method`, `state`, `contains`, `since_sequence`, `limit` query parameters); reports `enabled: false` when `browser.network_capture` is off. |
 | `POST /api/browser/:id/network/export` | Copy bounded captured metadata into the traffic log as source `browser` (default-off `browser.network_capture_to_traffic`; requires `browser:control` + `audit:write`; JSON body supports the same filters plus `since_sequence` and `limit`; refuses `state: pending`). |
+| `POST /api/browser/auth-capture` | Turnkey authenticated one-shot capture: create a throwaway session, inject the saved `security.auth_session_file` cookies, navigate the requested `url`, snapshot, optionally capture/export metadata (`export: true` also needs `browser.network_capture`, `browser.network_capture_to_traffic` and `audit:write`), and close the session on every path (default-off `browser.auth_capture_enabled`; demo refused). |
+| `POST /api/browser/:id/auth` | Inject the saved `security.auth_session_file` cookies into an existing session without navigating or closing it (default-off `browser.auth_capture_enabled`; demo refused). |
 | `GET /api/browser/:id/frame` | One JPEG of the viewport. |
 | `GET /api/browser/:id/stream` | `multipart/x-mixed-replace` frame stream for a client that can send the auth header. |
 | `POST /api/browser/:id/control` | `{"controller":"operator"}` or `"agent"`. |
@@ -8487,6 +8593,12 @@ image URL.
   and never reads headers, cookies, post data or bodies even when on; URLs pass
   through the shared redaction helper. Export to the traffic log is a separate
   default-off opt-in and still stores metadata only.
+- **Saved-session injection is opt-in and value-private.** It is off unless
+  `browser.auth_capture_enabled` is true, reads only the configured
+  `security.auth_session_file`, pins cookies to the saved login host (or a
+  validated parent domain), skips expired cookies, fails closed when no usable
+  cookie remains, and never returns, logs or audits cookie values. A request
+  cannot choose another session file or supply cookie values.
 
 ## What it is not
 
@@ -8508,6 +8620,11 @@ image URL.
   receipt or a replayable request/response capture.
 - **Not a full proxy or HAR capture.** It does not read bodies, replay captured
   requests, intercept TLS, capture WebSocket frames or store a HAR file.
+- **Not a credential manager or an authentication oracle.** It injects the
+  cookies from a saved `kestrel auth login` session; it does not replay login
+  credentials, refresh cookies, bypass MFA, or prove that the target accepted
+  the session. Validate the saved session and inspect the captured page before
+  drawing conclusions.
 
 ---
 
@@ -14394,12 +14511,21 @@ When `browser.enabled`, `browser.network_capture` and
 `browser.network_capture_to_traffic` are all true, an operator or agent can
 explicitly copy bounded captured browser request metadata into this log with
 source `"browser"` through `POST /api/browser/:id/network/export` or the
-`browser_export_network` MCP tool. It requires `browser:control` and
-`audit:write`, is denied in hosted demo mode, and only stores completed or
-failed `http(s)` observations (method, redacted URL, host/scheme, status,
-duration and failure text); pending requests and non-`http(s)` schemes are
-reported as skipped and no headers, cookies, bodies or network requests are
-involved. See [live-browser.md](live-browser.md).
+`browser_export_network` MCP tool. The same metadata-only export can run at the
+end of a turnkey authenticated one-shot capture:
+`POST /api/browser/auth-capture` with `export: true` (or the
+`browser_capture_authenticated` MCP tool with `url` + `export: true`) injects
+the saved `security.auth_session_file` cookies (default-off
+`browser.auth_capture_enabled`), navigates once, requires both capture flags,
+and stores the same filtered metadata with source `"browser"`. Export requires
+`browser:control` and `audit:write`, is denied in hosted demo mode, and only
+stores completed or failed `http(s)` observations (method, redacted URL,
+host/scheme, status, duration and failure text); pending requests and
+non-`http(s)` schemes are reported as skipped and no headers, cookies, bodies or
+network requests (other than the requested browser navigation itself) are
+involved. Cookie values from the saved session are sent to the browser but are
+never stored in the traffic log or returned. See
+[live-browser.md](live-browser.md).
 
 ## Ingesting observed traffic
 

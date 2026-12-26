@@ -8,7 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"kestrel/internal/authsession"
+	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/demoguard"
 	"kestrel/internal/livebrowser"
 	"kestrel/internal/mcp"
 	"kestrel/internal/mcp/builtin"
@@ -286,6 +289,12 @@ func browserPage(ctx context.Context, session *livebrowser.Session) (map[string]
 	if err != nil {
 		return nil, err
 	}
+	return browserPagePayload(page), nil
+}
+
+// browserPagePayload clips an already captured page snapshot for a model-facing
+// tool result.
+func browserPagePayload(page livebrowser.Page) map[string]interface{} {
 	const maxText = 3000
 	truncated := false
 	if len(page.Text) > maxText {
@@ -298,7 +307,7 @@ func browserPage(ctx context.Context, session *livebrowser.Session) (map[string]
 		"text":      page.Text,
 		"elements":  page.Elements,
 		"truncated": truncated,
-	}, nil
+	}
 }
 
 func jsonResult(payload map[string]interface{}, isErr bool) *mcp.ToolResult {
@@ -360,6 +369,23 @@ func browserIntArg(args map[string]interface{}, key string) int {
 		}
 	}
 	return 0
+}
+
+func browserBoolArg(args map[string]interface{}, key string) bool {
+	if args == nil {
+		return false
+	}
+	switch v := args[key].(type) {
+	case bool:
+		return v
+	case string:
+		normalized := strings.ToLower(strings.TrimSpace(v))
+		return normalized == "true" || normalized == "1" || normalized == "yes"
+	case float64:
+		return v != 0
+	default:
+		return false
+	}
 }
 
 // registerBrowserTrafficExportTool registers browser_export_network only when
@@ -436,5 +462,135 @@ func registerBrowserTrafficExportTool(mcpServer *mcp.Server, manager *livebrowse
 			"ids":             result.IDs,
 			"note":            "Metadata-only observations from the browser capture; no headers, cookies or bodies were captured or stored, and nothing was replayed or verified.",
 		}, false), nil
+	})
+}
+
+// registerBrowserAuthCaptureTool registers browser_capture_authenticated only
+// when browser.auth_capture_enabled is true (and never in hosted demo mode).
+// With no session_id it performs a turnkey one-shot capture: create a throwaway
+// session, inject the cookies from security.auth_session_file, navigate, read
+// the page, optionally snapshot/export metadata-only network observations, and
+// close the session on every path. With a session_id it injects the saved
+// cookies into that existing session without navigating, for interactive use.
+// Cookie values are never returned, logged or accepted from tool arguments.
+func registerBrowserAuthCaptureTool(mcpServer *mcp.Server, manager *livebrowser.Manager, cfg *config.Config, store *database.TrafficStore, logger *zap.Logger) {
+	if mcpServer == nil || manager == nil || cfg == nil {
+		return
+	}
+	mcpServer.RegisterTool(mcp.Tool{
+		Name:             builtin.ToolBrowserCaptureAuthenticated,
+		ShortDescription: "Capture an authenticated page using the saved cookie session",
+		Description: "Use the cookie session saved by `kestrel auth login` and configured through security.auth_session_file in a live browser. " +
+			"Omit session_id for a turnkey one-shot capture: create a throwaway session, inject the saved cookies, navigate (same http/https, cloud-metadata and private-address guard as browser_open), return the page text/elements and auth summary, then close the session. Pass session_id to inject the saved cookies into an existing live session for interactive browsing instead (no navigation). " +
+			"Requires browser.auth_capture_enabled: true; cookie values are never returned or logged and the session file path cannot be supplied by the caller. " +
+			"Set export: true on a one-shot capture to copy metadata-only completed/failed http(s) observations into the traffic log, which also requires browser.network_capture, browser.network_capture_to_traffic and audit:write; headers, cookies and bodies are never captured. " +
+			"One-shot results are observations, not proof that any endpoint was tested or is vulnerable.",
+		InputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"url":             map[string]interface{}{"type": "string", "description": "Page to open for one-shot capture (http or https). Required when session_id is omitted."},
+				"conversation_id": map[string]interface{}{"type": "string", "description": "Optional conversation to tie a one-shot session to."},
+				"session_id":      map[string]interface{}{"type": "string", "description": "Existing live session to inject the saved cookies into instead of a one-shot capture."},
+				"export":          map[string]interface{}{"type": "boolean", "description": "For one-shot capture only: export metadata-only browser network observations into the traffic log (requires the configured opt-ins and audit:write)."},
+			},
+		},
+	}, func(ctx context.Context, args map[string]interface{}) (*mcp.ToolResult, error) {
+		if demoguard.Global().Enabled() {
+			return textResult("authenticated browser capture is unavailable in hosted demo mode", true), nil
+		}
+		if !cfg.Browser.AuthCaptureEnabled {
+			return textResult("authenticated browser capture is not enabled in this configuration", true), nil
+		}
+		sessionFile := strings.TrimSpace(cfg.Security.AuthSessionFile)
+		if sessionFile == "" {
+			return textResult("authenticated browser capture requires security.auth_session_file", true), nil
+		}
+		saved, err := authsession.Load(sessionFile)
+		if err != nil {
+			return textResult("saved authentication session is unavailable: "+err.Error(), true), nil
+		}
+
+		export := browserBoolArg(args, "export")
+		if sessionID := browserStringArg(args, "session_id"); sessionID != "" {
+			if export {
+				return textResult("export is only supported for one-shot capture; inject the session and then call browser_export_network", true), nil
+			}
+			session, errResult := browserSession(manager, args)
+			if errResult != nil {
+				return errResult, nil
+			}
+			injectCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			result, err := session.InjectAuthCookies(injectCtx, saved, time.Now().UTC())
+			if err != nil {
+				return textResult("error: "+err.Error(), true), nil
+			}
+			if logger != nil {
+				logger.Info("saved authentication session injected into live browser",
+					zap.String("session_id", session.ID),
+					zap.Int("injected", result.Injected),
+					zap.Int("skipped_expired", result.SkippedExpired),
+				)
+			}
+			return jsonResult(map[string]interface{}{
+				"session_id": session.ID,
+				"auth":       result,
+				"note":       "Cookies were injected into the existing session; navigate with that session id when ready.",
+			}, false), nil
+		}
+
+		targetURL := browserStringArg(args, "url")
+		if targetURL == "" {
+			return textResult("url is required when session_id is omitted", true), nil
+		}
+		if export {
+			if !cfg.Browser.NetworkCapture {
+				return textResult("browser network capture is disabled (set browser.network_capture: true)", true), nil
+			}
+			if !cfg.Browser.NetworkCaptureToTraffic {
+				return textResult("browser network export is not enabled in this configuration (set browser.network_capture_to_traffic: true)", true), nil
+			}
+			if store == nil {
+				return textResult("traffic store is unavailable", true), nil
+			}
+		}
+		conversationID := browserStringArg(args, "conversation_id")
+		if conversationID == "" {
+			conversationID = mcpAuthorizationConversationID(ctx)
+		}
+		captureCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+		defer cancel()
+		result, err := livebrowser.CaptureAuthenticated(captureCtx, manager, livebrowser.AuthCaptureRequest{
+			URL:            targetURL,
+			ConversationID: conversationID,
+			AuthSession:    saved,
+			Export:         export,
+			Store:          store,
+			Now:            time.Now().UTC(),
+		})
+		if err != nil {
+			return textResult("error: "+err.Error(), true), nil
+		}
+		if logger != nil {
+			logger.Info("authenticated browser capture completed",
+				zap.String("session_id", result.SessionID),
+				zap.Int("injected", result.Auth.Injected),
+				zap.Int("skipped_expired", result.Auth.SkippedExpired),
+			)
+		}
+		payload := map[string]interface{}{
+			"session_id":     result.SessionID,
+			"session_closed": result.SessionClosed,
+			"auth":           result.Auth,
+			"status":         result.Status,
+			"page":           browserPagePayload(result.Page),
+		}
+		if result.Network != nil {
+			payload["network"] = result.Network
+		}
+		if result.Export != nil {
+			payload["export"] = result.Export
+		}
+		return jsonResult(payload, false), nil
 	})
 }

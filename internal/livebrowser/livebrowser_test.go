@@ -98,17 +98,20 @@ type fakeCDP struct {
 	server   *httptest.Server
 	upgrader websocket.Upgrader
 
-	mu            sync.Mutex
-	calls         []string
-	pageURL       string
-	title         string
-	shotJPEG      []byte
-	missingEl     bool
-	lastMouseX    int
-	lastMouseY    int
-	stallNavigate bool
-	stallEvaluate bool
-	closed        chan struct{}
+	mu                    sync.Mutex
+	calls                 []string
+	pageURL               string
+	title                 string
+	shotJPEG              []byte
+	missingEl             bool
+	lastMouseX            int
+	lastMouseY            int
+	stallNavigate         bool
+	stallEvaluate         bool
+	failSetCookies        bool
+	emitNetworkOnNavigate bool
+	setCookies            []map[string]interface{}
+	closed                chan struct{}
 
 	writeMu sync.Mutex
 	conns   []*websocket.Conn
@@ -177,6 +180,25 @@ func (f *fakeCDP) servePage(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
+		f.mu.Lock()
+		failSetCookies := f.failSetCookies
+		f.mu.Unlock()
+		if msg.Method == "Network.setCookies" {
+			var p struct {
+				Cookies []map[string]interface{} `json:"cookies"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			f.mu.Lock()
+			f.setCookies = append([]map[string]interface{}(nil), p.Cookies...)
+			f.mu.Unlock()
+			if failSetCookies {
+				_ = f.write(conn, map[string]interface{}{
+					"id": msg.ID, "error": map[string]interface{}{"code": -32000, "message": "set cookies failed"},
+				})
+				continue
+			}
+		}
+
 		result := map[string]interface{}{}
 		switch msg.Method {
 		case "Page.navigate":
@@ -186,8 +208,20 @@ func (f *fakeCDP) servePage(w http.ResponseWriter, r *http.Request) {
 			_ = json.Unmarshal(msg.Params, &p)
 			f.mu.Lock()
 			f.pageURL = p.URL
+			emitNetwork := f.emitNetworkOnNavigate
 			f.mu.Unlock()
 			result = map[string]interface{}{"frameId": "F1"}
+			if emitNetwork {
+				f.emit("Network.requestWillBeSent", map[string]interface{}{
+					"requestId": "r1", "type": "XHR",
+					"request": map[string]interface{}{"url": "https://example.com/api/items?token=secret", "method": "GET"},
+				})
+				f.emit("Network.responseReceived", map[string]interface{}{
+					"requestId": "r1",
+					"response":  map[string]interface{}{"status": 200, "mimeType": "application/json"},
+				})
+				f.emit("Network.loadingFinished", map[string]interface{}{"requestId": "r1"})
+			}
 		case "Runtime.evaluate":
 			var out string
 			var p struct {
