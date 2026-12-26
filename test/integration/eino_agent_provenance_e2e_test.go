@@ -310,7 +310,14 @@ with opener.open(req, timeout=10) as resp:
 		"username": "admin",
 		"password": testPassword,
 	})
-	loginResp, err := httpClient.Post(apiServer.URL+"/api/auth/login", "application/json", bytes.NewReader(loginPayload))
+	loginCtx, loginCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer loginCancel()
+	loginReq, err := http.NewRequestWithContext(loginCtx, http.MethodPost, apiServer.URL+"/api/auth/login", bytes.NewReader(loginPayload))
+	if err != nil {
+		t.Fatalf("create login request: %v", err)
+	}
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginResp, err := httpClient.Do(loginReq)
 	if err != nil {
 		t.Fatalf("login request failed: %v", err)
 	}
