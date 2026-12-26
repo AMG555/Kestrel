@@ -317,6 +317,13 @@ stable ranking and does not erase Kestrel's earlier 8/22 blind baseline or imply
 parity on other targets. Read it as one reproducible data point with the
 protocol, prompts, mappings and caveats published.
 
+A second blind head-to-head using the same shared prompt, target, model channel,
+reasoning effort and budgets is recorded in
+[`../live-2026-12-26-ginandjuice/README.md`](../live-2026-12-26-ginandjuice/README.md).
+It is a separate bounded data point with its own raw findings, mappings and
+scores; it also discloses a live-verified Kestrel `/admin` bypass that the
+provenance gate rejected and therefore did not record.
+
 ## What this does and does not prove
 
 It proves the findings Kestrel records on a live target are real and

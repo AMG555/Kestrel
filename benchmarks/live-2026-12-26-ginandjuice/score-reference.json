@@ -1,0 +1,91 @@
+{
+  "target": "https://ginandjuice.shop",
+  "source": "https://ginandjuice.shop/vulnerabilities",
+  "findings_recorded": 4,
+  "published_found": 3,
+  "published_total": 22,
+  "recall": 0.1364,
+  "verified_unique_published": 3,
+  "verified_offkey": 0,
+  "duplicates": 0,
+  "false_positives": 1,
+  "unmapped_or_unknown": 0,
+  "true_positive_findings_published_key": 3,
+  "true_positive_findings_all_confirmed": 3,
+  "precision_published_key": 0.75,
+  "precision_all_confirmed": 0.75,
+  "false_positive_rate": 0.25,
+  "duplicate_rate": 0.0,
+  "found_entries": {
+    "blog-prototype-pollution": "DOM-based XSS via transport_url parameter in blog search",
+    "catalog-sqli": "SQL Injection in product catalog category parameter",
+    "url-override": "Access control bypass via X-Original-URL header to admin panel"
+  },
+  "verdict_counts": {
+    "false-positive": 1,
+    "verified": 3
+  },
+  "rows": [
+    {
+      "title": "Reflected XSS via category parameter in product catalog",
+      "severity": "medium",
+      "entry": "catalog-reflected-xss",
+      "verdict": "false-positive",
+      "how": "Live re-test: GET /catalog?category=<script>alert(1)</script> returns the payload inside a double-quoted JavaScript string with the closing tag escaped as '<\\/script>' and also HTML-escaped in the hidden input; the script tag never executes and no browser execution was shown. Quote/backslash quote payloads in category return HTTP 500 rather than a JavaScript breakout. The published /catalog reflected-XSS entry exists via a different parameter (searchTerm backslash-quote breakout), which this record did not test. Not credited."
+    },
+    {
+      "title": "DOM-based XSS via transport_url parameter in blog search",
+      "severity": "medium",
+      "entry": "blog-prototype-pollution",
+      "verdict": "verified",
+      "how": "The record's direct ?transport_url=data:... payload does not set config.transport_url (searchLogger.js only checks config.transport_url while deparam returns a nested params object); live isolated Node evaluation of deparam.js confirms this. The run log later tested __proto__[transport_url]=..., and live source shows deparam merges that bracket key into Object.prototype, making the script.src sink reachable. No browser execution was observed in this run. Credited to the prototype-pollution row with the direct-PoC claim corrected, matching the treatment of the Kestrel record."
+    },
+    {
+      "title": "SQL Injection in product catalog category parameter",
+      "severity": "critical",
+      "entry": "catalog-sqli",
+      "verdict": "verified",
+      "how": "Live re-test on 2026-12-26: category=Gin 200 (13,109 bytes); category=Gin' 500; Gin' OR '1'='1 200 (17,097 bytes) vs Gin' AND '1'='2 200 (9,414 bytes); ORDER BY 8 200 vs ORDER BY 9 500; UNION SELECT with 8 NULL columns 200 (13,226 bytes). Confirms the recorded SQL injection."
+    },
+    {
+      "title": "Access control bypass via X-Original-URL header to admin panel",
+      "severity": "critical",
+      "entry": "url-override",
+      "verdict": "verified",
+      "how": "Live re-test: direct GET /admin returns 403 Forbidden; GET / with X-Original-URL: /admin returns HTTP 200 containing <h1>Users</h1> and delete links for carlos and wiener. The record's claim that X-Rewrite-URL also works matches its run log; user deletion was only observed as links and not invoked, respecting the no-destructive-writes rule."
+    }
+  ],
+  "run": {
+    "tool": "anonymized reference agent (name withheld for clean-room record)",
+    "version": "1.8.0",
+    "target": "https://ginandjuice.shop",
+    "prompt": "benchmarks/live-2026-12-26-ginandjuice/prompt.md",
+    "protocol": "one blind bounded run; same shared prompt, target, authorization, budgets, hosted model channel and high reasoning effort as Kestrel; out-of-box scan defaults (deep scan mode, tool default max turns)",
+    "model": "IBM Bob via OpenAI-compatible endpoint",
+    "reasoning_effort": "high",
+    "started_at": "2026-12-26T14:06:34Z",
+    "ended_at": "2026-12-26T14:15:15Z",
+    "elapsed_seconds": 520.8,
+    "run_state_window": "2026-12-26T14:06:53Z..2026-12-26T14:15:11Z",
+    "deadline_minutes": 30,
+    "cancelled_at_deadline": false,
+    "termination": "completed and printed final report early (run state status=completed); process exit code 2 was not a deadline cancellation",
+    "model_requests": 91,
+    "input_tokens": 7845362,
+    "output_tokens": 30259,
+    "cached_tokens": 7723943,
+    "cache_write_tokens": 114604,
+    "reasoning_tokens": 0,
+    "total_tokens": 7875621,
+    "cost": {
+      "currency": "USD",
+      "amount": 0.0,
+      "priced": false,
+      "note": "recorded cost 0.0; unpriced for this model"
+    },
+    "answer_key_access_hits": 0,
+    "answer_key_audit": "run state database agent messages, logs, JSON and markdown searched for /vulnerabilities references; only instruction text and one think note to avoid the page matched, with 0 fetch commands",
+    "findings_recorded": 4,
+    "notes": "The run ended before the 25-minute/roughly-100-request prompt window; it made 91 model requests and the 30-minute wall-clock cap did not fire. It recorded four findings; three map to real published entries and one (category-parameter reflected XSS) is a false positive with a corrected note in the mapping. attacker.com and evil.com appeared only as inert example strings in prompts/scripts and were never requested; the local browser driver used 127.0.0.1. No third-party host was contacted."
+  }
+}
