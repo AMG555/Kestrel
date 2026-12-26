@@ -555,8 +555,8 @@ func (h *CompanyHandler) GetCompanyOverview(c *gin.Context) {
 // beginInventorySync applies the permission, enabled-state and company checks
 // shared by the offline and connector sync surfaces before any payload is read
 // or any outbound request is made.
-func (h *CompanyHandler) beginInventorySync(c *gin.Context, companyID string) (security.Session, database.RBACListAccess, database.RBACListAccess, bool) {
-	session, ok := h.requireCompanyAccess(c, companyID, "company:write")
+func (h *CompanyHandler) beginInventorySync(c *gin.Context, companyID string) (session security.Session, assetAccess, projectWriteAccess database.RBACListAccess, ok bool) {
+	session, ok = h.requireCompanyAccess(c, companyID, "company:write")
 	if !ok {
 		return security.Session{}, database.RBACListAccess{}, database.RBACListAccess{}, false
 	}
@@ -569,12 +569,14 @@ func (h *CompanyHandler) beginInventorySync(c *gin.Context, companyID string) (s
 		c.JSON(http.StatusNotFound, gin.H{"error": "company not found"})
 		return security.Session{}, database.RBACListAccess{}, database.RBACListAccess{}, false
 	}
-	assetAccess, hasAssetWrite := companyScopedAccess(session, "asset:write")
+	var hasAssetWrite bool
+	assetAccess, hasAssetWrite = companyScopedAccess(session, "asset:write")
 	if !hasAssetWrite {
 		c.JSON(http.StatusForbidden, gin.H{"error": "inventory sync requires asset:write permission"})
 		return security.Session{}, database.RBACListAccess{}, database.RBACListAccess{}, false
 	}
-	projectWriteAccess, hasProjectWrite := companyScopedAccess(session, "project:write")
+	var hasProjectWrite bool
+	projectWriteAccess, hasProjectWrite = companyScopedAccess(session, "project:write")
 	if !hasProjectWrite {
 		c.JSON(http.StatusForbidden, gin.H{"error": "inventory sync requires project:write permission"})
 		return security.Session{}, database.RBACListAccess{}, database.RBACListAccess{}, false
@@ -582,7 +584,7 @@ func (h *CompanyHandler) beginInventorySync(c *gin.Context, companyID string) (s
 	return session, assetAccess, projectWriteAccess, true
 }
 
-// SyncInventory POST /api/companies/:id/sync
+// SyncInventory handles POST /api/companies/:id/sync.
 func (h *CompanyHandler) SyncInventory(c *gin.Context) {
 	companyID := strings.TrimSpace(c.Param("id"))
 	session, assetAccess, projectWriteAccess, ok := h.beginInventorySync(c, companyID)

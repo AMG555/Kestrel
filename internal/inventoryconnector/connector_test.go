@@ -308,7 +308,7 @@ func TestConnectorFetchFailClosedCases(t *testing.T) {
 		t.Fatalf("fetch error leaked secret: %v", err)
 	}
 
-	// A cancelled context aborts the request and is reported as a fetch error.
+	// A canceled context aborts the request and is reported as a fetch error.
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-time.After(2 * time.Second):
@@ -324,7 +324,7 @@ func TestConnectorFetchFailClosedCases(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	if _, err := slowConnector.Fetch(ctx); err == nil {
-		t.Fatal("cancelled fetch succeeded")
+		t.Fatal("canceled fetch succeeded")
 	}
 }
 

@@ -392,7 +392,7 @@ func (c *Connector) Fetch(ctx context.Context) ([]byte, error) {
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, c.cfg.URL, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, c.cfg.URL, http.NoBody)
 	if err != nil {
 		return nil, fmt.Errorf("connector %q: build request failed", c.id)
 	}
@@ -424,7 +424,7 @@ func (c *Connector) Fetch(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connector %q: %w", c.id, err)
 	}
-	if len(strings.TrimSpace(string(body))) == 0 {
+	if strings.TrimSpace(string(body)) == "" {
 		return nil, fmt.Errorf("connector %q returned an empty response body", c.id)
 	}
 	return body, nil
