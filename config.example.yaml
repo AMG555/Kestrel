@@ -1158,14 +1158,28 @@ traffic:
 # (company:read / company:write / company:delete). Being assigned to a company
 # never grants access to the projects attached to it: company aggregates
 # (projects, assets, vulnerabilities, overview) only include resources the
-# caller can independently access. Company inventory sync is an offline,
-# caller-supplied JSON asset import and is disabled by default; while disabled
-# POST /api/companies/:id/sync and `kestrel company sync` refuse requests.
+# caller can independently access. Company inventory sync imports a bounded JSON
+# payload and is disabled by default; while disabled POST /api/companies/:id/sync,
+# connector sync and `kestrel company sync` refuse requests. The optional
+# sync_connectors block enables one-shot HTTP JSON GET connectors (both
+# inventory_sync_enabled and sync_connectors.enabled must be true); connector
+# URLs come only from this config, never from API/CLI callers.
 companies:
   # inventory_sync_enabled: false  # expose POST /api/companies/:id/sync (company:write + asset:write)
   # max_sync_bytes: 1048576        # raw payload cap, min 1024, hard cap 4 MiB
   # max_sync_assets: 1000          # asset records per payload, hard cap 5000
   # max_sync_projects: 100         # project attachments per payload, hard cap 500
+  # sync_connectors:               # opt-in one-shot live inventory connectors (default off)
+  #   enabled: false               # also requires inventory_sync_enabled: true
+  #   allow_private: false         # permit loopback/private internal CMDB or local lab destinations
+  #   allow_insecure_http: false   # permit http:// (local lab only; https is the default)
+  #   timeout_seconds: 15          # per-fetch timeout, hard cap 60
+  #   max_response_bytes: 1048576  # response body cap, min 1024, hard cap 4 MiB
+  #   connectors:
+  #     cmdb:                      # connector ID: [a-z0-9][a-z0-9_-]{0,63}, max 64 connectors
+  #       url: https://cmdb.example.test/export
+  #       token_env: KESTREL_CMDB_TOKEN  # optional bearer token env var (never stored in config)
+  #       ca_file: certs/cmdb-ca.pem     # optional PEM CA bundle, relative to this config file
 
 # ============================================
 # HITL interception policy, per-task turbo and scope gate (off by default)

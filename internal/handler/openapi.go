@@ -2625,6 +2625,24 @@ func (h *OpenAPIHandler) GetOpenAPISpec(c *gin.Context) {
 					},
 				},
 			},
+			"/api/companies/{id}/sync/connector/{connector}": map[string]interface{}{
+				"post": map[string]interface{}{
+					"tags": []string{"Company Hierarchy"}, "summary": "Sync company inventory from a configured connector", "operationId": "syncCompanyInventoryConnector",
+					"description": "Opt-in, server-side fetch from one named connector configured under companies.sync_connectors.connectors. Requires both companies.inventory_sync_enabled and companies.sync_connectors.enabled; disabled by default and fail-closed. The caller supplies only the configured connector ID (never a URL); the server issues one bounded, redirect-free, proxy-free HTTPS-by-default JSON GET, validates the SSRF/metadata guard, content type, response size and strict payload schema, and applies the same permission checks, attachment rollback, asset deduplication and digest audit as the offline sync path. Requires company:write, project:write and asset:write. Audit and responses never include bearer tokens, URL query strings or asset payload values.",
+					"parameters": []map[string]interface{}{
+						{"name": "id", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+						{"name": "connector", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string"}},
+					},
+					"responses": map[string]interface{}{
+						"200": map[string]interface{}{"description": "sync completed; connector ID, source, digest, attachment count and asset import counts returned"},
+						"400": map[string]interface{}{"description": "Connector payload is invalid, exceeds payload bounds or fails asset validation"},
+						"403": map[string]interface{}{"description": "Sync or connectors disabled, or company/project/asset permission denied"},
+						"404": map[string]interface{}{"description": "Company, project or configured connector not found"},
+						"409": map[string]interface{}{"description": "Project already attached to another company"},
+						"502": map[string]interface{}{"description": "Configured connector fetch failed (network, TLS, SSRF guard, status, content type or response size)"},
+					},
+				},
+			},
 			"/api/projects": map[string]interface{}{
 				"get": map[string]interface{}{
 					"tags":        []string{"Project Management"},

@@ -302,6 +302,14 @@ is in [docs/features.md](docs/features.md).
 - **Budgets and scan depth.** Per-run spend ceilings with a sub-agent reserve,
   optional pause-and-resume at the cap, iteration and tool-call limits, and named
   scan modes (`quick`, `standard`, `deep`, `diff`) over run knobs.
+- **Companies and cross-task asset hierarchy.** Group existing projects under a
+  company without granting project access: RBAC-filtered company overviews,
+  project/asset/vulnerability listings, audit-logged attach/detach and four
+  read-only MCP tools. Opt-in inventory sync imports bounded JSON offline or
+  performs one-shot HTTP JSON GETs from operator-configured, SSRF-guarded
+  connectors with optional env bearer auth (`companies.inventory_sync_enabled`,
+  `companies.sync_connectors.enabled`; both default off, no scheduler or
+  vendor-specific CMDB integration).
 - **Tool federation and extensibility.** Built-in project/asset/finding/evidence
   management tools, external MCP servers, per-role allowlists, generic
   tool-search/describe/call dispatch, `kestrel mcp` client wiring, consumable

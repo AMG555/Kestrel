@@ -931,8 +931,10 @@ off the default tool count is unchanged. `browser.*` is read at start-up. See
 Companies group existing projects for cross-task reporting. Company membership
 never grants access to the projects or their resources, and the four company
 MCP tools are always registered (the default tool count already includes them).
-Inventory sync is an offline, caller-supplied JSON import and is disabled by
-default:
+Inventory sync accepts an offline, caller-supplied JSON import by default and
+is disabled by default. An optional `sync_connectors` block adds opt-in,
+one-shot HTTP JSON GET connectors; both flags must be true for a connector
+fetch:
 
 ```yaml
 companies:
@@ -940,6 +942,17 @@ companies:
   max_sync_bytes: 1048576         # raw payload cap, default 1 MiB, min 1 KiB, hard cap 4 MiB
   max_sync_assets: 1000           # asset records per payload, default 1000, hard cap 5000
   max_sync_projects: 100          # project attachments per payload, default 100, hard cap 500
+  sync_connectors:                # default off; also requires inventory_sync_enabled: true
+    enabled: false
+    allow_private: false          # permit loopback/private CMDB or local lab destinations
+    allow_insecure_http: false    # permit http:// (local lab only; https is the default)
+    timeout_seconds: 15           # per-fetch timeout, hard cap 60
+    max_response_bytes: 1048576   # response body cap, min 1024, hard cap 4 MiB
+    connectors:                   # max 64 entries, IDs [a-z0-9][a-z0-9_-]{0,63}
+      cmdb:
+        url: https://cmdb.example.test/export
+        token_env: KESTREL_CMDB_TOKEN   # optional; sent as Authorization: Bearer <value>
+        ca_file: certs/cmdb-ca.pem      # optional PEM bundle, relative to the config file
 ```
 
 With `companies.inventory_sync_enabled: false` the sync endpoint and CLI fail
@@ -949,9 +962,19 @@ anything. When enabled, sync validates the bounded payload, requires
 `asset:write` access for every affected project, attaches only projects the
 caller can write, imports whitelisted asset fields through the normal
 deduplicating asset importer, rolls back attachments made by a failed request,
-and audits the source label, SHA-256 digest and counts without logging the
-payload or asset values. It makes no network request and never contacts an
-external CMDB or asset service. See [companies.md](companies.md).
+and audits the source label, optional `connector_id`, SHA-256 digest and counts
+without logging the payload or asset values. The offline endpoint makes no
+network request. A connector is only reachable by configured ID (callers never
+supply a URL); definitions are validated fail-closed at config load even while
+disabled, and the connector set is built fail-closed at startup (token env
+values and optional CA PEM files validated) only when both flags are true.
+Fetches are bounded, redirect-free, proxy-free HTTPS-by-default GETs whose
+resolved IPs are checked against metadata/link-local/private ranges (private
+allowed only with `allow_private: true`), requiring a JSON content type and
+bounded body; no bearer token, URL query string, upstream body or asset payload
+is returned or audited. Connectors are manual one-shot pulls: no scheduler,
+webhook, push/sync-back or vendor-specific CMDB integration ships. See
+[companies.md](companies.md).
 
 ## Recommended Values
 

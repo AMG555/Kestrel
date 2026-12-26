@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -17,6 +18,7 @@ import (
 	"kestrel/internal/audit"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/inventoryconnector"
 	"kestrel/internal/security"
 )
 
@@ -76,6 +78,7 @@ func (e *companyTestEnv) router(session security.Session) *gin.Engine {
 	router.GET("/api/companies/:id/vulnerabilities", h.ListCompanyVulnerabilities)
 	router.GET("/api/companies/:id/overview", h.GetCompanyOverview)
 	router.POST("/api/companies/:id/sync", h.SyncInventory)
+	router.POST("/api/companies/:id/sync/connector/:connector", h.SyncInventoryConnector)
 	return router
 }
 
@@ -613,5 +616,179 @@ func TestCompanyHandlerSyncFailClosedBoundsAndAudit(t *testing.T) {
 	}
 	if !foundSuccess {
 		t.Fatalf("no successful inventory_sync audit row: %+v", logs)
+	}
+}
+
+func TestCompanyHandlerSyncConnector(t *testing.T) {
+	const token = "handler-connector-token-4d8c"
+	t.Setenv("KESTREL_TEST_CMDB_TOKEN", token)
+
+	env := newCompanyTestEnv(t, func(h *CompanyHandler) {
+		h.SetInventorySync(true, 4096, 2, 2)
+	})
+	userA := companyTestSession(mustCreateCompanyHandlerUser(t, env.db, "company-connector-a"), database.RBACScopeAssigned,
+		"company:read", "company:write", "project:read", "project:write", "asset:read", "asset:write")
+	userA.Username = "company-connector-a"
+	created := decodeCompanyBody(t, env.do(t, userA, http.MethodPost, "/api/companies", map[string]interface{}{"name": "Connector Co"}))
+	companyID := created["id"].(string)
+	p1 := mustCreateCompanyHandlerProject(t, env.db, "Connector Project", userA.UserID, true)
+
+	secretMarker := "connector-payload-secret-7b1e"
+	rawPayload := `{"project_ids":["` + p1.ID + `"],"assets":[{"project_id":"` + p1.ID + `","host":"connector.example.test","port":8443,"title":"` + secretMarker + `"}]}`
+
+	var hits atomic.Int32
+	var mode atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "missing bearer token", http.StatusUnauthorized)
+			return
+		}
+		switch mode.Load() {
+		case 1:
+			http.Error(w, "upstream failure "+token, http.StatusInternalServerError)
+		case 2:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"project_ids":[`))
+		case 3:
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte(rawPayload))
+		case 4:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"project_ids":["` + p1.ID + `"],"pad":"` + strings.Repeat("x", 5000) + `"}`))
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(rawPayload))
+		}
+	}))
+	defer server.Close()
+
+	cfg := &config.Config{}
+	cfg.Companies.InventorySyncEnabled = true
+	cfg.Companies.SyncConnectors = inventoryconnector.SyncConnectorsConfig{
+		Enabled:           true,
+		AllowPrivate:      true,
+		AllowInsecureHTTP: true,
+		Connectors: map[string]inventoryconnector.ConnectorConfig{
+			"cmdb": {URL: server.URL + "/export?apikey=query-secret-do-not-log", TokenEnv: "KESTREL_TEST_CMDB_TOKEN"},
+		},
+	}
+	set, err := inventoryconnector.NewConnectorSet(cfg.Companies.SyncConnectors)
+	if err != nil {
+		t.Fatalf("NewConnectorSet: %v", err)
+	}
+
+	// Connectors are off until explicitly attached to the handler.
+	if w := env.do(t, userA, http.MethodPost, "/api/companies/"+companyID+"/sync/connector/cmdb", nil); w.Code != http.StatusForbidden {
+		t.Fatalf("disabled connectors status = %d, want 403: %s", w.Code, w.Body.String())
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("disabled connectors contacted server %d times", hits.Load())
+	}
+	env.handler.SetInventoryConnectors(set)
+
+	// Missing asset:write and project:write fail before any outbound request.
+	userNoAssetWrite := companyTestSession(userA.UserID, database.RBACScopeAssigned, "company:read", "company:write", "project:write")
+	if w := env.do(t, userNoAssetWrite, http.MethodPost, "/api/companies/"+companyID+"/sync/connector/cmdb", nil); w.Code != http.StatusForbidden {
+		t.Fatalf("connector without asset:write = %d, want 403: %s", w.Code, w.Body.String())
+	}
+	userNoProjectWrite := companyTestSession(userA.UserID, database.RBACScopeAssigned, "company:read", "company:write", "asset:write")
+	if w := env.do(t, userNoProjectWrite, http.MethodPost, "/api/companies/"+companyID+"/sync/connector/cmdb", nil); w.Code != http.StatusForbidden {
+		t.Fatalf("connector without project:write = %d, want 403: %s", w.Code, w.Body.String())
+	}
+	if w := env.do(t, userA, http.MethodPost, "/api/companies/"+companyID+"/sync/connector/missing", nil); w.Code != http.StatusNotFound {
+		t.Fatalf("unknown connector status = %d, want 404: %s", w.Code, w.Body.String())
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("pre-fetch validation contacted server %d times", hits.Load())
+	}
+
+	// Fetch and payload failures fail closed with no partial writes.
+	for name, tc := range map[string]struct {
+		mode   int32
+		status int
+	}{
+		"upstream 500":       {1, http.StatusBadGateway},
+		"invalid json":       {2, http.StatusBadRequest},
+		"wrong content type": {3, http.StatusBadGateway},
+		"payload too large":  {4, http.StatusBadRequest},
+	} {
+		mode.Store(tc.mode)
+		w := env.do(t, userA, http.MethodPost, "/api/companies/"+companyID+"/sync/connector/cmdb", nil)
+		if w.Code != tc.status {
+			t.Fatalf("%s: status = %d, want %d: %s", name, w.Code, tc.status, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), token) || strings.Contains(w.Body.String(), "query-secret-do-not-log") || strings.Contains(w.Body.String(), secretMarker) {
+			t.Fatalf("%s: response leaked secret: %s", name, w.Body.String())
+		}
+		if ids, _ := env.db.ListCompanyProjectIDs(companyID); len(ids) != 0 {
+			t.Fatalf("%s: failed connector sync attached projects: %v", name, ids)
+		}
+		if _, total, _ := env.db.ListAssets(50, 0, database.AssetListFilter{ProjectID: p1.ID}, database.RBACListAccess{Scope: database.RBACScopeAll}); total != 0 {
+			t.Fatalf("%s: failed connector sync wrote assets: %d", name, total)
+		}
+	}
+
+	// Successful connector sync: exact upstream bytes keep their digest, the
+	// source defaults to connector:<id>, and audit records the connector ID.
+	mode.Store(0)
+	w := env.do(t, userA, http.MethodPost, "/api/companies/"+companyID+"/sync/connector/cmdb", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("connector sync status = %d: %s", w.Code, w.Body.String())
+	}
+	body := decodeCompanyBody(t, w)
+	sum := sha256.Sum256([]byte(rawPayload))
+	if body["connector_id"] != "cmdb" || body["source"] != "connector:cmdb" || body["digest"] != hex.EncodeToString(sum[:]) {
+		t.Fatalf("connector sync response = %+v", body)
+	}
+	if body["attached_projects"].(float64) != 1 || body["asset_count"].(float64) != 1 {
+		t.Fatalf("connector sync counts = %+v", body)
+	}
+	if ids, _ := env.db.ListCompanyProjectIDs(companyID); len(ids) != 1 || ids[0] != p1.ID {
+		t.Fatalf("connector sync attached ids = %v", ids)
+	}
+	assets, total, err := env.db.ListAssets(50, 0, database.AssetListFilter{CompanyID: companyID}, database.RBACListAccess{Scope: database.RBACScopeAll})
+	if err != nil || total != 1 || len(assets) != 1 || assets[0].Host != "connector.example.test" || assets[0].Title != secretMarker {
+		t.Fatalf("connector synced assets total=%d assets=%+v err=%v", total, assets, err)
+	}
+
+	mode.Store(0)
+	w = env.do(t, userA, http.MethodPost, "/api/companies/"+companyID+"/sync/connector/cmdb", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("repeat connector sync status = %d: %s", w.Code, w.Body.String())
+	}
+	if repeat := decodeCompanyBody(t, w); repeat["attached_projects"].(float64) != 0 {
+		t.Fatalf("repeat connector sync attached = %v", repeat["attached_projects"])
+	}
+	if _, total, _ := env.db.ListAssets(50, 0, database.AssetListFilter{CompanyID: companyID}, database.RBACListAccess{Scope: database.RBACScopeAll}); total != 1 {
+		t.Fatalf("repeat connector sync duplicated assets: total=%d", total)
+	}
+
+	logs, err := env.db.ListAuditLogs(database.ListAuditLogsFilter{Category: "company", Action: "inventory_sync", Limit: 50})
+	if err != nil {
+		t.Fatalf("list audit logs: %v", err)
+	}
+	foundSuccess := false
+	for _, row := range logs {
+		detailJSON, _ := json.Marshal(row.Detail)
+		if strings.Contains(string(detailJSON), token) || strings.Contains(string(detailJSON), secretMarker) || strings.Contains(string(detailJSON), "query-secret-do-not-log") {
+			t.Fatalf("audit detail leaked secret: %s", detailJSON)
+		}
+		if row.Result == "success" && row.Detail["connector_id"] == "cmdb" && row.Detail["source"] == "connector:cmdb" {
+			foundSuccess = true
+			if row.Detail["digest"] != hex.EncodeToString(sum[:]) {
+				t.Fatalf("audit digest = %v", row.Detail["digest"])
+			}
+		}
+	}
+	if !foundSuccess {
+		t.Fatalf("missing connector sync audit row with connector_id: %+v", logs)
+	}
+	failedLogs, err := env.db.ListAuditLogs(database.ListAuditLogsFilter{Category: "company", Action: "inventory_sync_connector", Limit: 20})
+	if err != nil {
+		t.Fatalf("list connector audit logs: %v", err)
+	}
+	if len(failedLogs) == 0 {
+		t.Fatal("missing connector fetch failure audit row")
 	}
 }

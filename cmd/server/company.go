@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"kestrel/internal/companysync"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/inventoryconnector"
 )
 
 // companyCommandOptions carries the parsed `kestrel company` invocation.
@@ -25,6 +27,7 @@ type companyCommandOptions struct {
 	Slug        string
 	Description string
 	File        string
+	Connector   string
 	Query       string
 	Limit       int
 	JSON        bool
@@ -372,8 +375,13 @@ func runCompanySync(out io.Writer, db *database.DB, opts companyCommandOptions, 
 	if !cfg.Companies.InventorySyncEnabled {
 		return clierr.New(clierr.CodeConfig, "company inventory sync is not enabled (set companies.inventory_sync_enabled: true)")
 	}
-	if strings.TrimSpace(opts.File) == "" {
-		return clierr.New(clierr.CodeUsage, "company sync requires -company-file <path|->")
+	file := strings.TrimSpace(opts.File)
+	connectorID := strings.TrimSpace(opts.Connector)
+	if file != "" && connectorID != "" {
+		return clierr.New(clierr.CodeUsage, "company sync accepts either -company-file or -company-connector, not both")
+	}
+	if file == "" && connectorID == "" {
+		return clierr.New(clierr.CodeUsage, "company sync requires -company-file <path|-> or -company-connector <id>")
 	}
 	company, err := resolveCompanyRef(db, opts.Args[0])
 	if err != nil {
@@ -385,20 +393,43 @@ func runCompanySync(out io.Writer, db *database.DB, opts companyCommandOptions, 
 		MaxAssets:   cfg.Companies.EffectiveMaxSyncAssets(),
 		MaxProjects: cfg.Companies.EffectiveMaxSyncProjects(),
 	}
-	var reader io.Reader
-	if opts.File == "-" {
-		reader = os.Stdin
-	} else {
-		file, openErr := os.Open(opts.File)
-		if openErr != nil {
-			return clierr.New(clierr.CodeUsage, fmt.Sprintf("open inventory file: %v", openErr))
+	var raw []byte
+	if connectorID != "" {
+		if !cfg.Companies.SyncConnectors.Enabled {
+			return clierr.New(clierr.CodeConfig, "company inventory sync connectors are not enabled (set companies.sync_connectors.enabled: true)")
 		}
-		defer file.Close()
-		reader = file
-	}
-	raw, err := companysync.ReadBounded(reader, syncOpts.MaxBytes)
-	if err != nil {
-		return clierr.New(clierr.CodeUsage, err.Error())
+		set, err := inventoryconnector.NewConnectorSet(cfg.Companies.SyncConnectors)
+		if err != nil {
+			return clierr.Wrap(clierr.CodeConfig, err)
+		}
+		connector, err := set.Connector(connectorID)
+		if err != nil {
+			if errors.Is(err, inventoryconnector.ErrConnectorNotFound) {
+				return clierr.New(clierr.CodeUsage, err.Error())
+			}
+			return clierr.Wrap(clierr.CodeConfig, err)
+		}
+		raw, err = connector.Fetch(context.Background())
+		if err != nil {
+			return clierr.Wrap(clierr.CodeRuntime, err)
+		}
+		syncOpts.DefaultSource = "connector:" + connector.ID()
+	} else {
+		var reader io.Reader
+		if file == "-" {
+			reader = os.Stdin
+		} else {
+			opened, openErr := os.Open(file)
+			if openErr != nil {
+				return clierr.New(clierr.CodeUsage, fmt.Sprintf("open inventory file: %v", openErr))
+			}
+			defer opened.Close()
+			reader = opened
+		}
+		raw, err = companysync.ReadBounded(reader, syncOpts.MaxBytes)
+		if err != nil {
+			return clierr.New(clierr.CodeUsage, err.Error())
+		}
 	}
 	inventory, err := companysync.Parse(raw, syncOpts)
 	if err != nil {
@@ -473,10 +504,17 @@ func runCompanySync(out io.Writer, db *database.DB, opts companyCommandOptions, 
 		"asset_count":       len(inventory.Assets),
 		"assets":            result,
 	}
+	if connectorID != "" {
+		summary["connector_id"] = connectorID
+	}
 	if opts.JSON {
 		return writeCompanyJSON(out, summary)
 	}
-	fmt.Fprintf(out, "Synced company %s from source %s\n", company.ID, inventory.Source)
+	if connectorID != "" {
+		fmt.Fprintf(out, "Synced company %s from connector %s (source %s)\n", company.ID, connectorID, inventory.Source)
+	} else {
+		fmt.Fprintf(out, "Synced company %s from source %s\n", company.ID, inventory.Source)
+	}
 	fmt.Fprintf(out, "  payload sha256: %s\n", inventory.Digest)
 	fmt.Fprintf(out, "  projects attached: %d\n", attachedCount)
 	fmt.Fprintf(out, "  assets: created=%d updated=%d skipped=%d\n", result.Created, result.Updated, result.Skipped)

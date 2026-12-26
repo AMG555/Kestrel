@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"kestrel/internal/clierr"
 	"kestrel/internal/config"
 	"kestrel/internal/database"
+	"kestrel/internal/inventoryconnector"
 )
 
 func companyTestConfig(t *testing.T) *config.Config {
@@ -392,4 +395,131 @@ func readCompanyProjectIDs(t *testing.T, cfg *config.Config, companyID string) (
 		t.Logf("read company project ids: %v", err)
 	}
 	return ids, err
+}
+
+func TestRunCompanySyncConnector(t *testing.T) {
+	const token = "cli-connector-token-9a2f"
+	t.Setenv("KESTREL_TEST_CMDB_TOKEN", token)
+	cfg := companyTestConfig(t)
+	p1 := companyTestProject(t, cfg, "Connector CLI Project")
+	out, err := companyTestRun(t, cfg, companyCommandOptions{Action: "create", Name: "Connector CLI Co", JSON: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var company database.Company
+	if err := json.Unmarshal([]byte(out), &company); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.Companies.InventorySyncEnabled = true
+	cfg.Companies.MaxSyncBytes = 4096
+	cfg.Companies.MaxSyncAssets = 2
+	cfg.Companies.MaxSyncProjects = 2
+
+	// Both payload flags together and missing both are usage errors.
+	payloadFile := filepath.Join(t.TempDir(), "inventory.json")
+	if err := os.WriteFile(payloadFile, []byte(`{"project_ids":["`+p1.ID+`"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := companyTestRun(t, cfg, companyCommandOptions{Action: "sync", Args: []string{company.ID}, File: payloadFile, Connector: "cmdb"}); err == nil || clierr.CodeOf(err) != clierr.CodeUsage {
+		t.Fatalf("both file and connector: want usage, got %v", err)
+	}
+	if _, err := companyTestRun(t, cfg, companyCommandOptions{Action: "sync", Args: []string{company.ID}}); err == nil || clierr.CodeOf(err) != clierr.CodeUsage {
+		t.Fatalf("neither file nor connector: want usage, got %v", err)
+	}
+	if _, err := companyTestRun(t, cfg, companyCommandOptions{Action: "sync", Args: []string{company.ID}, Connector: "cmdb"}); err == nil || clierr.CodeOf(err) != clierr.CodeConfig {
+		t.Fatalf("connectors disabled: want config, got %v", err)
+	}
+
+	rawPayload := `{"project_ids":["` + p1.ID + `"],"assets":[{"project_id":"` + p1.ID + `","host":"cli-connector.example.test","port":443}]}`
+	var mode string
+	var auth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		switch mode {
+		case "500":
+			http.Error(w, "upstream down", http.StatusInternalServerError)
+		case "badjson":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{`))
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(rawPayload))
+		}
+	}))
+	defer server.Close()
+	cfg.Companies.SyncConnectors = inventoryconnector.SyncConnectorsConfig{
+		Enabled:           true,
+		AllowPrivate:      true,
+		AllowInsecureHTTP: true,
+		Connectors: map[string]inventoryconnector.ConnectorConfig{
+			"cmdb": {URL: server.URL + "/inventory", TokenEnv: "KESTREL_TEST_CMDB_TOKEN"},
+		},
+	}
+
+	if _, err := companyTestRun(t, cfg, companyCommandOptions{Action: "sync", Args: []string{company.ID}, Connector: "unknown"}); err == nil || clierr.CodeOf(err) != clierr.CodeUsage {
+		t.Fatalf("unknown connector: want usage, got %v", err)
+	}
+	mode = "500"
+	if _, err := companyTestRun(t, cfg, companyCommandOptions{Action: "sync", Args: []string{company.ID}, Connector: "cmdb"}); err == nil || clierr.CodeOf(err) != clierr.CodeRuntime {
+		t.Fatalf("upstream 500: want runtime, got %v", err)
+	}
+	mode = "badjson"
+	if _, err := companyTestRun(t, cfg, companyCommandOptions{Action: "sync", Args: []string{company.ID}, Connector: "cmdb"}); err == nil || clierr.CodeOf(err) != clierr.CodeUsage {
+		t.Fatalf("bad upstream json: want usage, got %v", err)
+	}
+	if ids, _ := readCompanyProjectIDs(t, cfg, company.ID); len(ids) != 0 {
+		t.Fatalf("failed connector sync attached projects: %v", ids)
+	}
+
+	mode = ""
+	out, err = companyTestRun(t, cfg, companyCommandOptions{Action: "sync", Args: []string{company.ID}, Connector: "cmdb", JSON: true})
+	if err != nil {
+		t.Fatalf("connector sync: %v", err)
+	}
+	if auth != "Bearer "+token {
+		t.Fatalf("connector auth header = %q", auth)
+	}
+	var summary map[string]interface{}
+	if err := json.Unmarshal([]byte(out), &summary); err != nil {
+		t.Fatalf("decode connector sync: %v (%s)", err, out)
+	}
+	sum := sha256.Sum256([]byte(rawPayload))
+	if summary["source"] != "connector:cmdb" || summary["digest"] != hex.EncodeToString(sum[:]) || summary["connector_id"] != "cmdb" {
+		t.Fatalf("connector summary = %+v", summary)
+	}
+	if summary["attached_projects"].(float64) != 1 || summary["asset_count"].(float64) != 1 {
+		t.Fatalf("connector summary counts = %+v", summary)
+	}
+	if ids, _ := readCompanyProjectIDs(t, cfg, company.ID); len(ids) != 1 || ids[0] != p1.ID {
+		t.Fatalf("connector attached ids = %v", ids)
+	}
+
+	out, err = companyTestRun(t, cfg, companyCommandOptions{Action: "sync", Args: []string{company.ID}, Connector: "cmdb", JSON: true})
+	if err != nil {
+		t.Fatalf("repeat connector sync: %v", err)
+	}
+	if err := json.Unmarshal([]byte(out), &summary); err != nil {
+		t.Fatal(err)
+	}
+	if summary["attached_projects"].(float64) != 0 || summary["asset_count"].(float64) != 1 {
+		t.Fatalf("repeat connector summary = %+v", summary)
+	}
+
+	// Missing token env is a configuration error before any request.
+	cfgMissing := *cfg
+	cfgMissing.Companies.SyncConnectors = inventoryconnector.SyncConnectorsConfig{
+		Enabled:           true,
+		AllowPrivate:      true,
+		AllowInsecureHTTP: true,
+		Connectors: map[string]inventoryconnector.ConnectorConfig{
+			"cmdb": {URL: server.URL, TokenEnv: "KESTREL_MISSING_CLI_CONNECTOR_TOKEN"},
+		},
+	}
+	if err := os.Unsetenv("KESTREL_MISSING_CLI_CONNECTOR_TOKEN"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := companyTestRun(t, &cfgMissing, companyCommandOptions{Action: "sync", Args: []string{company.ID}, Connector: "cmdb"}); err == nil || clierr.CodeOf(err) != clierr.CodeConfig {
+		t.Fatalf("missing token env: want config, got %v", err)
+	}
 }

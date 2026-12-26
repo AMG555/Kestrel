@@ -1,6 +1,8 @@
-// Package companysync parses and validates the bounded, offline inventory
-// payload accepted by company inventory sync. It performs no network request,
-// reads no external database and accepts only whitelisted fields.
+// Package companysync parses and validates the bounded inventory payload
+// accepted by company inventory sync. The default path is an offline
+// caller-supplied JSON document with no network access; the opt-in connector
+// in connector.go fetches the same payload shape from one operator-configured,
+// SSRF-guarded HTTP JSON endpoint. Only whitelisted fields are accepted.
 package companysync
 
 import (
@@ -28,6 +30,10 @@ type Options struct {
 	MaxBytes    int
 	MaxAssets   int
 	MaxProjects int
+	// DefaultSource is used when the payload omits its source field. Empty
+	// keeps the historical offline-inventory default; a connector sets
+	// connector:<id> so audit provenance names the configured source.
+	DefaultSource string
 }
 
 func (o Options) maxBytes() int {
@@ -112,7 +118,10 @@ func Parse(raw []byte, opts Options) (*Inventory, error) {
 
 	source := strings.TrimSpace(in.Source)
 	if source == "" {
-		source = defaultSource
+		source = strings.TrimSpace(opts.DefaultSource)
+		if source == "" {
+			source = defaultSource
+		}
 	}
 	if len([]rune(source)) > maxSourceRunes {
 		return nil, fmt.Errorf("inventory source cannot exceed %d characters", maxSourceRunes)

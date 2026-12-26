@@ -31,6 +31,7 @@ func TestCompanyPermissionMapping(t *testing.T) {
 		{http.MethodGet, "/api/companies/c1/vulnerabilities", "company:read"},
 		{http.MethodGet, "/api/companies/c1/overview", "company:read"},
 		{http.MethodPost, "/api/companies/c1/sync", "company:write"},
+		{http.MethodPost, "/api/companies/c1/sync/connector/cmdb", "company:write"},
 	}
 	for _, tc := range cases {
 		if got := permissionForRequest(tc.method, tc.path); got != tc.want {
@@ -81,6 +82,7 @@ func TestCompanyResourceAccessGuardedByMiddleware(t *testing.T) {
 		router.DELETE("/api/companies/:id/projects/:projectId", ok)
 		router.GET("/api/companies/:id/overview", ok)
 		router.POST("/api/companies/:id/sync", ok)
+		router.POST("/api/companies/:id/sync/connector/:connector", ok)
 		return router
 	}
 	do := func(router *gin.Engine, method, path string) int {
@@ -98,6 +100,7 @@ func TestCompanyResourceAccessGuardedByMiddleware(t *testing.T) {
 		{http.MethodDelete, "/api/companies/" + company.ID},
 		{http.MethodGet, "/api/companies/" + company.ID + "/overview"},
 		{http.MethodPost, "/api/companies/" + company.ID + "/sync"},
+		{http.MethodPost, "/api/companies/" + company.ID + "/sync/connector/cmdb"},
 		{http.MethodDelete, "/api/companies/" + company.ID + "/projects/" + project.ID},
 	} {
 		if code := do(router, tc.method, tc.path); code != http.StatusForbidden {
@@ -113,6 +116,7 @@ func TestCompanyResourceAccessGuardedByMiddleware(t *testing.T) {
 		{http.MethodPut, "/api/companies/" + company.ID},
 		{http.MethodGet, "/api/companies/" + company.ID + "/overview"},
 		{http.MethodPost, "/api/companies/" + company.ID + "/sync"},
+		{http.MethodPost, "/api/companies/" + company.ID + "/sync/connector/cmdb"},
 		{http.MethodDelete, "/api/companies/" + company.ID + "/projects/" + project.ID},
 	} {
 		if code := do(router, tc.method, tc.path); code != http.StatusOK {
@@ -126,6 +130,7 @@ func TestCompanyResourceAccessGuardedByMiddleware(t *testing.T) {
 		{http.MethodPut, "/api/companies/" + company.ID},
 		{http.MethodDelete, "/api/companies/" + company.ID},
 		{http.MethodPost, "/api/companies/" + company.ID + "/sync"},
+		{http.MethodPost, "/api/companies/" + company.ID + "/sync/connector/cmdb"},
 		{http.MethodDelete, "/api/companies/" + company.ID + "/projects/" + project.ID},
 	} {
 		if code := do(readOnly, tc.method, tc.path); code != http.StatusForbidden {

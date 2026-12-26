@@ -612,6 +612,7 @@ func setupRoutes(
 		protected.GET("/companies/:id/vulnerabilities", companyHandler.ListCompanyVulnerabilities)
 		protected.GET("/companies/:id/overview", companyHandler.GetCompanyOverview)
 		protected.POST("/companies/:id/sync", companyHandler.SyncInventory)
+		protected.POST("/companies/:id/sync/connector/:connector", companyHandler.SyncInventoryConnector)
 
 		// project management and fact blackboard
 		protected.GET("/projects/dashboard-summary", projectHandler.GetDashboardSummary)

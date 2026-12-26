@@ -2232,6 +2232,7 @@ solves the same problem another way on purpose.
 | Operation-level OpenAPI/Swagger declared inventory tied to testing coverage, with declaration review and deterministic test planning | `internal/apispec` operation parser (OpenAPI 3.x / Swagger 2.0 local `$ref`, parameter merge, security semantics, deterministic bounded operation metadata), declaration review rules (`review.go`) and declaration-derived risk-area test planning (`plan.go`) + `app/api_testing_tools.go` (`ingest_api_spec` / `list_api_operations` / `record_api_operation_test` / `get_api_coverage` / `review_api_spec` / `plan_api_tests`, `api_testing.enabled` default off) + `database/api_inventory.go` per-project inventories with no raw specification persisted; exact canonical `METHOD /path` match to the agent-reported coverage ledger, untested declarations never counted as tested; review observations and plan items are local declaration metadata, not findings or proof | added (2026-12) |
 | Multi-identity access comparison for broken-access-control leads | `internal/identitytest` (bounded read-only GET/HEAD comparison through fail-closed project scope + DNS-pinned transport, secret-free observations) + `app/identity_tools.go` (`compare_identity_access`, `identity_testing.enabled` default off) using `authsession` cookie sessions and `${VAR}`-expanded profile headers; descriptive observations, not a vulnerability verdict | added (2026-12) |
 | Optional live-browser network capture and explicit traffic-log export | `internal/livebrowser/network.go` default-off bounded request metadata (`browser_network`, `GET /api/browser/:id/network`; redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, filters and cursor polling) + `network_export.go` explicit metadata-only copy into `database.TrafficStore` with source `browser` via `browser_export_network` / `POST /api/browser/:id/network/export` behind separate default-off `browser.network_capture_to_traffic`, `browser:control` + `audit:write`, pending/non-http(s) skipped counters, cursor and demo refusal; observations only, not testing or replay | added (2026-12) |
+| Opt-in one-shot HTTP JSON inventory sync connectors | `internal/inventoryconnector` named connector config validation, optional env bearer token and bounded PEM CA, redirect-free/proxy-free HTTPS-by-default bounded GET with DNS-resolved IP SSRF/metadata dial guard, JSON content-type and size/timeout caps, secret-safe errors + `companysync` default source/parse integration, `handler`/`app` connector route, `cmd/server` `-company-connector` CLI, config/schema/docs; default off, double opt-in, one-shot manual pull only (no scheduler, sync-back or vendor CMDB integration) | added (2026-12) |
 | Reusable engagement task categories, templates, typed relations and checksummed archives | `internal/tasktemplate` closed nine-category vocabulary and nine original embedded templates (recommending existing tool recipes, wordlists, playbooks and scan modes, pinned to the real registries), strict fail-closed operator directory loading, deterministic checksummed ZIP export/inspect/import with atomic writes + `app/tasktemplate_tools.go` opt-in read-only `list_task_templates` / `get_task_template` (`task_templates.enabled` default off, `workflow:read`) + `kestrel task-template` offline CLI; inert guidance only, no upstream template content, scanner suite or external vulnerability database | added (2026-12) |
 | Traffic replay | `replay` command over recorded tool executions | present |
 | Prompt-injection handling | Tool output treated as data; provenance gate checks claims against output; `internal/eval/safety.go` cases | different (no injected banner in every tool result) |
@@ -3827,15 +3828,24 @@ with `-company-json`:
 ./kestrel company overview <company-id-or-slug>
 ./kestrel company delete <company-id-or-slug>
 ./kestrel company sync <company-id-or-slug> -company-file <path|->
+./kestrel company sync <company-id-or-slug> -company-connector <id>
 ```
 
 Deleting a company detaches its projects without deleting them. Inventory sync
 requires `companies.inventory_sync_enabled: true` in the configuration and
 fails closed otherwise; the payload is bounded JSON (`source`, `project_ids`,
-whitelisted asset fields) with no network access, and the summary reports the
-payload SHA-256 digest and import counts. Usage errors exit `2`, not-found
-references exit `3`, and sync errors never leave partial attachments behind.
-See [companies.md](companies.md).
+whitelisted asset fields) with no network access on the `-company-file` path,
+and the summary reports the payload SHA-256 digest and import counts. The
+mutually exclusive `-company-connector <id>` path additionally requires
+`companies.sync_connectors.enabled: true` and performs one bounded GET against
+the named server-configured connector URL (never a caller-supplied URL), with
+optional `token_env` bearer auth and `ca_file` CA bundle, SSRF/private/
+metadata guards, no redirects or proxies, JSON content-type and size/timeout
+caps; the summary includes `connector_id` and a payload without `source`
+defaults to `connector:<id>`. Connector token values, URL query strings,
+upstream response bodies and asset payloads are never printed in errors or the
+summary. Usage errors exit `2`, not-found references exit `3`, and sync errors
+never leave partial attachments behind. See [companies.md](companies.md).
 
 ### 75. Engagement Task Templates (`kestrel task-template`)
 
@@ -4090,15 +4100,16 @@ and deleting a company detaches its projects instead of deleting them.
   boundary.
 - **Audited.** Company create/update/delete, attach/detach and sync record
   audit entries with the company ID and outcome. Sync audit details contain
-  the source label, payload SHA-256 digest and counts — never the payload
-  body or asset field values.
+  the source label, optional `connector_id`, payload SHA-256 digest and counts
+  — never the payload body, asset field values, connector URL query or bearer
+  token.
 
 ## RBAC permissions
 
 | Permission | Allows |
 | --- | --- |
 | `company:read` | List/get companies, list attached projects, read overview and company-scoped assets/vulnerabilities (subject to the matching resource read permission). |
-| `company:write` | Create/update companies, attach projects and run offline inventory sync (plus `project:write`/`asset:write` where applicable). |
+| `company:write` | Create/update companies, attach projects and run offline or configured-connector inventory sync (plus `project:write`/`asset:write` where applicable). |
 | `company:delete` | Delete companies and detach projects (plus `project:write` for detach). |
 
 MCP company tools are read-only and require `company:read` plus company
@@ -4124,11 +4135,13 @@ request/response schemas.
 | `GET /api/companies/:id/vulnerabilities` | Vulnerabilities in company-attached projects, filtered by the caller's vulnerability access |
 | `GET /api/companies/:id/overview` | Aggregated counts, risk breakdowns and accessible projects |
 | `POST /api/companies/:id/sync` | Offline inventory sync (disabled by default) |
+| `POST /api/companies/:id/sync/connector/:connector` | One-shot fetch from a named configured inventory connector (disabled by default; requires both sync flags) |
 
 ## CLI
 
-The command runs offline against the configured SQLite database. Flags follow
-the subcommand, and `-company-json` selects machine-readable output.
+The command runs offline against the configured SQLite database (except the
+explicit connector fetch). Flags follow the subcommand, and `-company-json`
+selects machine-readable output.
 
 ```bash
 ./kestrel company list -company-query acme
@@ -4140,19 +4153,25 @@ the subcommand, and `-company-json` selects machine-readable output.
 ./kestrel company detach acme-labs <project-id>
 ./kestrel company delete acme-labs
 ./kestrel company sync acme-labs -company-file inventory.json   # or -company-file - for stdin
+./kestrel company sync acme-labs -company-connector cmdb        # named connector from config
 ```
 
-The CLI has no user identity — it operates with full database access — and is
-intended for local administration rather than exposing the database to remote
-callers.
+`-company-file` and `-company-connector` are mutually exclusive; exactly one is
+required. Connector sync only works while both
+`companies.inventory_sync_enabled` and `companies.sync_connectors.enabled` are
+true. The CLI has no user identity — it operates with full database access —
+and is intended for local administration rather than exposing the database to
+remote callers.
 
-## Offline inventory sync connector
+## Inventory sync
 
 Inventory sync exists for teams whose asset inventory already lives in a
-spreadsheet, CMDB export or script. It imports a caller-supplied JSON document
-with **no network access**: Kestrel does not call an external CMDB, cloud API
-or synchronization service. It is off by default and fails closed while
-disabled.
+spreadsheet, CMDB export or script. Both surfaces are off by default, fail
+closed while disabled and import the same bounded JSON document shape. The
+offline endpoint makes **no network request**; the optional connector fetches
+that same payload from one operator-configured HTTP JSON endpoint. Connectors
+are one-shot GETs — there is no scheduler, background job, webhook or sync-back
+write to the external system.
 
 ```yaml
 companies:
@@ -4160,7 +4179,23 @@ companies:
   max_sync_bytes: 1048576         # raw payload cap (default 1 MiB, min 1 KiB, hard cap 4 MiB)
   max_sync_assets: 1000           # asset records per payload (default 1000, hard cap 5000)
   max_sync_projects: 100          # project attachments per payload (default 100, hard cap 500)
+  sync_connectors:
+    enabled: false                # requires inventory_sync_enabled: true as well
+    allow_private: false          # permit loopback/private destinations (internal CMDB or local lab)
+    allow_insecure_http: false    # permit plain http:// (local lab only; https is the default)
+    timeout_seconds: 15           # one fetch timeout (default 15, hard cap 60)
+    max_response_bytes: 1048576   # response body cap (default 1 MiB, hard cap 4 MiB)
+    connectors:
+      cmdb:
+        url: https://cmdb.example.test/export
+        token_env: KESTREL_CMDB_TOKEN   # optional; sent as Authorization: Bearer <value>
+        ca_file: certs/cmdb-ca.pem      # optional PEM bundle, relative to the config file
 ```
+
+### Offline sync
+
+It imports a caller-supplied JSON document with **no network access**: Kestrel
+does not call an external CMDB, cloud API or synchronization service.
 
 Payload shape (unknown fields are rejected by the strict decoder; max 100
 source characters, 128-character project IDs):
@@ -4198,9 +4233,56 @@ does not leave partial membership or asset writes. The response/audit digest is
 the SHA-256 of the exact submitted bytes; re-submitting the same payload is
 safe and updates matching assets instead of duplicating them.
 
-Sync is caller-supplied data, not independent observation. It records which
-projects and assets a caller asked to import, not whether the assets are live,
-reachable or in scope, and it never creates findings or coverage.
+### Live JSON connectors
+
+A connector is a **named, server-configured** HTTP GET source. The caller
+supplies only a configured connector ID — never a URL — to
+`POST /api/companies/:id/sync/connector/:connector` or
+`kestrel company sync <company> -company-connector <id>`. At most 64
+connectors may be configured; IDs must match `[a-z0-9][a-z0-9_-]{0,63}`.
+
+Double opt-in is required: `companies.inventory_sync_enabled` must be true
+**and** `companies.sync_connectors.enabled` must be true. Connector
+definitions are validated fail-closed when the config loads even while
+disabled: URLs must be absolute `https://` (or `http://` only when
+`allow_insecure_http: true`), must not embed credentials or fragments and must
+not target a cloud metadata endpoint; `token_env` must be an environment
+variable name; `ca_file` paths resolve relative to the config file. When both
+flags are on at server startup, the connector set is built fail-closed: every
+configured `token_env` must currently hold a non-empty visible-ASCII token of
+at most 8 KiB and every `ca_file` must be a bounded valid PEM bundle, or
+startup fails.
+
+Fetch behavior and limits:
+
+- One bounded GET per request with `Accept: application/json`, a fixed
+  `User-Agent`, and optional `Authorization: Bearer <token_env value>` (the
+  token is read from the environment per fetch and never stored in config,
+  logged, audited or returned).
+- `https://` by default with TLS 1.2+ and optional custom CA bundle;
+  `allow_insecure_http` is an explicit local-lab opt-in.
+- **No redirects** (any 3xx is a failed fetch) and **no environment proxies**.
+- The hostname is resolved and every resolved IP is validated before a direct
+  dial to that IP: cloud metadata, link-local, unspecified and multicast
+  addresses are always refused; loopback, private, shared and non-global
+  addresses are refused unless `allow_private: true` is set for an internal
+  CMDB or local lab.
+- Success requires a 2xx status, an `application/json` (or `+json`) content
+  type, a non-empty body within `max_response_bytes` (default 1 MiB, hard cap
+  4 MiB) and the normal `max_sync_bytes` payload cap, all within
+  `timeout_seconds` (default 15, hard cap 60).
+- A payload that omits `source` gets the default source label
+  `connector:<id>`; an explicit payload `source` is kept. The response and
+  audit record `connector_id` plus the exact payload SHA-256 digest and counts.
+- Fetch failures return `502` (CLI runtime error) and parse/permission/apply
+  failures fail closed with no partial membership or asset writes. Connector
+  errors never include the bearer token, URL query string, upstream response
+  body or asset values.
+
+Connector sync is still caller-initiated data import, not independent
+observation. It records which projects and assets the configured connector
+returned, not whether the assets are live, reachable or in scope, and it never
+creates findings or coverage.
 
 ## MCP tools
 
@@ -4222,8 +4304,13 @@ another team's assets.
 - Company membership is a single parent company per project.
 - Aggregates are bounded (`overview` lists up to 20 projects and caps asset and
   vulnerability counts; list endpoints page or cap as documented in OpenAPI).
-- Sync is pull-free and manual: there is no scheduler, background job, webhook
-  or external API connector.
+- Sync is manual and one-shot: there is no scheduler, background polling job,
+  webhook, push/sync-back to the external system, or vendor-specific CMDB
+  integration. A connector expects an HTTP JSON endpoint that returns the
+  documented payload shape.
+- Connector auth is limited to an optional environment-provided bearer token
+  and optional custom CA bundle; there is no OAuth flow, mTLS client
+  certificate, custom header map or request-body query.
 - There is no company-level report export or cross-project scan launcher in
   this release.
 
@@ -4322,21 +4409,24 @@ concepts involved.
 
 **Where other agentic security tools can be ahead:** if you want a prebuilt
 scanning toolchain shipped in the box, an interception proxy enabled out of the
-box, live network sync connectors to external CMDB/asset inventories, a hosted
-or community template marketplace, optional native-binary analysis sidecars,
-one-click installer assets, a managed cloud service or automatic source-code
-patching as the primary UX, another tool may fit better today. Kestrel can run
-an opt-in loopback-only local MITM proxy with its own CA and capture traffic in
-process, inject a saved login session into the live browser for authenticated
-capture, record browser network metadata, ship declarative tool recipes,
-bundled wordlists and an offline engagement task-template catalog with
-checksummed archives, and orchestrate scanners you install; it does not bundle
-a scanner suite, sync templates from a remote service or enable interception by
-default. Its company/project hierarchy groups
+box, vendor-specific or scheduled live sync integrations to external
+CMDB/asset inventories, a hosted or community template marketplace, optional
+native-binary analysis sidecars, one-click installer assets, a managed cloud
+service or automatic source-code patching as the primary UX, another tool may
+fit better today. Kestrel can run an opt-in loopback-only local MITM proxy with
+its own CA and capture traffic in process, inject a saved login session into
+the live browser for authenticated capture, record browser network metadata,
+ship declarative tool recipes, bundled wordlists and an offline engagement
+task-template catalog with checksummed archives, and orchestrate scanners you
+install; it does not bundle a scanner suite, sync templates from a remote
+service or enable interception by default. Its company/project hierarchy groups
 projects under a company with independent access filtering, and its inventory
-sync is an opt-in offline caller-supplied JSON import — not a live connector to
-an external asset system. Its focus is authorized,
-evidence-driven testing with tools and egress controls you own.
+sync supports both an opt-in offline caller-supplied JSON import and opt-in
+one-shot HTTP JSON GET connectors to operator-configured endpoints with
+SSRF/metadata guards, no redirects/proxies and optional environment-provided
+bearer auth; it does not ship vendor-specific CMDB connectors, scheduled
+polling or sync-back writes to an external asset system. Its focus is
+authorized, evidence-driven testing with tools and egress controls you own.
 
 ## What both share
 
@@ -5453,8 +5543,10 @@ off the default tool count is unchanged. `browser.*` is read at start-up. See
 Companies group existing projects for cross-task reporting. Company membership
 never grants access to the projects or their resources, and the four company
 MCP tools are always registered (the default tool count already includes them).
-Inventory sync is an offline, caller-supplied JSON import and is disabled by
-default:
+Inventory sync accepts an offline, caller-supplied JSON import by default and
+is disabled by default. An optional `sync_connectors` block adds opt-in,
+one-shot HTTP JSON GET connectors; both flags must be true for a connector
+fetch:
 
 ```yaml
 companies:
@@ -5462,6 +5554,17 @@ companies:
   max_sync_bytes: 1048576         # raw payload cap, default 1 MiB, min 1 KiB, hard cap 4 MiB
   max_sync_assets: 1000           # asset records per payload, default 1000, hard cap 5000
   max_sync_projects: 100          # project attachments per payload, default 100, hard cap 500
+  sync_connectors:                # default off; also requires inventory_sync_enabled: true
+    enabled: false
+    allow_private: false          # permit loopback/private CMDB or local lab destinations
+    allow_insecure_http: false    # permit http:// (local lab only; https is the default)
+    timeout_seconds: 15           # per-fetch timeout, hard cap 60
+    max_response_bytes: 1048576   # response body cap, min 1024, hard cap 4 MiB
+    connectors:                   # max 64 entries, IDs [a-z0-9][a-z0-9_-]{0,63}
+      cmdb:
+        url: https://cmdb.example.test/export
+        token_env: KESTREL_CMDB_TOKEN   # optional; sent as Authorization: Bearer <value>
+        ca_file: certs/cmdb-ca.pem      # optional PEM bundle, relative to the config file
 ```
 
 With `companies.inventory_sync_enabled: false` the sync endpoint and CLI fail
@@ -5471,9 +5574,19 @@ anything. When enabled, sync validates the bounded payload, requires
 `asset:write` access for every affected project, attaches only projects the
 caller can write, imports whitelisted asset fields through the normal
 deduplicating asset importer, rolls back attachments made by a failed request,
-and audits the source label, SHA-256 digest and counts without logging the
-payload or asset values. It makes no network request and never contacts an
-external CMDB or asset service. See [companies.md](companies.md).
+and audits the source label, optional `connector_id`, SHA-256 digest and counts
+without logging the payload or asset values. The offline endpoint makes no
+network request. A connector is only reachable by configured ID (callers never
+supply a URL); definitions are validated fail-closed at config load even while
+disabled, and the connector set is built fail-closed at startup (token env
+values and optional CA PEM files validated) only when both flags are true.
+Fetches are bounded, redirect-free, proxy-free HTTPS-by-default GETs whose
+resolved IPs are checked against metadata/link-local/private ranges (private
+allowed only with `allow_private: true`), requiring a JSON content type and
+bounded body; no bearer token, URL query string, upstream body or asset payload
+is returned or audited. Connectors are manual one-shot pulls: no scheduler,
+webhook, push/sync-back or vendor-specific CMDB integration ships. See
+[companies.md](companies.md).
 
 ## Recommended Values
 
@@ -6730,7 +6843,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🔀 **Workflows** | Graph-based automation engine (start, tool, agent, condition, HITL approval, output and end node types) |
 | 💬 **Conversations** | Full message archive with role-coloured replay |
 | 📦 **Assets** | Dedup/normalize on ingest; JSON bulk import (no server-side CSV/XLSX parser); browser-side CSV export |
-| 🏢 **Companies & Cross-Task Asset Hierarchy** | Company grouping above projects with RBAC-filtered accessible project counts, attached-project listings, aggregated overview/assets/vulnerabilities where every resource is filtered by the caller's independent permission and resource scope (company assignment never grants project access); audit-logged CRUD/attach/detach, four read-only company MCP tools (overview and asset queries honour a conversation's bound project), `kestrel company` CLI and an opt-in offline inventory sync (`companies.inventory_sync_enabled`, default off, fail-closed, caller-supplied bounded JSON only, no network/CMDB connector, digest-audited and rolled back on failure); see [companies.md](companies.md) |
+| 🏢 **Companies & Cross-Task Asset Hierarchy** | Company grouping above projects with RBAC-filtered accessible project counts, attached-project listings, aggregated overview/assets/vulnerabilities where every resource is filtered by the caller's independent permission and resource scope (company assignment never grants project access); audit-logged CRUD/attach/detach, four read-only company MCP tools (overview and asset queries honour a conversation's bound project), `kestrel company` CLI and opt-in inventory sync (`companies.inventory_sync_enabled`, default off, fail-closed, caller-supplied bounded JSON only, digest-audited and rolled back on failure) plus opt-in one-shot live HTTP JSON connectors (`companies.sync_connectors.enabled`, default off, double opt-in, named server-configured URLs only, HTTPS-by-default, no redirects/proxies, DNS/IP SSRF and cloud-metadata guards, optional env bearer token and CA bundle, bounded timeout/body, JSON content type, secret-safe errors/audit; no scheduler, webhook, sync-back or vendor-specific CMDB integration); see [companies.md](companies.md) |
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering; optional server-validated `cwe`/`cve`/`cvss_vector` fields with CVSS v3.1 base score calculation and persistence; expanding a finding shows its re-hashed evidence receipt and latest non-LLM oracle verdict, and self-hosted consoles can run the conservative verification recipe from the row |
 | 🗺️ **Agent-Reported Test Coverage** | Opt-in (`test_coverage.enabled`, default off) endpoint/component x risk-area ledger via `record_test_coverage` / `list_test_coverage`, persisted per project with closed risk-area and outcome vocabularies; always labelled `agent_reported` and reconciled in the canonical report against machine-observed executions and findings, while the host-level Surface Coverage ledger stays machine-derived and separate |
 | 🧭 **API Operation Inventory, Review & Test Planning** | Opt-in (`api_testing.enabled`, default off) `ingest_api_spec` parses an OpenAPI 3.x / Swagger 2.0 file from the confined project workspace (no network, no raw spec stored — metadata and SHA-256 only, bounded operations/params/tags/content types with disclosed truncation and unresolved refs), `list_api_operations` / `get_api_coverage` match declared operations to the agent-reported coverage ledger by exact canonical `METHOD /path` (untested declarations never count as tested), `record_api_operation_test` records verified-declared operation coverage with project-scoped finding links, `review_api_spec` returns deterministic declaration-level attention observations (never findings), and `plan_api_tests` derives a bounded operation-level test plan mapped to ledger risk areas and reconciles closed/open items |

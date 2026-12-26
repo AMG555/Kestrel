@@ -779,6 +779,7 @@ func main() {
 	var companySlugFlag = flag.String("company-slug", "", "Company slug (with `company create` / `company update`)")
 	var companyDescriptionFlag = flag.String("company-description", "", "Company description (with `company create` / `company update`)")
 	var companyFileFlag = flag.String("company-file", "", "Offline inventory JSON payload path, or - for stdin (with `company sync`)")
+	var companyConnectorFlag = flag.String("company-connector", "", "Configured inventory sync connector ID (with `company sync`, instead of -company-file)")
 	var companyQueryFlag = flag.String("company-query", "", "Filter companies by name, slug, description or ID (with `company list`)")
 	var companyLimitFlag = flag.Int("company-limit", 50, "Maximum companies to list (with `company list`)")
 	var companyJSONFlag = flag.Bool("company-json", false, "Emit company command output as JSON")
@@ -1439,6 +1440,7 @@ func main() {
 			Slug:        *companySlugFlag,
 			Description: *companyDescriptionFlag,
 			File:        *companyFileFlag,
+			Connector:   *companyConnectorFlag,
 			Query:       *companyQueryFlag,
 			Limit:       *companyLimitFlag,
 			JSON:        *companyJSONFlag,

@@ -27,6 +27,7 @@ import (
 	"kestrel/internal/findingstore"
 	"kestrel/internal/handler"
 	"kestrel/internal/hitl"
+	"kestrel/internal/inventoryconnector"
 	"kestrel/internal/knowledge"
 	"kestrel/internal/livebrowser"
 	"kestrel/internal/logger"
@@ -708,6 +709,13 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		cfg.Companies.EffectiveMaxSyncAssets(),
 		cfg.Companies.EffectiveMaxSyncProjects(),
 	)
+	if cfg.Companies.InventorySyncEnabled && cfg.Companies.SyncConnectors.Enabled {
+		connectorSet, connErr := inventoryconnector.NewConnectorSet(cfg.Companies.SyncConnectors)
+		if connErr != nil {
+			return nil, fmt.Errorf("company inventory sync connectors: %w", connErr)
+		}
+		companyHandler.SetInventoryConnectors(connectorSet)
+	}
 	projectHandler.SetInterceptionConfig(cfg)
 	rbacHandler := handler.NewRBACHandler(db, log.Logger)
 	rbacHandler.SetAudit(auditSvc)

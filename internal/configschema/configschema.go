@@ -258,6 +258,8 @@ func applyConstraints(root *ValueSchema) {
 	setRange(root, "companies.max_sync_bytes", 0, 4194304)
 	setRange(root, "companies.max_sync_assets", 0, 5000)
 	setRange(root, "companies.max_sync_projects", 0, 500)
+	setRange(root, "companies.sync_connectors.timeout_seconds", 0, 60)
+	setRange(root, "companies.sync_connectors.max_response_bytes", 0, 4194304)
 	setRange(root, "dedupe.evidence_containment", 0, 1)
 	setRange(root, "dedupe.evidence_jaccard", 0, 1)
 }

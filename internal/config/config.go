@@ -17,6 +17,7 @@ import (
 	"kestrel/internal/autofix"
 	"kestrel/internal/budget"
 	"kestrel/internal/interception"
+	"kestrel/internal/inventoryconnector"
 	"kestrel/internal/mitm"
 	"kestrel/internal/pathguard"
 	"kestrel/internal/termout"
@@ -424,9 +425,9 @@ type TrafficConfig struct {
 }
 
 // CompaniesConfig configures the cross-task company hierarchy. Inventory sync
-// is an offline, caller-supplied JSON import: no network request is made and
-// no external asset source is queried. It is disabled by default and refuses
-// requests while disabled (fail closed).
+// accepts a bounded, offline caller-supplied JSON import by default; the
+// optional sync_connectors block adds explicit, opt-in HTTP JSON fetch
+// connectors. Both surfaces are disabled by default and fail closed while off.
 type CompaniesConfig struct {
 	// InventorySyncEnabled exposes POST /api/companies/:id/sync and
 	// `kestrel company sync`. Off by default.
@@ -439,6 +440,9 @@ type CompaniesConfig struct {
 	// MaxSyncProjects bounds the number of project attachments in one sync
 	// payload (default 100, hard cap 500).
 	MaxSyncProjects int `yaml:"max_sync_projects,omitempty" json:"max_sync_projects,omitempty"`
+	// SyncConnectors configures opt-in live HTTP JSON inventory connectors.
+	// Off by default and additionally requires InventorySyncEnabled.
+	SyncConnectors inventoryconnector.SyncConnectorsConfig `yaml:"sync_connectors,omitempty" json:"sync_connectors,omitempty"`
 }
 
 // EffectiveMaxSyncBytes returns the bounded raw payload cap for inventory sync.
@@ -3011,6 +3015,19 @@ func Load(path string) (*Config, error) {
 	// Optional operator task templates resolve the same way.
 	if d := strings.TrimSpace(cfg.TaskTemplates.Dir); d != "" && !filepath.IsAbs(d) {
 		cfg.TaskTemplates.Dir = filepath.Join(filepath.Dir(path), d)
+	}
+
+	// Company inventory connector CA bundles resolve relative to the config
+	// file directory, and connector definitions are validated fail-closed even
+	// while disabled.
+	for id, connectorCfg := range cfg.Companies.SyncConnectors.Connectors {
+		if p := strings.TrimSpace(connectorCfg.CAFile); p != "" && !filepath.IsAbs(p) {
+			connectorCfg.CAFile = filepath.Join(filepath.Dir(path), p)
+			cfg.Companies.SyncConnectors.Connectors[id] = connectorCfg
+		}
+	}
+	if err := inventoryconnector.ValidateConfig(cfg.Companies.SyncConnectors); err != nil {
+		return nil, fmt.Errorf("companies inventory connector config is invalid: %w", err)
 	}
 
 	// External MCP: migrate + expand environment variables

@@ -12,6 +12,7 @@ import (
 	"kestrel/internal/audit"
 	"kestrel/internal/companysync"
 	"kestrel/internal/database"
+	"kestrel/internal/inventoryconnector"
 	"kestrel/internal/security"
 )
 
@@ -27,6 +28,7 @@ type CompanyHandler struct {
 	maxSyncBytes         int
 	maxSyncAssets        int
 	maxSyncProjects      int
+	connectors           *inventoryconnector.ConnectorSet
 }
 
 // NewCompanyHandler creates a company handler.
@@ -51,6 +53,15 @@ func (h *CompanyHandler) SetInventorySync(enabled bool, maxBytes, maxAssets, max
 	h.maxSyncBytes = maxBytes
 	h.maxSyncAssets = maxAssets
 	h.maxSyncProjects = maxProjects
+}
+
+// SetInventoryConnectors configures the opt-in live inventory fetch
+// connectors. A nil set leaves all connector requests fail-closed.
+func (h *CompanyHandler) SetInventoryConnectors(set *inventoryconnector.ConnectorSet) {
+	if h == nil {
+		return
+	}
+	h.connectors = set
 }
 
 type createCompanyRequest struct {
@@ -541,30 +552,41 @@ func (h *CompanyHandler) GetCompanyOverview(c *gin.Context) {
 	c.JSON(http.StatusOK, overview)
 }
 
-// SyncInventory POST /api/companies/:id/sync
-func (h *CompanyHandler) SyncInventory(c *gin.Context) {
-	companyID := strings.TrimSpace(c.Param("id"))
+// beginInventorySync applies the permission, enabled-state and company checks
+// shared by the offline and connector sync surfaces before any payload is read
+// or any outbound request is made.
+func (h *CompanyHandler) beginInventorySync(c *gin.Context, companyID string) (security.Session, database.RBACListAccess, database.RBACListAccess, bool) {
 	session, ok := h.requireCompanyAccess(c, companyID, "company:write")
 	if !ok {
-		return
+		return security.Session{}, database.RBACListAccess{}, database.RBACListAccess{}, false
 	}
 	if !h.inventorySyncEnabled {
 		h.audit.RecordFail(c, "company", "inventory_sync", "inventory sync disabled", map[string]interface{}{"company_id": companyID})
 		c.JSON(http.StatusForbidden, gin.H{"error": "company inventory sync is not enabled"})
-		return
+		return security.Session{}, database.RBACListAccess{}, database.RBACListAccess{}, false
 	}
 	if _, err := h.db.GetCompany(companyID); err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "company not found"})
-		return
+		return security.Session{}, database.RBACListAccess{}, database.RBACListAccess{}, false
 	}
 	assetAccess, hasAssetWrite := companyScopedAccess(session, "asset:write")
 	if !hasAssetWrite {
 		c.JSON(http.StatusForbidden, gin.H{"error": "inventory sync requires asset:write permission"})
-		return
+		return security.Session{}, database.RBACListAccess{}, database.RBACListAccess{}, false
 	}
 	projectWriteAccess, hasProjectWrite := companyScopedAccess(session, "project:write")
 	if !hasProjectWrite {
 		c.JSON(http.StatusForbidden, gin.H{"error": "inventory sync requires project:write permission"})
+		return security.Session{}, database.RBACListAccess{}, database.RBACListAccess{}, false
+	}
+	return session, assetAccess, projectWriteAccess, true
+}
+
+// SyncInventory POST /api/companies/:id/sync
+func (h *CompanyHandler) SyncInventory(c *gin.Context) {
+	companyID := strings.TrimSpace(c.Param("id"))
+	session, assetAccess, projectWriteAccess, ok := h.beginInventorySync(c, companyID)
+	if !ok {
 		return
 	}
 	opts := h.syncOptions()
@@ -582,7 +604,57 @@ func (h *CompanyHandler) SyncInventory(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	h.applyInventorySync(c, session, companyID, inventory, assetAccess, projectWriteAccess, "")
+}
 
+// SyncInventoryConnector POST /api/companies/:id/sync/connector/:connector
+// fetches one operator-configured inventory endpoint and applies the same
+// validation, permission, rollback and audit pipeline as the offline path. The
+// connector ID and URL come exclusively from server configuration; callers
+// cannot supply either.
+func (h *CompanyHandler) SyncInventoryConnector(c *gin.Context) {
+	companyID := strings.TrimSpace(c.Param("id"))
+	session, assetAccess, projectWriteAccess, ok := h.beginInventorySync(c, companyID)
+	if !ok {
+		return
+	}
+	if !h.connectors.Enabled() {
+		h.audit.RecordFail(c, "company", "inventory_sync_connector", "inventory sync connectors disabled", map[string]interface{}{"company_id": companyID})
+		c.JSON(http.StatusForbidden, gin.H{"error": "company inventory sync connectors are not enabled"})
+		return
+	}
+	connectorID := strings.TrimSpace(c.Param("connector"))
+	connector, err := h.connectors.Connector(connectorID)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, inventoryconnector.ErrConnectorNotFound) {
+			status = http.StatusNotFound
+		} else if errors.Is(err, inventoryconnector.ErrConnectorsDisabled) {
+			status = http.StatusForbidden
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	raw, err := connector.Fetch(c.Request.Context())
+	if err != nil {
+		h.audit.RecordFail(c, "company", "inventory_sync_connector", "connector fetch failed", map[string]interface{}{
+			"company_id":   companyID,
+			"connector_id": connectorID,
+		})
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	opts := h.syncOptions()
+	opts.DefaultSource = "connector:" + connectorID
+	inventory, err := companysync.Parse(raw, opts)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	h.applyInventorySync(c, session, companyID, inventory, assetAccess, projectWriteAccess, connectorID)
+}
+
+func (h *CompanyHandler) applyInventorySync(c *gin.Context, session security.Session, companyID string, inventory *companysync.Inventory, assetAccess, projectWriteAccess database.RBACListAccess, connectorID string) {
 	// Resolve the full target project set and validate every project/asset
 	// permission before writing anything. A company role never widens project
 	// access: attachments need project:write and asset writes need asset:write
@@ -681,13 +753,18 @@ func (h *CompanyHandler) SyncInventory(c *gin.Context) {
 		"assets_updated":   result.Updated,
 		"assets_skipped":   result.Skipped,
 	}
-	h.audit.RecordOK(c, "company", "inventory_sync", "sync company inventory", "company", companyID, detail)
-	c.JSON(http.StatusOK, gin.H{
+	response := gin.H{
 		"company_id":        companyID,
 		"source":            inventory.Source,
 		"digest":            inventory.Digest,
 		"attached_projects": attachedCount,
 		"assets":            result,
 		"asset_count":       len(inventory.Assets),
-	})
+	}
+	if connectorID != "" {
+		detail["connector_id"] = connectorID
+		response["connector_id"] = connectorID
+	}
+	h.audit.RecordOK(c, "company", "inventory_sync", "sync company inventory", "company", companyID, detail)
+	c.JSON(http.StatusOK, response)
 }

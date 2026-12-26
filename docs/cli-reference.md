@@ -991,15 +991,24 @@ with `-company-json`:
 ./kestrel company overview <company-id-or-slug>
 ./kestrel company delete <company-id-or-slug>
 ./kestrel company sync <company-id-or-slug> -company-file <path|->
+./kestrel company sync <company-id-or-slug> -company-connector <id>
 ```
 
 Deleting a company detaches its projects without deleting them. Inventory sync
 requires `companies.inventory_sync_enabled: true` in the configuration and
 fails closed otherwise; the payload is bounded JSON (`source`, `project_ids`,
-whitelisted asset fields) with no network access, and the summary reports the
-payload SHA-256 digest and import counts. Usage errors exit `2`, not-found
-references exit `3`, and sync errors never leave partial attachments behind.
-See [companies.md](companies.md).
+whitelisted asset fields) with no network access on the `-company-file` path,
+and the summary reports the payload SHA-256 digest and import counts. The
+mutually exclusive `-company-connector <id>` path additionally requires
+`companies.sync_connectors.enabled: true` and performs one bounded GET against
+the named server-configured connector URL (never a caller-supplied URL), with
+optional `token_env` bearer auth and `ca_file` CA bundle, SSRF/private/
+metadata guards, no redirects or proxies, JSON content-type and size/timeout
+caps; the summary includes `connector_id` and a payload without `source`
+defaults to `connector:<id>`. Connector token values, URL query strings,
+upstream response bodies and asset payloads are never printed in errors or the
+summary. Usage errors exit `2`, not-found references exit `3`, and sync errors
+never leave partial attachments behind. See [companies.md](companies.md).
 
 ### 75. Engagement Task Templates (`kestrel task-template`)
 

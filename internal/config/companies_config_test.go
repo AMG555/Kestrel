@@ -11,6 +11,9 @@ func TestCompaniesConfigDefaultsOffAndBounds(t *testing.T) {
 	if zero.InventorySyncEnabled {
 		t.Fatal("company inventory sync must default off")
 	}
+	if zero.SyncConnectors.Enabled {
+		t.Fatal("company sync connectors must default off")
+	}
 	if got := zero.EffectiveMaxSyncBytes(); got != 1024*1024 {
 		t.Fatalf("default max sync bytes = %d", got)
 	}
@@ -27,6 +30,66 @@ func TestCompaniesConfigDefaultsOffAndBounds(t *testing.T) {
 	}
 	if example.Companies.InventorySyncEnabled {
 		t.Fatal("shipped example config must keep company inventory sync disabled")
+	}
+	if example.Companies.SyncConnectors.Enabled || len(example.Companies.SyncConnectors.Connectors) != 0 {
+		t.Fatal("shipped example config must keep company sync connectors disabled and empty")
+	}
+}
+
+func TestCompaniesConfigSyncConnectorsResolveAndValidate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	doc := []string{
+		"companies:",
+		"  sync_connectors:",
+		"    enabled: true",
+		"    allow_private: true",
+		"    timeout_seconds: 30",
+		"    max_response_bytes: 2048",
+		"    connectors:",
+		"      cmdb:",
+		"        url: https://cmdb.example.test/export",
+		"        token_env: CMDB_TOKEN",
+		"        ca_file: certs/cmdb-ca.pem",
+		"",
+	}
+	if err := os.WriteFile(path, []byte(joinLines(doc)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	connector := cfg.Companies.SyncConnectors.Connectors["cmdb"]
+	if !cfg.Companies.SyncConnectors.Enabled || !cfg.Companies.SyncConnectors.AllowPrivate {
+		t.Fatal("connector settings were not loaded")
+	}
+	wantCA := filepath.Join(dir, "certs", "cmdb-ca.pem")
+	if connector.CAFile != wantCA {
+		t.Fatalf("ca_file = %q, want %q", connector.CAFile, wantCA)
+	}
+	if cfg.Companies.SyncConnectors.EffectiveTimeout().Seconds() != 30 {
+		t.Fatalf("timeout = %v", cfg.Companies.SyncConnectors.EffectiveTimeout())
+	}
+	if cfg.Companies.SyncConnectors.EffectiveMaxResponseBytes() != 2048 {
+		t.Fatalf("max response bytes = %d", cfg.Companies.SyncConnectors.EffectiveMaxResponseBytes())
+	}
+
+	// A malformed connector definition fails config load even while disabled.
+	badPath := filepath.Join(dir, "bad.yaml")
+	badDoc := []string{
+		"companies:",
+		"  sync_connectors:",
+		"    connectors:",
+		"      cmdb:",
+		"        url: http://cmdb.internal/export",
+		"",
+	}
+	if err := os.WriteFile(badPath, []byte(joinLines(badDoc)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(badPath); err == nil {
+		t.Fatal("Load accepted insecure connector URL while disabled")
 	}
 }
 

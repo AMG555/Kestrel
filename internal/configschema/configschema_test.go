@@ -356,11 +356,16 @@ companies:
   max_sync_bytes: 9000000
   max_sync_assets: 99999
   max_sync_projects: 9999
+  sync_connectors:
+    timeout_seconds: 61
+    max_response_bytes: 9000000
 `))
 	want := map[string]bool{
-		"companies.max_sync_bytes":    true,
-		"companies.max_sync_assets":   true,
-		"companies.max_sync_projects": true,
+		"companies.max_sync_bytes":                     true,
+		"companies.max_sync_assets":                    true,
+		"companies.max_sync_projects":                  true,
+		"companies.sync_connectors.timeout_seconds":    true,
+		"companies.sync_connectors.max_response_bytes": true,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("violations = %v, want %d", got, len(want))
