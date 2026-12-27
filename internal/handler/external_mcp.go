@@ -3,7 +3,9 @@ package handler
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"sync"
 
 	"kestrel/internal/audit"
@@ -127,6 +129,15 @@ func externalMCPConfigForResponse(c *gin.Context, cfg config.ExternalMCPServerCo
 		return cfg
 	}
 	copyCfg := cfg
+	if len(cfg.Args) > 0 {
+		copyCfg.Args = make([]string, len(cfg.Args))
+		for i := range cfg.Args {
+			copyCfg.Args[i] = "***"
+		}
+	}
+	if cfg.URL != "" {
+		copyCfg.URL = redactExternalMCPURL(cfg.URL)
+	}
 	if len(cfg.Env) > 0 {
 		copyCfg.Env = make(map[string]string, len(cfg.Env))
 		for key := range cfg.Env {
@@ -140,6 +151,34 @@ func externalMCPConfigForResponse(c *gin.Context, cfg config.ExternalMCPServerCo
 		}
 	}
 	return copyCfg
+}
+
+// redactExternalMCPURL hides credential-bearing URL components (userinfo,
+// query values and fragment) from readers without mcp:write. The scheme, host
+// and path stay visible so operators can still identify the endpoint.
+func redactExternalMCPURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return raw
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "***"
+	}
+	if parsed.User != nil {
+		parsed.User = url.User("***")
+	}
+	if parsed.RawQuery != "" {
+		query := parsed.Query()
+		for key := range query {
+			query[key] = []string{"***"}
+		}
+		parsed.RawQuery = query.Encode()
+	}
+	if parsed.Fragment != "" {
+		parsed.Fragment = "***"
+	}
+	return parsed.String()
 }
 
 // externalMCPStatusError returns the most recent error (including disconnect reason) when status is error or disconnected.
@@ -178,12 +217,9 @@ func (h *ExternalMCPHandler) AddOrUpdateExternalMCP(c *gin.Context) {
 	// honor disabled and an explicit external_mcp_enable (including false)
 	cfg.ApplyExternalMCPEnableDefault()
 
-	// Expand ${VAR} environment variables before passing to the manager so the
-	// goroutine spawned by AddOrUpdateConfig only ever reads the expanded copy.
-	// Doing this after AddOrUpdateConfig would race: AddOrUpdateConfig stores cfg
-	// and immediately spawns a goroutine that reads cfg.Args, while ExpandConfigEnv
-	// writes to the same underlying slice backing array concurrently.
-	config.ExpandConfigEnv(&cfg)
+	// Keep ${VAR} placeholders in the stored config and on disk. The manager
+	// expands a private runtime copy when it creates a client, so saved configs
+	// never contain expanded secrets and environment changes apply on reconnect.
 
 	// add or update configuration
 	if err := h.manager.AddOrUpdateConfig(name, cfg); err != nil {
@@ -261,22 +297,45 @@ func (h *ExternalMCPHandler) DeleteExternalMCP(c *gin.Context) {
 
 // StartExternalMCP starts an external MCP
 func (h *ExternalMCPHandler) StartExternalMCP(c *gin.Context) {
-	name := c.Param("name")
+	name := strings.TrimSpace(c.Param("name"))
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	// update configuration to enabled
+	if name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "name cannot be empty"})
+		return
+	}
 	if h.config.ExternalMCP.Servers == nil {
 		h.config.ExternalMCP.Servers = make(map[string]config.ExternalMCPServerConfig)
 	}
-	cfg := h.config.ExternalMCP.Servers[name]
+	cfg, exists := h.config.ExternalMCP.Servers[name]
+	managerCfgs := h.manager.GetConfigs()
+	managerCfg, managerExists := managerCfgs[name]
+	if !exists && !managerExists {
+		c.JSON(http.StatusNotFound, gin.H{"error": "external MCP configuration not found"})
+		return
+	}
+	if !exists {
+		cfg = managerCfg
+	}
+	if err := h.validateConfig(cfg); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	oldCfg, hadCfg := h.config.ExternalMCP.Servers[name]
+	oldManagerCfg := managerCfg
+	oldManagerExists := managerExists
+
+	// update configuration to enabled
 	cfg.ExternalMCPEnable = true
 	h.config.ExternalMCP.Servers[name] = cfg
 
 	// save to configuration file
 	if err := h.saveConfig(); err != nil {
 		h.logger.Error("save config failed", zap.Error(err))
+		restoreExternalMCPConfig(h.config, name, oldCfg, hadCfg)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "save config failed: " + err.Error()})
 		return
 	}
@@ -285,6 +344,15 @@ func (h *ExternalMCPHandler) StartExternalMCP(c *gin.Context) {
 	h.logger.Info("starting external MCP", zap.String("name", name))
 	if err := h.manager.StartClient(name); err != nil {
 		h.logger.Error("start external MCP failed", zap.String("name", name), zap.Error(err))
+		restoreExternalMCPConfig(h.config, name, oldCfg, hadCfg)
+		if oldManagerExists {
+			_ = h.manager.AddOrUpdateConfig(name, oldManagerCfg)
+		} else {
+			_ = h.manager.RemoveConfig(name)
+		}
+		if saveErr := h.saveConfig(); saveErr != nil {
+			h.logger.Warn("failed to roll back external MCP config after start failure", zap.Error(saveErr))
+		}
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error":  err.Error(),
 			"status": "error",
@@ -305,6 +373,20 @@ func (h *ExternalMCPHandler) StartExternalMCP(c *gin.Context) {
 		"message": "external MCP start request submitted, connecting in background",
 		"status":  status,
 	})
+}
+
+func restoreExternalMCPConfig(cfg *config.Config, name string, oldCfg config.ExternalMCPServerConfig, hadCfg bool) {
+	if cfg == nil {
+		return
+	}
+	if cfg.ExternalMCP.Servers == nil {
+		cfg.ExternalMCP.Servers = make(map[string]config.ExternalMCPServerConfig)
+	}
+	if hadCfg {
+		cfg.ExternalMCP.Servers[name] = oldCfg
+	} else {
+		delete(cfg.ExternalMCP.Servers, name)
+	}
 }
 
 // StopExternalMCP stops an external MCP

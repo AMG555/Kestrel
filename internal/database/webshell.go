@@ -61,7 +61,7 @@ func (db *DB) UpsertWebshellConnectionState(connectionID, stateJSON string) erro
 
 // ListWebshellConnections lists all WebShell connections ordered by creation time descending.
 func (db *DB) ListWebshellConnections() ([]WebShellConnection, error) {
-	return db.ListWebshellConnectionsForAccess("", "", "")
+	return db.ListWebshellConnectionsForAccess("", RBACScopeAll, "")
 }
 
 func (db *DB) ListWebshellConnectionsForAccess(userID, scope, projectID string) ([]WebShellConnection, error) {
@@ -80,15 +80,19 @@ func (db *DB) ListWebshellConnectionsForAccess(userID, scope, projectID string) 
 		args = append(args, projectID)
 	}
 	userID = strings.TrimSpace(userID)
-	if userID != "" && scope != RBACScopeAll {
-		query += ` AND (
+	if scope != RBACScopeAll {
+		if userID == "" {
+			query += ` AND 1=0`
+		} else {
+			query += ` AND (
 			owner_user_id = ?
 			OR EXISTS (
 				SELECT 1 FROM rbac_resource_assignments ra
 				WHERE ra.user_id = ? AND ra.resource_type = 'webshell' AND ra.resource_id = webshell_connections.id
 			)
 		)`
-		args = append(args, userID, userID)
+			args = append(args, userID, userID)
+		}
 	}
 	query += ` ORDER BY created_at DESC`
 	rows, err := db.Query(query, args...)

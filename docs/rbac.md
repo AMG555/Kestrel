@@ -99,7 +99,7 @@ Important distinctions:
 - `mcp:external:execute` allows Agent calls to external MCP tools and currently also requires `all` scope.
 - `terminal:execute` is admin-only and gates all Web terminal command and interactive WebSocket endpoints; `security.terminal_disabled: true` removes the surface entirely regardless of permission.
 - `fofa:execute` is kept for backward compatibility, but it now protects the **OSINT Search** page (`/osint`) for FOFA, ZoomEye, Quake, and Shodan searches.
-- `mcp:write` manages external MCP configuration; it is separate from external tool execution.
+- `mcp:write` manages external MCP configuration; it is separate from external tool execution. Readers without `mcp:write` see credential-bearing URL components, raw args, env values, and header values redacted in external MCP responses.
 - `robot:write` manages robot configuration and the test endpoint. Chatbot conversations use the bound user or configured service account's business permissions.
 
 ---
@@ -172,6 +172,8 @@ Supported inheritance includes:
 | C2 Task/file/event | Session, Task, or Listener chain |
 
 Assigning a project therefore usually avoids assigning each conversation and vulnerability separately. The concrete route/tool server check remains authoritative.
+
+Finding aggregates and auxiliary data follow the same scope: SARIF/JSON report exports reject an explicit `project_id` outside the caller's access; suppressions, verification verdicts, finding evidence, and tool executions are filtered to accessible projects/findings; suppressing or unsuppressing a finding requires visibility of that finding and rejects a foreign `project_id` override; surface coverage requires project access. Public report share links and project badges are intentionally unauthenticated surfaces (share reports require a stored share token, while the badge renders aggregate counts by project ID and verifies a supplied share token).
 
 ---
 

@@ -259,18 +259,23 @@ func (h *AssetHandler) Coverage(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "project_id is required"})
 		return
 	}
+	session, ok := security.CurrentSession(c)
+	if !ok || !h.db.UserCanAccessResource(session.UserID, session.Scope, "project", projectID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this project"})
+		return
+	}
 	project, err := h.db.GetProject(projectID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "project not found"})
 		return
 	}
-	access := assetAccess(c)
+	access := database.RBACListAccess{UserID: session.UserID, Scope: session.Scope}
 	assets, _, err := h.db.ListAssetsForOperation(maxAssetOperationBatch, database.AssetListFilter{ProjectID: projectID}, access)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	execs, err := h.db.GetToolExecutionsForProject(projectID, 1000)
+	execs, err := h.db.GetToolExecutionsForProjectForAccess(projectID, 1000, access)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

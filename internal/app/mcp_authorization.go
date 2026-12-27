@@ -66,7 +66,24 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 				return err
 			}
 			if conversationID := mcpAuthorizationString(args, "conversation_id"); conversationID != "" {
-				return requireMCPConversationAccess(principal, db, "vulnerability:write", conversationID)
+				if err := requireMCPConversationAccess(principal, db, "vulnerability:write", conversationID); err != nil {
+					return err
+				}
+				boundConv := mcpAuthorizationConversationID(ctx)
+				if boundConv != "" && conversationID != boundConv {
+					return fmt.Errorf("conversation_id %s does not match the conversation bound to this request (%s)", conversationID, boundConv)
+				}
+				if filter := mcpEffectiveProjectFilter(ctx, db); filter != "" && filter != database.ProjectFilterUnbound && db != nil {
+					explicitProject, err := db.GetConversationProjectID(conversationID)
+					if err != nil {
+						return fmt.Errorf("failed to verify project for conversation %s: %w", conversationID, err)
+					}
+					explicitProject = strings.TrimSpace(explicitProject)
+					if explicitProject != filter {
+						return fmt.Errorf("conversation %s belongs to project %q, but this request is bound to project %q", conversationID, explicitProject, filter)
+					}
+				}
+				return nil
 			}
 			_, err := authorizeMCPConversation(ctx, principal, db, "vulnerability:write")
 			return err

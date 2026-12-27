@@ -313,7 +313,7 @@ curl -k https://127.0.0.1:8080/api/eino-agent \
 
 ## HTTP MCP Conversation Context
 
-Raw HTTP MCP callers (`POST /api/mcp` or standalone `/mcp`) pass a verified conversation to conversation-bound tools with the `X-Kestrel-Conversation-ID` header. The conversation must exist and be visible to the caller's RBAC scope; invalid, duplicate, empty or out-of-scope values are rejected fail-closed with `403`. Omitting the header is fine for `tools/list` and non-conversation tools, but conversation-bound calls fail closed with an actionable error. SSE sessions store the validated conversation from the GET handshake and reject conflicting headers on session POSTs. See [mcp-federation.md](mcp-federation.md).
+Raw HTTP MCP callers (`POST /api/mcp` or standalone `/mcp`) and direct tool execution callers (`POST /api/tools/:name/execute`) pass a verified conversation to conversation-bound tools with the `X-Kestrel-Conversation-ID` header. The conversation must exist and be visible to the caller's RBAC scope; invalid, duplicate, empty or out-of-scope values are rejected fail-closed with `403`. Omitting the header is fine for `tools/list` and non-conversation tools, but conversation-bound calls fail closed with an actionable error. SSE sessions store the validated conversation from the GET handshake and reject conflicting headers on session POSTs. An explicit `conversation_id` argument that conflicts with the bound conversation or project is rejected. See [mcp-federation.md](mcp-federation.md).
 
 ## Source Anchors
 

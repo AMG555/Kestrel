@@ -56,7 +56,7 @@ func (f *fakeStore) GetVulnerability(id string) (*database.Vulnerability, error)
 }
 
 func (f *fakeStore) ListVulnerabilities(limit, offset int, filter database.VulnerabilityListFilter) ([]*database.Vulnerability, error) {
-	return f.ListVulnerabilitiesForAccess(limit, offset, filter, database.RBACListAccess{})
+	return f.ListVulnerabilitiesForAccess(limit, offset, filter, database.RBACListAccess{Scope: database.RBACScopeAll})
 }
 
 func (f *fakeStore) ListVulnerabilitiesForAccess(limit, offset int, filter database.VulnerabilityListFilter, access database.RBACListAccess) ([]*database.Vulnerability, error) {
@@ -81,7 +81,7 @@ func (f *fakeStore) ListVulnerabilitiesForAccess(limit, offset int, filter datab
 }
 
 func (f *fakeStore) CountVulnerabilities(filter database.VulnerabilityListFilter) (int, error) {
-	return f.CountVulnerabilitiesForAccess(filter, database.RBACListAccess{})
+	return f.CountVulnerabilitiesForAccess(filter, database.RBACListAccess{Scope: database.RBACScopeAll})
 }
 
 func (f *fakeStore) CountVulnerabilitiesForAccess(filter database.VulnerabilityListFilter, access database.RBACListAccess) (int, error) {
@@ -208,7 +208,7 @@ func TestCachedCreateInvalidatesList(t *testing.T) {
 	durable := newFakeStore()
 	c := NewCached(durable, 0)
 
-	list, err := c.ListVulnerabilitiesForAccess(100, 0, database.VulnerabilityListFilter{}, database.RBACListAccess{})
+	list, err := c.ListVulnerabilitiesForAccess(100, 0, database.VulnerabilityListFilter{}, database.RBACListAccess{Scope: database.RBACScopeAll})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestCachedCreateInvalidatesList(t *testing.T) {
 	if _, err := c.CreateVulnerability(&database.Vulnerability{Severity: "high"}); err != nil {
 		t.Fatal(err)
 	}
-	list, err = c.ListVulnerabilitiesForAccess(100, 0, database.VulnerabilityListFilter{}, database.RBACListAccess{})
+	list, err = c.ListVulnerabilitiesForAccess(100, 0, database.VulnerabilityListFilter{}, database.RBACListAccess{Scope: database.RBACScopeAll})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestCachedConcurrentUse(t *testing.T) {
 			id := fmt.Sprintf("v%d", i%4)
 			_, _ = c.CreateVulnerability(&database.Vulnerability{ID: id, Severity: "high"})
 			_, _ = c.GetVulnerability(id)
-			_, _ = c.ListVulnerabilitiesForAccess(10, 0, database.VulnerabilityListFilter{}, database.RBACListAccess{})
+			_, _ = c.ListVulnerabilitiesForAccess(10, 0, database.VulnerabilityListFilter{}, database.RBACListAccess{Scope: database.RBACScopeAll})
 			_, _ = c.CountVulnerabilities(database.VulnerabilityListFilter{})
 		}(i)
 	}

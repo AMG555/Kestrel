@@ -174,7 +174,7 @@ func (db *DB) GetAllBatchQueues() ([]*BatchTaskQueueRow, error) {
 
 // ListBatchQueues lists batch task queues (supports filtering and pagination)
 func (db *DB) ListBatchQueues(limit, offset int, status, keyword string) ([]*BatchTaskQueueRow, error) {
-	return db.ListBatchQueuesForAccess(limit, offset, status, keyword, "", "")
+	return db.ListBatchQueuesForAccess(limit, offset, status, keyword, "", RBACScopeAll)
 }
 
 func (db *DB) ListBatchQueuesForAccess(limit, offset int, status, keyword, userID, scope string) ([]*BatchTaskQueueRow, error) {
@@ -193,8 +193,11 @@ func (db *DB) ListBatchQueuesForAccess(limit, offset int, status, keyword, userI
 		args = append(args, "%"+keyword+"%", "%"+keyword+"%")
 	}
 	userID = strings.TrimSpace(userID)
-	if userID != "" && scope != RBACScopeAll {
-		query += ` AND (
+	if scope != RBACScopeAll {
+		if userID == "" {
+			query += " AND 1=0"
+		} else {
+			query += ` AND (
 			owner_user_id = ?
 			OR EXISTS (
 				SELECT 1 FROM rbac_resource_assignments ra
@@ -210,7 +213,8 @@ func (db *DB) ListBatchQueuesForAccess(limit, offset int, status, keyword, userI
 				)
 			)
 		)`
-		args = append(args, userID, userID, userID, userID)
+			args = append(args, userID, userID, userID, userID)
+		}
 	}
 
 	query += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
@@ -246,7 +250,7 @@ func (db *DB) ListBatchQueuesForAccess(limit, offset int, status, keyword, userI
 
 // CountBatchQueues counts batch task queues (supports filter conditions)
 func (db *DB) CountBatchQueues(status, keyword string) (int, error) {
-	return db.CountBatchQueuesForAccess(status, keyword, "", "")
+	return db.CountBatchQueuesForAccess(status, keyword, "", RBACScopeAll)
 }
 
 func (db *DB) CountBatchQueuesForAccess(status, keyword, userID, scope string) (int, error) {
@@ -265,8 +269,11 @@ func (db *DB) CountBatchQueuesForAccess(status, keyword, userID, scope string) (
 		args = append(args, "%"+keyword+"%", "%"+keyword+"%")
 	}
 	userID = strings.TrimSpace(userID)
-	if userID != "" && scope != RBACScopeAll {
-		query += ` AND (
+	if scope != RBACScopeAll {
+		if userID == "" {
+			query += " AND 1=0"
+		} else {
+			query += ` AND (
 			owner_user_id = ?
 			OR EXISTS (
 				SELECT 1 FROM rbac_resource_assignments ra
@@ -282,7 +289,8 @@ func (db *DB) CountBatchQueuesForAccess(status, keyword, userID, scope string) (
 				)
 			)
 		)`
-		args = append(args, userID, userID, userID, userID)
+			args = append(args, userID, userID, userID, userID)
+		}
 	}
 
 	var count int

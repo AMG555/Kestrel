@@ -129,12 +129,27 @@ func (db *DB) ListFindingEvidence(vulnerabilityID string) ([]*FindingEvidence, e
 // within each finding oldest first. It is one query for a report that renders
 // every finding's evidence.
 func (db *DB) EvidenceByVulnerability(projectID string) (map[string][]*FindingEvidence, error) {
+	return db.EvidenceByVulnerabilityForAccess(projectID, RBACListAccess{Scope: RBACScopeAll})
+}
+
+// EvidenceByVulnerabilityForAccess returns artifacts for findings visible to
+// the access scope, keyed by vulnerability id.
+func (db *DB) EvidenceByVulnerabilityForAccess(projectID string, access RBACListAccess) (map[string][]*FindingEvidence, error) {
 	projectID = strings.TrimSpace(projectID)
-	query := `SELECT id, vulnerability_id, project_id, conversation_id, kind, role, note, content, sha256, size, origin, source_execution_id, actor, created_at FROM finding_evidence`
+	query := `SELECT id, vulnerability_id, project_id, conversation_id, kind, role, note, content, sha256, size, origin, source_execution_id, actor, created_at FROM finding_evidence WHERE 1=1`
 	args := []interface{}{}
 	if projectID != "" {
-		query += ` WHERE project_id = ?`
+		query += ` AND project_id = ?`
 		args = append(args, projectID)
+	}
+	if access.Scope != RBACScopeAll {
+		if strings.TrimSpace(access.UserID) == "" {
+			query += ` AND 1=0`
+		} else {
+			query += ` AND vulnerability_id IN (SELECT id FROM vulnerabilities WHERE 1=1`
+			query, args = appendVulnerabilityAccessFilter(query, args, access)
+			query += `)`
+		}
 	}
 	query += ` ORDER BY vulnerability_id ASC, created_at ASC, id ASC`
 

@@ -265,9 +265,9 @@ func (m *ExternalMCPManager) LoadConfigs(cfg *config.ExternalMCPConfig) {
 		return
 	}
 
-	m.configs = make(map[string]config.ExternalMCPServerConfig)
+	m.configs = make(map[string]config.ExternalMCPServerConfig, len(cfg.Servers))
 	for name, serverCfg := range cfg.Servers {
-		m.configs[name] = serverCfg
+		m.configs[name] = cloneExternalMCPServerConfig(serverCfg)
 	}
 }
 
@@ -276,9 +276,9 @@ func (m *ExternalMCPManager) GetConfigs() map[string]config.ExternalMCPServerCon
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	result := make(map[string]config.ExternalMCPServerConfig)
+	result := make(map[string]config.ExternalMCPServerConfig, len(m.configs))
 	for k, v := range m.configs {
-		result[k] = v
+		result[k] = cloneExternalMCPServerConfig(v)
 	}
 	return result
 }
@@ -294,6 +294,7 @@ func (m *ExternalMCPManager) AddOrUpdateConfig(name string, serverCfg config.Ext
 		delete(m.clients, name)
 	}
 
+	serverCfg = cloneExternalMCPServerConfig(serverCfg)
 	m.configs[name] = serverCfg
 
 	// if enabled, auto-connect
@@ -1359,8 +1360,39 @@ func (m *ExternalMCPManager) triggerToolCountRefresh() {
 	go m.refreshToolCounts()
 }
 
+func cloneExternalMCPServerConfig(serverCfg config.ExternalMCPServerConfig) config.ExternalMCPServerConfig {
+	copyCfg := serverCfg
+	if serverCfg.Args != nil {
+		copyCfg.Args = append([]string(nil), serverCfg.Args...)
+	}
+	if serverCfg.Env != nil {
+		copyCfg.Env = make(map[string]string, len(serverCfg.Env))
+		for key, value := range serverCfg.Env {
+			copyCfg.Env[key] = value
+		}
+	}
+	if serverCfg.Headers != nil {
+		copyCfg.Headers = make(map[string]string, len(serverCfg.Headers))
+		for key, value := range serverCfg.Headers {
+			copyCfg.Headers[key] = value
+		}
+	}
+	return copyCfg
+}
+
+// runtimeExternalMCPServerConfig returns a deep copy of the stored server
+// configuration with ${VAR} / ${VAR:-default} placeholders expanded. Storage
+// keeps the raw placeholders so admin reads and config saves do not leak
+// expanded secrets or destroy the placeholder source of truth.
+func runtimeExternalMCPServerConfig(serverCfg config.ExternalMCPServerConfig) config.ExternalMCPServerConfig {
+	runtimeCfg := cloneExternalMCPServerConfig(serverCfg)
+	config.ExpandConfigEnv(&runtimeCfg)
+	return runtimeCfg
+}
+
 // createClient creates a client (without connecting). Always uses the official MCP Go SDK lazy client; the connection is established during Initialize.
 func (m *ExternalMCPManager) createClient(serverCfg config.ExternalMCPServerConfig) ExternalMCPClient {
+	serverCfg = runtimeExternalMCPServerConfig(serverCfg)
 	transport := serverCfg.GetTransportType()
 
 	switch transport {

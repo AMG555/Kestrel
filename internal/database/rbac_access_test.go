@@ -706,3 +706,141 @@ func TestDeleteRBACResourceAssignmentWithDetails(t *testing.T) {
 		t.Fatal("second delete unexpectedly succeeded")
 	}
 }
+
+func TestRBACFindingAuxiliaryDataAccess(t *testing.T) {
+	db := newRBACTestDB(t)
+	user, err := db.CreateRBACUser("aux-analyst", "Aux Analyst", "hash", true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p1, err := db.CreateProject(&Project{Name: "visible project"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := db.CreateProject(&Project{Name: "hidden project"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AssignResourceToUser(user.ID, "project", p1.ID); err != nil {
+		t.Fatal(err)
+	}
+	c1, err := db.CreateConversation("visible conversation", ConversationCreateMeta{ProjectID: p1.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, err := db.CreateConversation("hidden conversation", ConversationCreateMeta{ProjectID: p2.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1, err := db.CreateVulnerability(&Vulnerability{ProjectID: p1.ID, ConversationID: c1.ID, Title: "visible", Severity: "high", Fingerprint: "fp-visible"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2, err := db.CreateVulnerability(&Vulnerability{ProjectID: p2.ID, ConversationID: c2.ID, Title: "hidden", Severity: "high", Fingerprint: "fp-hidden"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, v := range []*Vulnerability{v1, v2} {
+		if _, err := db.SaveVerification(&FindingVerification{VulnerabilityID: v.ID, ProjectID: v.ProjectID, Verdict: "verified", Method: "probe", Evidence: "evidence-" + v.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.AddFindingEvidence(&FindingEvidence{VulnerabilityID: v.ID, ProjectID: v.ProjectID, Kind: "output", Content: "content-" + v.ID, Origin: "agent_reported"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, conv := range []*Conversation{c1, c2} {
+		if err := db.SaveToolExecution(&mcp.ToolExecution{ID: "exec-" + conv.ID, ToolName: "probe", Status: "completed", StartTime: time.Now(), ConversationID: conv.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, sup := range []*FindingSuppression{
+		{Fingerprint: "fp-visible", ProjectID: p1.ID, Reason: "visible project suppression"},
+		{Fingerprint: "fp-hidden", ProjectID: p2.ID, Reason: "hidden project suppression"},
+		{Fingerprint: "fp-visible", Reason: "visible global suppression"},
+		{Fingerprint: "fp-hidden", Reason: "hidden global suppression"},
+	} {
+		if _, err := db.SuppressFinding(sup); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	access := RBACListAccess{UserID: user.ID, Scope: RBACScopeAssigned}
+	verifications, err := db.ListVerificationsForAccess("", access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(verifications) != 1 || verifications[0].VulnerabilityID != v1.ID {
+		t.Fatalf("visible verifications = %#v, want only %s", verifications, v1.ID)
+	}
+	verdicts, err := db.VerificationMapForAccess("", access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(verdicts) != 1 || verdicts[v1.ID] != "verified" {
+		t.Fatalf("visible verdict map = %#v", verdicts)
+	}
+	evidence, err := db.EvidenceByVulnerabilityForAccess("", access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evidence) != 1 || len(evidence[v1.ID]) != 1 || evidence[v2.ID] != nil {
+		t.Fatalf("visible evidence = %#v", evidence)
+	}
+	executions, err := db.GetToolExecutionsForProjectForAccess("", 100, access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(executions) != 1 || executions[0].ConversationID != c1.ID {
+		t.Fatalf("visible executions = %#v, want only conversation %s", executions, c1.ID)
+	}
+	// A project-scoped query with a foreign project id still applies the access filter.
+	foreignExecs, err := db.GetToolExecutionsForProjectForAccess(p2.ID, 100, access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(foreignExecs) != 0 {
+		t.Fatalf("foreign project executions = %#v, want none", foreignExecs)
+	}
+	suppressions, err := db.ListSuppressionsForAccess("", access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasons := map[string]bool{}
+	for _, sup := range suppressions {
+		reasons[sup.Reason] = true
+	}
+	if len(suppressions) != 2 || !reasons["visible project suppression"] || !reasons["visible global suppression"] {
+		t.Fatalf("visible suppressions = %#v", suppressions)
+	}
+
+	// Zero-value non-all access fails closed for every auxiliary loader.
+	empty := RBACListAccess{}
+	if rows, err := db.ListVerificationsForAccess("", empty); err != nil || len(rows) != 0 {
+		t.Fatalf("empty access verifications = %#v err=%v", rows, err)
+	}
+	if rows, err := db.ListSuppressionsForAccess("", empty); err != nil || len(rows) != 0 {
+		t.Fatalf("empty access suppressions = %#v err=%v", rows, err)
+	}
+	if rows, err := db.EvidenceByVulnerabilityForAccess("", empty); err != nil || len(rows) != 0 {
+		t.Fatalf("empty access evidence = %#v err=%v", rows, err)
+	}
+	if rows, err := db.GetToolExecutionsForProjectForAccess("", 100, empty); err != nil || len(rows) != 0 {
+		t.Fatalf("empty access executions = %#v err=%v", rows, err)
+	}
+	if rows, err := db.ListVulnerabilitiesForAccess(50, 0, VulnerabilityListFilter{}, empty); err != nil || len(rows) != 0 {
+		t.Fatalf("empty access vulnerabilities = %#v err=%v", rows, err)
+	}
+	if count, err := db.CountVulnerabilitiesForAccess(VulnerabilityListFilter{}, empty); err != nil || count != 0 {
+		t.Fatalf("empty access vulnerability count = %d err=%v", count, err)
+	}
+	if rows, err := db.ListProjectsForAccess("", "", 50, 0, "", ""); err != nil || len(rows) != 0 {
+		t.Fatalf("empty access projects = %#v err=%v", rows, err)
+	}
+	if rows, err := db.ListConversationsForAccess(50, 0, "", "", "", "", ""); err != nil || len(rows) != 0 {
+		t.Fatalf("empty access conversations = %#v err=%v", rows, err)
+	}
+	if _, total, err := db.ListAssetsForOperation(50, AssetListFilter{}, empty); err != nil || total != 0 {
+		t.Fatalf("empty access assets total = %d err=%v", total, err)
+	}
+}

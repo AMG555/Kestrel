@@ -521,7 +521,8 @@ security:
   # Operator Web terminal: arbitrary shell commands as the Kestrel process user,
   # restricted to the admin-only terminal:execute permission and audited. Set
   # terminal_disabled: true on deployments that do not need interactive shell
-  # access; false (default) preserves existing admin terminal behavior.
+  # access; false (default) preserves existing admin terminal behavior. This is
+  # read at startup from the config file (not hot-applied via the config API).
   # terminal_disabled: false
   tools_dir: tools # Tool configuration directory (relative to config file location)
   # Tool description mode: source of description exposed to AI/API when loading tools

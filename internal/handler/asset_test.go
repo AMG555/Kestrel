@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"kestrel/internal/database"
+	"kestrel/internal/security"
 )
 
 func TestAssetListPaginatesWithinProject(t *testing.T) {
@@ -50,6 +51,10 @@ func TestAssetListPaginatesWithinProject(t *testing.T) {
 	}
 
 	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(security.ContextSessionKey, security.Session{UserID: "scope-all", Scope: database.RBACScopeAll})
+		c.Next()
+	})
 	router.GET("/api/assets", NewAssetHandler(db, zap.NewNop()).List)
 	request := httptest.NewRequest(http.MethodGet, "/api/assets?project_id="+project.ID+"&page=2&page_size=3", nil)
 	response := httptest.NewRecorder()

@@ -450,9 +450,12 @@ func appendConversationProjectFilter(where string, args []interface{}, projectID
 }
 
 func appendConversationAccessFilter(where string, args []interface{}, userID, scope, alias string) (string, []interface{}) {
-	userID = strings.TrimSpace(userID)
-	if userID == "" || scope == RBACScopeAll {
+	if scope == RBACScopeAll {
 		return where, args
+	}
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return where + " AND 1=0", args
 	}
 	prefix := ""
 	if alias != "" {
@@ -583,7 +586,7 @@ func (db *DB) ListConversations(limit, offset int, search, sortBy, projectID str
 }
 
 func (db *DB) ListConversationsForAccess(limit, offset int, search, sortBy, projectID, userID, scope string) ([]*Conversation, error) {
-	if scope == RBACScopeAll || strings.TrimSpace(userID) == "" {
+	if scope == RBACScopeAll {
 		return db.ListConversations(limit, offset, search, sortBy, projectID)
 	}
 	var rows *sql.Rows

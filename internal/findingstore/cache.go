@@ -122,7 +122,7 @@ func Invalidate(store Store) {
 // (RBAC assignments) or a task-scoped read (the batch_tasks join) — is left to
 // the durable backend.
 func cacheable(filter database.VulnerabilityListFilter, access database.RBACListAccess) bool {
-	if access.UserID != "" && access.Scope != database.RBACScopeAll {
+	if access.Scope != database.RBACScopeAll {
 		return false
 	}
 	return filter.TaskID == ""
@@ -191,7 +191,7 @@ func (c *Cached) GetVulnerability(id string) (*database.Vulnerability, error) {
 
 // ListVulnerabilities serves the unscoped list through the access-aware path.
 func (c *Cached) ListVulnerabilities(limit, offset int, filter database.VulnerabilityListFilter) ([]*database.Vulnerability, error) {
-	return c.ListVulnerabilitiesForAccess(limit, offset, filter, database.RBACListAccess{})
+	return c.ListVulnerabilitiesForAccess(limit, offset, filter, database.RBACListAccess{Scope: database.RBACScopeAll})
 }
 
 // ListVulnerabilitiesForAccess serves a list from the hot backend when the read
@@ -214,7 +214,7 @@ func (c *Cached) ListVulnerabilitiesForAccess(limit, offset int, filter database
 
 // CountVulnerabilities serves the unscoped count through the access-aware path.
 func (c *Cached) CountVulnerabilities(filter database.VulnerabilityListFilter) (int, error) {
-	return c.CountVulnerabilitiesForAccess(filter, database.RBACListAccess{})
+	return c.CountVulnerabilitiesForAccess(filter, database.RBACListAccess{Scope: database.RBACScopeAll})
 }
 
 // CountVulnerabilitiesForAccess serves a count from the hot backend when the
@@ -256,7 +256,7 @@ func (c *Cached) GetVulnerabilityStatsForAccess(filter database.VulnerabilityLis
 // GetVulnerabilityFilterOptionsForAccess serves filter options from the hot
 // backend when the access scope is unscoped, reading through on a miss.
 func (c *Cached) GetVulnerabilityFilterOptionsForAccess(access database.RBACListAccess) (map[string][]string, error) {
-	if access.UserID != "" && access.Scope != database.RBACScopeAll {
+	if access.Scope != database.RBACScopeAll {
 		return c.durable.GetVulnerabilityFilterOptionsForAccess(access)
 	}
 	key := filterKey("options", 0, 0, database.VulnerabilityListFilter{}, access)

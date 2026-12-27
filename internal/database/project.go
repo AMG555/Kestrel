@@ -157,9 +157,12 @@ func appendProjectListFilters(query string, args []interface{}, status, search s
 }
 
 func appendProjectAccessFilter(query string, args []interface{}, userID, scope string) (string, []interface{}) {
-	userID = strings.TrimSpace(userID)
-	if userID == "" || scope == RBACScopeAll {
+	if scope == RBACScopeAll {
 		return query, args
+	}
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return query + " AND 1=0", args
 	}
 	query += ` AND (owner_user_id = ? OR EXISTS (
 		SELECT 1 FROM rbac_resource_assignments ra
@@ -228,7 +231,7 @@ func (db *DB) ListProjects(status, search string, limit, offset int) ([]*Project
 }
 
 func (db *DB) ListProjectsForAccess(status, search string, limit, offset int, userID, scope string) ([]*Project, error) {
-	if scope == RBACScopeAll || strings.TrimSpace(userID) == "" {
+	if scope == RBACScopeAll {
 		return db.ListProjects(status, search, limit, offset)
 	}
 	if limit <= 0 {

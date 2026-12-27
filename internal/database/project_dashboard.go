@@ -33,7 +33,7 @@ type ProjectDashboardSummary struct {
 
 // GetProjectDashboardSummary aggregates recent facts across projects (active projects only, deprecated facts excluded).
 func (db *DB) GetProjectDashboardSummary(factLimit int) (*ProjectDashboardSummary, error) {
-	return db.GetProjectDashboardSummaryForAccess(factLimit, "", "")
+	return db.GetProjectDashboardSummaryForAccess(factLimit, "", RBACScopeAll)
 }
 
 func (db *DB) GetProjectDashboardSummaryForAccess(factLimit int, userID, scope string) (*ProjectDashboardSummary, error) {
@@ -51,15 +51,19 @@ func (db *DB) GetProjectDashboardSummaryForAccess(factLimit int, userID, scope s
 	projectAccess := ""
 	args := []interface{}{}
 	userID = strings.TrimSpace(userID)
-	if userID != "" && scope != RBACScopeAll {
-		projectAccess = ` AND (
+	if scope != RBACScopeAll {
+		if userID == "" {
+			projectAccess = ` AND 1=0`
+		} else {
+			projectAccess = ` AND (
 			p.owner_user_id = ?
 			OR EXISTS (
 				SELECT 1 FROM rbac_resource_assignments ra
 				WHERE ra.user_id = ? AND ra.resource_type = 'project' AND ra.resource_id = p.id
 			)
 		)`
-		args = append(args, userID, userID)
+			args = append(args, userID, userID)
+		}
 	}
 
 	if err := db.QueryRow(`SELECT COUNT(*) FROM projects p WHERE p.status = 'active'`+projectAccess, args...).Scan(&out.Totals.ActiveProjects); err != nil {

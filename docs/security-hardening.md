@@ -78,7 +78,7 @@ manual `chmod 600 config.yaml.backup`.
 
 ## Web Terminal Review
 
-The Web terminal is a high-privilege operator surface: commands execute as the Kestrel process user under the admin-only `terminal:execute` permission. Run Kestrel as a dedicated non-root OS user, restrict network access, and disable the terminal with `security.terminal_disabled: true` when it is not operationally required. Browser WebSocket handshakes are accepted only from the same host or exact configured `server.cors_allowed_origins`; terminal commands and WebSocket open/close are audited. Disabling the terminal is a deployment posture choice, not a substitute for OS-level isolation.
+The Web terminal is a high-privilege operator surface: commands execute as the Kestrel process user under the admin-only `terminal:execute` permission. Run Kestrel as a dedicated non-root OS user, restrict network access, and disable the terminal with `security.terminal_disabled: true` when it is not operationally required; this setting is read at startup from the config file and requires a restart (it is not hot-applied through the config API). Browser WebSocket handshakes are accepted only from the same host or exact configured `server.cors_allowed_origins`; terminal commands and WebSocket open/close are audited. Disabling the terminal is a deployment posture choice, not a substitute for OS-level isolation.
 
 ## External MCP Review
 
@@ -96,6 +96,8 @@ After connecting:
 - keep high-risk tools out of allowlist;
 - review tool list changes;
 - audit config changes.
+
+Keep credentials in `${VAR}` / `${VAR:-default}` references in `external_mcp` config rather than literal values: Kestrel preserves placeholders in `config.yaml` and admin responses, expands a private runtime copy when creating a client, and masks URL userinfo/query values, raw args, env values, and header values for readers without `mcp:write`.
 
 ## Outbound Webhooks
 

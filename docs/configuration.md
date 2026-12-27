@@ -38,11 +38,13 @@ Valid Chromium `chrome-extension://<32-character-extension-id>` origins are reco
 
 ### Web terminal posture
 
-The operator Web terminal (`POST /terminal/run`, `/terminal/exec`, `/terminal/run/stream`, and the interactive PTY at `GET /terminal/ws`) runs arbitrary shell commands as the Kestrel process user. It is restricted to the admin-only `terminal:execute` permission and records command and WebSocket session open/close audit events. The WebSocket handshake validates browser `Origin` against the request host or an exact `server.cors_allowed_origins` entry; non-browser clients that omit `Origin` still require an authenticated session or token. Set `security.terminal_disabled: true` to disable all Web terminal endpoints on deployments that do not need interactive shell access. The default is `false`, preserving existing admin terminal behavior. `kestrel doctor` reports the active **Web Terminal Posture** without changing permissions.
+The operator Web terminal (`POST /terminal/run`, `/terminal/exec`, `/terminal/run/stream`, and the interactive PTY at `GET /terminal/ws`) runs arbitrary shell commands as the Kestrel process user. It is restricted to the admin-only `terminal:execute` permission and records command and WebSocket session open/close audit events. The WebSocket handshake validates browser `Origin` against the request host or an exact `server.cors_allowed_origins` entry; non-browser clients that omit `Origin` still require an authenticated session or token. Set `security.terminal_disabled: true` to disable all Web terminal endpoints on deployments that do not need interactive shell access. The default is `false`, preserving existing admin terminal behavior. This posture is read from the configuration file at startup and is not hot-applied through the config API or `POST /api/config/apply`; change the file and restart to change it. `kestrel doctor` reports the active **Web Terminal Posture** without changing permissions.
 
 ### External MCP readiness
 
 Configured external MCP servers default to enabled unless `disabled: true` or explicit `external_mcp_enable: false` is set; an explicit false is honored at startup and creates no connection attempt. `GET /api/external-mcp` returns a `readiness` object with configured/enabled/disabled counts and local prerequisite issues, and `kestrel doctor` reports the same **External MCP Readiness** check without launching servers or dialing remote endpoints. External MCP tools remain unavailable until a server connects and the caller has global `mcp:external:execute` scope. Built-in tools are native Go probes and management tools, not a bundled scanner suite.
+
+External MCP `${VAR}` / `${VAR:-default}` placeholders are preserved in stored configuration (`GET /api/external-mcp`, `PUT /api/external-mcp/:name`, and `config.yaml`); the manager expands a private runtime copy when creating a client, so config round-trips do not resolve secrets and environment changes apply on reconnect. Callers without `mcp:write` receive a redacted view: URL userinfo/query values and fragments, raw `args`, `env` values, and `headers` values are masked while endpoint host/path and variable names remain visible.
 
 HTTP MCP clients must bind conversation context with `X-Kestrel-Conversation-ID` for conversation-bound tools; see [mcp-federation.md](mcp-federation.md).
 
@@ -116,7 +118,7 @@ Configuration file editing plus a restart is the primary path. The config API ex
 - `POST /api/config/test-openai` probes an API key, base URL and model.
 - `POST /api/config/list-models` lists models for a channel.
 
-Generic `${VAR}` expansion is **not** performed across arbitrary config fields. Environment credentials work only through the documented paths: `JWT_SECRET` for `auth.jwt_secret` when it is empty; a `<provider>:` model prefix with an empty `api_key` for `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`; and `${VAR}` expansion in `external_mcp` string fields and `identity_testing` profile headers.
+Generic `${VAR}` expansion is **not** performed across arbitrary config fields. Environment credentials work only through the documented paths: `JWT_SECRET` for `auth.jwt_secret` when it is empty; a `<provider>:` model prefix with an empty `api_key` for `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`; and `${VAR}` expansion at external MCP client creation (stored config keeps placeholders) and in `identity_testing` profile headers.
 
 ## Per-worker model channels and rotation
 
@@ -160,6 +162,7 @@ multi_agent:
 | `robots` | restarts long-lived connections | platform callback settings must still match |
 | `c2.enabled` | reconciles C2 runtime | verify existing listeners/sessions manually |
 | `server.port/tls` | usually needs process restart | listener settings are not ordinary hot state |
+| `security.terminal_disabled` | startup/config-file only | not exposed through `PUT /api/config`; restart after editing |
 
 ## Fallback Relationships
 

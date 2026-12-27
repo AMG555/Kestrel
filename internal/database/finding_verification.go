@@ -92,11 +92,26 @@ func (db *DB) GetLatestVerification(vulnerabilityID string) (*FindingVerificatio
 // ListVerifications returns verifications for a project (all projects when
 // projectID is empty), newest first.
 func (db *DB) ListVerifications(projectID string) ([]*FindingVerification, error) {
-	query := `SELECT id, vulnerability_id, project_id, verdict, method, evidence, recipe_json, observed_at, created_at FROM finding_verifications`
+	return db.ListVerificationsForAccess(projectID, RBACListAccess{Scope: RBACScopeAll})
+}
+
+// ListVerificationsForAccess returns verifications whose finding is visible to
+// the access scope.
+func (db *DB) ListVerificationsForAccess(projectID string, access RBACListAccess) ([]*FindingVerification, error) {
+	query := `SELECT id, vulnerability_id, project_id, verdict, method, evidence, recipe_json, observed_at, created_at FROM finding_verifications WHERE 1=1`
 	args := []interface{}{}
 	if strings.TrimSpace(projectID) != "" {
-		query += ` WHERE project_id = ?`
+		query += ` AND project_id = ?`
 		args = append(args, strings.TrimSpace(projectID))
+	}
+	if access.Scope != RBACScopeAll {
+		if strings.TrimSpace(access.UserID) == "" {
+			query += ` AND 1=0`
+		} else {
+			query += ` AND vulnerability_id IN (SELECT id FROM vulnerabilities WHERE 1=1`
+			query, args = appendVulnerabilityAccessFilter(query, args, access)
+			query += `)`
+		}
 	}
 	query += ` ORDER BY observed_at DESC`
 
@@ -123,7 +138,13 @@ func (db *DB) ListVerifications(projectID string) ([]*FindingVerification, error
 // VerificationMap returns the latest verdict per vulnerability id for a project
 // (all projects when projectID is empty).
 func (db *DB) VerificationMap(projectID string) (map[string]string, error) {
-	list, err := db.ListVerifications(projectID)
+	return db.VerificationMapForAccess(projectID, RBACListAccess{Scope: RBACScopeAll})
+}
+
+// VerificationMapForAccess returns the latest verdict per visible vulnerability
+// id for the access scope.
+func (db *DB) VerificationMapForAccess(projectID string, access RBACListAccess) (map[string]string, error) {
+	list, err := db.ListVerificationsForAccess(projectID, access)
 	if err != nil {
 		return nil, err
 	}

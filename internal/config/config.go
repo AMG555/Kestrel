@@ -3115,14 +3115,15 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("companies inventory connector config is invalid: %w", err)
 	}
 
-	// External MCP: migrate + expand environment variables
+	// External MCP: apply the default enable posture without mutating stored
+	// values. ${VAR} / ${VAR:-default} placeholders are preserved in the loaded
+	// config (and therefore in any admin save); the external MCP manager expands
+	// a private runtime copy when creating a client. This keeps secrets out of
+	// config round-trips and lets environment changes take effect at connect time.
 	if cfg.ExternalMCP.Servers != nil {
 		for name, serverCfg := range cfg.ExternalMCP.Servers {
 			// honor disabled and an explicit external_mcp_enable (including false)
 			serverCfg.ApplyExternalMCPEnableDefault()
-
-			// expand all ${VAR} / ${VAR:-default} environment variable references
-			ExpandConfigEnv(&serverCfg)
 
 			cfg.ExternalMCP.Servers[name] = serverCfg
 		}

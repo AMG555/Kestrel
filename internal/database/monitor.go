@@ -1205,8 +1205,17 @@ func (db *DB) LoadRecentToolExecutionsForConversation(conversationID string, lim
 	return executions, nil
 }
 
-// GetToolExecutionsForProject retrieves tool executions associated with a project (or all if projectID is empty).
+// GetToolExecutionsForProject retrieves tool executions associated with a
+// project (or all if projectID is empty) without an RBAC filter. Internal
+// callers such as evidence assembly and public share rendering use this
+// unscoped path after establishing project scope themselves.
 func (db *DB) GetToolExecutionsForProject(projectID string, limit int) ([]*mcp.ToolExecution, error) {
+	return db.GetToolExecutionsForProjectForAccess(projectID, limit, RBACListAccess{Scope: RBACScopeAll})
+}
+
+// GetToolExecutionsForProjectForAccess retrieves tool executions associated
+// with a project (or all if projectID is empty) that the access scope may see.
+func (db *DB) GetToolExecutionsForProjectForAccess(projectID string, limit int, access RBACListAccess) ([]*mcp.ToolExecution, error) {
 	// An unbounded request (limit <= 0) is used by report/evidence exports so
 	// completeness and provenance checks see every recorded execution. Keep a
 	// generous ceiling rather than silently truncating at the monitor page
@@ -1218,25 +1227,19 @@ func (db *DB) GetToolExecutionsForProject(projectID string, limit int) ([]*mcp.T
 		limit = 1000
 	}
 
-	var query string
-	var args []interface{}
-	if strings.TrimSpace(projectID) == "" {
-		query = `
-			SELECT id, tool_name, arguments, status, result, error, start_time, end_time, duration_ms, COALESCE(owner_user_id, ''), COALESCE(conversation_id, '')
-			FROM tool_executions
-			ORDER BY start_time DESC LIMIT ?
-		`
-		args = append(args, limit)
-	} else {
-		query = `
-			SELECT te.id, te.tool_name, te.arguments, te.status, te.result, te.error, te.start_time, te.end_time, te.duration_ms, COALESCE(te.owner_user_id, ''), COALESCE(te.conversation_id, '')
-			FROM tool_executions te
-			LEFT JOIN conversations c ON c.id = te.conversation_id
-			WHERE c.project_id = ? OR te.conversation_id = ?
-			ORDER BY te.start_time DESC LIMIT ?
-		`
-		args = append(args, strings.TrimSpace(projectID), strings.TrimSpace(projectID), limit)
+	query := `
+		SELECT id, tool_name, arguments, status, result, error, start_time, end_time, duration_ms, COALESCE(owner_user_id, ''), COALESCE(conversation_id, '')
+		FROM tool_executions
+		WHERE 1=1
+	`
+	args := []interface{}{}
+	if pid := strings.TrimSpace(projectID); pid != "" {
+		query += ` AND (conversation_id IN (SELECT id FROM conversations WHERE project_id = ?) OR conversation_id = ?)`
+		args = append(args, pid, pid)
 	}
+	query, args = appendToolExecutionAccessSQL(query, args, access, true)
+	query += ` ORDER BY start_time DESC LIMIT ?`
+	args = append(args, limit)
 
 	rows, err := db.Query(query, args...)
 	if err != nil {

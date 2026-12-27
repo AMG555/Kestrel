@@ -299,8 +299,11 @@ func assetDedupKey(a *Asset) string {
 }
 
 func appendAssetAccess(query string, args []interface{}, access RBACListAccess, alias string) (string, []interface{}) {
-	if strings.TrimSpace(access.UserID) == "" || access.Scope == RBACScopeAll {
+	if access.Scope == RBACScopeAll {
 		return query, args
+	}
+	if strings.TrimSpace(access.UserID) == "" {
+		return query + " AND 1=0", args
 	}
 	prefix := ""
 	if alias != "" {

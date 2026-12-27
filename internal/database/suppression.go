@@ -96,11 +96,37 @@ func (db *DB) UnsuppressFinding(fingerprint, projectID string) (bool, error) {
 // ListSuppressions returns suppressions for a project (all projects when
 // projectID is empty), newest first.
 func (db *DB) ListSuppressions(projectID string) ([]*FindingSuppression, error) {
-	query := `SELECT id, fingerprint, project_id, reason, actor, created_at FROM finding_suppressions`
+	return db.ListSuppressionsForAccess(projectID, RBACListAccess{Scope: RBACScopeAll})
+}
+
+// ListSuppressionsForAccess returns suppressions visible to the access scope.
+// A project-scoped suppression is visible when its project is accessible; a
+// global (empty-project) suppression is visible only when a visible finding
+// shares its fingerprint, so a restricted caller cannot enumerate suppressions
+// belonging to inaccessible findings or projects.
+func (db *DB) ListSuppressionsForAccess(projectID string, access RBACListAccess) ([]*FindingSuppression, error) {
+	query := `SELECT id, fingerprint, project_id, reason, actor, created_at FROM finding_suppressions WHERE 1=1`
 	args := []interface{}{}
 	if strings.TrimSpace(projectID) != "" {
-		query += ` WHERE project_id = ?`
+		query += ` AND project_id = ?`
 		args = append(args, strings.TrimSpace(projectID))
+	}
+	if access.Scope != RBACScopeAll {
+		userID := strings.TrimSpace(access.UserID)
+		if userID == "" {
+			query += ` AND 1=0`
+		} else {
+			query += ` AND (
+				(project_id IS NOT NULL AND project_id <> '' AND EXISTS (
+					SELECT 1 FROM projects WHERE projects.id = finding_suppressions.project_id`
+			query, args = appendProjectAccessFilter(query, args, userID, access.Scope)
+			query += `))
+				OR ((project_id IS NULL OR project_id = '') AND EXISTS (
+					SELECT 1 FROM vulnerabilities WHERE vulnerabilities.fingerprint = finding_suppressions.fingerprint`
+			query, args = appendVulnerabilityAccessFilter(query, args, access)
+			query += `))
+			)`
+		}
 	}
 	query += ` ORDER BY created_at DESC`
 
@@ -127,7 +153,13 @@ func (db *DB) ListSuppressions(projectID string) ([]*FindingSuppression, error) 
 // SuppressionMap returns fingerprint→reason for a project, ready to feed the
 // SARIF generator's RunOptions.Suppressions.
 func (db *DB) SuppressionMap(projectID string) (map[string]string, error) {
-	list, err := db.ListSuppressions(projectID)
+	return db.SuppressionMapForAccess(projectID, RBACListAccess{Scope: RBACScopeAll})
+}
+
+// SuppressionMapForAccess returns fingerprint→reason for the suppressions the
+// access scope may see.
+func (db *DB) SuppressionMapForAccess(projectID string, access RBACListAccess) (map[string]string, error) {
+	list, err := db.ListSuppressionsForAccess(projectID, access)
 	if err != nil {
 		return nil, err
 	}

@@ -438,7 +438,7 @@ func (m *BatchTaskManager) GetAllQueues() []*BatchTaskQueue {
 
 // ListQueues lists queues (supports filtering and pagination)
 func (m *BatchTaskManager) ListQueues(limit, offset int, status, keyword string) ([]*BatchTaskQueue, int, error) {
-	return m.ListQueuesForAccess(limit, offset, status, keyword, "", "")
+	return m.ListQueuesForAccess(limit, offset, status, keyword, "", database.RBACScopeAll)
 }
 
 func (m *BatchTaskManager) ListQueuesForAccess(limit, offset int, status, keyword, userID, scope string) ([]*BatchTaskQueue, int, error) {

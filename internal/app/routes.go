@@ -344,7 +344,20 @@ func setupRoutes(
 				c.JSON(http.StatusNotFound, gin.H{"error": "tool " + toolName + " not found"})
 				return
 			}
-			callCtx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Minute)
+			callCtx := c.Request.Context()
+			if len(c.Request.Header.Values(mcp.ConversationIDHeader)) > 0 {
+				var db *database.DB
+				if app != nil {
+					db = app.db
+				}
+				resolved, status, message := resolveMCPConversationContext(c.Request, db)
+				if status != 0 {
+					c.JSON(status, gin.H{"error": message, "header": mcp.ConversationIDHeader})
+					return
+				}
+				callCtx = resolved
+			}
+			callCtx, cancel := context.WithTimeout(callCtx, 2*time.Minute)
 			defer cancel()
 			result, execID, err := mcpServer.CallTool(callCtx, toolName, req.Arguments)
 			if err != nil {
