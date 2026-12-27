@@ -65,10 +65,19 @@ func (d *DifferentialCheck) Run(ctx context.Context, c Candidate) (Verdict, stri
 			return VerdictInconclusive, fmt.Sprintf("exploit probe failed: %v", err), err
 		}
 		if exploitHit, exploitSig := matchSignature(exploitResp.Body, signatures); exploitHit {
-			if len(payloads) > 1 {
-				return VerdictVerified, fmt.Sprintf("signature %q present only in exploit response variant %d (benign control clean)", exploitSig, i+1), nil
+			if c.RequireContentType != "" && !strings.Contains(strings.ToLower(exploitResp.ContentType), strings.ToLower(c.RequireContentType)) {
+				return VerdictInconclusive, fmt.Sprintf("signature %q reflected but response Content-Type %q does not include %q; reflection alone is not proof", exploitSig, exploitResp.ContentType, c.RequireContentType), nil
 			}
-			return VerdictVerified, fmt.Sprintf("signature %q present only in the exploit response (benign control clean)", exploitSig), nil
+			var evidence string
+			if len(payloads) > 1 {
+				evidence = fmt.Sprintf("signature %q present only in exploit response variant %d (benign control clean)", exploitSig, i+1)
+			} else {
+				evidence = fmt.Sprintf("signature %q present only in the exploit response (benign control clean)", exploitSig)
+			}
+			if c.RequireContentType != "" {
+				evidence += fmt.Sprintf("; response Content-Type %q; proves HTML markup reflection, not script execution", exploitResp.ContentType)
+			}
+			return VerdictVerified, evidence, nil
 		}
 	}
 	if len(payloads) > 1 {

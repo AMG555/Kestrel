@@ -71,6 +71,11 @@ type Recipe struct {
 	BenignPayload     string   `json:"benign_payload,omitempty"`
 	SuccessSignature  string   `json:"success_signature,omitempty"`
 	SuccessSignatures []string `json:"success_signatures,omitempty"`
+	// RequireContentType, when set, requires the exploit response to carry a
+	// Content-Type containing this substring before a differential signature
+	// counts as verified. Used by XSS probes so reflection in a JSON or plain
+	// text response is not promoted as HTML injection.
+	RequireContentType string `json:"require_content_type,omitempty"`
 
 	DelayPayload string `json:"delay_payload,omitempty"`
 	MinDelayMS   int    `json:"min_delay_ms,omitempty"`
@@ -96,17 +101,18 @@ func (r Recipe) Candidate(id, fallbackURL string) Candidate {
 		target = strings.TrimSpace(fallbackURL)
 	}
 	c := Candidate{
-		ID:                id,
-		URL:               target,
-		Method:            strings.TrimSpace(r.Method),
-		ExploitPayload:    r.ExploitPayload,
-		ExploitPayloads:   append([]string(nil), r.ExploitPayloads...),
-		BenignPayload:     r.BenignPayload,
-		SuccessSignature:  r.SuccessSignature,
-		SuccessSignatures: append([]string(nil), r.SuccessSignatures...),
-		DelayPayload:      r.DelayPayload,
-		OOBPayload:        r.OOBPayload,
-		OOBToken:          r.OOBToken,
+		ID:                 id,
+		URL:                target,
+		Method:             strings.TrimSpace(r.Method),
+		ExploitPayload:     r.ExploitPayload,
+		ExploitPayloads:    append([]string(nil), r.ExploitPayloads...),
+		BenignPayload:      r.BenignPayload,
+		SuccessSignature:   r.SuccessSignature,
+		SuccessSignatures:  append([]string(nil), r.SuccessSignatures...),
+		RequireContentType: r.RequireContentType,
+		DelayPayload:       r.DelayPayload,
+		OOBPayload:         r.OOBPayload,
+		OOBToken:           r.OOBToken,
 	}
 	if r.MinDelayMS > 0 {
 		c.MinDelaySignal = msToDuration(r.MinDelayMS)
@@ -165,11 +171,12 @@ func RecipeForFinding(f Finding, oobDomain string) Recipe {
 	case FamilyXSS:
 		payload := `<kestrel-probe data-token="` + short + `">`
 		return Recipe{
-			URL:              injected,
-			Family:           FamilyXSS,
-			ExploitPayload:   payload,
-			BenignPayload:    benign,
-			SuccessSignature: payload,
+			URL:                injected,
+			Family:             FamilyXSS,
+			ExploitPayload:     payload,
+			BenignPayload:      benign,
+			SuccessSignature:   payload,
+			RequireContentType: "text/html",
 		}
 	case FamilySQLi:
 		errSigs := []string{

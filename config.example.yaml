@@ -1326,6 +1326,16 @@ email:
   # security: starttls           # starttls | implicit | none
   # timeout_seconds: 10
 
+# Record-time automatic verification (opt-in, default off): when a finding is
+# recorded, run the bounded non-LLM verification oracle against a conservative
+# class-aware recipe and persist the verdict. The finding itself is never
+# mutated or dropped; unsafe/out-of-scope targets are refused, and classes
+# without a safe oracle recipe are skipped with an explicit reason.
+verification:
+  auto_verify_on_record: false
+  # timeout_seconds: 8          # whole attempt, bounded to 30s
+  # allow_private: false        # loopback/private lab targets; metadata/link-local stay blocked
+
 # Record-time near-duplicate merge: a finding recorded under a different title
 # whose target (host+path) and distinctive evidence lines overlap is folded into
 # the existing record instead of becoming a second report line. Off by default.

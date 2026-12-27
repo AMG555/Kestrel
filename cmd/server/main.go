@@ -119,6 +119,7 @@ func main() {
 	isTrafficSubcommand := false
 	isWordlistsSubcommand := false
 	isTaskTemplateSubcommand := false
+	isToolchainSubcommand := false
 	var mcpActionArg string
 	var skillsActionArg string
 	var skillsArgNames []string
@@ -126,6 +127,8 @@ func main() {
 	var wordlistsNameArg string
 	var taskTemplateActionArg string
 	var taskTemplateArgs []string
+	var toolchainActionArg string
+	var toolchainArgs []string
 	var authorizeActionArg string
 	var authActionArg string
 	var verifyArgVulnID string
@@ -566,6 +569,21 @@ func main() {
 				i++
 			}
 			os.Args = append(os.Args[:1], args[i:]...)
+		case "toolchain", "toolchains":
+			// `toolchain <list|check|plan|setup> [args...] [flags]`: collect the
+			// action and positional arguments before flag.Parse sees the flags.
+			isToolchainSubcommand = true
+			args := os.Args[2:]
+			i := 0
+			if i < len(args) && !strings.HasPrefix(args[i], "-") {
+				toolchainActionArg = strings.ToLower(strings.TrimSpace(args[i]))
+				i++
+			}
+			for i < len(args) && !strings.HasPrefix(args[i], "-") {
+				toolchainArgs = append(toolchainArgs, args[i])
+				i++
+			}
+			os.Args = append(os.Args[:1], args[i:]...)
 		case "traffic":
 			isTrafficSubcommand = true
 			if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
@@ -742,6 +760,21 @@ func main() {
 	var taskTemplateOutFlag = flag.String("task-template-out", "", "Destination archive path (with `task-template export`)")
 	var taskTemplateOverwriteFlag = flag.Bool("task-template-overwrite", false, "Replace an existing operator template file with different content (with `task-template import`)")
 	var taskTemplateJSONFlag = flag.Bool("task-template-json", false, "Emit the task-template command result as JSON")
+	var toolchainToolsDirFlag string
+	flag.StringVar(&toolchainToolsDirFlag, "toolchain-tools-dir", "", "Directory of tool recipe YAML files to inspect (with `toolchain check`; default tools)")
+	flag.StringVar(&toolchainToolsDirFlag, "tools-dir", "", "Alias for -toolchain-tools-dir")
+	var toolchainProfileFlag string
+	flag.StringVar(&toolchainProfileFlag, "toolchain-profile", "", "Curated toolchain profile id (with `toolchain check/plan/setup`)")
+	flag.StringVar(&toolchainProfileFlag, "profile", "", "Alias for -toolchain-profile")
+	var toolchainApplyFlag bool
+	flag.BoolVar(&toolchainApplyFlag, "toolchain-apply", false, "Explicitly execute the installation plan (with `toolchain setup`); without it setup only prints the plan")
+	flag.BoolVar(&toolchainApplyFlag, "apply", false, "Alias for -toolchain-apply")
+	var toolchainJSONFlag bool
+	flag.BoolVar(&toolchainJSONFlag, "toolchain-json", false, "Emit the toolchain command result as JSON")
+	flag.BoolVar(&toolchainJSONFlag, "json", false, "Alias for -toolchain-json")
+	var toolchainTimeoutFlag int
+	flag.IntVar(&toolchainTimeoutFlag, "toolchain-timeout", 300, "Per-step installation timeout in seconds (with `toolchain setup -apply`)")
+	flag.IntVar(&toolchainTimeoutFlag, "timeout", 300, "Alias for -toolchain-timeout")
 	var stageAsFlag = flag.String("as", "", "Destination name inside the workspace for a single staged file (with the `stage` subcommand)")
 	var stageWorkspaceRootFlag = flag.String("workspace-root", "", "Override agent.workspace_root_dir for staging (with `stage`)")
 	var stageMaxBytesFlag = flag.Int64("max-bytes", 0, "Per-file staging size cap in bytes (with `stage`; default 256 MiB)")
@@ -1031,6 +1064,33 @@ func main() {
 				exit = 2
 			}
 			fail(err, code, exit, "Task templates")
+		}
+		return
+	}
+
+	// `toolchain`: inspect the external scanner toolchain and plan or apply a
+	// curated opt-in installation. list/check/plan are read-only; setup refuses
+	// to execute anything without -apply.
+	if isToolchainSubcommand {
+		opts := toolchainCommandOptions{
+			Action:   toolchainActionArg,
+			Args:     toolchainArgs,
+			ToolsDir: toolchainToolsDirFlag,
+			Profile:  toolchainProfileFlag,
+			Apply:    toolchainApplyFlag,
+			JSON:     toolchainJSONFlag,
+			Timeout:  time.Duration(toolchainTimeoutFlag) * time.Second,
+		}
+		if toolchainTimeoutFlag <= 0 {
+			opts.Timeout = 5 * time.Minute
+		}
+		if err := runToolchainCommand(os.Stdout, opts); err != nil {
+			code := clierr.CodeOf(err)
+			exit := 1
+			if code == clierr.CodeUsage || code == clierr.CodeConfig {
+				exit = 2
+			}
+			fail(err, code, exit, "Toolchain")
 		}
 		return
 	}

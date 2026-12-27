@@ -362,7 +362,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	}
 
 	// register vulnerability recording tools
-	registerVulnerabilityTools(mcpServer, db, findingsStore, log.Logger)
+	registerVulnerabilityToolsWithConfig(mcpServer, db, findingsStore, log.Logger, cfg)
 	registerAssetTools(mcpServer, db, log.Logger)
 	registerProjectFactTools(mcpServer, db, cfg, log.Logger)
 	registerCompanyTools(mcpServer, db, log.Logger)
@@ -856,7 +856,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 
 	// set vulnerability tool registrar (built-in tools, must be set)
 	vulnerabilityRegistrar := func() error {
-		registerVulnerabilityTools(mcpServer, db, findingsStore, log.Logger)
+		registerVulnerabilityToolsWithConfig(mcpServer, db, findingsStore, log.Logger, cfg)
 		registerAssetTools(mcpServer, db, log.Logger)
 		registerProjectFactTools(mcpServer, db, cfg, log.Logger)
 		registerCompanyTools(mcpServer, db, log.Logger)

@@ -1042,6 +1042,78 @@ read-only MCP tools (`list_task_templates` / `get_task_template`, `workflow:read
 only when enabled, leaving the default MCP tool count unchanged. See
 [task-templates.md](task-templates.md).
 
+### 76. Toolchain Inspection & Opt-In Setup (`kestrel toolchain`)
+
+Kestrel's native probes need no external binaries, but the optional scanner
+recipes in `tools/*.yaml` wrap tools such as `nmap`, `nuclei`, `ffuf`,
+`katana`, `dalfox`, `masscan` and the Python `interactsh` helper. The
+`internal/toolchain` package inspects those recipes offline and turns missing
+dependencies into actionable diagnostics instead of mid-run `exec: not found`
+errors:
+
+```bash
+./kestrel toolchain list                         # curated profiles with licenses
+./kestrel toolchain list web                     # one profile's metadata
+./kestrel toolchain check                        # inspect tools/*.yaml offline
+./kestrel toolchain check -profile web -json     # profile-scoped, machine-readable
+./kestrel toolchain check nmap nuclei            # specific recipes
+./kestrel toolchain plan web                     # host-specific commands, no execution
+./kestrel toolchain setup -profile web           # print plan only, exit 2
+./kestrel toolchain setup -profile web -apply    # explicit opt-in execution
+```
+
+Flag aliases `-profile`, `-apply`, `-json`, `-timeout`, `-tools-dir` match the
+`-toolchain-*` names. `check` reads recipe YAML BOM-safely, falls back to the
+filename when `name` is absent, skips disabled and `internal:` recipes, verifies
+commands on `PATH` and statically extracts direct third-party Python imports
+from enabled Python helper recipes (stdlib filtered; import-to-distribution
+names mapped; `subprocess`-only wrappers need nothing extra). Missing
+dependencies include remediation (including `pip install` packages and the
+matching curated profile). Curated profiles (`web`, `network`, `http-helpers`)
+carry explicit upstream license expressions and per-manager install steps
+(`apt`, `dnf`, `apk`, `brew`, `pip`, `go`), with honest caveats such as `GOBIN`
+on `PATH`, raw-scan privileges and PEP 668 virtual environments. `setup` never
+executes without `-apply`, runs direct bounded `argv` steps (default 300s per
+step, stop on first failure), and never uses a network unless it is applying
+the plan. `doctor` adds a **Recipe Toolchain** warning for configured missing
+recipe dependencies, and `preflight` reports the same advisory check; both
+preserve Kestrel's native probes and the existing toolchain check. See
+[toolchain.md](toolchain.md).
+
+### 77. Automatic Impact Verification at Record Time
+
+The deterministic non-LLM verification oracle was already available through
+`kestrel verify`, the verification API and the console finding-row action. It
+can now run automatically after a finding is recorded, controlled by an opt-in
+config block (off by default):
+
+```yaml
+verification:
+  auto_verify_on_record: false   # true runs the bounded oracle after record_vulnerability
+  timeout_seconds: 8             # whole attempt; default 8, hard cap 30
+  allow_private: false           # loopback/RFC1918 lab targets only; metadata/link-local stay blocked
+```
+
+The new `internal/autoverify` package derives the class-aware recipe with
+`verify.RecipeForFinding`, applies fail-closed target validation (absolute
+http/https URL, no userinfo, cloud metadata/link-local/multicast/unspecified
+always refused, loopback/private refused unless `allow_private`, optional
+`security.scope_file` must load and allow the destination), and runs the
+guarded prober (no proxy, no redirects, DNS-pinned dial re-check, bounded body)
+with a whole-attempt timeout capped at 30 seconds. Only applicable rungs run.
+
+Outcomes are explicit and honest: generic reflection and XXE without an
+explicit XML body are skipped; SSRF without a configured OOB callback sink is
+skipped; XSS differential verification requires `text/html` and its evidence
+states it proves markup reflection, not script execution; no signal stays
+`inconclusive` (never `refuted`), and a signature present in the benign control
+is `refuted`. When a probe actually runs, the existing `finding_verifications`
+row is saved and the verdict is appended to the `record_vulnerability`
+response. Refused/skipped attempts save no verification row and report why in
+the same result. The finding is never mutated, merged or dropped; record-time
+dedupe (`dedupe.merge_on_record`) remains the separate opt-in evidence-based
+merge. See [auto-verification.md](auto-verification.md).
+
 ## See also
 
 - [API Reference](api-reference.md) and [API Recipes](api-recipes.md)

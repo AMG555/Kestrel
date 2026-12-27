@@ -2347,6 +2347,76 @@ After engagement:
 
 ---
 
+<!-- source: docs/auto-verification.md -->
+
+# Automatic Impact Verification at Record Time
+
+Kestrel already exposes an explicit, deterministic non-LLM verification oracle
+(`kestrel verify`, the finding verification API and the console row action).
+Setting `verification.auto_verify_on_record: true` runs the same bounded oracle
+immediately after a finding is successfully recorded and returns the verdict in
+the `record_vulnerability` tool result.
+
+It is **off by default**. With it disabled (or with a nil/empty config), no
+probe is sent and no verification row is written.
+
+```yaml
+verification:
+  auto_verify_on_record: false   # opt-in; default off
+  timeout_seconds: 8             # whole attempt; default 8, hard cap 30
+  allow_private: false           # loopback/RFC1918 lab targets only when true
+  # allow_private: true
+```
+
+`security.scope_file` (when configured) is also enforced: an unreadable scope
+file fails closed, and an out-of-scope target is refused before any probe.
+
+## Safety and honesty boundaries
+
+- **Never mutates or drops a finding.** The recorded row is kept exactly as
+  written; verification is an advisory verdict plus a persisted
+  `finding_verifications` row when a probe actually ran. `skipped` and
+  `refused` outcomes do not create a verification row because no oracle verdict
+  was produced.
+- **Fail-closed target checks.** Targets must be absolute `http`/`https` URLs
+  without userinfo. Cloud metadata/link-local/multicast/unspecified addresses
+  are always refused; loopback and RFC1918 targets are refused unless
+  `allow_private` is enabled. Optional scope-file evaluation must allow the
+  destination.
+- **Bounded and non-redirecting.** The whole attempt has a hard cap of 30
+  seconds; the guarded prober ignores proxies, never follows redirects and
+  re-checks resolved addresses at dial time to resist DNS rebinding.
+- **Class-aware recipes only.** SQL injection, XSS, path traversal and SSTI
+  can derive a safe differential probe; timing and OOB rungs run only when the
+  recipe actually carries a bounded delay/threshold or an OOB callback sink
+  (record-time auto-verification has no OOB session by default, so SSRF is
+  skipped with an explicit reason). Generic reflection, XXE without an
+  explicit XML body, and classes without a safe derived probe are skipped with
+  a reason instead of being promoted.
+- **XSS requires HTML.** A reflected XSS signature counts as verified only when
+  the exploit response carries a `text/html` Content-Type and the benign
+  control is clean. The evidence explicitly says this proves HTML markup
+  reflection, not script execution.
+- **Asymmetric verdicts.** No positive signal is `inconclusive`, never
+  `refuted`. A signature that also appears in the benign control is `refuted`.
+  Verdicts are persisted through the same closed vocabulary as manual
+  verification (`verified`, `refuted`, `inconclusive`).
+
+The record tool result renders the outcome explicitly, for example:
+
+```text
+Automatic impact verification: VERIFIED (differential)
+Evidence: signature "You have an error..." present only in the exploit response (benign control clean)
+The deterministic oracle verified this class-specific probe. The finding record was not modified or dropped.
+```
+
+Refused or skipped attempts report the reason in the same result so the agent
+knows no live proof was added. Record-time dedupe (`dedupe.merge_on_record`)
+remains a separate opt-in, evidence-based merge; automatic verification never
+merges, suppresses or edits findings.
+
+---
+
 <!-- source: docs/autofix.md -->
 
 # Propose-only auto-fix
@@ -3889,6 +3959,78 @@ read-only MCP tools (`list_task_templates` / `get_task_template`, `workflow:read
 only when enabled, leaving the default MCP tool count unchanged. See
 [task-templates.md](task-templates.md).
 
+### 76. Toolchain Inspection & Opt-In Setup (`kestrel toolchain`)
+
+Kestrel's native probes need no external binaries, but the optional scanner
+recipes in `tools/*.yaml` wrap tools such as `nmap`, `nuclei`, `ffuf`,
+`katana`, `dalfox`, `masscan` and the Python `interactsh` helper. The
+`internal/toolchain` package inspects those recipes offline and turns missing
+dependencies into actionable diagnostics instead of mid-run `exec: not found`
+errors:
+
+```bash
+./kestrel toolchain list                         # curated profiles with licenses
+./kestrel toolchain list web                     # one profile's metadata
+./kestrel toolchain check                        # inspect tools/*.yaml offline
+./kestrel toolchain check -profile web -json     # profile-scoped, machine-readable
+./kestrel toolchain check nmap nuclei            # specific recipes
+./kestrel toolchain plan web                     # host-specific commands, no execution
+./kestrel toolchain setup -profile web           # print plan only, exit 2
+./kestrel toolchain setup -profile web -apply    # explicit opt-in execution
+```
+
+Flag aliases `-profile`, `-apply`, `-json`, `-timeout`, `-tools-dir` match the
+`-toolchain-*` names. `check` reads recipe YAML BOM-safely, falls back to the
+filename when `name` is absent, skips disabled and `internal:` recipes, verifies
+commands on `PATH` and statically extracts direct third-party Python imports
+from enabled Python helper recipes (stdlib filtered; import-to-distribution
+names mapped; `subprocess`-only wrappers need nothing extra). Missing
+dependencies include remediation (including `pip install` packages and the
+matching curated profile). Curated profiles (`web`, `network`, `http-helpers`)
+carry explicit upstream license expressions and per-manager install steps
+(`apt`, `dnf`, `apk`, `brew`, `pip`, `go`), with honest caveats such as `GOBIN`
+on `PATH`, raw-scan privileges and PEP 668 virtual environments. `setup` never
+executes without `-apply`, runs direct bounded `argv` steps (default 300s per
+step, stop on first failure), and never uses a network unless it is applying
+the plan. `doctor` adds a **Recipe Toolchain** warning for configured missing
+recipe dependencies, and `preflight` reports the same advisory check; both
+preserve Kestrel's native probes and the existing toolchain check. See
+[toolchain.md](toolchain.md).
+
+### 77. Automatic Impact Verification at Record Time
+
+The deterministic non-LLM verification oracle was already available through
+`kestrel verify`, the verification API and the console finding-row action. It
+can now run automatically after a finding is recorded, controlled by an opt-in
+config block (off by default):
+
+```yaml
+verification:
+  auto_verify_on_record: false   # true runs the bounded oracle after record_vulnerability
+  timeout_seconds: 8             # whole attempt; default 8, hard cap 30
+  allow_private: false           # loopback/RFC1918 lab targets only; metadata/link-local stay blocked
+```
+
+The new `internal/autoverify` package derives the class-aware recipe with
+`verify.RecipeForFinding`, applies fail-closed target validation (absolute
+http/https URL, no userinfo, cloud metadata/link-local/multicast/unspecified
+always refused, loopback/private refused unless `allow_private`, optional
+`security.scope_file` must load and allow the destination), and runs the
+guarded prober (no proxy, no redirects, DNS-pinned dial re-check, bounded body)
+with a whole-attempt timeout capped at 30 seconds. Only applicable rungs run.
+
+Outcomes are explicit and honest: generic reflection and XXE without an
+explicit XML body are skipped; SSRF without a configured OOB callback sink is
+skipped; XSS differential verification requires `text/html` and its evidence
+states it proves markup reflection, not script execution; no signal stays
+`inconclusive` (never `refuted`), and a signature present in the benign control
+is `refuted`. When a probe actually runs, the existing `finding_verifications`
+row is saved and the verdict is appended to the `record_vulnerability`
+response. Refused/skipped attempts save no verification row and report why in
+the same result. The finding is never mutated, merged or dropped; record-time
+dedupe (`dedupe.merge_on_record`) remains the separate opt-in evidence-based
+merge. See [auto-verification.md](auto-verification.md).
+
 ## See also
 
 - [API Reference](api-reference.md) and [API Recipes](api-recipes.md)
@@ -4865,6 +5007,34 @@ With `web_search.enabled: false` no search tool exists and no provider is
 dialed. When enabled, only the configured provider host is exempted from the
 target egress scope guard. See [web-search.md](web-search.md). Finding merge is
 described in [finding-merge.md](finding-merge.md).
+
+## Automatic verification and toolchain
+
+Record-time automatic impact verification is opt-in and off by default. When
+disabled, no oracle probe is sent and no verification row is written.
+
+```yaml
+verification:
+  auto_verify_on_record: false   # true runs the bounded oracle after record_vulnerability
+  timeout_seconds: 8             # whole attempt; default 8, hard cap 30
+  allow_private: false           # loopback/RFC1918 lab targets only; metadata/link-local stay blocked
+```
+
+The target must be an absolute http/https URL. Cloud metadata, link-local,
+multicast and unspecified addresses are always refused; loopback/RFC1918
+targets require `allow_private: true`. When `security.scope_file` is set, an
+unreadable scope file fails closed and the destination must be in scope.
+Guarded probing ignores proxies and redirects and bounds the attempt to at most
+30 seconds. Generic reflection, XXE without an explicit XML body and SSRF
+without a configured OOB callback sink are skipped with an explicit reason;
+XSS differential verification requires a `text/html` response. A verdict row
+is persisted only when a probe actually ran, and the finding is never mutated,
+merged or dropped. See [auto-verification.md](auto-verification.md).
+
+The external scanner toolchain has no dedicated config key; `kestrel toolchain
+check` inspects the configured tool recipes (`security.tools_dir` and inline
+`security.tools`). Curated profiles and opt-in installation are described in
+[toolchain.md](toolchain.md).
 
 ## Agent-reported test coverage
 
@@ -6878,6 +7048,8 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🧪 **Safety Eval & Guards** | `kestrel eval safety` runs each control for real (command guard, egress/IMDS, CSV formula-injection, bounded shell timeout, PoC redaction, cleanup LIFO, untrusted-output framing, credential path guard, run-spend ceiling + pause/resume, workspace staging, finding-validation gate, tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, confirmation no-refute-on-silence, dedupe no-suppression, lab loopback-only + scope) and fails if one has become a trusted no-op |
 | 📡 **Out-of-Band Testing (OAST)** | Encrypted multi-protocol `interactsh` tool recipe for blind SSRF, blind RCE, DNS/HTTP/SMTP callbacks, plus a native Go client (`internal/oob`, `kestrel oob register` / `poll`) that registers a session, hands back a payload hostname, and decrypts the callbacks — wired into the verification oracle's out-of-band rung |
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop with closed outcomes (`fixed`, `still_reproducible`, `cannot_confirm`), optional conditions/fixed-version context, persisted retest history that preserves original evidence and report fields, and validated status moves; findings support access-scoped bulk lifecycle status updates with per-ID skip reporting and audit history |
+| 🧰 **Curated Toolchain & Setup Check** | `kestrel toolchain list\|check\|plan\|setup` inspects the shipped `tools/*.yaml` recipes offline (BOM-safe loading, filename `name` fallback, disabled/`internal:` skipping, `PATH` binary checks, static direct-Python-import extraction for Python helper recipes, cached probes), names missing binaries/Python modules with per-recipe fixes, and offers curated profiles (`web`, `network`, `http-helpers`) with explicit license metadata and package-manager steps; `setup` is opt-in (refuses to execute without `-apply`), runs direct bounded `argv` steps, and the `Recipe Toolchain` doctor and preflight checks report actionable warnings without breaking native probes |
+| 🎯 **Automatic Impact Verification on Record** | Opt-in `verification.auto_verify_on_record` (default off) runs the bounded deterministic verification oracle after `record_vulnerability` and returns + persists the verdict when a probe actually ran; fail-closed URL/DNS/scope checks (metadata/link-local always blocked, loopback/private only with `allow_private`, unreadable scope file refused), no proxies/redirects, 30s hard timeout, class-aware recipes with reflection/XXE/SSRF-without-OOB skipped explicitly, XSS requiring `text/html`, and no finding mutation, merge or drop (record-time `dedupe.merge_on_record` remains separate) |
 | 🩹 **Automated Remediation** | `apply-patch` recipe for unified git diff patching with syntax dry-run verification and automatic rollback (requires the recipe toolchain) |
 | 🚨 **Notification Webhooks** | Slack, Discord and generic HTTP alerts for findings and finished runs: deliveries are **HMAC-SHA256-signed** (`X-Kestrel-Signature-256`), filtered by a closed event list, **refused when the endpoint resolves to loopback/private/link-local space** (redirects never followed), and the endpoint is masked in logs; `kestrel notify show\|test` inspects and exercises the channel |
 | 🗄 **Findings Store** | One interface, two backends: a durable SQLite store (the source of truth) and an optional in-process hot backend (`findings.cache`) that answers repeated finding reads from memory during a run — every write lands in SQLite and drops the hot backend, so a read can never be newer than the durable store; `kestrel doctor` reports which backends are active |
@@ -14725,6 +14897,80 @@ Ordinary remote MCP cancellation is a notification, not a shutdown receipt. Adap
 Run `go test -race ./internal/processguard ./internal/mcp ./internal/handler ./internal/security`. The `Process isolation` GitHub Actions workflow also runs the Linux cgroup integration test with commands embedded in `.github/workflows/process-isolation.yml`. The Linux integration fixture uses a disposable private-cgroup container with no host cgroup or Docker socket mounts. Tests cover owner SIGKILL, launch admission, setsid, limits, stale-group recovery and remote cancellation semantics. Windows tests are included in cross-platform CI; cross-compilation is not a Windows runtime test.
 
 References: [cgroup v2](https://cdn.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html), [Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects), [MCP cancellation](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation).
+
+---
+
+<!-- source: docs/toolchain.md -->
+
+# Curated Toolchain Inspection & Setup
+
+Kestrel runs its native probes (HTTP, reflection, verification oracle and the
+passive analyzers) in Go without any external binaries. The shipped
+`tools/*.yaml` recipes add optional wrappers around mature scanners (for
+example `nmap`, `nuclei`, `ffuf`, `katana`, `dalfox`, `masscan` and the Python
+`interactsh` helper). A missing recipe dependency is not a startup failure, but
+it should be visible and actionable instead of failing mid-run with an opaque
+`exec: not found`.
+
+## Offline inspection: `kestrel toolchain list|check|plan`
+
+All inspection is local and read-only:
+
+```bash
+./kestrel toolchain list                         # curated profiles and metadata
+./kestrel toolchain list web                     # one profile with licenses and caveats
+./kestrel toolchain check                        # inspect shipped tools/*.yaml
+./kestrel toolchain check -profile web -json     # one profile, machine-readable
+./kestrel toolchain check nmap nuclei            # specific recipes
+./kestrel toolchain plan web                     # install commands for this host
+```
+
+`check` parses enabled recipes (YAML BOM-safe, filename fallback for `name`),
+skips disabled and `internal:` recipes such as `query-execution-result`, checks
+each command on `PATH`, and for Python helper recipes statically extracts
+direct third-party imports from embedded source arguments. Python wrappers that
+only shell out through `subprocess` require no third-party modules. Missing
+dependencies name the missing binary or Python module/package and print a
+remediation line. The check never installs anything or makes a network request.
+
+Curated profiles carry explicit license expressions and installation steps per
+package manager (`apt`, `dnf`, `apk`, `brew`, `pip`, `go`):
+
+| Profile | Purpose | Notes |
+| --- | --- | --- |
+| `web` | Web discovery and conservative scanning | `nmap`, `nuclei`, `ffuf`, `katana`, `dalfox`, `interactsh`; Go tools install to `GOBIN` |
+| `network` | Host discovery and port scanning | `nmap`, `masscan`, `arp-scan`, `nbtscan`; raw packet scans may need privileges |
+| `http-helpers` | Python HTTP / OOB helpers | `requests`, `urllib3`, `httpx[http2]`, `h2`, `chardet`, `charset-normalizer`, `cryptography`, `arjun`, `dirsearch` |
+
+`requirements.txt` includes `cryptography` for the encrypted interactsh helper.
+Python helper recipes use the interpreter available to the server; on
+PEP 668 externally-managed systems install them in that interpreter's virtual
+environment or via distribution packages.
+
+## Opt-in installation: `kestrel toolchain setup`
+
+`plan` and `setup` without `-apply` only print the resolved commands, license
+metadata and caveats. `setup` refuses to execute anything unless `-apply` is
+given explicitly:
+
+```bash
+./kestrel toolchain setup -profile web            # print plan, exit usage error 2
+./kestrel toolchain setup -profile web -apply     # execute the printed plan
+./kestrel toolchain setup web -apply -json        # positional profile + JSON result
+```
+
+Execution is direct `argv` (never through a shell), stops at the first failing
+step, bounds each step with `-timeout` (default 300 seconds), and captures
+bounded output. Unavailable package managers are reported as skipped with a
+reason. Nothing reaches the network unless `-apply` runs. Only use scanners
+against targets you are authorized to test.
+
+`kestrel doctor` adds a **Recipe Toolchain** warning when configured enabled
+recipes are missing dependencies, naming the recipes and suggesting the
+matching profile and `kestrel toolchain check` / `setup -profile ... -apply`
+remediation. `kestrel preflight` reports the same advisory check when a config
+is loaded. Both keep Kestrel's native probes usable and don't turn a missing
+optional scanner into a failed start-up.
 
 ---
 

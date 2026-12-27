@@ -20,9 +20,10 @@ type ProbeRequest struct {
 
 // ProbeResponse is the observed result of a probe.
 type ProbeResponse struct {
-	StatusCode int
-	Body       string
-	Duration   time.Duration
+	StatusCode  int
+	Body        string
+	ContentType string
+	Duration    time.Duration
 }
 
 // Prober performs an HTTP probe. It is an interface so checks can be tested
@@ -83,7 +84,12 @@ func (p *HTTPProber) Do(ctx context.Context, req ProbeRequest) (ProbeResponse, e
 	if readErr != nil {
 		return ProbeResponse{}, readErr
 	}
-	return ProbeResponse{StatusCode: resp.StatusCode, Body: string(data), Duration: duration}, nil
+	return ProbeResponse{
+		StatusCode:  resp.StatusCode,
+		Body:        string(data),
+		ContentType: resp.Header.Get("Content-Type"),
+		Duration:    duration,
+	}, nil
 }
 
 // probeParam is the query parameter used when a candidate URL has no explicit

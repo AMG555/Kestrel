@@ -26,6 +26,7 @@ import (
 	"kestrel/internal/config"
 	"kestrel/internal/database"
 	"kestrel/internal/hardened"
+	"kestrel/internal/toolchain"
 	"kestrel/internal/toolguard"
 )
 
@@ -149,6 +150,9 @@ func Run(ctx context.Context, opts Options) *Report {
 		programs = KnownPrograms
 	}
 	rep.add(checkToolchain(programs))
+	if opts.Config != nil {
+		rep.add(checkRecipeToolchain(opts.Config))
+	}
 
 	// Ingest the declared API surface before anything is authorized or probed:
 	// a specification's base URLs are targets too, so they reach, scope and
@@ -366,6 +370,71 @@ func checkToolchain(programs []string) Check {
 		Name: "Toolchain", Category: "tools", Status: StatusWarn,
 		Details:     fmt.Sprintf("not on PATH: %s", strings.Join(missing, ", ")),
 		Remediation: "Install the missing external tools or ignore if the run does not need them",
+	}
+}
+
+// checkRecipeToolchain reports whether enabled tool recipes have their
+// external binaries and Python modules available. It is advisory (WARN) and
+// names the missing dependencies and the curated profile that covers them.
+func checkRecipeToolchain(cfg *config.Config) Check {
+	if cfg == nil || len(cfg.Security.Tools) == 0 {
+		return Check{
+			Name: "Recipe Toolchain", Category: "tools", Status: StatusOK,
+			Details: "no tool recipes configured; native probes only",
+		}
+	}
+	recipes := toolchain.FromConfigTools(cfg.Security.Tools)
+	report := toolchain.Inspect(context.Background(), recipes, toolchain.Prober{})
+	if report.Enabled == 0 {
+		return Check{
+			Name: "Recipe Toolchain", Category: "tools", Status: StatusOK,
+			Details: fmt.Sprintf("%d recipe(s) configured, none enabled", report.Total),
+		}
+	}
+	if report.Missing == 0 {
+		return Check{
+			Name: "Recipe Toolchain", Category: "tools", Status: StatusOK,
+			Details: fmt.Sprintf("%d enabled recipe(s) ready", report.Ready),
+		}
+	}
+	var missing []string
+	parts := make([]string, 0, 5)
+	for _, r := range report.Recipes {
+		if !r.Enabled || r.Available || r.Skipped {
+			continue
+		}
+		missing = append(missing, r.Name)
+		if len(parts) >= 5 {
+			continue
+		}
+		reqs := make([]string, 0, len(r.Missing))
+		for _, req := range r.Missing {
+			if req.Kind == toolchain.RequirementPythonModule {
+				reqs = append(reqs, req.Name+" (python)")
+			} else {
+				reqs = append(reqs, req.Name)
+			}
+		}
+		detail := r.Name
+		if len(reqs) > 0 {
+			detail += " (" + strings.Join(reqs, ", ") + ")"
+		} else if r.Reason != "" {
+			detail += " (" + r.Reason + ")"
+		}
+		parts = append(parts, detail)
+	}
+	details := fmt.Sprintf("%d of %d enabled recipe(s) missing dependencies: %s", report.Missing, report.Enabled, strings.Join(parts, "; "))
+	if len(missing) > 5 {
+		details += fmt.Sprintf(" (+%d more)", len(missing)-5)
+	}
+	remediation := "Run `kestrel toolchain check` for per-recipe fixes, or ignore if the run does not need these recipes"
+	if profile := toolchain.SuggestProfileForRecipes(missing); profile != "" {
+		remediation += fmt.Sprintf("; curated profile `%s` can install them with `kestrel toolchain setup -profile %s -apply`", profile, profile)
+	}
+	return Check{
+		Name: "Recipe Toolchain", Category: "tools", Status: StatusWarn,
+		Details:     details,
+		Remediation: remediation,
 	}
 }
 

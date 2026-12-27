@@ -69,6 +69,9 @@ type Candidate struct {
 	ExploitPayloads   []string
 	SuccessSignature  string
 	SuccessSignatures []string
+	// RequireContentType requires the exploit response Content-Type to contain
+	// this substring before a matching signature is accepted as verified.
+	RequireContentType string
 
 	// Timing check inputs.
 	DelayPayload   string

@@ -170,6 +170,11 @@ type Config struct {
 	// signal — it never changes a finding's severity and never removes a finding
 	// — and it is opt-in, so an unconfigured build reports exactly as before.
 	FindingScoring FindingScoringConfig `yaml:"finding_scoring,omitempty" json:"finding_scoring,omitempty"`
+	// Verification configures optional automatic non-LLM verification when a
+	// finding is recorded. Off by default; when enabled it is bounded, fails
+	// closed on unsafe or out-of-scope targets, and never mutates or drops the
+	// finding.
+	Verification VerificationConfig `yaml:"verification,omitempty" json:"verification,omitempty"`
 	// Dedupe configures record-time near-duplicate merging: a finding recorded
 	// under a different title whose target and evidence show the same
 	// observation is folded into the existing record instead of becoming a
@@ -3829,6 +3834,32 @@ type RoleConfig struct {
 
 // DedupeConfig tunes record-time near-duplicate merging. The zero value keeps
 // the shipped behaviour: every recorded finding stays its own row.
+// VerificationConfig controls optional automatic impact verification at
+// record time.
+type VerificationConfig struct {
+	// AutoVerifyOnRecord runs the bounded non-LLM verification oracle against
+	// a newly recorded finding and saves the verdict. Default false.
+	AutoVerifyOnRecord bool `yaml:"auto_verify_on_record,omitempty" json:"auto_verify_on_record,omitempty"`
+	// TimeoutSeconds bounds the whole automatic verification attempt. 0 uses
+	// the default (8s); values above 30 are clamped to 30.
+	TimeoutSeconds int `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
+	// AllowPrivate permits loopback/RFC1918 verification targets for local
+	// labs. Cloud metadata and link-local targets remain blocked regardless.
+	AllowPrivate bool `yaml:"allow_private,omitempty" json:"allow_private,omitempty"`
+}
+
+// EffectiveTimeoutSeconds returns the bounded timeout for automatic
+// verification (default 8s, hard cap 30s).
+func (c VerificationConfig) EffectiveTimeoutSeconds() int {
+	if c.TimeoutSeconds <= 0 {
+		return 8
+	}
+	if c.TimeoutSeconds > 30 {
+		return 30
+	}
+	return c.TimeoutSeconds
+}
+
 type DedupeConfig struct {
 	// MergeOnRecord folds a newly recorded finding into an existing one when
 	// both name the same target and quote overlapping distinctive evidence.

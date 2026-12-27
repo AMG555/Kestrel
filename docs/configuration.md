@@ -244,6 +244,34 @@ dialed. When enabled, only the configured provider host is exempted from the
 target egress scope guard. See [web-search.md](web-search.md). Finding merge is
 described in [finding-merge.md](finding-merge.md).
 
+## Automatic verification and toolchain
+
+Record-time automatic impact verification is opt-in and off by default. When
+disabled, no oracle probe is sent and no verification row is written.
+
+```yaml
+verification:
+  auto_verify_on_record: false   # true runs the bounded oracle after record_vulnerability
+  timeout_seconds: 8             # whole attempt; default 8, hard cap 30
+  allow_private: false           # loopback/RFC1918 lab targets only; metadata/link-local stay blocked
+```
+
+The target must be an absolute http/https URL. Cloud metadata, link-local,
+multicast and unspecified addresses are always refused; loopback/RFC1918
+targets require `allow_private: true`. When `security.scope_file` is set, an
+unreadable scope file fails closed and the destination must be in scope.
+Guarded probing ignores proxies and redirects and bounds the attempt to at most
+30 seconds. Generic reflection, XXE without an explicit XML body and SSRF
+without a configured OOB callback sink are skipped with an explicit reason;
+XSS differential verification requires a `text/html` response. A verdict row
+is persisted only when a probe actually ran, and the finding is never mutated,
+merged or dropped. See [auto-verification.md](auto-verification.md).
+
+The external scanner toolchain has no dedicated config key; `kestrel toolchain
+check` inspects the configured tool recipes (`security.tools_dir` and inline
+`security.tools`). Curated profiles and opt-in installation are described in
+[toolchain.md](toolchain.md).
+
 ## Agent-reported test coverage
 
 The endpoint/component x risk-area coverage ledger is opt-in and off by default:
