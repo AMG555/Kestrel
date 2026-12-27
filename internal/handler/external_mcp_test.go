@@ -516,3 +516,50 @@ func TestExternalMCPHandler_UpdateExistingConfig(t *testing.T) {
 		t.Errorf("expected command to be empty, got %s", response.Config.Command)
 	}
 }
+
+func TestExternalMCPHandler_GetExternalMCPsIncludesReadiness(t *testing.T) {
+	router, handler, configPath := setupTestRouter()
+	defer cleanupTestConfig(configPath)
+
+	handler.manager.AddOrUpdateConfig("missing-stdio", config.ExternalMCPServerConfig{
+		Command:           "kestrel-test-definitely-missing-mcp-binary",
+		ExternalMCPEnable: true,
+	})
+	handler.manager.AddOrUpdateConfig("disabled-http", config.ExternalMCPServerConfig{
+		URL:               "ftp://invalid.example/mcp",
+		ExternalMCPEnable: false,
+	})
+
+	req := httptest.NewRequest("GET", "/api/external-mcp", nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var response struct {
+		Readiness struct {
+			Total    int `json:"total"`
+			Enabled  int `json:"enabled"`
+			Disabled int `json:"disabled"`
+			Issues   []struct {
+				Server  string `json:"server"`
+				Message string `json:"message"`
+			} `json:"issues"`
+			Note string `json:"note"`
+		} `json:"readiness"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatalf("parse response failed: %v", err)
+	}
+	r := response.Readiness
+	if r.Total != 2 || r.Enabled != 1 || r.Disabled != 1 {
+		t.Fatalf("readiness counts = total:%d enabled:%d disabled:%d", r.Total, r.Enabled, r.Disabled)
+	}
+	if len(r.Issues) != 1 || r.Issues[0].Server != "missing-stdio" || !strings.Contains(r.Issues[0].Message, "not found in PATH") {
+		t.Fatalf("readiness issues = %+v", r.Issues)
+	}
+	if !strings.Contains(r.Note, "not a bundled scanner suite") {
+		t.Fatalf("readiness note missing bounded claim: %q", r.Note)
+	}
+}

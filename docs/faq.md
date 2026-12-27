@@ -72,9 +72,9 @@ console outside the run.
 runs, persistent projects, evidence bundles, retests, exports, MCP tools and
 browser sessions. The exact difference is documented in [Public demo](demo.md).
 
-## How does Kestrel prove a finding is real?
+## How does Kestrel check whether a finding is real?
 
-Three layers work together:
+Three deterministic, non-LLM layers work together:
 
 1. **Provenance gate** — `record_vulnerability` refuses evidence that does not
    appear in this run's recorded tool output, requires demonstrated impact for
@@ -90,6 +90,13 @@ Three layers work together:
 In the live benchmark, "captured" and "verified" mean stored bytes re-hash plus
 independent live re-testing as recorded in the per-finding mapping — not a human
 manually reproducing every step.
+
+These gates prove traceability of observed bytes and, for `verified`, a specific
+observed oracle signal; they do **not** make the model's interpretation, impact,
+severity or test coverage infallible. False positives, missed checks and variable
+planning quality remain possible depending on the model, target and configured
+tools, so human review is still required. See
+[Finding evidence and provenance](finding-evidence.md#limits-of-the-gate).
 
 ## Can it test authenticated applications?
 

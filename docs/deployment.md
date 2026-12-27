@@ -106,7 +106,7 @@ proxy_set_header Connection "upgrade";
 | Personal testing | `./run.sh` + self-signed HTTPS | `tls_auto_self_sign: true` | Public exposure |
 | Internal team | Binary + systemd + internal HTTPS | strong password, audit, backup, IP restrictions | Shared weak password |
 | Production red-team platform | Reverse proxy + dedicated OS user + log collection | real certs, proxy auth, C2 only when needed | Direct public admin UI |
-| Chat/KB only | Disable C2 and unnecessary MCP | `c2.enabled: false` | All tools enabled by default |
+| Chat/KB only | Disable C2, unnecessary MCP and Web terminal | `c2.enabled: false`, `security.terminal_disabled: true`, `external_mcp_enable: false` on unused servers | All tools enabled by default |
 | Tool automation | Isolated workspace + HITL | `workspace_root_dir`, `hitl`, `monitor` | Shell tools globally allowlisted |
 
 ## Acceptance Checklist
@@ -121,9 +121,9 @@ After startup:
    `POST /api/config/test-openai` (there is no "model test" form in Settings).
 4. Check tool list and schemas.
 5. If KB is enabled, check index status.
-6. If external MCP is enabled, verify connection and tool visibility.
+6. If external MCP is enabled, verify connection and tool visibility; `kestrel doctor` External MCP Readiness reports configured/enabled/disabled counts and local prerequisite issues without dialing servers.
 7. If C2 is enabled, start and stop a test listener only in an authorized network.
-8. Check audit logs for login and config activity.
+8. Check audit logs for login, Web terminal sessions and config activity; set `security.terminal_disabled: true` if interactive shell access is not required.
 
 ## Runtime File Layers
 

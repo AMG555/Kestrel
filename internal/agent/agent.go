@@ -41,6 +41,14 @@ type Agent struct {
 type agentConversationIDKey struct{}
 
 func withAgentConversationID(ctx context.Context, id string) context.Context {
+	return WithAgentConversationID(ctx, id)
+}
+
+// WithAgentConversationID injects a conversation ID into an agent/MCP request
+// context. HTTP MCP callers use this after verifying that the authenticated
+// principal may access the conversation; callers inside an agent conversation
+// already have it bound.
+func WithAgentConversationID(ctx context.Context, id string) context.Context {
 	id = strings.TrimSpace(id)
 	if id == "" || ctx == nil {
 		return ctx
@@ -56,9 +64,12 @@ func agentConversationIDFromContext(ctx context.Context) string {
 	return v
 }
 
-// ConversationIDFromContext returns the conversation ID injected into the current Agent request context (used by C2 MCP queuing and HITL gating).
+// ConversationIDFromContext returns the conversation ID injected into the current Agent request context (used by C2 MCP queuing and HITL gating). When no agent-scoped ID is present it falls back to the MCP conversation ID so raw HTTP MCP calls with a verified conversation header resolve the same conversation.
 func ConversationIDFromContext(ctx context.Context) string {
-	return agentConversationIDFromContext(ctx)
+	if id := agentConversationIDFromContext(ctx); id != "" {
+		return id
+	}
+	return mcp.MCPConversationIDFromContext(ctx)
 }
 
 // NewAgent creates a new Agent

@@ -787,6 +787,8 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	fofaHandler := handler.NewFofaHandler(cfg, log.Logger)
 	terminalHandler := handler.NewTerminalHandler(log.Logger)
 	terminalHandler.SetAudit(auditSvc)
+	terminalHandler.SetDisabled(cfg.Security.TerminalDisabled)
+	terminalHandler.SetAllowedOrigins(cfg.Server.CORSAllowedOrigins)
 	if db != nil {
 		skillsHandler.SetDB(db) // set database connection to retrieve call statistics
 	}
@@ -1049,7 +1051,11 @@ func (a *App) mcpHandlerWithAuth(w http.ResponseWriter, r *http.Request) {
 	if authHeader := strings.TrimSpace(r.Header.Get("Authorization")); len(authHeader) > 7 && strings.EqualFold(authHeader[:7], "Bearer ") {
 		if session, ok := a.auth.ValidateToken(strings.TrimSpace(authHeader[7:])); ok && session.Permissions["mcp:execute"] {
 			principal := authctx.NewPrincipalWithScopes(session.UserID, session.Username, session.Scope, session.Permissions, session.PermissionScopes)
-			a.mcpServer.HandleHTTP(w, r.WithContext(authctx.WithPrincipal(r.Context(), principal)))
+			req, allowed := prepareMCPHTTPRequest(w, r.WithContext(authctx.WithPrincipal(r.Context(), principal)), a.db)
+			if !allowed {
+				return
+			}
+			a.mcpServer.HandleHTTP(w, req)
 			return
 		}
 	}
@@ -1070,7 +1076,11 @@ func (a *App) mcpHandlerWithAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	principal := authctx.NewPrincipal("service:mcp", "mcp-service", database.RBACScopeAll, permissions)
 	r = r.WithContext(authctx.WithPrincipal(r.Context(), principal))
-	a.mcpServer.HandleHTTP(w, r)
+	req, allowed := prepareMCPHTTPRequest(w, r, a.db)
+	if !allowed {
+		return
+	}
+	a.mcpServer.HandleHTTP(w, req)
 }
 
 // Run starts the application (backward compatible, no graceful shutdown)

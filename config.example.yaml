@@ -518,6 +518,11 @@ security:
   #     - start: "2026-01-15T12:00:00Z"
   #       end: "2026-01-15T13:00:00Z"
   #       label: "deploy freeze"
+  # Operator Web terminal: arbitrary shell commands as the Kestrel process user,
+  # restricted to the admin-only terminal:execute permission and audited. Set
+  # terminal_disabled: true on deployments that do not need interactive shell
+  # access; false (default) preserves existing admin terminal behavior.
+  # terminal_disabled: false
   tools_dir: tools # Tool configuration directory (relative to config file location)
   # Tool description mode: source of description exposed to AI/API when loading tools
   #   short - prefer short_description (concise, saves tokens); falls back to description if empty

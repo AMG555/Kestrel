@@ -126,6 +126,23 @@ func TestCheckPathGuard(t *testing.T) {
 	}
 }
 
+func TestCheckTerminalPosture(t *testing.T) {
+	t.Parallel()
+	enabled := checkTerminalPosture(&config.Config{})
+	if enabled.Status != StatusOK || !strings.Contains(enabled.Details, "terminal:execute") || !strings.Contains(enabled.Details, "terminal_disabled") {
+		t.Fatalf("enabled posture = %+v", enabled)
+	}
+	disabledCfg := &config.Config{}
+	disabledCfg.Security.TerminalDisabled = true
+	disabled := checkTerminalPosture(disabledCfg)
+	if disabled.Status != StatusOK || !strings.Contains(disabled.Details, "disabled by security.terminal_disabled") {
+		t.Fatalf("disabled posture = %+v", disabled)
+	}
+	if disabled := checkTerminalPosture(nil); disabled.Status != StatusOK || !strings.Contains(disabled.Details, "enabled") {
+		t.Fatalf("nil config posture = %+v", disabled)
+	}
+}
+
 func TestCheckRunBudget(t *testing.T) {
 	t.Parallel()
 

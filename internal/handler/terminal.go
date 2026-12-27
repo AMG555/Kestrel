@@ -27,13 +27,40 @@ const (
 
 // TerminalHandler handles terminal command execution in system settings.
 type TerminalHandler struct {
-	logger *zap.Logger
-	audit  *audit.Service
+	logger         *zap.Logger
+	audit          *audit.Service
+	disabled       bool
+	allowedOrigins []string
 }
 
 // SetAudit wires platform audit logging.
 func (h *TerminalHandler) SetAudit(s *audit.Service) {
 	h.audit = s
+}
+
+// SetDisabled disables the Web terminal command/PTY endpoints. Call before serving.
+func (h *TerminalHandler) SetDisabled(disabled bool) {
+	if h == nil {
+		return
+	}
+	h.disabled = disabled
+}
+
+// SetAllowedOrigins sets exact additional origins permitted for the WebSocket
+// terminal handshake (normally server.cors_allowed_origins). Call before serving.
+func (h *TerminalHandler) SetAllowedOrigins(origins []string) {
+	if h == nil {
+		return
+	}
+	h.allowedOrigins = append([]string(nil), origins...)
+}
+
+func (h *TerminalHandler) rejectIfDisabled(c *gin.Context) bool {
+	if h == nil || !h.disabled {
+		return false
+	}
+	c.JSON(http.StatusForbidden, gin.H{"error": "web terminal is disabled by configuration (security.terminal_disabled: true)"})
+	return true
 }
 
 // maskTerminalCommand redacts potentially sensitive info from terminal commands to avoid logging passwords etc.
@@ -73,6 +100,9 @@ type RunCommandResponse struct {
 
 // RunCommand executes a terminal command (requires login).
 func (h *TerminalHandler) RunCommand(c *gin.Context) {
+	if h.rejectIfDisabled(c) {
+		return
+	}
 	var req RunCommandRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body, command field is required"})
@@ -218,6 +248,9 @@ type streamEvent struct {
 
 // RunCommandStream streams command execution and pushes output in real time to the frontend (SSE).
 func (h *TerminalHandler) RunCommandStream(c *gin.Context) {
+	if h.rejectIfDisabled(c) {
+		return
+	}
 	var req RunCommandRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body, command field is required"})

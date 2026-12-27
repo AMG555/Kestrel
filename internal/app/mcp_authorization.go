@@ -65,14 +65,11 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			if err := require("vulnerability:write"); err != nil {
 				return err
 			}
-			conversationID := mcpAuthorizationString(args, "conversation_id")
-			if conversationID == "" {
-				conversationID = mcpAuthorizationConversationID(ctx)
+			if conversationID := mcpAuthorizationString(args, "conversation_id"); conversationID != "" {
+				return requireMCPConversationAccess(principal, db, "vulnerability:write", conversationID)
 			}
-			if conversationID == "" || db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("vulnerability:write"), "conversation", conversationID) {
-				return fmt.Errorf("no access to conversation %s", conversationID)
-			}
-			return nil
+			_, err := authorizeMCPConversation(ctx, principal, db, "vulnerability:write")
+			return err
 		case builtin.ToolBrowserList, builtin.ToolBrowserNetwork:
 			// Listing sessions and reading captured request metadata reveals
 			// what a page loaded, but does not drive anything, so viewing is
@@ -127,11 +124,8 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			if err := require("vulnerability:read"); err != nil {
 				return err
 			}
-			conversationID := mcpAuthorizationConversationID(ctx)
-			if conversationID == "" || db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("vulnerability:read"), "conversation", conversationID) {
-				return fmt.Errorf("no access to conversation %s", conversationID)
-			}
-			return nil
+			_, err := authorizeMCPConversation(ctx, principal, db, "vulnerability:read")
+			return err
 		case builtin.ToolGetVulnerability:
 			return resource("vulnerability:read", "vulnerability", "id")
 		case builtin.ToolConfirmFinding:
@@ -209,11 +203,8 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			if err := require("agent:local-execute"); err != nil {
 				return err
 			}
-			conversationID := mcpAuthorizationConversationID(ctx)
-			if conversationID == "" || db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("agent:local-execute"), "conversation", conversationID) {
-				return fmt.Errorf("no access to conversation %s", conversationID)
-			}
-			return nil
+			_, err := authorizeMCPConversation(ctx, principal, db, "agent:local-execute")
+			return err
 		case builtin.ToolUpsertThreatModel:
 			return authorizeProjectTool(ctx, principal, db, "project:write")
 		case builtin.ToolGetThreatModel, builtin.ToolListThreatModels:
@@ -224,11 +215,8 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			if err := require("agent:execute"); err != nil {
 				return err
 			}
-			conversationID := mcpAuthorizationConversationID(ctx)
-			if conversationID == "" || db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("agent:execute"), "conversation", conversationID) {
-				return fmt.Errorf("no access to conversation %s", conversationID)
-			}
-			return nil
+			_, err := authorizeMCPConversation(ctx, principal, db, "agent:execute")
+			return err
 		case builtin.ToolQueryAssets:
 			return require("asset:read")
 		case builtin.ToolGetAsset:
@@ -246,11 +234,8 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 				return err
 			}
 			if toolName == builtin.ToolCompleteAssetScan {
-				conversationID := mcpAuthorizationConversationID(ctx)
-				if conversationID == "" || db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("asset:write"), "conversation", conversationID) {
-					return fmt.Errorf("no access to conversation %s", conversationID)
-				}
-				return nil
+				_, err := authorizeMCPConversation(ctx, principal, db, "asset:write")
+				return err
 			}
 			if projectID := mcpAuthorizationString(args, "project_id"); projectID != "" && (db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("asset:write"), "project", projectID)) {
 				return fmt.Errorf("no access to project %s", projectID)
@@ -258,6 +243,32 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			return nil
 		case builtin.ToolDeleteAsset:
 			return resource("asset:delete", "asset", "id")
+		case builtin.ToolRecordDecision:
+			_, err := authorizeMCPConversation(ctx, principal, db, "agent:execute")
+			return err
+		case builtin.ToolRegisterTestObject, builtin.ToolListTestObjects:
+			_, err := authorizeMCPConversation(ctx, principal, db, "agent:execute")
+			return err
+		case builtin.ToolUpdateTestObjectStatus:
+			conversationID, err := authorizeMCPConversation(ctx, principal, db, "agent:execute")
+			if err != nil {
+				return err
+			}
+			id := mcpAuthorizationString(args, "id")
+			if id == "" {
+				return fmt.Errorf("test object id is required")
+			}
+			if db == nil {
+				return fmt.Errorf("cannot verify test object %s: database unavailable", id)
+			}
+			obj, err := db.GetTestObject(id)
+			if err != nil || obj == nil {
+				return fmt.Errorf("no access to test object %s", id)
+			}
+			if strings.TrimSpace(obj.ConversationID) != conversationID {
+				return fmt.Errorf("test object %s does not belong to the current conversation", id)
+			}
+			return nil
 		case builtin.ToolUpsertProjectFact, builtin.ToolDeprecateProjectFact, builtin.ToolRestoreProjectFact:
 			return authorizeProjectTool(ctx, principal, db, "project:write")
 		case builtin.ToolGetProjectFact, builtin.ToolListProjectFacts, builtin.ToolSearchProjectFacts:
@@ -297,9 +308,8 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			if err := require("agent:execute"); err != nil {
 				return err
 			}
-			conversationID := mcpAuthorizationConversationID(ctx)
-			if conversationID == "" || db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("agent:execute"), "conversation", conversationID) {
-				return fmt.Errorf("no access to conversation %s", conversationID)
+			if _, err := authorizeMCPConversation(ctx, principal, db, "agent:execute"); err != nil {
+				return err
 			}
 			if obj, _ := args["project_wide"].(bool); obj {
 				return authorizeProjectTool(ctx, principal, db, "project:read")
@@ -555,13 +565,48 @@ func mcpAuthorizationStrings(args map[string]interface{}, key string) []string {
 	return values
 }
 
+// requireMCPConversationAccess verifies that an explicit conversation exists
+// and is visible to the principal's RBAC scope for permission. Missing context
+// gets an actionable header hint rather than a blank "no access" refusal.
+func requireMCPConversationAccess(principal authctx.Principal, db *database.DB, permission, conversationID string) error {
+	if !principal.HasPermission(permission) {
+		return fmt.Errorf("missing permission %s", permission)
+	}
+	conversationID = strings.TrimSpace(conversationID)
+	if conversationID == "" {
+		return fmt.Errorf("missing conversation context: send the %s HTTP header with a conversation visible to your RBAC scope, or invoke the tool from an agent conversation", mcp.ConversationIDHeader)
+	}
+	if db == nil {
+		return fmt.Errorf("cannot verify conversation %s: database unavailable", conversationID)
+	}
+	exists, err := db.ConversationExists(conversationID)
+	if err != nil {
+		return fmt.Errorf("failed to verify conversation %s: %w", conversationID, err)
+	}
+	if !exists {
+		return fmt.Errorf("conversation %s does not exist; provide a valid %s header or use an agent conversation", conversationID, mcp.ConversationIDHeader)
+	}
+	if !db.UserCanAccessResource(principal.UserID, principal.ScopeFor(permission), "conversation", conversationID) {
+		return fmt.Errorf("no access to conversation %s: it is outside your RBAC scope", conversationID)
+	}
+	return nil
+}
+
+func authorizeMCPConversation(ctx context.Context, principal authctx.Principal, db *database.DB, permission string) (string, error) {
+	conversationID := mcpAuthorizationConversationID(ctx)
+	if err := requireMCPConversationAccess(principal, db, permission, conversationID); err != nil {
+		return "", err
+	}
+	return conversationID, nil
+}
+
 func authorizeProjectTool(ctx context.Context, principal authctx.Principal, db *database.DB, permission string) error {
 	if !principal.HasPermission(permission) {
 		return fmt.Errorf("missing permission %s", permission)
 	}
-	conversationID := mcpAuthorizationConversationID(ctx)
-	if conversationID == "" || db == nil || !db.UserCanAccessResource(principal.UserID, principal.ScopeFor(permission), "conversation", conversationID) {
-		return fmt.Errorf("no access to conversation %s", conversationID)
+	conversationID, err := authorizeMCPConversation(ctx, principal, db, permission)
+	if err != nil {
+		return err
 	}
 	projectID, err := db.GetConversationProjectID(conversationID)
 	if err != nil {

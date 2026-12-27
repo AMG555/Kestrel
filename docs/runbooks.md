@@ -94,7 +94,7 @@ c2:
 2. For stdio, configure command, args, cwd, and env.
 3. For HTTP/SSE, configure URL and auth.
 4. Start service.
-5. Check `/api/external-mcp/stats`.
+5. Check `/api/external-mcp` (including its `readiness` object) and `/api/external-mcp/stats`; run `kestrel doctor` and review External MCP Readiness for missing commands or invalid URLs.
 6. Confirm tools and schemas.
 7. Execute one low-risk tool call.
 8. Keep high-risk tools out of global allowlist.

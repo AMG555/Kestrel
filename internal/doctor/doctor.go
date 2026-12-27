@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"kestrel/internal/demoguard"
 	"kestrel/internal/hardened"
 	"kestrel/internal/livebrowser"
+	"kestrel/internal/mcp"
 	"kestrel/internal/mcpinstall"
 	"kestrel/internal/mitm"
 	"kestrel/internal/netpace"
@@ -93,14 +95,18 @@ func runDiagnostics(ctx context.Context, cfg *config.Config, scopeFile string) *
 	rep.addCheck(checkToolchain())
 	rep.addCheck(checkRecipeToolchain(cfg))
 
-	// 8. MCP client wiring
+	// 8. MCP client wiring and external MCP readiness
 	rep.addCheck(checkMCPWiring())
+	rep.addCheck(checkExternalMCP(cfg))
 
 	// 9. Outbound politeness governor
 	rep.addCheck(checkNetPace(cfg))
 
 	// 10. Credential path guard
 	rep.addCheck(checkPathGuard(cfg))
+
+	// 10a. Web terminal posture
+	rep.addCheck(checkTerminalPosture(cfg))
 
 	// 10b. Engagement testing schedule
 	rep.addCheck(checkTestingWindow(cfg))
@@ -1047,8 +1053,8 @@ func checkToolchain() CheckResult {
 			Name:        "External Pentest Tools",
 			Status:      StatusWarn,
 			Description: "System PATH penetration testing utilities",
-			Details:     "No external tools detected in PATH; agent will use native Go probes",
-			Remediation: "Optional: install nmap, sqlmap, nuclei in PATH to extend agent tool capabilities",
+			Details:     "No external tools detected in PATH; built-in probes and configured tool recipes remain available (Kestrel does not bundle a scanner suite)",
+			Remediation: "Optional: install nmap, sqlmap, nuclei in PATH (or configure external MCP servers) to extend agent tool capabilities",
 		}
 	}
 
@@ -1076,7 +1082,7 @@ func checkRecipeToolchain(cfg *config.Config) CheckResult {
 			Name:        name,
 			Status:      StatusOK,
 			Description: "External dependencies of configured tool recipes",
-			Details:     "no tool recipes configured (native Go probes only)",
+			Details:     "no tool recipes configured (native Go probes only; not a bundled scanner suite)",
 		}
 	}
 	recipes := toolchain.FromConfigTools(cfg.Security.Tools)
@@ -1137,6 +1143,102 @@ func checkRecipeToolchain(cfg *config.Config) CheckResult {
 		Description: "External dependencies of configured tool recipes",
 		Details:     details,
 		Remediation: remediation,
+	}
+}
+
+// checkExternalMCP reports external MCP federation readiness without starting
+// servers or dialing remote endpoints. It distinguishes "configured but
+// disabled" from "enabled but missing local prerequisites" and states plainly
+// that built-in tools are not a bundled scanner suite.
+func checkExternalMCP(cfg *config.Config) CheckResult {
+	const name = "External MCP Readiness"
+	description := "Configured external MCP servers and local prerequisites"
+	var servers map[string]config.ExternalMCPServerConfig
+	if cfg != nil {
+		servers = cfg.ExternalMCP.Servers
+	}
+	readiness := mcp.InspectExternalMCPReadiness(servers)
+	if readiness.Total == 0 {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: description,
+			Details:     "no external MCP servers configured; enabled tools are built-in agents/probes (not a bundled scanner suite). Configure external_mcp.servers to federate extra tools.",
+		}
+	}
+	if readiness.Enabled == 0 {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: description,
+			Details:     fmt.Sprintf("%d external MCP server(s) configured, all disabled; external MCP tools are unavailable until enabled and connected", readiness.Disabled),
+		}
+	}
+	if len(readiness.Issues) > 0 {
+		parts := make([]string, 0, 5)
+		for i, issue := range readiness.Issues {
+			if i >= 5 {
+				break
+			}
+			parts = append(parts, fmt.Sprintf("%s: %s", issue.Server, issue.Message))
+		}
+		details := fmt.Sprintf("%d enabled of %d configured; %d prerequisite issue(s): %s", readiness.Enabled, readiness.Total, len(readiness.Issues), strings.Join(parts, "; "))
+		if len(readiness.Issues) > 5 {
+			details += fmt.Sprintf(" (+%d more)", len(readiness.Issues)-5)
+		}
+		remediations := make([]string, 0, 5)
+		for _, issue := range readiness.Issues {
+			if issue.Remediation != "" {
+				remediations = append(remediations, issue.Remediation)
+			}
+			if len(remediations) >= 5 {
+				break
+			}
+		}
+		return CheckResult{
+			Name:        name,
+			Status:      StatusWarn,
+			Description: description,
+			Details:     details,
+			Remediation: strings.Join(remediations, "; "),
+		}
+	}
+	names := make([]string, 0, len(servers))
+	for serverName, srv := range servers {
+		if srv.Disabled || !srv.ExternalMCPEnable {
+			continue
+		}
+		names = append(names, serverName)
+	}
+	sort.Strings(names)
+	return CheckResult{
+		Name:        name,
+		Status:      StatusOK,
+		Description: description,
+		Details:     fmt.Sprintf("%d enabled of %d configured (%s); local prerequisites present; tools become callable after connection and mcp:external:execute authorization", readiness.Enabled, readiness.Total, strings.Join(names, ", ")),
+	}
+}
+
+// checkTerminalPosture surfaces the operator Web terminal's high-privilege
+// posture: arbitrary shell execution as the Kestrel process user, gated by the
+// admin-only terminal:execute permission and audited. It is reported as OK
+// because the surface is explicit, but operators who do not need it can remove
+// it with security.terminal_disabled: true.
+func checkTerminalPosture(cfg *config.Config) CheckResult {
+	const name = "Web Terminal Posture"
+	if cfg != nil && cfg.Security.TerminalDisabled {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Operator Web terminal availability",
+			Details:     "disabled by security.terminal_disabled: true; /terminal/run, /terminal/exec, /terminal/run/stream and /terminal/ws refuse requests",
+		}
+	}
+	return CheckResult{
+		Name:        name,
+		Status:      StatusOK,
+		Description: "Operator Web terminal availability",
+		Details:     "enabled for admin-only terminal:execute sessions; commands run as the Kestrel process user, WebSocket handshakes check same-host or configured origins, and terminal sessions are audited (set security.terminal_disabled: true if not needed)",
 	}
 }
 

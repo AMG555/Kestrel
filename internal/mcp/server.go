@@ -143,8 +143,9 @@ func (s *Server) toolLifecycleObserverFor(ctx context.Context) ToolLifecycleObse
 }
 
 type sseClient struct {
-	id   string
-	send chan []byte
+	id             string
+	conversationID string
+	send           chan []byte
 }
 
 // ToolHandler is the tool handler function
@@ -359,7 +360,16 @@ func (s *Server) serveSSESessionMessage(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	response := s.handleMessage(r.Context(), &msg)
+	incomingConversation := MCPConversationIDFromContext(r.Context())
+	if client.conversationID != "" && incomingConversation != "" && client.conversationID != incomingConversation {
+		http.Error(w, "conversation context does not match the SSE session", http.StatusForbidden)
+		return
+	}
+	requestCtx := r.Context()
+	if incomingConversation == "" && client.conversationID != "" {
+		requestCtx = WithMCPConversationID(requestCtx, client.conversationID)
+	}
+	response := s.handleMessage(requestCtx, &msg)
 	if response == nil {
 		w.WriteHeader(http.StatusAccepted)
 		return
@@ -396,8 +406,9 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 
 	sessionID := uuid.New().String()
 	client := &sseClient{
-		id:   sessionID,
-		send: make(chan []byte, 32),
+		id:             sessionID,
+		conversationID: MCPConversationIDFromContext(r.Context()),
+		send:           make(chan []byte, 32),
 	}
 
 	s.addSSEClient(client)

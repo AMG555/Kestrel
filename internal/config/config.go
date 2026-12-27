@@ -2223,6 +2223,13 @@ type SecurityConfig struct {
 	// list keeps the guard on but denies nothing.
 	DeniedPaths []string `yaml:"denied_paths,omitempty" json:"denied_paths,omitempty"`
 
+	// TerminalDisabled removes the operator Web terminal surface (POST
+	// /terminal/run, /terminal/exec, /terminal/run/stream and GET /terminal/ws),
+	// which executes arbitrary shell commands as the Kestrel process user.
+	// Defaults to false so existing admin-only terminal behavior is preserved;
+	// set true on deployments that do not need interactive shell access.
+	TerminalDisabled bool `yaml:"terminal_disabled,omitempty" json:"terminal_disabled,omitempty"`
+
 	// AuthSessionFile is the path to a session saved by `kestrel auth login`
 	// (a JSON file holding cookies, never credentials). When set, a tool
 	// template that contains the AuthCookiesPlaceholder — for example a

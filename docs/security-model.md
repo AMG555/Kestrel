@@ -269,7 +269,8 @@ store that cannot be read must never look clean.
 - `audit.enabled: true`.
 - Random `mcp.auth_header_value` when HTTP MCP is exposed.
 - `c2.enabled: false` unless required.
-- Minimal external MCP.
+- Minimal external MCP; verify `kestrel doctor` External MCP Readiness and disable unused servers explicitly.
+- Set `security.terminal_disabled: true` when the admin Web terminal is not needed; interactive shell access is admin-only, origin-checked on WebSocket and audited.
 - No high-risk tools in global allowlist.
 
 ## Source Anchors

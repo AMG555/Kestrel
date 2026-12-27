@@ -11,7 +11,8 @@ This checklist covers pre-production and continuous hardening for Kestrel.
 - Enable `audit.enabled`.
 - Set `c2.enabled: false` when C2 is not required.
 - Do not expose standalone HTTP MCP without strong auth and network isolation.
-- Connect only trusted external MCP services.
+- Set `security.terminal_disabled: true` if the admin-only Web terminal is not needed; otherwise keep it behind HTTPS/restricted access and review its audit events.
+- Connect only trusted external MCP services, review `kestrel doctor` External MCP Readiness, and explicitly set `external_mcp_enable: false` for servers you do not want started.
 - Back up `config.yaml`, `data/`, and custom resource directories.
 
 ## Reverse Proxy Baseline
@@ -74,6 +75,10 @@ save; run the `chmod` above once anyway. Treat `config.yaml.backup` as secret
 material too, because it contains the previous credentials and tokens. Backups
 inherit the same `0600` permissions, but an older `.backup` file may need a
 manual `chmod 600 config.yaml.backup`.
+
+## Web Terminal Review
+
+The Web terminal is a high-privilege operator surface: commands execute as the Kestrel process user under the admin-only `terminal:execute` permission. Run Kestrel as a dedicated non-root OS user, restrict network access, and disable the terminal with `security.terminal_disabled: true` when it is not operationally required. Browser WebSocket handshakes are accepted only from the same host or exact configured `server.cors_allowed_origins`; terminal commands and WebSocket open/close are audited. Disabling the terminal is a deployment posture choice, not a substitute for OS-level isolation.
 
 ## External MCP Review
 

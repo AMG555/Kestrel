@@ -76,8 +76,9 @@ func (h *ExternalMCPHandler) GetExternalMCPs(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"servers": result,
-		"stats":   h.manager.GetStats(),
+		"servers":   result,
+		"stats":     h.manager.GetStats(),
+		"readiness": mcp.InspectExternalMCPReadiness(configs),
 	})
 }
 

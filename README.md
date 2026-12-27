@@ -1088,11 +1088,15 @@ storage, shared budgets and a read-only console. Self-hosting gives you any
 authorized target, long runs, your models/tools, persistence and full exports.
 Details: [docs/demo.md](docs/demo.md).
 
-**How does Kestrel prove a finding?** `record_vulnerability` refuses evidence
+**How does Kestrel check a finding?** `record_vulnerability` refuses evidence
 not found in this run's tool output, binds the capture as a SHA-256 receipt, and
 blocks or caps claims that admit blocked, unconfirmed, source-only or
 configuration-only validation. `kestrel verify` adds a non-LLM
-differential/timing/OAST oracle. See [docs/finding-evidence.md](docs/finding-evidence.md).
+differential/timing/OAST oracle. These deterministic gates prove traceability of
+observed bytes, not that the model's interpretation, severity or coverage is
+infallible; false positives, missed checks and model-dependent quality remain
+possible, so human review is still required. See
+[docs/finding-evidence.md](docs/finding-evidence.md#limits-of-the-gate).
 
 **Can Kestrel test authenticated apps and integrate with CI?** Yes — save a
 cookie session with `kestrel auth login`, feed it to web tools and optionally

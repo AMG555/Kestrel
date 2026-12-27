@@ -778,7 +778,11 @@ func setupRoutes(
 
 		// MCP endpoint
 		protected.POST("/mcp", func(c *gin.Context) {
-			mcpServer.HandleHTTP(c.Writer, c.Request)
+			req, allowed := prepareMCPHTTPRequest(c.Writer, c.Request, app.db)
+			if !allowed {
+				return
+			}
+			mcpServer.HandleHTTP(c.Writer, req)
 		})
 
 		// OpenAPI result aggregation endpoint (optional, for getting full conversation results)

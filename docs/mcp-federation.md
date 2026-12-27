@@ -27,9 +27,27 @@ mcp:
   port: 8081
   auth_header: "X-MCP-Token"
   auth_header_value: "random-secret"
+  allow_global_access: false
 ```
 
-Always set an auth value and restrict network access.
+The standalone listener serves `/mcp`; the main Web server also exposes `/api/mcp`. Both require either a user Bearer session with `mcp:execute` or, when `allow_global_access: true` is explicitly enabled, the configured static service header. Always set a strong auth value and restrict network access.
+
+### Conversation context for raw HTTP MCP
+
+Raw HTTP MCP callers do not have an Agent request context, so conversation-bound built-in tools need an explicit `X-Kestrel-Conversation-ID` header naming a conversation visible to the authenticated principal's RBAC scope:
+
+```bash
+curl -k https://127.0.0.1:8080/api/mcp \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -H "X-Kestrel-Conversation-ID: <conversation-id>" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"record_decision","arguments":{"hypothesis":"h","action":"a"}}}'
+```
+
+- The server verifies that the conversation exists and that the principal may access it for `mcp:execute` before dispatching **any** method. A duplicate, empty, nonexistent, or out-of-scope conversation is rejected fail-closed with `403` JSON naming the header; a scope of `all` does not bypass the existence check.
+- A valid header binds both MCP and Agent conversation context (and the conversation's project when set) so conversation-bound tools and project-scoped authorization resolve the same conversation.
+- Omitting the header is allowed for methods such as `tools/list` and non-conversation tools, but conversation-bound tool calls fail closed with an actionable message telling the caller to supply the header or invoke from an Agent conversation.
+- For SSE, a `GET` handshake with `Accept: text/event-stream` and a valid header binds that conversation to the session; later session `POST`s inherit it. A conflicting conversation header on a session `POST` is rejected fail-closed instead of overriding the stored session context.
 
 ## External MCP Lifecycle
 
@@ -41,7 +59,7 @@ Always set an auth value and restrict network access.
 6. Recover: handle process/network failure.
 7. Stop/delete: remove runtime and config.
 
-Debug by locating the failed step.
+Debug by locating the failed step. `kestrel doctor` includes an **External MCP Readiness** check that reports configured/enabled/disabled counts and local prerequisite problems (missing stdio command in `PATH`, missing or invalid HTTP/SSE URL, unsupported transport) without starting servers or dialing endpoints. `GET /api/external-mcp` returns the same structured readiness summary alongside server status and tool counts. Configured servers default to enabled unless `disabled: true` or explicit `external_mcp_enable: false` is set; enabled tools still require a successful connection and global `mcp:external:execute` authorization. Built-in tools are native Go probes and management tools — Kestrel does not bundle a scanner suite.
 
 ## Tool Naming
 

@@ -5,6 +5,13 @@ import (
 	"strings"
 )
 
+// ConversationIDHeader is the explicit HTTP header a raw MCP client uses to
+// bind a request to a conversation. The HTTP auth layer verifies that the
+// conversation exists and is visible to the authenticated principal before
+// storing it in the request context; missing or invalid conversation context
+// fails closed for conversation-bound tools.
+const ConversationIDHeader = "X-Kestrel-Conversation-ID"
+
 // ToolRunRegistry registers the current executionId when a tool starts/ends.
 // Shared by the conversation page "terminate current tool only" and the monitoring page cancellation logic.
 type ToolRunRegistry interface {

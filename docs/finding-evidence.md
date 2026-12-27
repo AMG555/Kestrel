@@ -80,6 +80,10 @@ bytes, and shows the role, origin, size, source execution and the captured
 request/response. A finding with no capture says so, so an empty panel is never
 mistaken for a clean one.
 
+## Limits of the gate
+
+Provenance and receipts are deterministic, non-LLM checks, but they prove **traceability of bytes**, not the truth of the interpretation. They cannot decide whether observed response bytes actually demonstrate a vulnerability, whether the impact and severity are correctly argued, whether a different payload would have succeeded, or whether a clean result means the target is safe. The model still chooses what to test, reads the output and writes the claim, so false positives, overstated severity, missed checks and variable planning quality remain possible depending on the model, target and configured tools. Only a separate non-LLM positive signal is recorded as `verified`, and even that covers the specific observed check rather than the whole finding narrative. Human review is still required.
+
 ## What happens when it fails
 
 A request-only claim is refused even when the request line itself is real:

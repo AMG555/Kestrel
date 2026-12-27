@@ -36,6 +36,16 @@ Unknown keys: YAML ignores a key it does not recognise, so a typo (or a key nest
 
 Valid Chromium `chrome-extension://<32-character-extension-id>` origins are recognized automatically. The extension must still obtain host permission and authenticate with a password and Bearer token. `server.cors_allowed_origins` remains available as an exact allowlist for other trusted Web integrations; wildcards are not accepted, and changing it requires a restart. A reverse proxy that terminates a different public hostname than the one Kestrel sees in `Host` must allow that public origin here (or via the comma-separated `KESTREL_CORS_ALLOWED_ORIGINS` environment variable), otherwise browser module and API requests from that hostname are rejected as cross-origin.
 
+### Web terminal posture
+
+The operator Web terminal (`POST /terminal/run`, `/terminal/exec`, `/terminal/run/stream`, and the interactive PTY at `GET /terminal/ws`) runs arbitrary shell commands as the Kestrel process user. It is restricted to the admin-only `terminal:execute` permission and records command and WebSocket session open/close audit events. The WebSocket handshake validates browser `Origin` against the request host or an exact `server.cors_allowed_origins` entry; non-browser clients that omit `Origin` still require an authenticated session or token. Set `security.terminal_disabled: true` to disable all Web terminal endpoints on deployments that do not need interactive shell access. The default is `false`, preserving existing admin terminal behavior. `kestrel doctor` reports the active **Web Terminal Posture** without changing permissions.
+
+### External MCP readiness
+
+Configured external MCP servers default to enabled unless `disabled: true` or explicit `external_mcp_enable: false` is set; an explicit false is honored at startup and creates no connection attempt. `GET /api/external-mcp` returns a `readiness` object with configured/enabled/disabled counts and local prerequisite issues, and `kestrel doctor` reports the same **External MCP Readiness** check without launching servers or dialing remote endpoints. External MCP tools remain unavailable until a server connects and the caller has global `mcp:external:execute` scope. Built-in tools are native Go probes and management tools, not a bundled scanner suite.
+
+HTTP MCP clients must bind conversation context with `X-Kestrel-Conversation-ID` for conversation-bound tools; see [mcp-federation.md](mcp-federation.md).
+
 ## AI Channels
 
 `ai` is the recommended model configuration entry. Configure `ai.default_channel` and `ai.channels` in `config.yaml` and restart Kestrel, or update them through the config API (`PUT /api/config` with an `ai` object, then `POST /api/config/apply`). The Web console's Settings page shows the active provider and copyable examples but does not edit channels. The legacy `openai` field remains as a backward-compatible runtime field; on load, Kestrel ensures a default channel exists and synchronizes the resolved `ai.default_channel` into runtime `openai`.

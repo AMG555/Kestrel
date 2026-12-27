@@ -97,6 +97,7 @@ Important distinctions:
 - `agent:local-execute` is the local execution fallback and should be limited to trusted operators.
 - `mcp:execute` protects the authenticated MCP HTTP entry point.
 - `mcp:external:execute` allows Agent calls to external MCP tools and currently also requires `all` scope.
+- `terminal:execute` is admin-only and gates all Web terminal command and interactive WebSocket endpoints; `security.terminal_disabled: true` removes the surface entirely regardless of permission.
 - `fofa:execute` is kept for backward compatibility, but it now protects the **OSINT Search** page (`/osint`) for FOFA, ZoomEye, Quake, and Shodan searches.
 - `mcp:write` manages external MCP configuration; it is separate from external tool execution.
 - `robot:write` manages robot configuration and the test endpoint. Chatbot conversations use the bound user or configured service account's business permissions.
