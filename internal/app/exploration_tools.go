@@ -291,7 +291,7 @@ func registerExplorationTools(mcpServer *mcp.Server, db *database.DB, cfg *confi
 
 	updateTool := mcp.Tool{
 		Name:             builtin.ToolUpdateExplorationIntent,
-		Description:      "Finish a claimed exploration intent with status completed (result required), failed or cancelled, or release it back to pending with status pending (result must be empty). The claimed_by worker must match the recorded claim. A recorded outcome is not rewritten if a prerequisite fact is later revoked: graph evaluation reports the intent as invalidated until the fact is restored.",
+		Description:      "Finish a claimed exploration intent with status completed (result required), failed or cancelled, or release it back to pending with status pending (result must be empty). The claimed_by worker must match the recorded claim. A recorded outcome is not rewritten if a prerequisite fact is later revoked: graph evaluation reports the intent as invalidated until the fact is restored.", //nolint:misspell // status wire value shared with the API and persistence.
 		ShortDescription: "Complete, fail, cancel or release a claimed exploration intent",
 		InputSchema: map[string]interface{}{
 			"type": "object",
