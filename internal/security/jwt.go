@@ -30,6 +30,7 @@ type JWTClaims struct {
 	Scope              string            `json:"scope,omitempty"`
 	ID                 string            `json:"jti"`
 	IssuedAt           int64             `json:"iat"`
+	IssuedAtNano       int64             `json:"iat_ns,omitempty"`
 	ExpiresAt          int64             `json:"exp"`
 }
 

@@ -29,6 +29,19 @@ import (
 	"go.uber.org/zap"
 )
 
+// toolExecutionErrorStatus maps a direct tool execution error to an HTTP
+// status without changing the underlying error message. Authorization
+// denials are client errors (403), not server failures.
+func toolExecutionErrorStatus(err error) int {
+	if err == nil {
+		return http.StatusOK
+	}
+	if strings.HasPrefix(err.Error(), "tool authorization denied:") {
+		return http.StatusForbidden
+	}
+	return http.StatusInternalServerError
+}
+
 // setupRoutes sets up routes
 func setupRoutes(
 	router *gin.Engine,
@@ -335,7 +348,7 @@ func setupRoutes(
 			defer cancel()
 			result, execID, err := mcpServer.CallTool(callCtx, toolName, req.Arguments)
 			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error(), "execution_id": execID})
+				c.JSON(toolExecutionErrorStatus(err), gin.H{"error": err.Error(), "execution_id": execID})
 				return
 			}
 			c.JSON(http.StatusOK, gin.H{

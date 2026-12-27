@@ -2818,6 +2818,65 @@ type ExternalMCPServerConfig struct {
 	Timeout           int             `yaml:"timeout,omitempty" json:"timeout,omitempty"`                         // connection timeout (seconds)
 	ExternalMCPEnable bool            `yaml:"external_mcp_enable,omitempty" json:"external_mcp_enable,omitempty"` // enabled
 	ToolEnabled       map[string]bool `yaml:"tool_enabled,omitempty" json:"tool_enabled,omitempty"`               // per-tool enable status
+
+	// externalMCPEnableSet records whether external_mcp_enable was present in
+	// the source document so an explicit false is not mistaken for "unset" and
+	// overwritten with the default-enabled value.
+	externalMCPEnableSet bool
+}
+
+// UnmarshalYAML records whether external_mcp_enable was explicitly provided,
+// then decodes the remaining fields normally.
+func (c *ExternalMCPServerConfig) UnmarshalYAML(value *yaml.Node) error {
+	type plain ExternalMCPServerConfig
+	var p plain
+	if err := value.Decode(&p); err != nil {
+		return err
+	}
+	*c = ExternalMCPServerConfig(p)
+	if value.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(value.Content); i += 2 {
+			key := value.Content[i]
+			val := value.Content[i+1]
+			if key.Value == "external_mcp_enable" && !(val.Tag == "!!null" || (val.Kind == yaml.ScalarNode && val.Value == "")) {
+				c.externalMCPEnableSet = true
+				break
+			}
+		}
+	}
+	return nil
+}
+
+// UnmarshalJSON records whether external_mcp_enable was explicitly provided
+// in JSON API payloads, then decodes the remaining fields normally.
+func (c *ExternalMCPServerConfig) UnmarshalJSON(data []byte) error {
+	type plain ExternalMCPServerConfig
+	var p plain
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*c = ExternalMCPServerConfig(p)
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err == nil {
+		if value, ok := raw["external_mcp_enable"]; ok && string(value) != "null" {
+			c.externalMCPEnableSet = true
+		}
+	}
+	return nil
+}
+
+// ApplyExternalMCPEnableDefault resolves the legacy disabled flag together with
+// an explicit external_mcp_enable value. Explicit values (including false) are
+// honored; when omitted, configured servers follow official MCP-client behavior
+// and default to enabled unless disabled: true is set.
+func (c *ExternalMCPServerConfig) ApplyExternalMCPEnableDefault() {
+	if c.Disabled {
+		c.ExternalMCPEnable = false
+		return
+	}
+	if !c.externalMCPEnableSet {
+		c.ExternalMCPEnable = true
+	}
 }
 
 // GetTransportType returns the effective transport type. Reads Type first; infers from Command/URL if not set.
@@ -3052,13 +3111,8 @@ func Load(path string) (*Config, error) {
 	// External MCP: migrate + expand environment variables
 	if cfg.ExternalMCP.Servers != nil {
 		for name, serverCfg := range cfg.ExternalMCP.Servers {
-			// official disabled field → ExternalMCPEnable
-			if serverCfg.Disabled {
-				serverCfg.ExternalMCPEnable = false
-			} else if !serverCfg.ExternalMCPEnable {
-				// enabled by default
-				serverCfg.ExternalMCPEnable = true
-			}
+			// honor disabled and an explicit external_mcp_enable (including false)
+			serverCfg.ApplyExternalMCPEnableDefault()
 
 			// expand all ${VAR} / ${VAR:-default} environment variable references
 			ExpandConfigEnv(&serverCfg)

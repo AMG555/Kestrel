@@ -174,13 +174,8 @@ func (h *ExternalMCPHandler) AddOrUpdateExternalMCP(c *gin.Context) {
 
 	cfg := req.Config
 
-	// official disabled field → invert ExternalMCPEnable
-	if cfg.Disabled {
-		cfg.ExternalMCPEnable = false
-	} else if !cfg.ExternalMCPEnable {
-		// user did not explicitly set external_mcp_enable; official config defaults to enabled
-		cfg.ExternalMCPEnable = true
-	}
+	// honor disabled and an explicit external_mcp_enable (including false)
+	cfg.ApplyExternalMCPEnableDefault()
 
 	// Expand ${VAR} environment variables before passing to the manager so the
 	// goroutine spawned by AddOrUpdateConfig only ever reads the expanded copy.

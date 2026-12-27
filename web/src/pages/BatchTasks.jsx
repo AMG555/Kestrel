@@ -23,7 +23,7 @@ export default function BatchTasksPage() {
   const [loading, setLoading]     = useState(true)
   const [error, setError]         = useState('')
   const [showForm, setShowForm]   = useState(false)
-  const [form, setForm]           = useState({ title: '', agent_mode: 'single', hitl_mode: 'auto', intents: '' })
+  const [form, setForm]           = useState({ title: '', agent_mode: 'single', hitl_mode: '', intents: '' })
   const [saving, setSaving]       = useState(false)
 
   const loadQueues = () => {
@@ -48,6 +48,7 @@ export default function BatchTasksPage() {
   const handleCreate = async (e) => {
     e.preventDefault()
     setSaving(true)
+    setError('')
     try {
       await api.createQueue({
         title: form.title,
@@ -55,7 +56,7 @@ export default function BatchTasksPage() {
         hitl_mode: form.hitl_mode,
         intents: form.intents.split('\n').map(s => s.trim()).filter(Boolean),
       })
-      setForm({ title: '', agent_mode: 'single', hitl_mode: 'auto', intents: '' })
+      setForm({ title: '', agent_mode: 'single', hitl_mode: '', intents: '' })
       setShowForm(false)
       loadQueues()
     } catch (err) {
@@ -117,8 +118,11 @@ export default function BatchTasksPage() {
               <label style={{ fontSize: 12, color: 'var(--muted)' }}>HITL Mode</label>
               <select value={form.hitl_mode} onChange={e => setForm(f => ({ ...f, hitl_mode: e.target.value }))}
                 style={{ width: '100%', marginTop: 4 }}>
-                <option value="auto">Auto</option>
-                <option value="require_approval">Require Approval</option>
+                <option value="">System default</option>
+                <option value="human">Human approval</option>
+                <option value="audit_agent">Audit agent</option>
+                <option value="review_edit">Review &amp; edit</option>
+                <option value="off">Off</option>
               </select>
             </div>
           </div>

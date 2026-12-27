@@ -138,6 +138,10 @@ func (a *AuthManager) Authenticate(username, password string) (string, time.Time
 	}
 
 	jti := uuid.NewString()
+	now := time.Now()
+	a.mu.RLock()
+	secret := a.jwtSecret
+	a.mu.RUnlock()
 	claims := JWTClaims{
 		Subject:            session.UserID,
 		Username:           session.Username,
@@ -148,13 +152,10 @@ func (a *AuthManager) Authenticate(username, password string) (string, time.Time
 		PermissionScopes:   session.PermissionScopes,
 		Scope:              session.Scope,
 		ID:                 jti,
-		IssuedAt:           time.Now().Unix(),
+		IssuedAt:           now.Unix(),
+		IssuedAtNano:       now.UnixNano(),
 		ExpiresAt:          session.ExpiresAt.Unix(),
 	}
-
-	a.mu.RLock()
-	secret := a.jwtSecret
-	a.mu.RUnlock()
 
 	signedToken, err := SignJWT(claims, secret)
 	if err != nil {
@@ -246,9 +247,19 @@ func (a *AuthManager) ValidateToken(token string) (Session, bool) {
 		return Session{}, false
 	}
 
-	// Check global revocation cutoff (e.g. from RevokeAllSessions)
-	if !cutoff.IsZero() && claims.IssuedAt <= cutoff.Unix() {
-		return Session{}, false
+	// Check global revocation cutoff (e.g. from RevokeAllSessions). Prefer the
+	// sub-second iat_ns claim so a login immediately after revocation in the
+	// same wall-clock second remains valid while any token minted before the
+	// cutoff is still rejected. Legacy tokens without iat_ns fall back to the
+	// second-granular iat comparison.
+	if !cutoff.IsZero() {
+		if claims.IssuedAtNano > 0 {
+			if claims.IssuedAtNano <= cutoff.UnixNano() {
+				return Session{}, false
+			}
+		} else if claims.IssuedAt <= cutoff.Unix() {
+			return Session{}, false
+		}
 	}
 
 	// Check in-memory JTI revocation

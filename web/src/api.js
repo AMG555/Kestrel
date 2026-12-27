@@ -201,7 +201,7 @@ export const api = {
   listProjectFacts:    (id)          => request('GET',    `/projects/${id}/facts`),
   upsertProjectFact:   (id, d)       => request('POST',   `/projects/${id}/facts`, d),
   deleteProjectFact:   (pid, fid)    => request('DELETE', `/projects/${pid}/facts/${fid}`),
-  getAttackChain:      (id)          => request('GET',    `/projects/${id}/attack-chain`),
+  getAttackChain:      (id, view = 'full') => request('GET', `/projects/${id}/attack-chain${view ? `?view=${encodeURIComponent(view)}` : ''}`),
   addChainNode:        (id, d)       => request('POST',   `/projects/${id}/attack-chain/nodes`, d),
   addChainEdge:        (id, d)       => request('POST',   `/projects/${id}/attack-chain/edges`, d),
 
@@ -209,9 +209,21 @@ export const api = {
   listQueues:          (q)           => request('GET',    `/batch-tasks?${new URLSearchParams(q || {})}`),
   createQueue:         (d)           => request('POST',   '/batch-tasks', {
     title: d.title,
-    tasks: Array.isArray(d.tasks) ? d.tasks : (d.intents || '').split('\n').map(s => s.trim()).filter(Boolean),
+    tasks: (Array.isArray(d.tasks)
+      ? d.tasks
+      : Array.isArray(d.intents)
+        ? d.intents
+        : String(d.intents || '').split('\n')
+    ).map(s => String(s).trim()).filter(Boolean),
     agentMode: d.agent_mode || d.agentMode || 'single',
-    hitlPolicy: d.hitl_mode || d.hitlPolicy || 'auto',
+    // The queue API accepts '', off, human, audit_agent and review_edit. Keep
+    // the legacy UI aliases working without sending unsupported values.
+    hitlPolicy: (() => {
+      const policy = d.hitl_mode || d.hitlPolicy || ''
+      if (policy === 'auto') return ''
+      if (policy === 'require_approval') return 'human'
+      return policy
+    })(),
     concurrency: d.concurrency || 1,
     scheduleMode: d.scheduleMode || 'manual',
     cronExpr: d.cronExpr || '',

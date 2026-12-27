@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -83,20 +84,47 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 	token, expiresAt, err := h.manager.Authenticate(req.Username, req.Password)
 	if err != nil {
+		if errors.Is(err, security.ErrInvalidPassword) {
+			if h.audit != nil {
+				h.audit.Record(c, audit.Entry{
+					Level:    "warn",
+					Category: "auth",
+					Action:   "login",
+					Result:   "failure",
+					Message:  "login failed: incorrect password",
+					Actor:    strings.TrimSpace(req.Username),
+				})
+			}
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "incorrect password"})
+			return
+		}
+		// Internal failures (database errors, missing auth store, signing
+		// errors) are not credential failures: report them as server errors
+		// instead of masking them behind a 401 that misleads operators.
+		if h.logger != nil {
+			h.logger.Error("login failed", zap.Error(err))
+		}
 		if h.audit != nil {
 			h.audit.Record(c, audit.Entry{
-				Level:    "warn",
+				Level:    "error",
 				Category: "auth",
 				Action:   "login",
 				Result:   "failure",
-				Message:  "login failed: incorrect password",
+				Message:  "login failed: authentication service error",
 				Actor:    strings.TrimSpace(req.Username),
 			})
 		}
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "incorrect password"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "login failed"})
 		return
 	}
-	session, _ := h.manager.ValidateToken(token)
+	session, ok := h.manager.ValidateToken(token)
+	if !ok {
+		if h.logger != nil {
+			h.logger.Error("login issued a token that failed validation")
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "login failed"})
+		return
+	}
 
 	if h.audit != nil {
 		h.audit.Record(c, audit.Entry{
