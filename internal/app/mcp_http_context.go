@@ -19,7 +19,7 @@ import (
 // header leaves the context unchanged; a supplied but malformed, nonexistent or
 // unauthorized conversation returns a fail-closed status and message before any
 // tool dispatch.
-func resolveMCPConversationContext(r *http.Request, db *database.DB) (context.Context, int, string) {
+func resolveMCPConversationContext(r *http.Request, db *database.DB) (ctx context.Context, status int, message string) {
 	if r == nil {
 		return nil, http.StatusBadRequest, "invalid request"
 	}
@@ -51,7 +51,7 @@ func resolveMCPConversationContext(r *http.Request, db *database.DB) (context.Co
 	if !db.UserCanAccessResource(principal.UserID, principal.ScopeFor("mcp:execute"), "conversation", conversationID) {
 		return nil, http.StatusForbidden, fmt.Sprintf("conversation %s is outside your RBAC scope; %s must name a conversation you can access", conversationID, mcp.ConversationIDHeader)
 	}
-	ctx := r.Context()
+	ctx = r.Context()
 	ctx = agent.WithAgentConversationID(ctx, conversationID)
 	ctx = mcp.WithMCPConversationID(ctx, conversationID)
 	if projectID, err := db.GetConversationProjectID(conversationID); err == nil {
