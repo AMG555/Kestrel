@@ -119,7 +119,7 @@ func BuildPlan(p Profile, h Host) Plan {
 				planned.Reason = "requires root but sudo was not found"
 				break
 			}
-			planned.Command = append(prefix, "apt-get", "install", "-y", "--no-install-recommends")
+			planned.Command = commandWithPrefix(prefix, "apt-get", "install", "-y", "--no-install-recommends")
 			planned.Command = append(planned.Command, pkgs...)
 			planned.Available = true
 		case ManagerDNF:
@@ -132,7 +132,7 @@ func BuildPlan(p Profile, h Host) Plan {
 				planned.Reason = "requires root but sudo was not found"
 				break
 			}
-			planned.Command = append(prefix, "dnf", "install", "-y")
+			planned.Command = commandWithPrefix(prefix, "dnf", "install", "-y")
 			planned.Command = append(planned.Command, pkgs...)
 			planned.Available = true
 		case ManagerAPK:
@@ -145,7 +145,7 @@ func BuildPlan(p Profile, h Host) Plan {
 				planned.Reason = "requires root but sudo was not found"
 				break
 			}
-			planned.Command = append(prefix, "apk", "add", "--no-cache")
+			planned.Command = commandWithPrefix(prefix, "apk", "add", "--no-cache")
 			planned.Command = append(planned.Command, pkgs...)
 			planned.Available = true
 		case ManagerBrew:
@@ -177,6 +177,13 @@ func BuildPlan(p Profile, h Host) Plan {
 	return plan
 }
 
+func commandWithPrefix(prefix []string, args ...string) []string {
+	cmd := make([]string, 0, len(prefix)+len(args))
+	cmd = append(cmd, prefix...)
+	cmd = append(cmd, args...)
+	return cmd
+}
+
 func rootPrefix(h Host, needsRoot bool) ([]string, bool) {
 	if !needsRoot || h.Root {
 		return nil, true
@@ -193,15 +200,15 @@ type Runner func(ctx context.Context, name string, args ...string) (stdout, stde
 
 // DefaultRunner executes a command directly (never through a shell), capturing
 // at most 32 KiB of each output stream.
-func DefaultRunner(ctx context.Context, name string, args ...string) (string, string, error) {
+func DefaultRunner(ctx context.Context, name string, args ...string) (stdout, stderr string, err error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	var outBuf, errBuf limitedBuffer
 	outBuf.max = 32 << 10
 	errBuf.max = 32 << 10
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
-	err := cmd.Run()
-	return outBuf.String(), errBuf.String(), err
+	runErr := cmd.Run()
+	return outBuf.String(), errBuf.String(), runErr
 }
 
 // StepResult is the outcome of executing one planned step.

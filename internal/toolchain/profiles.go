@@ -158,18 +158,22 @@ func LookupProfile(id string) (Profile, error) {
 		return Profile{}, fmt.Errorf("profile id is required (run `kestrel toolchain list` to see profiles)")
 	}
 	for _, p := range profiles {
-		if strings.ToLower(p.ID) == want {
-			cp := p
-			cp.Recipes = append([]string(nil), p.Recipes...)
-			cp.Steps = append([]ProfileStep(nil), p.Steps...)
-			cp.Manual = append([]string(nil), p.Manual...)
-			cp.Caveats = append([]string(nil), p.Caveats...)
-			cp.Licenses = make(map[string]string, len(p.Licenses))
-			for k, v := range p.Licenses {
-				cp.Licenses[k] = v
-			}
-			return cp, nil
+		if strings.ToLower(p.ID) != want {
+			continue
 		}
+		cp := p
+		cp.Recipes = append([]string(nil), p.Recipes...)
+		cp.Steps = append([]ProfileStep(nil), p.Steps...)
+		for i := range cp.Steps {
+			cp.Steps[i].Packages = append([]string(nil), p.Steps[i].Packages...)
+		}
+		cp.Manual = append([]string(nil), p.Manual...)
+		cp.Caveats = append([]string(nil), p.Caveats...)
+		cp.Licenses = make(map[string]string, len(p.Licenses))
+		for k, v := range p.Licenses {
+			cp.Licenses[k] = v
+		}
+		return cp, nil
 	}
 	ids := make([]string, 0, len(profiles))
 	for _, p := range profiles {
