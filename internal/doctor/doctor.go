@@ -25,6 +25,7 @@ import (
 	"kestrel/internal/pathguard"
 	"kestrel/internal/pricing"
 	"kestrel/internal/processguard"
+	"kestrel/internal/testingwindow"
 	"kestrel/internal/toolchain"
 	"kestrel/internal/toolsandbox"
 	"kestrel/web"
@@ -100,6 +101,9 @@ func runDiagnostics(ctx context.Context, cfg *config.Config, scopeFile string) *
 
 	// 10. Credential path guard
 	rep.addCheck(checkPathGuard(cfg))
+
+	// 10b. Engagement testing schedule
+	rep.addCheck(checkTestingWindow(cfg))
 
 	// 11. Per-run spend ceiling
 	rep.addCheck(checkRunBudget(cfg))
@@ -231,6 +235,52 @@ func checkPathGuard(cfg *config.Config) CheckResult {
 		Status:      StatusOK,
 		Description: "Operator credential path deny list",
 		Details:     fmt.Sprintf("%d pattern(s): %s", len(pol.Rules()), strings.Join(pol.Rules(), ", ")),
+	}
+}
+
+// checkTestingWindow reports the opt-in engagement testing schedule and whether
+// target-interacting tools are currently permitted.
+func checkTestingWindow(cfg *config.Config) CheckResult {
+	return checkTestingWindowAt(cfg, time.Now().UTC())
+}
+
+func checkTestingWindowAt(cfg *config.Config, now time.Time) CheckResult {
+	const name = "Testing Window"
+	if cfg == nil || !cfg.Security.TestingWindow.Enabled {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Engagement testing schedule",
+			Details:     "off (set security.testing_window.enabled: true to restrict target-interacting tools to authorized windows)",
+		}
+	}
+	guard, err := testingwindow.New(cfg.Security.TestingWindow, func() time.Time { return now })
+	if err != nil {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusFail,
+			Description: "Engagement testing schedule",
+			Details:     fmt.Sprintf("invalid configuration: %v", err),
+			Remediation: "Fix security.testing_window: timestamps require explicit RFC 3339 offsets, start must precede end, and at least one authorized window is required when enabled.",
+		}
+	}
+	d := guard.Check()
+	details := fmt.Sprintf("enabled; %d authorized and %d blackout window(s); %s", d.Authorized, d.BlackoutList, d.Reason)
+	if d.Allowed {
+		return CheckResult{
+			Name:        name,
+			Status:      StatusOK,
+			Description: "Engagement testing schedule",
+			Details:     details,
+		}
+	}
+	remediation := "Target-interacting agent tools and automatic verification are refused until the schedule opens. Adjust security.testing_window only if the engagement authorization allows changing the window."
+	return CheckResult{
+		Name:        name,
+		Status:      StatusWarn,
+		Description: "Engagement testing schedule",
+		Details:     details,
+		Remediation: remediation,
 	}
 }
 

@@ -761,6 +761,50 @@ Profile` check and `kestrel doctor` reports the same prerequisites and the
 actual host posture with remediation. See the
 [security model](security-model.md#hardened-runtime-profile).
 
+## Engagement testing windows
+
+An engagement often permits testing only during agreed hours, and sometimes
+reserves change-freeze or maintenance intervals when no traffic may be sent.
+`security.testing_window` is an opt-in, default-off schedule enforced before
+agent tools dispatch:
+
+```yaml
+security:
+  testing_window:
+    enabled: true
+    authorized_windows:
+      - start: "2026-01-15T09:00:00Z"
+        end: "2026-01-15T17:00:00Z"
+        label: "change-ticket-1234"
+    blackout_windows:
+      - start: "2026-01-15T12:00:00Z"
+        end: "2026-01-15T13:00:00Z"
+        label: "deploy freeze"
+```
+
+Timestamps must be full RFC 3339 instants with an explicit UTC offset (`Z` or
+`±HH:MM`); timezone-naive timestamps, dates, missing seconds and other forms
+are rejected, and accepted values are normalized to UTC. Start is inclusive and
+end is exclusive. Blackout windows take precedence over authorized windows. The
+whole block is validated even while disabled, and any malformed entry, a
+non-increasing interval (`end` must be after `start`), an over-cap list or an
+enabled schedule without any authorized window is a configuration error rather
+than a partially loaded schedule. Optional labels are bounded and echoed in
+diagnostics and refusal messages.
+
+When enabled, the MCP server and external MCP manager refuse target-interacting
+and command-executing tools outside authorized windows or inside a blackout
+with a blocked tool result that names the next authorized opening instant when
+one exists. Bookkeeping tools (recording findings, facts and status) and local
+text-analysis tools that make no network request remain available.
+Record-time automatic impact verification is skipped without sending a probe
+when the schedule is closed. Evaluation fails closed if the clock ever yields
+the zero time. `kestrel preflight` adds a blocking `Testing Window` check that
+fails while the schedule is closed; `kestrel doctor` reports the current state
+as OK/WARN and a malformed schedule as FAIL. The schedule gates agent tool
+execution and record-time verification; it does not pause the server process,
+timed model calls, or CLI commands the operator runs directly.
+
 ## Multi-identity access comparison
 
 The multi-identity access comparison tool is opt-in and off by default:

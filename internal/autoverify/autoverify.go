@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"kestrel/internal/testingwindow"
 	"kestrel/internal/toolguard"
 	"kestrel/internal/verify"
 )
@@ -44,6 +45,9 @@ type Options struct {
 	// ScopeFile is an optional engagement scope file. When set, it must load
 	// and allow the target; an unreadable scope file fails closed.
 	ScopeFile string
+	// TestingWindow, when enabled and closed, skips verification without
+	// sending a probe. Nil means no schedule is enforced.
+	TestingWindow *testingwindow.Guard
 	// Prober, Sink and OOBDomain are optional seams. With a nil Prober the
 	// default guarded HTTP prober is used.
 	Prober    verify.Prober
@@ -84,6 +88,18 @@ func Run(ctx context.Context, f verify.Finding, opts Options) Outcome {
 	family := verify.ClassifyFinding(f)
 	recipe := verify.RecipeForFinding(f, opts.OOBDomain)
 	out := Outcome{Family: string(family), Recipe: recipe}
+
+	if opts.TestingWindow != nil && opts.TestingWindow.Enabled() {
+		d := opts.TestingWindow.Check()
+		if !d.Allowed {
+			out.Status = StatusSkipped
+			out.Reason = "testing window: " + d.Reason
+			if !d.NextOpen.IsZero() {
+				out.Reason += fmt.Sprintf(" (next authorized window opens at %s)", d.NextOpen.Format(time.RFC3339))
+			}
+			return out
+		}
+	}
 
 	if recipe.IsZero() {
 		out.Status = StatusSkipped

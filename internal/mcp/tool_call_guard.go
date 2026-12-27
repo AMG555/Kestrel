@@ -3,12 +3,15 @@ package mcp
 import (
 	"fmt"
 	"strings"
+	"time"
 
+	"kestrel/internal/testingwindow"
 	"kestrel/internal/toolguard"
 )
 
 const toolGuardBlockedPrefix = "tool call blocked by security rule"
 const commandScopeBlockedPrefix = "tool call blocked by engagement scope"
+const testingWindowBlockedPrefix = "tool call blocked by testing window"
 const toolGuardBlockedMetaKey = "kestrel.ai/blocked"
 
 // toolGuardBlockError carries structured policy results through pre-run hooks.
@@ -129,6 +132,26 @@ func commandScopeCandidates(args map[string]interface{}) []string {
 		}
 	}
 	return out
+}
+
+// testingWindowBlockedResult enforces the opt-in engagement testing schedule.
+// Bookkeeping and local text-analysis tools stay available outside the window;
+// target-interacting and command-executing tools are refused with the next
+// authorized instant when known. A nil or disabled guard is inert.
+func testingWindowBlockedResult(guard *testingwindow.Guard, toolName string) *ToolResult {
+	if guard == nil || !guard.Enabled() || isBookkeepingTool(toolName) || isLocalOnlyTool(toolName) {
+		return nil
+	}
+	d := guard.Check()
+	if d.Allowed {
+		return nil
+	}
+	message := testingWindowBlockedPrefix + ": " + strings.TrimSpace(d.Reason)
+	if !d.NextOpen.IsZero() {
+		message += fmt.Sprintf("\nNext authorized window opens at %s", d.NextOpen.Format(time.RFC3339))
+	}
+	message += fmt.Sprintf("\nTool: %s", toolName)
+	return &ToolResult{Content: []Content{{Type: "text", Text: message}}, IsError: true, Blocked: true}
 }
 
 // commandScopeBlockedResult enforces engagement scope on targets embedded in a

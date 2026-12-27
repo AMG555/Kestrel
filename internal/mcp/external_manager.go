@@ -11,6 +11,7 @@ import (
 
 	"kestrel/internal/authctx"
 	"kestrel/internal/config"
+	"kestrel/internal/testingwindow"
 	"kestrel/internal/toolguard"
 
 	"go.uber.org/zap"
@@ -73,6 +74,7 @@ type ExternalMCPManager struct {
 	reconnectAttempts  map[string]int
 	toolAuthorizer     func(context.Context, string, map[string]interface{}) error
 	toolGuard          *toolguard.Manager
+	testingWindow      *testingwindow.Guard
 	executionService   *ExecutionService
 	toolWaitTimeout    time.Duration
 	toolResultMaxBytes int
@@ -105,6 +107,17 @@ func (m *ExternalMCPManager) SetToolGuard(guard *toolguard.Manager) {
 	m.mu.Unlock()
 }
 
+// SetTestingWindow installs the opt-in engagement testing schedule evaluated
+// before dispatch to external MCP tools.
+func (m *ExternalMCPManager) SetTestingWindow(guard *testingwindow.Guard) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.testingWindow = guard
+	m.mu.Unlock()
+}
+
 // SetToolLifecycleObserver installs the lifecycle observer for external tool
 // executions. A per-run observer injected on a call's context takes precedence.
 func (m *ExternalMCPManager) SetToolLifecycleObserver(obs ToolLifecycleObserver) {
@@ -119,8 +132,12 @@ func (m *ExternalMCPManager) SetToolLifecycleObserver(obs ToolLifecycleObserver)
 func (m *ExternalMCPManager) checkToolGuard(toolName string, args map[string]interface{}) *ToolResult {
 	m.mu.RLock()
 	guard := m.toolGuard
+	window := m.testingWindow
 	m.mu.RUnlock()
 	if blocked := toolGuardBlockedResult(guard, toolName, args); blocked != nil {
+		return blocked
+	}
+	if blocked := testingWindowBlockedResult(window, toolName); blocked != nil {
 		return blocked
 	}
 	return commandScopeBlockedResult(toolName, args)

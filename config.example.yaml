@@ -499,6 +499,25 @@ security:
   # Egress scope document (relative to this config file's directory); CLI
   # -scope-file takes precedence. Required by the hardened profile.
   # scope_file: scope.yaml
+  # Opt-in engagement testing schedule (off by default). When enabled, agent
+  # tools that interact with targets or execute commands, and automatic impact
+  # verification at record time, are refused outside authorized windows or
+  # inside blackout windows. Bookkeeping and local text-analysis tools remain
+  # available; preflight reports a blocking failure while the schedule is
+  # closed. Blackout windows take precedence. Every timestamp must be RFC 3339
+  # with an explicit UTC offset (Z or ±HH:MM) and is normalized to UTC. Start is
+  # inclusive, end exclusive, and the whole block is rejected if any entry is
+  # malformed. At least one authorized window is required when enabled.
+  # testing_window:
+  #   enabled: false
+  #   authorized_windows:
+  #     - start: "2026-01-15T09:00:00Z"
+  #       end: "2026-01-15T17:00:00Z"
+  #       label: "change-ticket-1234"
+  #   blackout_windows:
+  #     - start: "2026-01-15T12:00:00Z"
+  #       end: "2026-01-15T13:00:00Z"
+  #       label: "deploy freeze"
   tools_dir: tools # Tool configuration directory (relative to config file location)
   # Tool description mode: source of description exposed to AI/API when loading tools
   #   short - prefer short_description (concise, saves tokens); falls back to description if empty

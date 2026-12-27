@@ -113,6 +113,24 @@ applies the configured backend at the shell choke point:
 Neither backend makes an external CLI or MCP server scope-compliant on its own;
 combine the sandbox with scoped, authorized containers or network policy.
 
+## Engagement Testing Windows
+
+Some engagements authorize traffic only inside agreed hours or exclude
+blackout intervals such as deploy freezes. `security.testing_window` (off by
+default) compiles authorized and blackout intervals with strict explicit-offset
+RFC 3339 timestamps normalized to UTC, start-inclusive/end-exclusive bounds,
+blackout precedence and whole-block validation (a malformed entry fails config
+load even while disabled; enabling requires at least one authorized window).
+At the MCP tool boundary — internal and external servers alike — it blocks
+target-interacting and command-executing tools outside the schedule with a
+refusal naming the next authorized instant, while leaving bookkeeping and local
+text-analysis tools available. Record-time automatic verification skips
+without probing when closed, and a zero or missing clock fails closed.
+`kestrel preflight` fails while the schedule is closed and `kestrel doctor`
+reports the current state. This is a procedural window for agent-driven work,
+not a sandbox: operator CLI commands and the server's own process are not
+paused by it.
+
 ## Hardened Runtime Profile
 
 The individual controls are opt-in on their own; the **hardened profile**

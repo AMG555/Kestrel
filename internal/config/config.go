@@ -21,6 +21,7 @@ import (
 	"kestrel/internal/mitm"
 	"kestrel/internal/pathguard"
 	"kestrel/internal/termout"
+	"kestrel/internal/testingwindow"
 	"kestrel/internal/toolguard"
 
 	"gopkg.in/yaml.v3"
@@ -2238,6 +2239,13 @@ type SecurityConfig struct {
 	// relative path is resolved against the directory holding the config file.
 	// Empty disables the rung.
 	OOBSessionFile string `yaml:"oob_session_file,omitempty" json:"oob_session_file,omitempty"`
+
+	// TestingWindow is the opt-in engagement schedule. When enabled, agent
+	// tools that interact with targets or execute commands, and automatic
+	// impact verification at record time, are refused outside authorized
+	// windows or inside blackout windows. Bookkeeping and local text analysis
+	// tools remain available. Off by default.
+	TestingWindow testingwindow.Config `yaml:"testing_window,omitempty" json:"testing_window,omitempty"`
 }
 
 // PathGuardEffective reports whether the credential path guard is on. It
@@ -2897,6 +2905,11 @@ func Load(path string) (*Config, error) {
 	}
 	if _, err := toolguard.Compile(cfg.EffectiveToolGuard()); err != nil {
 		return nil, fmt.Errorf("interceptor config is invalid: %w", err)
+	}
+	// Validate the whole schedule even while disabled so a malformed dormant
+	// policy is refused at load rather than activating on a later boolean flip.
+	if err := testingwindow.Validate(cfg.Security.TestingWindow); err != nil {
+		return nil, fmt.Errorf("testing window config is invalid: %w", err)
 	}
 
 	if cfg.Auth.SessionDurationHours <= 0 {

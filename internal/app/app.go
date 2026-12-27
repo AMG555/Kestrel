@@ -42,6 +42,7 @@ import (
 	"kestrel/internal/skillpackage"
 	"kestrel/internal/storage"
 	"kestrel/internal/tasktemplate"
+	"kestrel/internal/testingwindow"
 	"kestrel/internal/toolguard"
 	"kestrel/internal/traffic"
 	"kestrel/internal/triage"
@@ -116,6 +117,23 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	toolGuard, err := toolguard.NewManager(cfg.EffectiveToolGuard())
 	if err != nil {
 		return nil, fmt.Errorf("initializing call interception rules: %w", err)
+	}
+	windowGuard, err := testingwindow.New(cfg.Security.TestingWindow, nil)
+	if err != nil {
+		return nil, fmt.Errorf("initializing testing window guard: %w", err)
+	}
+	if windowGuard.Enabled() {
+		decision := windowGuard.Check()
+		if decision.Allowed {
+			log.Logger.Info("testing window guard active; currently open",
+				zap.String("reason", decision.Reason),
+			)
+		} else {
+			log.Logger.Warn("testing window guard active; target-interacting tools are refused until the next authorized window",
+				zap.String("code", decision.Code),
+				zap.String("reason", decision.Reason),
+			)
+		}
 	}
 	if err := multiagent.InitADK(); err != nil {
 		return nil, fmt.Errorf("initializing Eino ADK: %w", err)
@@ -313,6 +331,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	mcpServer := mcp.NewServerWithStorage(log.Logger, db)
 	mcpServer.SetToolAuthorizer(mcpToolAuthorizer(db))
 	mcpServer.SetToolGuard(toolGuard)
+	mcpServer.SetTestingWindow(windowGuard)
 	mcpServer.ConfigureHTTPToolCallTimeoutFromAgentMinutes(cfg.Agent.ToolTimeoutMinutes)
 	mcpServer.ConfigureToolWaitTimeoutSeconds(cfg.Agent.ToolWaitTimeoutSeconds)
 	mcpServer.ConfigureToolResultMaxBytes(cfg.MultiAgent.EinoMiddleware.ReductionMaxLengthForTruncEffective())
@@ -411,6 +430,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 	externalMCPMgr := mcp.NewExternalMCPManagerWithStorage(log.Logger, db)
 	externalMCPMgr.SetToolAuthorizer(externalMCPToolAuthorizer())
 	externalMCPMgr.SetToolGuard(toolGuard)
+	externalMCPMgr.SetTestingWindow(windowGuard)
 	externalMCPMgr.ConfigureToolWaitTimeoutSeconds(cfg.Agent.ToolWaitTimeoutSeconds)
 	externalMCPMgr.ConfigureToolResultMaxBytes(cfg.MultiAgent.EinoMiddleware.ReductionMaxLengthForTruncEffective())
 	externalMCPMgr.ConfigureToolResultSpillRoot(cfg.MultiAgent.EinoMiddleware.ReductionRootDir)

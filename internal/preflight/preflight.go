@@ -26,6 +26,7 @@ import (
 	"kestrel/internal/config"
 	"kestrel/internal/database"
 	"kestrel/internal/hardened"
+	"kestrel/internal/testingwindow"
 	"kestrel/internal/toolchain"
 	"kestrel/internal/toolguard"
 )
@@ -133,6 +134,7 @@ func Run(ctx context.Context, opts Options) *Report {
 
 	rep.add(checkConfig(opts.Config))
 	rep.add(checkHardened(ctx, opts))
+	rep.add(checkTestingWindow(opts.Config))
 	rep.add(checkCredential(opts.Config))
 
 	if opts.Config != nil {
@@ -258,6 +260,41 @@ func checkConfig(cfg *config.Config) Check {
 	return Check{
 		Name: "Configuration", Category: "config", Status: StatusOK,
 		Details: "configuration loaded and parsed",
+	}
+}
+
+// checkTestingWindow validates the opt-in engagement testing schedule and fails
+// the preflight while the schedule is closed, so an operator or CI job does not
+// start a live run outside the authorized window. Disabled is inert/OK.
+func checkTestingWindow(cfg *config.Config) Check {
+	return checkTestingWindowAt(cfg, time.Now().UTC())
+}
+
+func checkTestingWindowAt(cfg *config.Config, now time.Time) Check {
+	const name = "Testing Window"
+	if cfg == nil || !cfg.Security.TestingWindow.Enabled {
+		return Check{
+			Name: name, Category: "security", Status: StatusOK,
+			Details: "off (set security.testing_window.enabled: true to restrict target-interacting tools to authorized windows)",
+		}
+	}
+	guard, err := testingwindow.New(cfg.Security.TestingWindow, func() time.Time { return now })
+	if err != nil {
+		return Check{
+			Name: name, Category: "security", Status: StatusFail,
+			Details:     fmt.Sprintf("invalid configuration: %v", err),
+			Remediation: "Fix security.testing_window: use explicit-offset RFC 3339 timestamps, start before end, and at least one authorized window when enabled.",
+		}
+	}
+	d := guard.Check()
+	details := fmt.Sprintf("enabled; %d authorized and %d blackout window(s); %s", d.Authorized, d.BlackoutList, d.Reason)
+	if d.Allowed {
+		return Check{Name: name, Category: "security", Status: StatusOK, Details: details}
+	}
+	return Check{
+		Name: name, Category: "security", Status: StatusFail,
+		Details:     details,
+		Remediation: "Wait for the next authorized testing window, or change security.testing_window only if the engagement authorization permits it.",
 	}
 }
 

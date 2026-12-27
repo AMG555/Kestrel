@@ -16,6 +16,7 @@ import (
 
 	"kestrel/internal/authctx"
 	"kestrel/internal/mcp/builtin"
+	"kestrel/internal/testingwindow"
 	"kestrel/internal/toolguard"
 
 	"github.com/google/uuid"
@@ -55,6 +56,7 @@ type Server struct {
 	httpToolTimeoutMu      sync.RWMutex
 	toolAuthorizer         func(context.Context, string, map[string]interface{}) error
 	toolGuard              *toolguard.Manager
+	testingWindow          *testingwindow.Guard
 	executionService       *ExecutionService
 	toolWaitTimeout        time.Duration
 	toolResultMaxBytes     int
@@ -85,11 +87,26 @@ func (s *Server) SetToolGuard(guard *toolguard.Manager) {
 	s.mu.Unlock()
 }
 
+// SetTestingWindow installs the opt-in engagement testing schedule checked
+// before target-interacting tools dispatch.
+func (s *Server) SetTestingWindow(guard *testingwindow.Guard) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.testingWindow = guard
+	s.mu.Unlock()
+}
+
 func (s *Server) checkToolGuard(toolName string, args map[string]interface{}) *ToolResult {
 	s.mu.RLock()
 	guard := s.toolGuard
+	window := s.testingWindow
 	s.mu.RUnlock()
 	if blocked := toolGuardBlockedResult(guard, toolName, args); blocked != nil {
+		return blocked
+	}
+	if blocked := testingWindowBlockedResult(window, toolName); blocked != nil {
 		return blocked
 	}
 	// Engagement scope is enforced separately from the configurable rule set so a

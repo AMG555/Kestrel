@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"kestrel/internal/testingwindow"
 	"kestrel/internal/verify"
 )
 
@@ -46,6 +47,32 @@ func TestRunSQLiVerifiedWithInjectedProber(t *testing.T) {
 	}
 	if calls < 2 {
 		t.Fatalf("expected benign + exploit probes, saw %d", calls)
+	}
+}
+
+func TestRunSkipsOutsideTestingWindow(t *testing.T) {
+	called := false
+	prober := funcProber{fn: func(context.Context, verify.ProbeRequest) (verify.ProbeResponse, error) {
+		called = true
+		return verify.ProbeResponse{StatusCode: 200, Body: "ok"}, nil
+	}}
+	now := time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC)
+	guard, err := testingwindow.New(testingwindow.Config{
+		Enabled:           true,
+		AuthorizedWindows: []testingwindow.Window{{Start: "2026-01-01T09:00:00Z", End: "2026-01-01T17:00:00Z"}},
+		BlackoutWindows:   []testingwindow.Window{},
+	}, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := Run(context.Background(), verify.Finding{
+		ID: "v-sqli", Target: "http://127.0.0.1:8080/search?q=1", Title: "SQL Injection", CWE: "CWE-89",
+	}, Options{Prober: prober, AllowPrivate: true, TestingWindow: guard})
+	if out.Status != StatusSkipped || out.Attempted() || called {
+		t.Fatalf("closed testing window should skip without probing: %+v called=%v", out, called)
+	}
+	if !strings.Contains(out.Reason, "testing window") || !strings.Contains(out.Reason, "2026-01-01T09:00:00Z") {
+		t.Fatalf("skip reason should name the window and next open: %q", out.Reason)
 	}
 }
 

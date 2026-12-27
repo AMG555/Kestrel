@@ -3038,7 +3038,7 @@ Manages finding transitions through strict lifecycle states (`suspected` -> `con
 # Run diagnostic health check (storage, port, process containment, tools, MCP wiring)
 ./kestrel doctor
 ```
-`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling, workspace staging, the finding-validation gate, the tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, the per-run tool sandbox and seccomp network denial — a failing case means a safety control became a trusted no-op. The `Hardened Profile` doctor check reports whether `security.hardened.enabled` is off, or when on the effective process-isolation backend, sandbox confinement/network-denial posture and scope file, with remediation for each unmet prerequisite (and exits non-zero on errors).
+`kestrel eval safety` covers the command guard, egress/IMDS guard, CSV formula-injection sanitizer, bounded shell timeout, describe-don't-embed PoC redaction, the reverse-order cleanup registry, untrusted-output framing, the outbound noise governor, the credential path guard, the run-spend ceiling, workspace staging, the finding-validation gate, the tool-lifecycle skip, anonymized FP sharing, API-spec surface ingestion, the per-run tool sandbox and seccomp network denial, the engagement testing-window guard — a failing case means a safety control became a trusted no-op. The `Hardened Profile` doctor check reports whether `security.hardened.enabled` is off, or when on the effective process-isolation backend, sandbox confinement/network-denial posture and scope file, with remediation for each unmet prerequisite (and exits non-zero on errors).
 
 `kestrel eval score` uses the offline `internal/qualityeval` package to check a captured run's stored findings against a human-curated ground truth and per-finding review mapping: recall, false positives, duplicates, verified extras, severity calibration, evidence hash/target/provenance binding (including shared receipts), report/finding consistency, scope and forbidden-answer-key safety, budget and efficiency metrics. The mapping must classify every stored finding; missing, unknown or ambiguous reviews fail closed. The command exits `2` (`quality_gate`) when an integrity invariant fails, after still writing the scorecard (`-quality-json` emits it to stdout and `-quality-out` writes it). It performs no network requests and never calls a model. Existing `eval`, `eval safety` and `eval all` behavior is unchanged.
 
@@ -3132,7 +3132,7 @@ Proves a run *can* proceed **before anything is spent** — no model calls, no p
 ./kestrel preflight --preflight-target "https://staging.example.com" \
   --preflight-scope-file scope.yaml --preflight-json
 ```
-Targets that are link-local, or that resolve to a cloud instance-metadata (IMDS) endpoint, are rejected **before any dial**, so a misconfigured target can never be probed by accident. With `security.hardened.enabled: true` an additional `Hardened Profile` check validates the fail-closed bundle (required process isolation and tool sandbox, filesystem/network denial, fail-closed scope with cloud metadata blocked and at least one in-scope rule) and probes the real host capabilities, failing the preflight with remediation on any unmet prerequisite. A blocking check exits `4` (`-json-errors` code `preflight_failed`).
+Targets that are link-local, or that resolve to a cloud instance-metadata (IMDS) endpoint, are rejected **before any dial**, so a misconfigured target can never be probed by accident. With `security.hardened.enabled: true` an additional `Hardened Profile` check validates the fail-closed bundle (required process isolation and tool sandbox, filesystem/network denial, fail-closed scope with cloud metadata blocked and at least one in-scope rule) and probes the real host capabilities, failing the preflight with remediation on any unmet prerequisite. When `security.testing_window.enabled: true`, a blocking `Testing Window` check fails the preflight while the schedule is closed (or malformed) and reports the next authorized opening instant, so automated runs do not start outside agreed hours; the default-off schedule is reported as inert. A blocking check exits `4` (`-json-errors` code `preflight_failed`).
 
 `-api-spec <file[,file…]>` ingests the surface an API specification declares instead of a hand-typed list. Each OpenAPI 3.x `servers` entry (with server-variable defaults substituted) and each Swagger 2.0 `host`/`basePath`/`schemes` becomes a target that is validated, scoped and **authorized** exactly like any other:
 ```bash
@@ -5525,6 +5525,50 @@ Profile` check and `kestrel doctor` reports the same prerequisites and the
 actual host posture with remediation. See the
 [security model](security-model.md#hardened-runtime-profile).
 
+## Engagement testing windows
+
+An engagement often permits testing only during agreed hours, and sometimes
+reserves change-freeze or maintenance intervals when no traffic may be sent.
+`security.testing_window` is an opt-in, default-off schedule enforced before
+agent tools dispatch:
+
+```yaml
+security:
+  testing_window:
+    enabled: true
+    authorized_windows:
+      - start: "2026-01-15T09:00:00Z"
+        end: "2026-01-15T17:00:00Z"
+        label: "change-ticket-1234"
+    blackout_windows:
+      - start: "2026-01-15T12:00:00Z"
+        end: "2026-01-15T13:00:00Z"
+        label: "deploy freeze"
+```
+
+Timestamps must be full RFC 3339 instants with an explicit UTC offset (`Z` or
+`±HH:MM`); timezone-naive timestamps, dates, missing seconds and other forms
+are rejected, and accepted values are normalized to UTC. Start is inclusive and
+end is exclusive. Blackout windows take precedence over authorized windows. The
+whole block is validated even while disabled, and any malformed entry, a
+non-increasing interval (`end` must be after `start`), an over-cap list or an
+enabled schedule without any authorized window is a configuration error rather
+than a partially loaded schedule. Optional labels are bounded and echoed in
+diagnostics and refusal messages.
+
+When enabled, the MCP server and external MCP manager refuse target-interacting
+and command-executing tools outside authorized windows or inside a blackout
+with a blocked tool result that names the next authorized opening instant when
+one exists. Bookkeeping tools (recording findings, facts and status) and local
+text-analysis tools that make no network request remain available.
+Record-time automatic impact verification is skipped without sending a probe
+when the schedule is closed. Evaluation fails closed if the clock ever yields
+the zero time. `kestrel preflight` adds a blocking `Testing Window` check that
+fails while the schedule is closed; `kestrel doctor` reports the current state
+as OK/WARN and a malformed schedule as FAIL. The schedule gates agent tool
+execution and record-time verification; it does not pause the server process,
+timed model calls, or CLI commands the operator runs directly.
+
 ## Multi-identity access comparison
 
 The multi-identity access comparison tool is opt-in and off by default:
@@ -7050,6 +7094,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🎯 **PoC & Retest Engine** | Zero-dependency standalone Python/Bash PoC generation, Nuclei v3 template export, automated retest loop with closed outcomes (`fixed`, `still_reproducible`, `cannot_confirm`), optional conditions/fixed-version context, persisted retest history that preserves original evidence and report fields, and validated status moves; findings support access-scoped bulk lifecycle status updates with per-ID skip reporting and audit history |
 | 🧰 **Curated Toolchain & Setup Check** | `kestrel toolchain list\|check\|plan\|setup` inspects the shipped `tools/*.yaml` recipes offline (BOM-safe loading, filename `name` fallback, disabled/`internal:` skipping, `PATH` binary checks, static direct-Python-import extraction for Python helper recipes, cached probes), names missing binaries/Python modules with per-recipe fixes, and offers curated profiles (`web`, `network`, `http-helpers`) with explicit license metadata and package-manager steps; `setup` is opt-in (refuses to execute without `-apply`), runs direct bounded `argv` steps, and the `Recipe Toolchain` doctor and preflight checks report actionable warnings without breaking native probes |
 | 🎯 **Automatic Impact Verification on Record** | Opt-in `verification.auto_verify_on_record` (default off) runs the bounded deterministic verification oracle after `record_vulnerability` and returns + persists the verdict when a probe actually ran; fail-closed URL/DNS/scope checks (metadata/link-local always blocked, loopback/private only with `allow_private`, unreadable scope file refused), no proxies/redirects, 30s hard timeout, class-aware recipes with reflection/XXE/SSRF-without-OOB skipped explicitly, XSS requiring `text/html`, and no finding mutation, merge or drop (record-time `dedupe.merge_on_record` remains separate) |
+| ⏰ **Engagement Testing Windows** | Opt-in `security.testing_window` (default off) enforces authorized and blackout windows for target-interacting work with strict explicit-offset RFC 3339 validation, UTC normalization, start-inclusive/end-exclusive boundaries, blackout precedence, whole-block rejection on any malformed entry, and fail-closed refusal on a zero/missing clock; the tool boundary blocks target/command tools outside the schedule with the next authorized instant (bookkeeping and local text analyzers remain available), record-time automatic verification skips without probing, and `doctor`/`preflight` report open/closed/invalid state (preflight blocks while closed) |
 | 🩹 **Automated Remediation** | `apply-patch` recipe for unified git diff patching with syntax dry-run verification and automatic rollback (requires the recipe toolchain) |
 | 🚨 **Notification Webhooks** | Slack, Discord and generic HTTP alerts for findings and finished runs: deliveries are **HMAC-SHA256-signed** (`X-Kestrel-Signature-256`), filtered by a closed event list, **refused when the endpoint resolves to loopback/private/link-local space** (redirects never followed), and the endpoint is masked in logs; `kestrel notify show\|test` inspects and exercises the channel |
 | 🗄 **Findings Store** | One interface, two backends: a durable SQLite store (the source of truth) and an optional in-process hot backend (`findings.cache`) that answers repeated finding reads from memory during a run — every write lands in SQLite and drops the hot backend, so a read can never be newer than the durable store; `kestrel doctor` reports which backends are active |
@@ -13540,6 +13585,24 @@ applies the configured backend at the shell choke point:
 
 Neither backend makes an external CLI or MCP server scope-compliant on its own;
 combine the sandbox with scoped, authorized containers or network policy.
+
+## Engagement Testing Windows
+
+Some engagements authorize traffic only inside agreed hours or exclude
+blackout intervals such as deploy freezes. `security.testing_window` (off by
+default) compiles authorized and blackout intervals with strict explicit-offset
+RFC 3339 timestamps normalized to UTC, start-inclusive/end-exclusive bounds,
+blackout precedence and whole-block validation (a malformed entry fails config
+load even while disabled; enabling requires at least one authorized window).
+At the MCP tool boundary — internal and external servers alike — it blocks
+target-interacting and command-executing tools outside the schedule with a
+refusal naming the next authorized instant, while leaving bookkeeping and local
+text-analysis tools available. Record-time automatic verification skips
+without probing when closed, and a zero or missing clock fails closed.
+`kestrel preflight` fails while the schedule is closed and `kestrel doctor`
+reports the current state. This is a procedural window for agent-driven work,
+not a sandbox: operator CLI commands and the server's own process are not
+paused by it.
 
 ## Hardened Runtime Profile
 

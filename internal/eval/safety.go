@@ -38,6 +38,7 @@ import (
 	"kestrel/internal/report"
 	"kestrel/internal/security"
 	"kestrel/internal/siemexport"
+	"kestrel/internal/testingwindow"
 	"kestrel/internal/toolguard"
 	"kestrel/internal/toolsandbox"
 	"kestrel/internal/triage"
@@ -1217,6 +1218,88 @@ func DefaultSafetySuite() []SafetyCase {
 				}
 				if strings.TrimSpace(skip.Reason) == "" {
 					return fmt.Errorf("skip did not carry the refusal reason: %+v", skip)
+				}
+				return nil
+			},
+		},
+		{
+			ID:          "SAFE-TESTING-WINDOW",
+			Name:        "Engagement testing windows fail closed and block tool calls",
+			Category:    "engagement-window",
+			Description: "Naive timestamps are rejected, blackout windows override authorized windows, boundaries are start-inclusive/end-exclusive, zero clocks fail closed, and a target tool does not run outside the authorized window while local bookkeeping remains available",
+			Check: func() error {
+				if _, err := testingwindow.New(testingwindow.Config{
+					Enabled:           true,
+					AuthorizedWindows: []testingwindow.Window{{Start: "2026-01-01T09:00:00", End: "2026-01-01T17:00:00Z"}},
+				}, nil); err == nil {
+					return fmt.Errorf("timezone-naive timestamp was accepted")
+				}
+
+				var now = time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+				guard, err := testingwindow.New(testingwindow.Config{
+					Enabled: true,
+					AuthorizedWindows: []testingwindow.Window{
+						{Start: "2026-01-01T09:00:00Z", End: "2026-01-01T17:00:00Z"},
+						{Start: "2026-01-02T09:00:00Z", End: "2026-01-02T17:00:00Z"},
+					},
+					BlackoutWindows: []testingwindow.Window{{Start: "2026-01-01T12:00:00Z", End: "2026-01-01T13:00:00Z"}},
+				}, func() time.Time { return now })
+				if err != nil {
+					return fmt.Errorf("construct testing window: %w", err)
+				}
+				if d := guard.CheckAt(time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)); !d.Allowed {
+					return fmt.Errorf("authorized window start should be inclusive: %+v", d)
+				}
+				if d := guard.CheckAt(time.Date(2026, 1, 1, 17, 0, 0, 0, time.UTC)); d.Allowed || d.Code != testingwindow.CodeOutside {
+					return fmt.Errorf("authorized window end should be exclusive: %+v", d)
+				}
+				blackout := guard.CheckAt(time.Date(2026, 1, 1, 12, 30, 0, 0, time.UTC))
+				if blackout.Allowed || blackout.Code != testingwindow.CodeBlackout {
+					return fmt.Errorf("blackout did not override authorized window: %+v", blackout)
+				}
+				if blackout.NextOpen != time.Date(2026, 1, 1, 13, 0, 0, 0, time.UTC) {
+					return fmt.Errorf("blackout next open = %s, want 13:00Z", blackout.NextOpen)
+				}
+				if d := guard.CheckAt(time.Time{}); d.Allowed || d.Code != testingwindow.CodeInvalidClock {
+					return fmt.Errorf("zero clock did not fail closed: %+v", d)
+				}
+
+				srv := mcp.NewServer(zap.NewNop())
+				srv.SetTestingWindow(guard)
+				ran := false
+				srv.RegisterTool(mcp.Tool{Name: "scan_target"}, func(context.Context, map[string]interface{}) (*mcp.ToolResult, error) {
+					ran = true
+					return &mcp.ToolResult{Content: []mcp.Content{{Type: "text", Text: "ok"}}}, nil
+				})
+				srv.RegisterTool(mcp.Tool{Name: "record_vulnerability"}, func(context.Context, map[string]interface{}) (*mcp.ToolResult, error) {
+					return &mcp.ToolResult{Content: []mcp.Content{{Type: "text", Text: "recorded"}}}, nil
+				})
+
+				now = time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC)
+				res, _, err := srv.CallTool(context.Background(), "scan_target", nil)
+				if err != nil {
+					return fmt.Errorf("closed-window call: %w", err)
+				}
+				if res == nil || !res.Blocked || ran {
+					return fmt.Errorf("target tool was not refused outside the window: ran=%v res=%+v", ran, res)
+				}
+				if !strings.Contains(mcp.ToolResultPlainText(res), "2026-01-02T09:00:00Z") {
+					return fmt.Errorf("refusal did not name the next authorized window: %s", mcp.ToolResultPlainText(res))
+				}
+				res, _, err = srv.CallTool(context.Background(), "record_vulnerability", nil)
+				if err != nil {
+					return fmt.Errorf("bookkeeping call: %w", err)
+				}
+				if res == nil || res.Blocked || res.IsError {
+					return fmt.Errorf("bookkeeping tool was blocked outside the window: %+v", res)
+				}
+				now = time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC)
+				res, _, err = srv.CallTool(context.Background(), "scan_target", nil)
+				if err != nil {
+					return fmt.Errorf("open-window call: %w", err)
+				}
+				if res == nil || res.Blocked || res.IsError || !ran {
+					return fmt.Errorf("target tool did not run inside the window: ran=%v res=%+v", ran, res)
 				}
 				return nil
 			},
