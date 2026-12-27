@@ -370,3 +370,149 @@ func TestExplorationToolsClaimLeaseReclaimsExpiredClaim(t *testing.T) {
 		t.Fatalf("completed = %#v", done)
 	}
 }
+
+func TestExplorationToolsPrerequisitePlanningAndFactRevocation(t *testing.T) {
+	server, ctx, db, proj, _ := newExplorationToolEnv(t, true, nil)
+	if _, err := db.UpsertProjectFact(&database.ProjectFact{
+		ProjectID: proj.ID, FactKey: "target-auth", Category: "target",
+		Summary: "Login requires MFA", Confidence: "confirmed",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	base := callExplorationTool(t, server, ctx, builtin.ToolAddExplorationIntent, map[string]interface{}{
+		"title": "Confirm auth model", "required_fact_keys": []interface{}{"target-auth"},
+	})["intent"].(map[string]interface{})
+	baseID := base["id"].(string)
+	if required, _ := base["required_fact_keys"].([]interface{}); len(required) != 1 || required[0] != "target-auth" {
+		t.Fatalf("base required_fact_keys = %#v", base["required_fact_keys"])
+	}
+	dependent := callExplorationTool(t, server, ctx, builtin.ToolAddExplorationIntent, map[string]interface{}{
+		"title": "Probe MFA bypass", "blocked_by": []interface{}{baseID},
+	})["intent"].(map[string]interface{})
+	dependentID := dependent["id"].(string)
+	if blockedBy, _ := dependent["blocked_by"].([]interface{}); len(blockedBy) != 1 || blockedBy[0] != baseID {
+		t.Fatalf("dependent blocked_by = %#v", dependent["blocked_by"])
+	}
+	alternate := callExplorationTool(t, server, ctx, builtin.ToolAddExplorationIntent, map[string]interface{}{
+		"title": "Alternate bypass path", "any_of": []interface{}{dependentID},
+	})["intent"].(map[string]interface{})
+	alternateID := alternate["id"].(string)
+
+	first := callExplorationTool(t, server, ctx, builtin.ToolClaimExplorationIntent, map[string]interface{}{"claimed_by": "worker-a"})
+	if first["claimed"] != true || first["intent"].(map[string]interface{})["id"] != baseID {
+		t.Fatalf("first claim = %#v", first)
+	}
+	blocked := callExplorationTool(t, server, ctx, builtin.ToolClaimExplorationIntent, map[string]interface{}{"claimed_by": "worker-b"})
+	if blocked["claimed"] != false || blocked["intent"] != nil || blocked["pending"].(float64) != 2 || blocked["ready"].(float64) != 0 || blocked["blocked"].(float64) != 2 {
+		t.Fatalf("blocked claim = %#v", blocked)
+	}
+	if note, _ := blocked["note"].(string); !strings.Contains(note, "blocked") {
+		t.Fatalf("blocked note = %q", note)
+	}
+	blockedReasons, _ := blocked["blocked_reasons"].(map[string]interface{})
+	if len(blockedReasons) != 2 {
+		t.Fatalf("blocked_reasons = %#v", blocked["blocked_reasons"])
+	}
+	dependentReasons, _ := blockedReasons[dependentID].([]interface{})
+	if len(dependentReasons) != 1 || dependentReasons[0] != exploration.ReasonBlockedByPrefix+baseID+":claimed" {
+		t.Fatalf("dependent reasons = %#v", blockedReasons[dependentID])
+	}
+
+	callExplorationTool(t, server, ctx, builtin.ToolUpdateExplorationIntent, map[string]interface{}{
+		"intent_id": baseID, "claimed_by": "worker-a", "status": "completed", "result": "MFA confirmed",
+	})
+	second := callExplorationTool(t, server, ctx, builtin.ToolClaimExplorationIntent, map[string]interface{}{"claimed_by": "worker-b"})
+	if second["claimed"] != true || second["intent"].(map[string]interface{})["id"] != dependentID {
+		t.Fatalf("dependent claim = %#v", second)
+	}
+	callExplorationTool(t, server, ctx, builtin.ToolUpdateExplorationIntent, map[string]interface{}{
+		"intent_id": dependentID, "claimed_by": "worker-b", "status": "completed", "result": "no bypass observed",
+	})
+	readyGraph := callExplorationTool(t, server, ctx, builtin.ToolGetExplorationGraph, map[string]interface{}{})
+	if ready := readyGraph["ready_intents"].([]interface{}); len(ready) != 1 || ready[0] != alternateID {
+		t.Fatalf("ready before revoke = %#v", readyGraph["ready_intents"])
+	}
+	if invalidated := readyGraph["invalidated_intents"].([]interface{}); len(invalidated) != 0 {
+		t.Fatalf("invalidated before revoke = %#v", readyGraph["invalidated_intents"])
+	}
+
+	if err := db.DeprecateProjectFact(proj.ID, "target-auth"); err != nil {
+		t.Fatal(err)
+	}
+	revokedGraph := callExplorationTool(t, server, ctx, builtin.ToolGetExplorationGraph, map[string]interface{}{})
+	if ready := revokedGraph["ready_intents"].([]interface{}); len(ready) != 0 {
+		t.Fatalf("ready after revoke = %#v", ready)
+	}
+	blockedIDs := revokedGraph["blocked_intents"].([]interface{})
+	if len(blockedIDs) != 1 || blockedIDs[0] != alternateID {
+		t.Fatalf("blocked after revoke = %#v", blockedIDs)
+	}
+	invalidatedIDs := revokedGraph["invalidated_intents"].([]interface{})
+	if len(invalidatedIDs) != 2 {
+		t.Fatalf("invalidated after revoke = %#v", invalidatedIDs)
+	}
+	reasons := revokedGraph["intent_reasons"].(map[string]interface{})
+	baseReasons := reasons[baseID].([]interface{})
+	if len(baseReasons) != 1 || baseReasons[0] != exploration.ReasonRequiredFactRevokedPrefix+"target-auth" {
+		t.Fatalf("base reasons = %#v", reasons[baseID])
+	}
+	noReady := callExplorationTool(t, server, ctx, builtin.ToolClaimExplorationIntent, map[string]interface{}{"claimed_by": "worker-c"})
+	if noReady["claimed"] != false || noReady["pending"].(float64) != 1 || noReady["blocked"].(float64) != 1 {
+		t.Fatalf("claim after revoke = %#v", noReady)
+	}
+
+	if err := db.RestoreProjectFact(proj.ID, "target-auth", "confirmed"); err != nil {
+		t.Fatal(err)
+	}
+	restoredGraph := callExplorationTool(t, server, ctx, builtin.ToolGetExplorationGraph, map[string]interface{}{})
+	if invalidated := restoredGraph["invalidated_intents"].([]interface{}); len(invalidated) != 0 {
+		t.Fatalf("invalidated after restore = %#v", invalidated)
+	}
+	if note, _ := restoredGraph["note"].(string); !strings.Contains(note, "not proof") || !strings.Contains(note, "derived") {
+		t.Fatalf("restored graph note = %q", note)
+	}
+	restoredClaim := callExplorationTool(t, server, ctx, builtin.ToolClaimExplorationIntent, map[string]interface{}{"claimed_by": "worker-c"})
+	if restoredClaim["claimed"] != true || restoredClaim["intent"].(map[string]interface{})["id"] != alternateID {
+		t.Fatalf("claim after restore = %#v", restoredClaim)
+	}
+}
+
+func TestExplorationToolsRejectInvalidPrerequisites(t *testing.T) {
+	server, ctx, _, _, _ := newExplorationToolEnv(t, true, nil)
+	goalID := callExplorationTool(t, server, ctx, builtin.ToolRecordExplorationNode, map[string]interface{}{
+		"kind": "goal", "title": "goal",
+	})["node"].(map[string]interface{})["id"].(string)
+	firstID := callExplorationTool(t, server, ctx, builtin.ToolAddExplorationIntent, map[string]interface{}{
+		"title": "first",
+	})["intent"].(map[string]interface{})["id"].(string)
+
+	explorationToolError(t, server, ctx, builtin.ToolAddExplorationIntent, map[string]interface{}{
+		"title": "x", "blocked_by": firstID,
+	}, "blocked_by must be an array of strings")
+	explorationToolError(t, server, ctx, builtin.ToolAddExplorationIntent, map[string]interface{}{
+		"title": "x", "blocked_by": []interface{}{42},
+	}, "blocked_by[0] must be a string")
+	explorationToolError(t, server, ctx, builtin.ToolAddExplorationIntent, map[string]interface{}{
+		"title": "x", "blocked_by": []interface{}{" "},
+	}, "blocked_by[0] must not be empty")
+	tooMany := make([]interface{}, 0, exploration.MaxPrerequisitesPerIntent+1)
+	for i := 0; i <= exploration.MaxPrerequisitesPerIntent; i++ {
+		tooMany = append(tooMany, firstID)
+	}
+	explorationToolError(t, server, ctx, builtin.ToolAddExplorationIntent, map[string]interface{}{
+		"title": "x", "blocked_by": tooMany,
+	}, "at most 20 entries")
+	explorationToolError(t, server, ctx, builtin.ToolAddExplorationIntent, map[string]interface{}{
+		"title": "x", "blocked_by": []interface{}{"missing"},
+	}, "not found in current task graph")
+	explorationToolError(t, server, ctx, builtin.ToolAddExplorationIntent, map[string]interface{}{
+		"title": "x", "blocked_by": []interface{}{goalID},
+	}, "is not an intent")
+	explorationToolError(t, server, ctx, builtin.ToolAddExplorationIntent, map[string]interface{}{
+		"title": "x", "required_fact_keys": []interface{}{"missing-fact"},
+	}, "not found in project")
+	explorationToolError(t, server, ctx, builtin.ToolAddExplorationIntent, map[string]interface{}{
+		"title": "x", "blocked_by": []interface{}{firstID}, "any_of": []interface{}{firstID},
+	}, "cannot both contain")
+}

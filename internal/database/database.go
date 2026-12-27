@@ -1066,6 +1066,9 @@ func (db *DB) initTables() error {
 		status TEXT NOT NULL DEFAULT '',
 		claimed_by TEXT NOT NULL DEFAULT '',
 		result TEXT NOT NULL DEFAULT '',
+		blocked_by_json TEXT NOT NULL DEFAULT '[]',
+		any_of_json TEXT NOT NULL DEFAULT '[]',
+		required_fact_keys_json TEXT NOT NULL DEFAULT '[]',
 		created_at DATETIME NOT NULL,
 		updated_at DATETIME NOT NULL,
 		FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
@@ -1524,6 +1527,9 @@ func (db *DB) initTables() error {
 	if err := db.addColumnIfMissing("api_spec_inventories", "format", "ALTER TABLE api_spec_inventories ADD COLUMN format TEXT NOT NULL DEFAULT ''"); err != nil {
 		return fmt.Errorf("migrate api_spec_inventories format field failed: %w", err)
 	}
+	if err := db.migrateExplorationNodesTable(); err != nil {
+		return fmt.Errorf("migrate exploration_nodes prerequisite fields failed: %w", err)
+	}
 
 	// create indexes inside a dedicated transaction
 	idxTx, err := db.Begin()
@@ -1548,6 +1554,22 @@ func (db *DB) initTables() error {
 		return fmt.Errorf("backfill model token usage failed: %w", err)
 	}
 	db.logger.Debug("database table initialization complete")
+	return nil
+}
+
+func (db *DB) migrateExplorationNodesTable() error {
+	for _, col := range []struct {
+		name string
+		stmt string
+	}{
+		{"blocked_by_json", "ALTER TABLE exploration_nodes ADD COLUMN blocked_by_json TEXT NOT NULL DEFAULT '[]'"},
+		{"any_of_json", "ALTER TABLE exploration_nodes ADD COLUMN any_of_json TEXT NOT NULL DEFAULT '[]'"},
+		{"required_fact_keys_json", "ALTER TABLE exploration_nodes ADD COLUMN required_fact_keys_json TEXT NOT NULL DEFAULT '[]'"},
+	} {
+		if err := db.addColumnIfMissing("exploration_nodes", col.name, col.stmt); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

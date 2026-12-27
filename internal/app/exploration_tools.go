@@ -147,7 +147,7 @@ func registerExplorationTools(mcpServer *mcp.Server, db *database.DB, cfg *confi
 
 	intentTool := mcp.Tool{
 		Name:             builtin.ToolAddExplorationIntent,
-		Description:      "Add a pending intent to the current task's persistent intent queue in the exploration graph. Optionally link it from an existing parent node with an edge kind (default spawns). Workers claim the oldest pending intent with claim_exploration_intent and finish it with update_exploration_intent. Intents are coordination metadata, not authorization to exceed scope or capability guards.",
+		Description:      "Add a pending intent to the current task's persistent intent queue in the exploration graph. Optionally link it from an existing parent node with an edge kind (default spawns), and declare prerequisites that must be satisfied before the intent is ready: blocked_by intent IDs (all must be completed and valid), any_of intent IDs (at least one completed and valid), and required_fact_keys (existing project fact keys that must remain active). Referenced intents must already exist in the same task graph, which keeps the plan acyclic by construction. Workers claim the oldest ready pending intent with claim_exploration_intent and finish it with update_exploration_intent. Prerequisites are coordination metadata, not authorization to exceed scope or capability guards.",
 		ShortDescription: "Queue a pending exploration intent in the task graph",
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -156,6 +156,21 @@ func registerExplorationTools(mcpServer *mcp.Server, db *database.DB, cfg *confi
 				"body":      map[string]interface{}{"type": "string", "description": "Optional bounded details (at most 4000 characters)."},
 				"parent_id": map[string]interface{}{"type": "string", "description": "Optional existing node in this task graph to link from."},
 				"edge_kind": map[string]interface{}{"type": "string", "description": "Optional lineage edge from parent_id: spawns | derived_from | yields | proves (default spawns)."},
+				"blocked_by": map[string]interface{}{
+					"type":        "array",
+					"description": "Optional intent IDs in this task graph that must all be completed and not invalidated before this intent is ready (at most 20 prerequisites combined across lists).",
+					"items":       map[string]interface{}{"type": "string"},
+				},
+				"any_of": map[string]interface{}{
+					"type":        "array",
+					"description": "Optional intent IDs in this task graph where at least one must be completed and not invalidated before this intent is ready.",
+					"items":       map[string]interface{}{"type": "string"},
+				},
+				"required_fact_keys": map[string]interface{}{
+					"type":        "array",
+					"description": "Optional existing project fact keys that must remain active (not deprecated). Deprecating or deleting one blocks pending dependent intents and reports claimed/completed dependents as invalidated until restored.",
+					"items":       map[string]interface{}{"type": "string"},
+				},
 				"anchors": map[string]interface{}{
 					"type":        "array",
 					"description": "Optional anchors to project resources; at most 20, each must exist in the project.",
@@ -181,16 +196,31 @@ func registerExplorationTools(mcpServer *mcp.Server, db *database.DB, cfg *confi
 		if err != nil {
 			return textResult("error: "+err.Error(), true), nil
 		}
+		blockedBy, err := explorationStringListArg(args["blocked_by"], "blocked_by")
+		if err != nil {
+			return textResult("error: "+err.Error(), true), nil
+		}
+		anyOf, err := explorationStringListArg(args["any_of"], "any_of")
+		if err != nil {
+			return textResult("error: "+err.Error(), true), nil
+		}
+		requiredFacts, err := explorationStringListArg(args["required_fact_keys"], "required_fact_keys")
+		if err != nil {
+			return textResult("error: "+err.Error(), true), nil
+		}
 		parentID := strArg(args, "parent_id")
 		edgeKind := strings.TrimSpace(strArg(args, "edge_kind"))
 		if parentID != "" && edgeKind == "" {
 			edgeKind = exploration.EdgeSpawns
 		}
 		node := &exploration.Node{
-			Kind:    exploration.KindIntent,
-			Title:   strArg(args, "title"),
-			Body:    strArg(args, "body"),
-			Anchors: anchors,
+			Kind:             exploration.KindIntent,
+			Title:            strArg(args, "title"),
+			Body:             strArg(args, "body"),
+			Anchors:          anchors,
+			BlockedBy:        blockedBy,
+			AnyOf:            anyOf,
+			RequiredFactKeys: requiredFacts,
 		}
 		saved, err := db.SaveExplorationNode(projectID, convID, node, parentID, edgeKind, limits)
 		if err != nil {
@@ -200,14 +230,14 @@ func registerExplorationTools(mcpServer *mcp.Server, db *database.DB, cfg *confi
 			"project_id":      projectID,
 			"conversation_id": convID,
 			"intent":          saved,
-			"note":            "Queued intent is coordination metadata only; it does not widen scope or capability guards.",
+			"note":            "Queued intent and its prerequisites are coordination metadata only; readiness is derived, and neither widens scope or capability guards.",
 		}, false), nil
 	})
 
 	claimTool := mcp.Tool{
 		Name:             builtin.ToolClaimExplorationIntent,
-		Description:      "Atomically claim the oldest pending intent in the current task's exploration graph for a named worker. Returns claimed=false when no pending intent is queued. The claim is recorded with status=claimed and claimed_by; finish or release it with update_exploration_intent. When exploration.claim_lease_seconds is configured, claims older than that lease are first returned to pending for another worker.",
-		ShortDescription: "Claim the oldest pending exploration intent for a worker",
+		Description:      "Atomically claim the oldest ready pending intent in the current task's exploration graph for a named worker. A pending intent is ready only when its blocked_by, any_of and required_fact_keys prerequisites are satisfied; blocked intents stay pending and are skipped. Returns claimed=false with pending/ready/blocked counts and blocked reasons when no ready intent exists. The claim is recorded with status=claimed and claimed_by; finish or release it with update_exploration_intent. When exploration.claim_lease_seconds is configured, claims older than that lease are first returned to pending for another worker, then readiness is re-evaluated.",
+		ShortDescription: "Claim the oldest ready pending exploration intent for a worker",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -224,33 +254,44 @@ func registerExplorationTools(mcpServer *mcp.Server, db *database.DB, cfg *confi
 		if worker == "" {
 			worker = "worker"
 		}
-		intent, err := db.ClaimExplorationIntent(projectID, convID, worker, claimLease)
+		outcome, err := db.ClaimExplorationIntentOutcome(projectID, convID, worker, claimLease)
 		if err != nil {
 			return textResult("error: "+err.Error(), true), nil
 		}
 		leaseSeconds := int(claimLease / time.Second)
-		if intent == nil {
-			return jsonResult(map[string]interface{}{
+		if outcome.Intent == nil {
+			note := "No pending intent is queued in this task graph."
+			if outcome.Blocked > 0 {
+				note = "No ready intent: pending intents are blocked by unsatisfied prerequisites."
+			}
+			response := map[string]interface{}{
 				"project_id":      projectID,
 				"conversation_id": convID,
 				"claimed":         false,
 				"intent":          nil,
 				"lease_seconds":   leaseSeconds,
-				"note":            "No pending intent is queued in this task graph.",
-			}, false), nil
+				"pending":         outcome.Pending,
+				"ready":           outcome.Ready,
+				"blocked":         outcome.Blocked,
+				"note":            note,
+			}
+			if len(outcome.BlockedReasons) > 0 {
+				response["blocked_reasons"] = outcome.BlockedReasons
+			}
+			return jsonResult(response, false), nil
 		}
 		return jsonResult(map[string]interface{}{
 			"project_id":      projectID,
 			"conversation_id": convID,
 			"claimed":         true,
-			"intent":          intent,
+			"intent":          outcome.Intent,
 			"lease_seconds":   leaseSeconds,
 		}, false), nil
 	})
 
 	updateTool := mcp.Tool{
 		Name:             builtin.ToolUpdateExplorationIntent,
-		Description:      "Finish a claimed exploration intent with status completed (result required), failed or cancelled, or release it back to pending with status pending (result must be empty). The claimed_by worker must match the recorded claim.",
+		Description:      "Finish a claimed exploration intent with status completed (result required), failed or cancelled, or release it back to pending with status pending (result must be empty). The claimed_by worker must match the recorded claim. A recorded outcome is not rewritten if a prerequisite fact is later revoked: graph evaluation reports the intent as invalidated until the fact is restored.",
 		ShortDescription: "Complete, fail, cancel or release a claimed exploration intent",
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -282,7 +323,7 @@ func registerExplorationTools(mcpServer *mcp.Server, db *database.DB, cfg *confi
 
 	graphTool := mcp.Tool{
 		Name:             builtin.ToolGetExplorationGraph,
-		Description:      "Return a bounded view of the current task's persisted exploration graph: nodes (goal, intent, fact, finding, hint), lineage edges (spawns, derived_from, yields, proves), anchors to shared project resources, open intent count and truncation state. Optional kind and status filters narrow the node list. Graph entries are agent-stated coordination metadata, not proof of testing or finding validity.",
+		Description:      "Return a bounded view of the current task's persisted exploration graph: nodes (goal, intent, fact, finding, hint), lineage edges (spawns, derived_from, yields, proves), anchors to shared project resources, open intent count, derived ready/blocked/invalidated intent IDs with stable reason codes, and truncation state. Readiness is derived on every read from the full task graph and current project-fact states before filters or limits are applied. Optional kind and status filters narrow the node list. Graph entries and derived states are agent-stated coordination metadata, not proof of testing or finding validity.",
 		ShortDescription: "Get the current task's exploration graph and intent queue",
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -332,18 +373,59 @@ func registerExplorationTools(mcpServer *mcp.Server, db *database.DB, cfg *confi
 		if err != nil {
 			return textResult("error: "+err.Error(), true), nil
 		}
-		return jsonResult(map[string]interface{}{
-			"project_id":      graph.ProjectID,
-			"conversation_id": graph.ConversationID,
-			"node_count":      graph.NodeCount,
-			"edge_count":      graph.EdgeCount,
-			"open_intents":    graph.OpenIntents,
-			"truncated":       graph.Truncated,
-			"nodes":           graph.Nodes,
-			"edges":           graph.Edges,
-			"note":            "Agent-stated exploration metadata only: nodes, edges and anchors are not proof that a target was tested or that a finding is valid, and queued intents do not widen scope or capability guards.",
-		}, false), nil
+		response := map[string]interface{}{
+			"project_id":          graph.ProjectID,
+			"conversation_id":     graph.ConversationID,
+			"node_count":          graph.NodeCount,
+			"edge_count":          graph.EdgeCount,
+			"open_intents":        graph.OpenIntents,
+			"truncated":           graph.Truncated,
+			"ready_intents":       graph.ReadyIntents,
+			"blocked_intents":     graph.BlockedIntents,
+			"invalidated_intents": graph.InvalidatedIntents,
+			"nodes":               graph.Nodes,
+			"edges":               graph.Edges,
+			"note":                "Agent-stated exploration metadata only: nodes, edges, anchors and derived ready/blocked/invalidated states are not proof that a target was tested or that a finding is valid. Readiness and invalidation are derived from the full task graph and current project-fact states; queued intents and prerequisites do not widen scope or capability guards.",
+		}
+		if len(graph.IntentReasons) > 0 {
+			response["intent_reasons"] = graph.IntentReasons
+		}
+		return jsonResult(response, false), nil
 	})
+}
+
+func explorationStringListArg(raw interface{}, field string) ([]string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	var items []interface{}
+	switch typed := raw.(type) {
+	case []interface{}:
+		items = typed
+	case []string:
+		items = make([]interface{}, 0, len(typed))
+		for _, item := range typed {
+			items = append(items, item)
+		}
+	default:
+		return nil, fmt.Errorf("%s must be an array of strings", field)
+	}
+	if len(items) > exploration.MaxPrerequisitesPerIntent {
+		return nil, fmt.Errorf("%s: at most %d entries are allowed per intent", field, exploration.MaxPrerequisitesPerIntent)
+	}
+	out := make([]string, 0, len(items))
+	for i, item := range items {
+		value, ok := item.(string)
+		if !ok {
+			return nil, fmt.Errorf("%s[%d] must be a string", field, i)
+		}
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return nil, fmt.Errorf("%s[%d] must not be empty", field, i)
+		}
+		out = append(out, value)
+	}
+	return out, nil
 }
 
 func explorationAnchorsArg(raw interface{}) ([]exploration.Anchor, error) {

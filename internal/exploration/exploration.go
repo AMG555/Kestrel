@@ -16,6 +16,8 @@ package exploration
 
 import (
 	"fmt"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -60,28 +62,42 @@ const (
 
 // Field bounds keep a single graph row and a single request bounded.
 const (
-	MaxTitleRunes     = 200
-	MaxBodyRunes      = 4000
-	MaxResultRunes    = 4000
-	MaxLabelRunes     = 200
-	MaxNodeIDLen      = 128
-	MaxAnchorsPerNode = 20
+	MaxTitleRunes             = 200
+	MaxBodyRunes              = 4000
+	MaxResultRunes            = 4000
+	MaxLabelRunes             = 200
+	MaxNodeIDLen              = 128
+	MaxAnchorsPerNode         = 20
+	MaxPrerequisitesPerIntent = 20
 )
 
+var factKeyRefPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/-]*$`)
+
 // Node is one exploration-graph node.
+//
+// Intent nodes may also declare creation-time prerequisites: BlockedBy
+// intent IDs that must all complete, AnyOf intent IDs where at least one must
+// complete, and RequiredFactKeys naming active project facts whose evidence
+// must remain present. Prerequisites are coordination metadata attached to the
+// plan; they never widen scope or prove a result. A completed or claimed intent
+// whose required fact is later deprecated (or deleted) is reported as
+// invalidated until the fact is restored.
 type Node struct {
-	ID             string    `json:"id"`
-	ProjectID      string    `json:"project_id,omitempty"`
-	ConversationID string    `json:"conversation_id,omitempty"`
-	Kind           string    `json:"kind"`
-	Title          string    `json:"title"`
-	Body           string    `json:"body,omitempty"`
-	Status         string    `json:"status,omitempty"`
-	ClaimedBy      string    `json:"claimed_by,omitempty"`
-	Result         string    `json:"result,omitempty"`
-	Anchors        []Anchor  `json:"anchors,omitempty"`
-	CreatedAt      time.Time `json:"created_at,omitempty"`
-	UpdatedAt      time.Time `json:"updated_at,omitempty"`
+	ID               string    `json:"id"`
+	ProjectID        string    `json:"project_id,omitempty"`
+	ConversationID   string    `json:"conversation_id,omitempty"`
+	Kind             string    `json:"kind"`
+	Title            string    `json:"title"`
+	Body             string    `json:"body,omitempty"`
+	Status           string    `json:"status,omitempty"`
+	ClaimedBy        string    `json:"claimed_by,omitempty"`
+	Result           string    `json:"result,omitempty"`
+	Anchors          []Anchor  `json:"anchors,omitempty"`
+	BlockedBy        []string  `json:"blocked_by,omitempty"`
+	AnyOf            []string  `json:"any_of,omitempty"`
+	RequiredFactKeys []string  `json:"required_fact_keys,omitempty"`
+	CreatedAt        time.Time `json:"created_at,omitempty"`
+	UpdatedAt        time.Time `json:"updated_at,omitempty"`
 }
 
 // Edge is one directed relationship between two exploration nodes.
@@ -103,15 +119,27 @@ type Anchor struct {
 }
 
 // Graph is a bounded view of one task's persisted exploration graph.
+//
+// ReadyIntents, BlockedIntents, InvalidatedIntents and IntentReasons are
+// derived from the full task graph on every read (never persisted): a pending
+// intent is ready when all BlockedBy intents are completed and valid, any AnyOf
+// list is satisfied by a completed valid intent, and every RequiredFactKeys fact
+// is active. A claimed or completed intent whose prerequisites are no longer
+// satisfied is invalidated. These flags are derived coordination state, not
+// proof that a target was tested.
 type Graph struct {
-	ProjectID      string  `json:"project_id"`
-	ConversationID string  `json:"conversation_id"`
-	Nodes          []*Node `json:"nodes"`
-	Edges          []*Edge `json:"edges"`
-	NodeCount      int     `json:"node_count"`
-	EdgeCount      int     `json:"edge_count"`
-	OpenIntents    int     `json:"open_intents"`
-	Truncated      bool    `json:"truncated,omitempty"`
+	ProjectID          string              `json:"project_id"`
+	ConversationID     string              `json:"conversation_id"`
+	Nodes              []*Node             `json:"nodes"`
+	Edges              []*Edge             `json:"edges"`
+	NodeCount          int                 `json:"node_count"`
+	EdgeCount          int                 `json:"edge_count"`
+	OpenIntents        int                 `json:"open_intents"`
+	ReadyIntents       []string            `json:"ready_intents"`
+	BlockedIntents     []string            `json:"blocked_intents"`
+	InvalidatedIntents []string            `json:"invalidated_intents"`
+	IntentReasons      map[string][]string `json:"intent_reasons,omitempty"`
+	Truncated          bool                `json:"truncated,omitempty"`
 }
 
 // NodeFilter narrows a graph read. Empty fields match everything except Kind
@@ -120,6 +148,65 @@ type NodeFilter struct {
 	Kind   string `json:"kind,omitempty"`
 	Status string `json:"status,omitempty"`
 }
+
+// ClaimOutcome reports the result of one atomic claim attempt. When no ready
+// intent exists, Pending, Blocked and BlockedReasons tell the caller whether
+// the queue is empty or merely blocked by prerequisites.
+type ClaimOutcome struct {
+	Intent         *Node               `json:"intent,omitempty"`
+	Pending        int                 `json:"pending"`
+	Ready          int                 `json:"ready"`
+	Blocked        int                 `json:"blocked"`
+	BlockedReasons map[string][]string `json:"blocked_reasons,omitempty"`
+}
+
+// IntentInput is the prerequisite-relevant slice of one intent used by the
+// pure readiness evaluator.
+type IntentInput struct {
+	ID               string
+	Status           string
+	BlockedBy        []string
+	AnyOf            []string
+	RequiredFactKeys []string
+}
+
+// IntentReadiness is the derived state of one intent. Ready and Blocked apply
+// only to pending intents; Invalidated applies to claimed/completed intents
+// whose prerequisites are no longer satisfied. Reasons is a sorted list of
+// stable reason codes explaining a block or invalidation.
+type IntentReadiness struct {
+	IntentID               string   `json:"intent_id"`
+	Lifecycle              string   `json:"lifecycle"`
+	Ready                  bool     `json:"ready"`
+	Blocked                bool     `json:"blocked"`
+	Invalidated            bool     `json:"invalidated"`
+	PrerequisitesSatisfied bool     `json:"prerequisites_satisfied"`
+	Reasons                []string `json:"reasons,omitempty"`
+}
+
+// Evaluation is the result of evaluating all intents in one task graph.
+type Evaluation struct {
+	Intents     map[string]IntentReadiness
+	Ready       []string
+	Blocked     []string
+	Invalidated []string
+}
+
+// Reason-code vocabulary for blocked and invalidated intents.
+const (
+	ReasonAnyOfUnsatisfied          = "any_of_unsatisfied"
+	ReasonAnyOfPrefix               = "any_of:"
+	ReasonBlockedByPrefix           = "blocked_by:"
+	ReasonRequiredFactRevokedPrefix = "required_fact_revoked:"
+	ReasonRequiredFactMissingPrefix = "required_fact_missing:"
+)
+
+// Fact state values supplied to EvaluateIntents. A missing map key means the
+// fact no longer exists; FactDeprecated means it was revoked via deprecation.
+const (
+	FactActive     = "active"
+	FactDeprecated = "deprecated"
+)
 
 // MaxNodes and MaxEdges bound a single graph read independently of storage
 // limits.
@@ -221,6 +308,36 @@ func NormalizeNode(n *Node) error {
 			return fmt.Errorf("a new intent must start pending without a worker or result")
 		}
 	}
+	if n.Kind == KindIntent {
+		var err error
+		n.BlockedBy, err = normalizeNodeRefs("blocked_by", n.BlockedBy)
+		if err != nil {
+			return err
+		}
+		n.AnyOf, err = normalizeNodeRefs("any_of", n.AnyOf)
+		if err != nil {
+			return err
+		}
+		n.RequiredFactKeys, err = normalizeFactKeys("required_fact_keys", n.RequiredFactKeys)
+		if err != nil {
+			return err
+		}
+		blocked := make(map[string]struct{}, len(n.BlockedBy))
+		for _, id := range n.BlockedBy {
+			blocked[id] = struct{}{}
+		}
+		for _, id := range n.AnyOf {
+			if _, ok := blocked[id]; ok {
+				return fmt.Errorf("blocked_by and any_of cannot both contain intent %q", id)
+			}
+		}
+		total := len(n.BlockedBy) + len(n.AnyOf) + len(n.RequiredFactKeys)
+		if total > MaxPrerequisitesPerIntent {
+			return fmt.Errorf("at most %d prerequisites are allowed per intent", MaxPrerequisitesPerIntent)
+		}
+	} else if len(n.BlockedBy) > 0 || len(n.AnyOf) > 0 || len(n.RequiredFactKeys) > 0 {
+		return fmt.Errorf("blocked_by, any_of and required_fact_keys are only valid for intent nodes")
+	}
 	if len(n.Anchors) > MaxAnchorsPerNode {
 		return fmt.Errorf("at most %d anchors are allowed per node", MaxAnchorsPerNode)
 	}
@@ -244,6 +361,180 @@ func NormalizeNode(n *Node) error {
 		n.Anchors = out
 	}
 	return nil
+}
+
+func normalizeNodeRefs(field string, refs []string) ([]string, error) {
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(refs))
+	out := make([]string, 0, len(refs))
+	for i, raw := range refs {
+		ref := strings.TrimSpace(raw)
+		if ref == "" {
+			return nil, fmt.Errorf("%s[%d]: intent id is empty", field, i)
+		}
+		if len(ref) > MaxNodeIDLen {
+			return nil, fmt.Errorf("%s[%d]: intent id is too long", field, i)
+		}
+		if strings.ContainsAny(ref, " \t\r\n\x00") {
+			return nil, fmt.Errorf("%s[%d]: intent id contains invalid whitespace", field, i)
+		}
+		if _, ok := seen[ref]; ok {
+			continue
+		}
+		seen[ref] = struct{}{}
+		out = append(out, ref)
+	}
+	return out, nil
+}
+
+func normalizeFactKeys(field string, keys []string) ([]string, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(keys))
+	out := make([]string, 0, len(keys))
+	for i, raw := range keys {
+		key := strings.TrimSpace(raw)
+		if key == "" {
+			return nil, fmt.Errorf("%s[%d]: fact key is empty", field, i)
+		}
+		if len(key) > MaxNodeIDLen || !factKeyRefPattern.MatchString(key) {
+			return nil, fmt.Errorf("%s[%d]: fact key format is invalid", field, i)
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, key)
+	}
+	return out, nil
+}
+
+// EvaluateIntents derives readiness and invalidation for every intent in one
+// task graph. facts maps project fact keys to FactActive or FactDeprecated; a
+// missing key is treated as deleted. The evaluation is pure, deterministic and
+// repeatable: restoring a deprecated fact makes derived blocks and
+// invalidations disappear on the next evaluation without mutating stored rows.
+func EvaluateIntents(intents []IntentInput, facts map[string]string) Evaluation {
+	byID := make(map[string]IntentInput, len(intents))
+	for _, in := range intents {
+		byID[in.ID] = in
+	}
+	invalidated := make(map[string]bool, len(intents))
+	for {
+		changed := false
+		for _, in := range intents {
+			if in.Status != StatusClaimed && in.Status != StatusCompleted {
+				continue
+			}
+			unsatisfied := len(prerequisiteReasons(in, byID, facts, invalidated)) > 0
+			if unsatisfied != invalidated[in.ID] {
+				invalidated[in.ID] = unsatisfied
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+
+	eval := Evaluation{
+		Intents:     make(map[string]IntentReadiness, len(intents)),
+		Ready:       make([]string, 0),
+		Blocked:     make([]string, 0),
+		Invalidated: make([]string, 0),
+	}
+	for _, in := range intents {
+		reasons := prerequisiteReasons(in, byID, facts, invalidated)
+		r := IntentReadiness{
+			IntentID:               in.ID,
+			Lifecycle:              in.Status,
+			PrerequisitesSatisfied: len(reasons) == 0,
+			Reasons:                reasons,
+		}
+		switch in.Status {
+		case StatusPending:
+			if len(reasons) == 0 {
+				r.Ready = true
+				eval.Ready = append(eval.Ready, in.ID)
+			} else {
+				r.Blocked = true
+				eval.Blocked = append(eval.Blocked, in.ID)
+			}
+		case StatusClaimed, StatusCompleted:
+			if len(reasons) > 0 {
+				r.Invalidated = true
+				eval.Invalidated = append(eval.Invalidated, in.ID)
+			}
+		}
+		if !r.Blocked && !r.Invalidated {
+			r.Reasons = nil
+		}
+		eval.Intents[in.ID] = r
+	}
+	sort.Strings(eval.Ready)
+	sort.Strings(eval.Blocked)
+	sort.Strings(eval.Invalidated)
+	return eval
+}
+
+func prerequisiteReasons(in IntentInput, byID map[string]IntentInput, facts map[string]string, invalidated map[string]bool) []string {
+	reasons := make(map[string]struct{})
+	for _, depID := range in.BlockedBy {
+		dep, ok := byID[depID]
+		switch {
+		case !ok:
+			reasons[ReasonBlockedByPrefix+depID+":missing"] = struct{}{}
+		case dep.Status != StatusCompleted:
+			reasons[ReasonBlockedByPrefix+depID+":"+dep.Status] = struct{}{}
+		case invalidated[depID]:
+			reasons[ReasonBlockedByPrefix+depID+":invalidated"] = struct{}{}
+		}
+	}
+	if len(in.AnyOf) > 0 {
+		satisfied := false
+		for _, depID := range in.AnyOf {
+			if dep, ok := byID[depID]; ok && dep.Status == StatusCompleted && !invalidated[depID] {
+				satisfied = true
+				break
+			}
+		}
+		if !satisfied {
+			reasons[ReasonAnyOfUnsatisfied] = struct{}{}
+			for _, depID := range in.AnyOf {
+				dep, ok := byID[depID]
+				switch {
+				case !ok:
+					reasons[ReasonAnyOfPrefix+depID+":missing"] = struct{}{}
+				case dep.Status != StatusCompleted:
+					reasons[ReasonAnyOfPrefix+depID+":"+dep.Status] = struct{}{}
+				case invalidated[depID]:
+					reasons[ReasonAnyOfPrefix+depID+":invalidated"] = struct{}{}
+				}
+			}
+		}
+	}
+	for _, key := range in.RequiredFactKeys {
+		state, ok := facts[key]
+		switch {
+		case !ok:
+			reasons[ReasonRequiredFactMissingPrefix+key] = struct{}{}
+		case state != FactActive:
+			// Deprecated (and any unexpected state) fails closed as revoked.
+			reasons[ReasonRequiredFactRevokedPrefix+key] = struct{}{}
+		}
+	}
+	if len(reasons) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(reasons))
+	for reason := range reasons {
+		out = append(out, reason)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // NormalizeAnchor trims and validates one project-resource anchor.

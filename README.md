@@ -350,11 +350,13 @@ is in [docs/features.md](docs/features.md).
   WebGoat) generate fail-closed scopes for onboarding and integration tests.
 - **Discovery, exploration and API inventory.** Opt-in surface crawler and
   per-project discovery graph (`discovery.enabled`, default off, GET-only,
-  fail-closed scope); opt-in per-task exploration graph with anchored lineage and
-  atomic intent queue (`exploration.enabled`, default off — coordination
-  metadata only, never proof or coverage); opt-in OpenAPI 3.x / Swagger 2.0 /
-  Postman Collection v2.1 operation inventory, declaration review and test
-  planning (`api_testing`,
+  fail-closed scope); opt-in per-task exploration graph with anchored lineage,
+  dependency-aware intent prerequisites (`blocked_by`, `any_of`,
+  `required_fact_keys`), a derived ready frontier and fact-revocation
+  invalidation over an atomic intent queue (`exploration.enabled`, default off —
+  coordination metadata only, never proof or coverage); opt-in OpenAPI 3.x /
+  Swagger 2.0 / Postman Collection v2.1 operation inventory, declaration review
+  and test planning (`api_testing`,
   default off), matched to the agent-reported coverage ledger by exact canonical
   `METHOD /path`.
 - **Traffic recording and interception proxy.** Opt-in outbound traffic log with

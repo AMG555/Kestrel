@@ -382,17 +382,28 @@ graph). Nodes use the closed kinds `goal`, `intent`, `fact`, `finding`, `hint`;
 edges use `spawns`, `derived_from`, `yields`, `proves`; anchors must reference an
 existing asset, finding, discovery surface node or project fact owned by the
 same project. Intent statuses are closed (`pending`, `claimed`, `completed`,
-`failed`, `cancelled`) and claims are atomic across workers. With
+`failed`, `cancelled`) and claims are atomic across workers. An intent may also
+declare up to 20 creation-time prerequisites across `blocked_by` (all referenced
+intents must be completed and valid), `any_of` (at least one must be completed
+and valid) and `required_fact_keys` (same-project fact keys that must remain
+active); references are validated to existing same-task intents and existing
+project facts, keeping the plan acyclic. Readiness, the ready frontier and
+transitive invalidation when a required fact is deprecated or deleted are
+derived on every graph read and claim from the full task graph and current fact
+states — never persisted, and restoring the fact clears the derived state
+without rewriting recorded intent outcomes. Claims only select ready pending
+intents and report blocked counts/reasons when none is ready. With
 `claim_lease_seconds` greater than zero, the next claim atomically returns a
 claimed intent whose `updated_at` is older than the lease to pending before
-selecting work, so a crashed worker cannot hold an intent forever; `0` keeps
-claims exclusive until a worker releases or finishes them. Nodes and anchors
-are scoped to the task (project + conversation), limits and open-intent counts
-are enforced transactionally per project, and deleting a project or conversation
-cascades its graph rows. The graph is agent-stated coordination metadata: never
-proof that a target was tested, never a finding, never coverage, and queued
-intents never widen scope or capability guards. Hosted demo mode never registers
-these tools. See [exploration.md](exploration.md).
+re-evaluating readiness and selecting work, so a crashed worker cannot hold an
+intent forever; `0` keeps claims exclusive until a worker releases or finishes
+them. Nodes and anchors are scoped to the task (project + conversation), limits
+and open-intent counts are enforced transactionally per project, and deleting
+a project or conversation cascades its graph rows. The graph is agent-stated
+coordination metadata: never proof that a target was tested, never a finding,
+never coverage, and queued intents or prerequisites never widen scope or
+capability guards. Hosted demo mode never registers these tools. See
+[exploration.md](exploration.md).
 
 ## Passive HTTP technology fingerprinting
 

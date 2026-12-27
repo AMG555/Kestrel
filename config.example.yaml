@@ -865,10 +865,16 @@ discovery:
 # link_exploration_nodes), queue and atomically claim intents
 # (add_exploration_intent, claim_exploration_intent,
 # update_exploration_intent) and inspect the graph
-# (get_exploration_graph). Nodes can anchor to existing project assets,
-# findings, discovery surface nodes and facts. The graph is agent-stated
-# coordination metadata, never proof of testing or finding validity, and
-# queued intents never widen scope or capability guards.
+# (get_exploration_graph). Intents can declare bounded blocked_by,
+# any_of and required_fact_keys prerequisites (existing same-task intents
+# and same-project fact keys); claims skip blocked intents, and each graph
+# read derives ready/blocked/invalidated intent state from the full task
+# graph plus current project-fact confidence states (revoking a required
+# fact invalidates claimed/completed dependents until restored). Nodes can
+# anchor to existing project assets, findings, discovery surface nodes and
+# facts. The graph is agent-stated coordination metadata, never proof of
+# testing or finding validity, and queued intents or prerequisites never
+# widen scope or capability guards.
 exploration:
   enabled: false
   # max_nodes: 500             # per project, hard cap 5000

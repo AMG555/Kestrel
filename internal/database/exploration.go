@@ -2,8 +2,10 @@ package database
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -12,7 +14,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const explorationNodeColumns = `id, project_id, conversation_id, kind, title, body, status, claimed_by, result, created_at, updated_at`
+const explorationNodeColumns = `id, project_id, conversation_id, kind, title, body, status, claimed_by, result, blocked_by_json, any_of_json, required_fact_keys_json, created_at, updated_at`
 
 // SaveExplorationNode persists one task exploration-graph node atomically with
 // any validated project-resource anchors and an optional lineage edge from a
@@ -51,6 +53,11 @@ func (db *DB) SaveExplorationNode(projectID, conversationID string, node *explor
 	if err := validateConversationProjectTx(tx, projectID, conversationID); err != nil {
 		return nil, err
 	}
+	if node.Kind == exploration.KindIntent {
+		if err := validateExplorationPrerequisitesTx(tx, projectID, conversationID, node); err != nil {
+			return nil, err
+		}
+	}
 	if limits.MaxNodes > 0 {
 		var count int
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM exploration_nodes WHERE project_id = ?`, projectID).Scan(&count); err != nil {
@@ -72,6 +79,19 @@ func (db *DB) SaveExplorationNode(projectID, conversationID string, node *explor
 		}
 	}
 
+	blockedByJSON, err := encodeExplorationStringList(node.BlockedBy)
+	if err != nil {
+		return nil, err
+	}
+	anyOfJSON, err := encodeExplorationStringList(node.AnyOf)
+	if err != nil {
+		return nil, err
+	}
+	requiredFactsJSON, err := encodeExplorationStringList(node.RequiredFactKeys)
+	if err != nil {
+		return nil, err
+	}
+
 	now := time.Now().UTC()
 	node.ID = uuid.NewString()
 	node.ProjectID = projectID
@@ -79,9 +99,10 @@ func (db *DB) SaveExplorationNode(projectID, conversationID string, node *explor
 	node.CreatedAt = now
 	node.UpdatedAt = now
 	if _, err := tx.Exec(
-		`INSERT INTO exploration_nodes (`+explorationNodeColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO exploration_nodes (`+explorationNodeColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		node.ID, node.ProjectID, node.ConversationID, node.Kind, node.Title, node.Body,
-		node.Status, node.ClaimedBy, node.Result, node.CreatedAt, node.UpdatedAt,
+		node.Status, node.ClaimedBy, node.Result, blockedByJSON, anyOfJSON, requiredFactsJSON,
+		node.CreatedAt, node.UpdatedAt,
 	); err != nil {
 		return nil, fmt.Errorf("insert exploration node failed: %w", err)
 	}
@@ -232,13 +253,27 @@ func (db *DB) LinkExplorationNodes(projectID, conversationID, fromID, toID, kind
 	return edge, nil
 }
 
-// ClaimExplorationIntent atomically moves the oldest pending intent in the
-// task graph to claimed. It returns nil, nil when no pending intent exists.
-// When an optional lease duration is positive, claimed intents whose updated_at
-// is older than the lease are first returned to pending inside the same
-// transaction, so a crashed worker does not hold an intent forever. With no
-// lease (the default) claims never expire automatically.
+// ClaimExplorationIntent moves the oldest ready pending intent in the task
+// graph to claimed, returning nil when no ready intent exists. A pending intent
+// is ready only when all of its prerequisites are satisfied; blocked intents
+// stay pending. See ClaimExplorationIntentOutcome for readiness counts and
+// blocked reasons.
 func (db *DB) ClaimExplorationIntent(projectID, conversationID, claimedBy string, lease ...time.Duration) (*exploration.Node, error) {
+	outcome, err := db.ClaimExplorationIntentOutcome(projectID, conversationID, claimedBy, lease...)
+	if err != nil || outcome == nil {
+		return nil, err
+	}
+	return outcome.Intent, nil
+}
+
+// ClaimExplorationIntentOutcome atomically claims the oldest ready pending
+// intent in the task graph. Readiness is evaluated inside the transaction from
+// the full task graph and current project-fact states, so a pending intent with
+// unsatisfied blocked_by, any_of or required_fact_keys prerequisites is never
+// claimed. When no ready intent exists the outcome reports pending/ready/blocked
+// counts and per-intent blocked reasons. On success the counts describe the
+// queue before the selected intent moved to claimed.
+func (db *DB) ClaimExplorationIntentOutcome(projectID, conversationID, claimedBy string, lease ...time.Duration) (*exploration.ClaimOutcome, error) {
 	projectID = strings.TrimSpace(projectID)
 	conversationID = strings.TrimSpace(conversationID)
 	if projectID == "" || conversationID == "" {
@@ -277,26 +312,78 @@ func (db *DB) ClaimExplorationIntent(projectID, conversationID, claimedBy string
 				return nil, fmt.Errorf("reclaim expired exploration intents failed: %w", err)
 			}
 		}
-		var id string
-		err = tx.QueryRow(
-			`SELECT id FROM exploration_nodes
-			 WHERE project_id = ? AND conversation_id = ? AND kind = ? AND status = ?
-			 ORDER BY created_at ASC, id ASC LIMIT 1`,
-			projectID, conversationID, exploration.KindIntent, exploration.StatusPending,
-		).Scan(&id)
-		if errors.Is(err, sql.ErrNoRows) {
-			_ = tx.Rollback()
-			return nil, nil
-		}
+		intents, err := loadExplorationIntentInputs(tx, projectID, conversationID)
 		if err != nil {
 			_ = tx.Rollback()
-			return nil, fmt.Errorf("select pending exploration intent failed: %w", err)
+			return nil, err
+		}
+		facts, err := loadExplorationFactStates(tx, projectID)
+		if err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
+		evaluation := exploration.EvaluateIntents(intents, facts)
+		pendingRows, err := tx.Query(
+			`SELECT id FROM exploration_nodes
+			 WHERE project_id = ? AND conversation_id = ? AND kind = ? AND status = ?
+			 ORDER BY created_at ASC, id ASC`,
+			projectID, conversationID, exploration.KindIntent, exploration.StatusPending,
+		)
+		if err != nil {
+			_ = tx.Rollback()
+			return nil, fmt.Errorf("select pending exploration intents failed: %w", err)
+		}
+		pendingIDs := make([]string, 0)
+		selectedID := ""
+		for pendingRows.Next() {
+			var id string
+			if scanErr := pendingRows.Scan(&id); scanErr != nil {
+				_ = pendingRows.Close()
+				_ = tx.Rollback()
+				return nil, fmt.Errorf("scan pending exploration intent failed: %w", scanErr)
+			}
+			pendingIDs = append(pendingIDs, id)
+			if selectedID == "" && evaluation.Intents[id].Ready {
+				selectedID = id
+			}
+		}
+		if err := pendingRows.Err(); err != nil {
+			_ = pendingRows.Close()
+			_ = tx.Rollback()
+			return nil, fmt.Errorf("iterate pending exploration intents failed: %w", err)
+		}
+		_ = pendingRows.Close()
+
+		outcome := &exploration.ClaimOutcome{Pending: len(pendingIDs)}
+		for _, id := range pendingIDs {
+			readiness := evaluation.Intents[id]
+			switch {
+			case readiness.Ready:
+				outcome.Ready++
+			case readiness.Blocked:
+				outcome.Blocked++
+			}
+		}
+		if selectedID == "" {
+			blockedReasons := make(map[string][]string)
+			for _, id := range pendingIDs {
+				if readiness := evaluation.Intents[id]; readiness.Blocked && len(readiness.Reasons) > 0 {
+					blockedReasons[id] = readiness.Reasons
+				}
+			}
+			if len(blockedReasons) > 0 {
+				outcome.BlockedReasons = blockedReasons
+			}
+			if err := tx.Commit(); err != nil {
+				return nil, fmt.Errorf("commit exploration intent claim read: %w", err)
+			}
+			return outcome, nil
 		}
 		res, err := tx.Exec(
 			`UPDATE exploration_nodes SET status = ?, claimed_by = ?, result = '', updated_at = ?
 			 WHERE id = ? AND project_id = ? AND conversation_id = ? AND kind = ? AND status = ?`,
 			exploration.StatusClaimed, worker, now,
-			id, projectID, conversationID, exploration.KindIntent, exploration.StatusPending,
+			selectedID, projectID, conversationID, exploration.KindIntent, exploration.StatusPending,
 		)
 		if err != nil {
 			_ = tx.Rollback()
@@ -310,7 +397,12 @@ func (db *DB) ClaimExplorationIntent(projectID, conversationID, claimedBy string
 		if err := tx.Commit(); err != nil {
 			return nil, fmt.Errorf("commit exploration intent claim: %w", err)
 		}
-		return db.getExplorationNode(projectID, conversationID, id)
+		node, err := db.getExplorationNode(projectID, conversationID, selectedID)
+		if err != nil {
+			return nil, err
+		}
+		outcome.Intent = node
+		return outcome, nil
 	}
 	return nil, fmt.Errorf("exploration intent claim contention; retry")
 }
@@ -415,10 +507,13 @@ func (db *DB) GetExplorationGraph(projectID, conversationID string, filter explo
 	}
 
 	graph := &exploration.Graph{
-		ProjectID:      projectID,
-		ConversationID: conversationID,
-		Nodes:          make([]*exploration.Node, 0),
-		Edges:          make([]*exploration.Edge, 0),
+		ProjectID:          projectID,
+		ConversationID:     conversationID,
+		Nodes:              make([]*exploration.Node, 0),
+		Edges:              make([]*exploration.Edge, 0),
+		ReadyIntents:       make([]string, 0),
+		BlockedIntents:     make([]string, 0),
+		InvalidatedIntents: make([]string, 0),
 	}
 	if err := db.QueryRow(
 		`SELECT COUNT(*) FROM exploration_nodes WHERE project_id = ? AND conversation_id = ?`,
@@ -483,6 +578,52 @@ func (db *DB) GetExplorationGraph(projectID, conversationID string, filter explo
 		}
 		return graph, nil
 	}
+
+	// Readiness and invalidation are derived from the full task graph and
+	// current project-fact states before any filter or read limit is applied, so
+	// a filtered view cannot misreport a visible intent whose prerequisite is
+	// hidden. Only returned intent nodes are listed in the derived fields.
+	intents, err := loadExplorationIntentInputs(db, projectID, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	facts, err := loadExplorationFactStates(db, projectID)
+	if err != nil {
+		return nil, err
+	}
+	evaluation := exploration.EvaluateIntents(intents, facts)
+	for _, node := range graph.Nodes {
+		if node.Kind != exploration.KindIntent {
+			continue
+		}
+		readiness, ok := evaluation.Intents[node.ID]
+		if !ok {
+			continue
+		}
+		switch {
+		case readiness.Ready:
+			graph.ReadyIntents = append(graph.ReadyIntents, node.ID)
+		case readiness.Blocked:
+			graph.BlockedIntents = append(graph.BlockedIntents, node.ID)
+			if len(readiness.Reasons) > 0 {
+				if graph.IntentReasons == nil {
+					graph.IntentReasons = make(map[string][]string)
+				}
+				graph.IntentReasons[node.ID] = readiness.Reasons
+			}
+		case readiness.Invalidated:
+			graph.InvalidatedIntents = append(graph.InvalidatedIntents, node.ID)
+			if len(readiness.Reasons) > 0 {
+				if graph.IntentReasons == nil {
+					graph.IntentReasons = make(map[string][]string)
+				}
+				graph.IntentReasons[node.ID] = readiness.Reasons
+			}
+		}
+	}
+	sort.Strings(graph.ReadyIntents)
+	sort.Strings(graph.BlockedIntents)
+	sort.Strings(graph.InvalidatedIntents)
 
 	anchorRows, err := db.Query(
 		`SELECT node_id, resource_type, resource_id FROM exploration_anchors
@@ -584,13 +725,164 @@ type explorationScanner interface {
 
 func scanExplorationNode(s explorationScanner) (*exploration.Node, error) {
 	var node exploration.Node
+	var blockedByJSON, anyOfJSON, requiredFactsJSON string
 	if err := s.Scan(
 		&node.ID, &node.ProjectID, &node.ConversationID, &node.Kind, &node.Title, &node.Body,
-		&node.Status, &node.ClaimedBy, &node.Result, &node.CreatedAt, &node.UpdatedAt,
+		&node.Status, &node.ClaimedBy, &node.Result, &blockedByJSON, &anyOfJSON, &requiredFactsJSON,
+		&node.CreatedAt, &node.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
+	blockedBy, err := decodeExplorationStringList(blockedByJSON)
+	if err != nil {
+		return nil, fmt.Errorf("decode blocked_by prerequisites: %w", err)
+	}
+	anyOf, err := decodeExplorationStringList(anyOfJSON)
+	if err != nil {
+		return nil, fmt.Errorf("decode any_of prerequisites: %w", err)
+	}
+	requiredFacts, err := decodeExplorationStringList(requiredFactsJSON)
+	if err != nil {
+		return nil, fmt.Errorf("decode required_fact_keys prerequisites: %w", err)
+	}
+	node.BlockedBy = blockedBy
+	node.AnyOf = anyOf
+	node.RequiredFactKeys = requiredFacts
 	return &node, nil
+}
+
+type explorationQueryer interface {
+	Query(query string, args ...interface{}) (*sql.Rows, error)
+}
+
+func encodeExplorationStringList(items []string) (string, error) {
+	if len(items) == 0 {
+		return "[]", nil
+	}
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return "", fmt.Errorf("encode exploration prerequisites failed: %w", err)
+	}
+	return string(raw), nil
+}
+
+func decodeExplorationStringList(raw string) ([]string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "null" {
+		return nil, nil
+	}
+	var items []string
+	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return nil, nil
+	}
+	return items, nil
+}
+
+func loadExplorationIntentInputs(q explorationQueryer, projectID, conversationID string) ([]exploration.IntentInput, error) {
+	rows, err := q.Query(
+		`SELECT id, status, blocked_by_json, any_of_json, required_fact_keys_json
+		 FROM exploration_nodes
+		 WHERE project_id = ? AND conversation_id = ? AND kind = ?
+		 ORDER BY created_at ASC, id ASC`,
+		projectID, conversationID, exploration.KindIntent,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query exploration intent prerequisites failed: %w", err)
+	}
+	defer rows.Close()
+	inputs := make([]exploration.IntentInput, 0)
+	for rows.Next() {
+		var in exploration.IntentInput
+		var blockedByJSON, anyOfJSON, requiredFactsJSON string
+		if err := rows.Scan(&in.ID, &in.Status, &blockedByJSON, &anyOfJSON, &requiredFactsJSON); err != nil {
+			return nil, fmt.Errorf("scan exploration intent prerequisites failed: %w", err)
+		}
+		if in.BlockedBy, err = decodeExplorationStringList(blockedByJSON); err != nil {
+			return nil, fmt.Errorf("decode blocked_by prerequisites for %s: %w", in.ID, err)
+		}
+		if in.AnyOf, err = decodeExplorationStringList(anyOfJSON); err != nil {
+			return nil, fmt.Errorf("decode any_of prerequisites for %s: %w", in.ID, err)
+		}
+		if in.RequiredFactKeys, err = decodeExplorationStringList(requiredFactsJSON); err != nil {
+			return nil, fmt.Errorf("decode required_fact_keys prerequisites for %s: %w", in.ID, err)
+		}
+		inputs = append(inputs, in)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate exploration intent prerequisites failed: %w", err)
+	}
+	return inputs, nil
+}
+
+func loadExplorationFactStates(q explorationQueryer, projectID string) (map[string]string, error) {
+	rows, err := q.Query(`SELECT fact_key, confidence FROM project_facts WHERE project_id = ?`, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("query project fact states failed: %w", err)
+	}
+	defer rows.Close()
+	facts := make(map[string]string)
+	for rows.Next() {
+		var key, confidence string
+		if err := rows.Scan(&key, &confidence); err != nil {
+			return nil, fmt.Errorf("scan project fact state failed: %w", err)
+		}
+		if strings.EqualFold(strings.TrimSpace(confidence), "deprecated") {
+			facts[strings.TrimSpace(key)] = exploration.FactDeprecated
+		} else {
+			facts[strings.TrimSpace(key)] = exploration.FactActive
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate project fact states failed: %w", err)
+	}
+	return facts, nil
+}
+
+func validateExplorationPrerequisitesTx(tx *sql.Tx, projectID, conversationID string, node *exploration.Node) error {
+	for _, group := range []struct {
+		field string
+		refs  []string
+	}{
+		{"blocked_by", node.BlockedBy},
+		{"any_of", node.AnyOf},
+	} {
+		for _, refID := range group.refs {
+			var kind, convID string
+			err := tx.QueryRow(
+				`SELECT kind, conversation_id FROM exploration_nodes WHERE id = ? AND project_id = ?`,
+				refID, projectID,
+			).Scan(&kind, &convID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("%s: intent %s not found in current task graph", group.field, refID)
+			}
+			if err != nil {
+				return fmt.Errorf("load %s prerequisite failed: %w", group.field, err)
+			}
+			if convID != conversationID {
+				return fmt.Errorf("%s: intent %s belongs to a different task graph", group.field, refID)
+			}
+			if kind != exploration.KindIntent {
+				return fmt.Errorf("%s: node %s is not an intent", group.field, refID)
+			}
+		}
+	}
+	for _, key := range node.RequiredFactKeys {
+		var one int
+		err := tx.QueryRow(
+			`SELECT 1 FROM project_facts WHERE project_id = ? AND fact_key = ?`,
+			projectID, key,
+		).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("required_fact_keys: fact %s not found in project", key)
+		}
+		if err != nil {
+			return fmt.Errorf("load required_fact_keys prerequisite failed: %w", err)
+		}
+	}
+	return nil
 }
 
 func validateConversationProjectTx(tx *sql.Tx, projectID, conversationID string) error {
