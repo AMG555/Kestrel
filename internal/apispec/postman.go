@@ -793,7 +793,7 @@ func postmanRawLanguageContentType(language string) string {
 	}
 }
 
-func resolvePostmanAuth(req postmanRequest, inheritedAuth string) (bool, []string) {
+func resolvePostmanAuth(req postmanRequest, inheritedAuth string) (required bool, schemes []string) {
 	authType := inheritedAuth
 	explicit := false
 	if req.Auth != nil {
@@ -906,7 +906,7 @@ func replacePostmanTemplateVariables(path string) string {
 	return b.String()
 }
 
-func postmanRawPathAndQuery(raw string) (path string, rawQuery string) {
+func postmanRawPathAndQuery(raw string) (path, rawQuery string) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", ""
