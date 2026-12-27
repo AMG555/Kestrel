@@ -2,8 +2,9 @@
 
 API-focused assessments need a declared denominator: which operations does the
 specification say exist, and which of them did the run actually cover? Kestrel
-can ingest an OpenAPI 3.x or Swagger 2.0 document from the project's session
-workspace into a persisted per-project operation inventory, report declared
+can ingest an OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.1 document from
+the project's session workspace into a persisted per-project operation
+inventory, report declared
 versus covered operations from the agent-reported test coverage ledger, flag
 declaration-level attention points for review and derive a deterministic
 operation-level test plan tied to that ledger.
@@ -26,7 +27,7 @@ api_testing:
 
 | Tool | Permission | Purpose |
 | --- | --- | --- |
-| `ingest_api_spec` | `project:write` | Parse one OpenAPI 3.x / Swagger 2.0 file from the project workspace into a persisted inventory. |
+| `ingest_api_spec` | `project:write` | Parse one OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.1 file from the project workspace into a persisted inventory. |
 | `list_api_operations` | `project:read` | List declared operations with filters and their agent-reported coverage state. |
 | `record_api_operation_test` | `project:write` | Record an agent-reported coverage claim for a declared operation into the project coverage ledger. |
 | `get_api_coverage` | `project:read` | Summarize declared, tested, untested, blocked, skipped and not-applicable operation counts. |
@@ -52,7 +53,10 @@ The read uses the same confinement rules as workspace staging:
 - the file must be a regular file and no larger than `api_testing.max_spec_bytes`
   (default 1 MiB, hard cap 4 MiB);
 - the file must parse as OpenAPI 3.x (`openapi: 3...`) or Swagger 2.0
-  (`swagger: "2.0"`), in YAML or JSON.
+  (`swagger: "2.0"`) in YAML or JSON, or as a Postman Collection v2.1 JSON
+  document (`info.schema` ending in `/collection/v2.1.0/collection.json`).
+  Unsupported Postman collection schema versions are refused explicitly rather
+  than treated as OpenAPI.
 
 The parser records only declared metadata and the source SHA-256; **raw
 specification bytes are not stored**. For each declared path/method operation
@@ -74,10 +78,36 @@ it keeps:
   empty requirement object `{}`, means anonymous access is allowed and is not
   marked auth-required).
 
-The document's title, version, declared base URLs and unresolved base URLs are
-also persisted. An inventory keeps one active document per `(project, source)`;
-re-ingesting the same workspace path replaces its metadata and operations in
-place while preserving the inventory id.
+The document's format (`openapi3`, `swagger2` or `postman21`), title, version,
+declared base URLs and unresolved base URLs are also persisted. An inventory
+keeps one active document per `(project, source)`; re-ingesting the same
+workspace path replaces its metadata and operations in place while preserving
+the inventory id.
+
+For a Postman Collection v2.1 document, parsing is metadata-only:
+
+- request items are walked recursively through collection folders up to a
+  bounded depth; folder names become operation tags and the item name (or
+  request description when the name is empty) becomes the short summary;
+- request methods use the same fixed ordering and unsupported methods are
+  omitted with `truncated: true`;
+- URL path templates (`:id` or `{{id}}`) normalize to `{id}`, so exact
+  `METHOD /path` matching, review and test planning behave the same as for
+  OpenAPI inventories; path parameters are recorded as required;
+- query and body field names are recorded as parameters, with `disabled`
+  entries skipped and body mode mapped to the conventional request content
+  type (or an explicit `Content-Type` header when present);
+- collection, folder and request auth type names inherit down the folder tree
+  (`noauth` clears inherited auth, an `Authorization` header declares auth
+  required when no auth type is named), and only type names are persisted;
+- base URLs resolve from structured URL fields or raw `http(s)://`/`{{var}}`
+  URLs using enabled collection variables, report unresolved variables in
+  `unresolved`, and strip userinfo, query and fragment;
+- request bodies, header values, query values, variable values, scripts and
+  auth secrets are never persisted, stored or echoed.
+
+Postman-specific bounds also limit folder depth, visited items and collection
+variables; hitting a bound sets `truncated: true`.
 
 ### Bounds and unresolved references
 
@@ -305,9 +335,11 @@ and the commented `api_testing:` block in `config.example.yaml`. Settings are
 read when the tools are registered, and the tools are re-registered when
 configuration is applied through the API.
 
-Tests cover OpenAPI 3.x and Swagger 2.0 operation parsing, local parameter and
-request-body `$ref` resolution, path/operation parameter merging and overrides,
-security requirement semantics, deterministic ordering, operation/metadata caps
+Tests cover OpenAPI 3.x, Swagger 2.0 and Postman Collection v2.1 operation
+parsing, local parameter and request-body `$ref` resolution,
+path/operation parameter merging and overrides, Postman folder/auth/URL/path
+normalization and secret-free metadata, security requirement semantics,
+deterministic ordering, operation/metadata caps
 and truncation, unresolved reference counting, confined workspace reads,
 database persistence/upsert/filtering/cascade, default-off registration, exact
 coverage matching (including concrete-vs-template paths), cross-project finding

@@ -1,11 +1,14 @@
 package database
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"kestrel/internal/apispec"
+
+	"go.uber.org/zap"
 )
 
 func validInventory(projectID, source string, ops ...apispec.Operation) *apispec.Inventory {
@@ -14,6 +17,7 @@ func validInventory(projectID, source string, ops ...apispec.Operation) *apispec
 		ConversationID: "conv-1",
 		SourceKind:     "workspace_file",
 		Source:         source,
+		Format:         apispec.FormatOpenAPI3,
 		SpecSHA256:     strings.Repeat("a", 64),
 		Title:          "Payments",
 		Version:        "1.0",
@@ -65,7 +69,7 @@ func TestAPISpecInventorySaveGetListUpsertAndCascade(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("GetAPISpecInventory = %+v, %v", got, err)
 	}
-	if got.SpecSHA256 != strings.Repeat("a", 64) || len(got.BaseURLs) != 1 || len(got.Unresolved) != 1 {
+	if got.SpecSHA256 != strings.Repeat("a", 64) || got.Format != apispec.FormatOpenAPI3 || len(got.BaseURLs) != 1 || len(got.Unresolved) != 1 {
 		t.Fatalf("inventory metadata = %+v", got)
 	}
 	if len(got.Operations) != 2 || got.Operations[0].Key() != "GET /pets/{id}" || got.Operations[1].Key() != "POST /pets" {
@@ -93,6 +97,7 @@ func TestAPISpecInventorySaveGetListUpsertAndCascade(t *testing.T) {
 	// Re-ingesting the same source replaces metadata and operations in place
 	// while preserving the inventory id.
 	updated := validInventory(proj.ID, "openapi.yaml", apispec.Operation{Method: "DELETE", Path: "/pets/{id}"})
+	updated.Format = apispec.FormatPostman21
 	updated.SpecSHA256 = strings.Repeat("b", 64)
 	updated.Title = "Payments v2"
 	saved, err := db.SaveAPISpecInventory(updated)
@@ -106,7 +111,7 @@ func TestAPISpecInventorySaveGetListUpsertAndCascade(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("get after upsert: %+v, %v", got, err)
 	}
-	if got.SpecSHA256 != strings.Repeat("b", 64) || got.Title != "Payments v2" || got.OperationCount != 1 || len(got.Operations) != 1 || got.Operations[0].Method != "DELETE" {
+	if got.SpecSHA256 != strings.Repeat("b", 64) || got.Format != apispec.FormatPostman21 || got.Title != "Payments v2" || got.OperationCount != 1 || len(got.Operations) != 1 || got.Operations[0].Method != "DELETE" {
 		t.Fatalf("upsert did not replace inventory: %+v", got)
 	}
 
@@ -125,6 +130,9 @@ func TestAPISpecInventorySaveGetListUpsertAndCascade(t *testing.T) {
 	}
 	if listed[0].Source != "admin.yaml" || listed[1].Source != "openapi.yaml" {
 		t.Fatalf("inventory order = %s, %s", listed[0].Source, listed[1].Source)
+	}
+	if listed[1].Format != apispec.FormatPostman21 {
+		t.Fatalf("listed inventory format = %q, want %q", listed[1].Format, apispec.FormatPostman21)
 	}
 	if len(listed[0].Operations) != 0 || len(listed[1].Operations) != 0 {
 		t.Fatal("list inventories should not load operations")
@@ -176,6 +184,7 @@ func TestAPISpecInventorySaveValidation(t *testing.T) {
 		{"blank project", func(inv *apispec.Inventory) { inv.ProjectID = " " }, "project id"},
 		{"blank source kind", func(inv *apispec.Inventory) { inv.SourceKind = "" }, "source kind"},
 		{"blank source", func(inv *apispec.Inventory) { inv.Source = " " }, "source is required"},
+		{"bad format", func(inv *apispec.Inventory) { inv.Format = "raml" }, "format"},
 		{"long source", func(inv *apispec.Inventory) { inv.Source = strings.Repeat("s", maxAPISpecSourceRunes+1) }, "too long"},
 		{"bad sha length", func(inv *apispec.Inventory) { inv.SpecSHA256 = "abc" }, "64 hex"},
 		{"bad sha hex", func(inv *apispec.Inventory) { inv.SpecSHA256 = strings.Repeat("z", 64) }, "valid hex"},
@@ -196,5 +205,46 @@ func TestAPISpecInventorySaveValidation(t *testing.T) {
 		if _, err := db.SaveAPISpecInventory(inv); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%s: err = %v, want substring %q", tc.name, err, tc.want)
 		}
+	}
+}
+
+func TestAPISpecInventoryFormatMigrationFromLegacySchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-api-inventory.db")
+	db, err := NewDB(path, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`ALTER TABLE api_spec_inventories DROP COLUMN format`); err != nil {
+		_ = db.Close()
+		t.Fatalf("drop format column: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewDB(path, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	var count int
+	if err := reopened.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('api_spec_inventories') WHERE name = 'format'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("format column present = %d, want 1 after reopening a legacy database", count)
+	}
+	proj, err := reopened.CreateProject(&Project{Name: "Migrated"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := validInventory(proj.ID, "collection.postman_collection.json", apispec.Operation{Method: "GET", Path: "/pets"})
+	inv.Format = apispec.FormatPostman21
+	saved, err := reopened.SaveAPISpecInventory(inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := reopened.GetAPISpecInventory(proj.ID, saved.ID)
+	if err != nil || got == nil || got.Format != apispec.FormatPostman21 {
+		t.Fatalf("migrated inventory = %+v, %v", got, err)
 	}
 }

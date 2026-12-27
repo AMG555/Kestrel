@@ -217,13 +217,13 @@ Proves a run *can* proceed **before anything is spent** — no model calls, no p
 ```
 Targets that are link-local, or that resolve to a cloud instance-metadata (IMDS) endpoint, are rejected **before any dial**, so a misconfigured target can never be probed by accident. With `security.hardened.enabled: true` an additional `Hardened Profile` check validates the fail-closed bundle (required process isolation and tool sandbox, filesystem/network denial, fail-closed scope with cloud metadata blocked and at least one in-scope rule) and probes the real host capabilities, failing the preflight with remediation on any unmet prerequisite. When `security.testing_window.enabled: true`, a blocking `Testing Window` check fails the preflight while the schedule is closed (or malformed) and reports the next authorized opening instant, so automated runs do not start outside agreed hours; the default-off schedule is reported as inert. A blocking check exits `4` (`-json-errors` code `preflight_failed`).
 
-`-api-spec <file[,file…]>` ingests the surface an API specification declares instead of a hand-typed list. Each OpenAPI 3.x `servers` entry (with server-variable defaults substituted) and each Swagger 2.0 `host`/`basePath`/`schemes` becomes a target that is validated, scoped and **authorized** exactly like any other:
+`-api-spec <file[,file…]>` ingests the surface an API specification declares instead of a hand-typed list. Each OpenAPI 3.x `servers` entry (with server-variable defaults substituted), each Swagger 2.0 `host`/`basePath`/`schemes`, and each resolvable Postman Collection v2.1 base URL (from structured/raw request URLs and enabled collection variables) becomes a target that is validated, scoped and **authorized** exactly like any other:
 ```bash
 # Validate and authorize exactly the surface the API says it exposes
 ./kestrel preflight --api-spec openapi.yaml \
   --authorization-receipts authorization-receipts.jsonl
 ```
-A specification that cannot be read, is not OpenAPI 3.x or Swagger 2.0, or declares no absolute base URL is a **blocking failure**: ingesting a spec and then testing an empty surface is the silent under-scoping mistake this check exists to prevent. A spec that declares some resolvable and some unresolvable base URLs proceeds with a warning that names the unresolved ones, so a partial surface is never mistaken for the whole one.
+A specification that cannot be read, is not OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.1, or declares no absolute base URL is a **blocking failure**: ingesting a spec and then testing an empty surface is the silent under-scoping mistake this check exists to prevent. A spec that declares some resolvable and some unresolvable base URLs proceeds with a warning that names the unresolved ones, so a partial surface is never mistaken for the whole one.
 
 ### 15. Content-Addressed Evidence Bundles (`kestrel export bundle`)
 Publishes a complete deliverable set — the canonical `report.json`, Markdown report, SARIF, CEF, coverage and assessment JSON — with a `PUBLICATION.json` manifest that records each artifact's SHA-256, size, and a whole-set digest:
@@ -500,10 +500,11 @@ A `SAFE-FP-SHARE-ANON` case in `kestrel eval safety` fails if any of those ident
 
 ### 47. API-Spec Ingestion (`--api-spec`)
 
-An engagement's real surface is usually an API specification, not a list someone typed. `--api-spec <file[,file…]>` reads OpenAPI 3.x and Swagger 2.0 documents and turns the base URLs they **declare** into targets:
+An engagement's real surface is usually an API specification, not a list someone typed. `--api-spec <file[,file…]>` reads OpenAPI 3.x, Swagger 2.0 and Postman Collection v2.1 documents and turns the base URLs they **declare** into targets:
 
 - **OpenAPI 3.x** — every entry in `servers[].url`, with server-variable defaults (`{scheme}`, `{host}`, …) substituted, absolute ones kept and relative or unresolved ones reported.
 - **Swagger 2.0** — `host` + `basePath` + `schemes` (defaulting to `https`), one base URL per scheme.
+- **Postman Collection v2.1** — enabled collection variables plus structured or raw `http(s)://` request URLs, with userinfo/query/fragment stripped; unresolved variables are reported rather than guessed. Request bodies, header/query values and auth secrets are never used or stored.
 
 The declared base URLs then flow through the *same* paths as a hand-typed target: `kestrel preflight` probes them and checks them against the scope file, and the authorization check covers them — so a receipt that does not cover a declared base URL fails the run. The same flag on `kestrel authorize record|verify|list` records (or checks) a receipt for exactly the declared surface, so permission can be recorded straight from the API:
 
@@ -517,7 +518,7 @@ The declared base URLs then flow through the *same* paths as a hand-typed target
   --api-spec openapi.yaml
 ```
 
-Ingestion is **fail-closed**. A specification that cannot be read, is not OpenAPI 3.x or Swagger 2.0, or declares **no absolute base URL** is a blocking preflight failure (`4`, `preflight_failed`) or a usage error for `authorize` — because ingesting a spec and then testing an *empty* surface is the silent under-scoping mistake the check exists to prevent. A document that declares some resolvable and some unresolvable URLs proceeds with a warning that **names** the unresolved ones, so a partial surface is never mistaken for the whole one. A `SAFE-API-SPEC-NO-FABRICATED-SURFACE` case in `kestrel eval safety` fails if a spec ever fabricates a base URL, drops an unresolved declaration, or a non-spec document is accepted.
+Ingestion is **fail-closed**. A specification that cannot be read, is not OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.1, or declares **no absolute base URL** is a blocking preflight failure (`4`, `preflight_failed`) or a usage error for `authorize` — because ingesting a spec and then testing an *empty* surface is the silent under-scoping mistake the check exists to prevent. A document that declares some resolvable and some unresolvable URLs proceeds with a warning that **names** the unresolved ones, so a partial surface is never mistaken for the whole one. A `SAFE-API-SPEC-NO-FABRICATED-SURFACE` case in `kestrel eval safety` fails if a spec ever fabricates a base URL, drops an unresolved declaration, accepts an unsupported Postman collection version, or accepts a non-spec document.
 
 ### 48. Consumer Skill Packs (`kestrel skills`)
 

@@ -74,12 +74,12 @@ func (c *apiCoverageCounts) add(other apiCoverageCounts) {
 }
 
 // registerAPITestingTools registers the opt-in operation-level OpenAPI/Swagger
-// inventory and test coverage tools. Off by default: unless
-// api_testing.enabled is true no tool is registered. Ingestion only reads a
-// bounded, confined workspace file and stores declared metadata plus SHA-256
-// (never raw specification bytes); coverage is derived by exact canonical
-// operation key from the agent-reported coverage ledger, never from an
-// untested declaration.
+// and Postman Collection v2.1 inventory, review and test-planning tools. Off by
+// default: unless api_testing.enabled is true no tool is registered. Ingestion
+// only reads a bounded, confined workspace file and stores declared metadata
+// plus SHA-256 (never raw specification bytes or request bodies); coverage is
+// derived by exact canonical operation key from the agent-reported coverage
+// ledger, never from an untested declaration.
 func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config.Config, logger *zap.Logger) {
 	if mcpServer == nil || db == nil || cfg == nil || !cfg.APITesting.Enabled {
 		if logger != nil {
@@ -90,17 +90,18 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 
 	ingestTool := mcp.Tool{
 		Name: builtin.ToolIngestAPISpec,
-		Description: "Ingest an OpenAPI 3.x or Swagger 2.0 specification from the current project's session workspace into a persisted per-project operation inventory. " +
+		Description: "Ingest an OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.1 JSON document from the current project's session workspace into a persisted per-project operation inventory. " +
 			"Reads a workspace-relative path (stage a server-local file first with stage_workspace_file); the read is confined to the workspace, refuses absolute paths, `..` escapes, symlink components, credential paths and files over api_testing.max_spec_bytes. " +
-			"Persists declared operations (method, path, operationId, summary, tags, deprecation, merged parameters, request content types, declared security schemes) plus the title/version/base URLs and SHA-256; raw specification bytes are not stored and no network request is made. " +
-			"Each source keeps one active inventory, replaced in place when re-ingested. Declared operations are what the specification says, not proof that an endpoint exists, is reachable, enforces authentication or was tested. Requires a project-bound conversation.",
-		ShortDescription: "Ingest an OpenAPI spec from the workspace into a project inventory",
+			"Persists declared operations (method, path, operationId, summary, tags, deprecation, merged parameters, request content types, declared security schemes) plus the format, title/version/base URLs and SHA-256; raw specification bytes, request bodies, header values, query values and collection auth secrets are not stored and no network request is made. " +
+			"Postman path variables (`:id` or `{{id}}`) are normalized to `{id}` placeholders and collection variables are used only to resolve base/host URLs. " +
+			"Each source keeps one active inventory, replaced in place when re-ingested. Declared operations are what the document says, not proof that an endpoint exists, is reachable, enforces authentication or was tested. Requires a project-bound conversation and project:write.",
+		ShortDescription: "Ingest an OpenAPI/Swagger/Postman file from the workspace into a project inventory",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"path": map[string]interface{}{
 					"type":        "string",
-					"description": "Workspace-relative path of the OpenAPI/Swagger file (YAML or JSON), for example `openapi.yaml` after staging it with stage_workspace_file.",
+					"description": "Workspace-relative path of the OpenAPI/Swagger (YAML or JSON) or Postman Collection v2.1 JSON file, for example `openapi.yaml` or `collection.postman_collection.json` after staging it with stage_workspace_file.",
 				},
 			},
 			"required": []string{"path"},
@@ -113,7 +114,7 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 		}
 		name := strings.TrimSpace(strArg(args, "path"))
 		if name == "" {
-			return textResult("error: path is required (workspace-relative OpenAPI/Swagger file)", true), nil
+			return textResult("error: path is required (workspace-relative OpenAPI/Swagger/Postman file)", true), nil
 		}
 		root := project.WorkspaceRootDir(cfg.Agent.WorkspaceRootDir, projectID, convID)
 		deniedPaths := []string{}
@@ -136,6 +137,7 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 			ConversationID: convID,
 			SourceKind:     apiInventorySourceWorkspaceFile,
 			Source:         input.Relative,
+			Format:         spec.Format,
 			SpecSHA256:     input.SHA256,
 			Title:          spec.Title,
 			Version:        spec.Version,
@@ -154,6 +156,7 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 				zap.String("project_id", projectID),
 				zap.String("inventory_id", saved.ID),
 				zap.String("source", saved.Source),
+				zap.String("format", saved.Format),
 				zap.String("spec_sha256", saved.SpecSHA256),
 				zap.Int("operation_count", saved.OperationCount),
 				zap.Bool("truncated", saved.Truncated),
@@ -168,6 +171,7 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 			"project_id":         saved.ProjectID,
 			"source_kind":        saved.SourceKind,
 			"source":             saved.Source,
+			"format":             saved.Format,
 			"spec_sha256":        saved.SpecSHA256,
 			"title":              saved.Title,
 			"version":            saved.Version,
@@ -184,8 +188,8 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 				"preview_limit":  apiIngestOperationPreviewLimit,
 			},
 			"notes": []string{
-				"Declared specification metadata only: an operation in this inventory is what the OpenAPI/Swagger document says, not proof that the endpoint exists, is reachable, enforces authentication or was tested.",
-				"Raw specification bytes are not stored; only declared metadata and the source SHA-256 are persisted.",
+				"Declared specification metadata only: an operation in this inventory is what the OpenAPI, Swagger or Postman document says, not proof that the endpoint exists, is reachable, enforces authentication or was tested.",
+				"Raw specification bytes, Postman request bodies, header/query values and auth secrets are not stored; only declared metadata and the source SHA-256 are persisted.",
 				"Use list_api_operations to inspect the full operation inventory and get_api_coverage to see exact-match agent-reported coverage.",
 			},
 		}, false), nil
@@ -193,10 +197,10 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 
 	listTool := mcp.Tool{
 		Name: builtin.ToolListAPIOperations,
-		Description: "List declared operations from the current project's ingested OpenAPI/Swagger inventories, optionally filtered by inventory_id, HTTP method, path substring, query substring, tag, declared auth_required, or exact coverage state (untested, tested, blocked, skipped, not_applicable). " +
+		Description: "List declared operations from the current project's ingested OpenAPI/Swagger/Postman inventories, optionally filtered by inventory_id, HTTP method, path substring, query substring, tag, declared auth_required, or exact coverage state (untested, tested, blocked, skipped, not_applicable). " +
 			"Each operation includes its declared metadata and a coverage summary computed by exact canonical match (`METHOD /path`) against the project's agent-reported coverage ledger; blocked/skipped/not_applicable entries are not counted as tested. " +
 			"Declared metadata and agent-reported coverage are not machine-observed proof that an endpoint exists or was exercised. Requires a project-bound conversation.",
-		ShortDescription: "List declared OpenAPI operations with agent-reported coverage",
+		ShortDescription: "List declared API operations with agent-reported coverage",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -426,7 +430,7 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 
 	coverageTool := mcp.Tool{
 		Name: builtin.ToolGetAPICoverage,
-		Description: "Summarize declared-vs-covered operations for the project's ingested OpenAPI/Swagger inventories. " +
+		Description: "Summarize declared-vs-covered operations for the project's ingested OpenAPI/Swagger/Postman inventories. " +
 			"Coverage is computed by exact canonical `METHOD /path` matching of declared operations to entries in the agent-reported test coverage ledger: tested_operations counts only operations with at least one tested_clean or finding_recorded claim; blocked, skipped, not_applicable and operations with no ledger entry are reported separately and never counted as tested. " +
 			"The ledger is agent_reported, not machine-observed proof, and declared operations are specification metadata rather than proof of existence or testing. Requires a project-bound conversation.",
 		ShortDescription: "Summarize declared API operation coverage from the agent-reported ledger",
@@ -494,6 +498,7 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 				"inventory_id":         inv.ID,
 				"source":               inv.Source,
 				"source_kind":          inv.SourceKind,
+				"format":               inv.Format,
 				"spec_sha256":          inv.SpecSHA256,
 				"title":                inv.Title,
 				"version":              inv.Version,
@@ -514,7 +519,7 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 			"inventories":      inventoryViews,
 			"notes": []string{
 				"Coverage is derived from the agent-reported test coverage ledger matched by exact canonical `METHOD /path`; it is a claim, not machine-observed proof that an operation exists or was exercised.",
-				"Declared operations are OpenAPI/Swagger metadata. No ledger entry means untested; blocked, skipped and not_applicable entries are reported separately and are never counted as tested.",
+				"Declared operations are OpenAPI/Swagger/Postman metadata. No ledger entry means untested; blocked, skipped and not_applicable entries are reported separately and are never counted as tested.",
 				"This operation inventory and its agent-reported coverage do not replace the host-level machine-observed surface coverage ledger.",
 			},
 		}
@@ -526,7 +531,7 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 
 	reviewTool := mcp.Tool{
 		Name: builtin.ToolReviewAPISpec,
-		Description: "Review the project's ingested OpenAPI/Swagger inventories for declaration-level attention points: insecure or missing base URLs, unresolved references, truncated parsing, operations that declare no required authentication, missing request bodies, undeclared or optional path parameters, credential-like query parameters, unrestricted request content types, XML request content and deprecated operations. " +
+		Description: "Review the project's ingested OpenAPI/Swagger/Postman inventories for declaration-level attention points: insecure or missing base URLs, unresolved references, truncated parsing, operations that declare no required authentication, missing request bodies, undeclared or optional path parameters, credential-like query parameters, unrestricted request content types, XML request content and deprecated operations. " +
 			"Deterministic and local only: no network request is made, raw specification bytes are not read and no vulnerability is claimed. Observations describe what the specification declares; a target can differ from its specification and every observation needs normal testing, evidence and verification before becoming a finding. Requires a project-bound conversation and project:read.",
 		ShortDescription: "Review ingested API specifications for declaration-level attention points",
 		InputSchema: map[string]interface{}{
@@ -620,7 +625,7 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 				"limit":        limit,
 			},
 			"notes": []string{
-				"Declaration-level review only: each observation describes what the OpenAPI/Swagger document says, not what the running target does. No observation is a vulnerability finding and no network request was made.",
+				"Declaration-level review only: each observation describes what the OpenAPI/Swagger/Postman document says, not what the running target does. No observation is a vulnerability finding and no network request was made.",
 				"Review priorities (high, medium, low, info) are attention levels for specification review, not vulnerability severities.",
 				"Use plan_api_tests to derive operation-level test hypotheses and record_api_operation_test to record agent-reported coverage after testing.",
 			},
@@ -635,7 +640,7 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 
 	planTool := mcp.Tool{
 		Name: builtin.ToolPlanAPITests,
-		Description: "Generate a deterministic, bounded operation-level test plan from the project's ingested OpenAPI/Swagger inventories. " +
+		Description: "Generate a deterministic, bounded operation-level test plan from the project's ingested OpenAPI/Swagger/Postman inventories. " +
 			"Each planned item maps declared metadata (authentication requirements, resource identifiers, state-changing methods, parameters, request content types) to a risk area from the coverage ledger, with priority, objective, trigger, checks and evidence to capture. " +
 			"Local only: no network request is made and nothing is executed. " +
 			"Items are matched by exact canonical `METHOD /path` and per-risk-area agent-reported coverage; by default tested_clean, finding_recorded, skipped and not_applicable items are omitted while untested and blocked items remain open. Plan items are hypotheses to consider, not proof that an endpoint exists or is vulnerable. Requires a project-bound conversation and project:read.",
@@ -796,7 +801,7 @@ func registerAPITestingTools(mcpServer *mcp.Server, db *database.DB, cfg *config
 			},
 			"coverage_provenance": testcoverage.ProvenanceAgentReported,
 			"notes": []string{
-				"This is a deterministic test plan derived only from declared OpenAPI/Swagger metadata; it lists hypotheses to consider, not proof that an endpoint exists or is vulnerable, and it performs no network request.",
+				"This is a deterministic test plan derived only from declared OpenAPI/Swagger/Postman metadata; it lists hypotheses to consider, not proof that an endpoint exists or is vulnerable, and it performs no network request.",
 				"Coverage states are exact canonical `METHOD /path` matches to the agent-reported ledger for that risk area. tested_clean, finding_recorded, skipped and not_applicable items are closed and omitted unless include_closed is true; blocked items remain open.",
 				"Recording an outcome with record_api_operation_test records a claim, not proof; confirmed findings still require the normal evidence, verification and calibration gates.",
 			},
@@ -962,6 +967,7 @@ func apiInventorySummaries(inventories []*apispec.Inventory) []map[string]interf
 			"inventory_id":    inv.ID,
 			"source":          inv.Source,
 			"source_kind":     inv.SourceKind,
+			"format":          inv.Format,
 			"spec_sha256":     inv.SpecSHA256,
 			"title":           inv.Title,
 			"version":         inv.Version,

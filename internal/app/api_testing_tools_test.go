@@ -170,7 +170,7 @@ func TestAPITestingIngestListRecordAndCoverage(t *testing.T) {
 	if inventoryID == "" {
 		t.Fatalf("missing inventory_id: %+v", ingested)
 	}
-	if ingested["spec_sha256"] != sha || ingested["operation_count"].(float64) != 5 || ingested["title"] != "Pet API" {
+	if ingested["spec_sha256"] != sha || ingested["operation_count"].(float64) != 5 || ingested["title"] != "Pet API" || ingested["format"] != "openapi3" {
 		t.Fatalf("unexpected ingest summary: %+v", ingested)
 	}
 	preview, _ := ingested["operations_preview"].([]interface{})
@@ -746,5 +746,186 @@ func TestAPITestingReviewAndPlanTools(t *testing.T) {
 	limitedPlan := callJSONTool(t, server, ctx, builtin.ToolPlanAPITests, map[string]interface{}{"limit": 1})
 	if limitedPlan["truncated"] != true || len(limitedPlan["tests"].([]interface{})) != 1 {
 		t.Fatalf("limited plan = %+v", limitedPlan)
+	}
+}
+
+const apiTestPostmanSpec = `{
+  "info": {
+    "name": "Postman Pet API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "version": "2.1"
+  },
+  "auth": {"type": "bearer"},
+  "variable": [
+    {"key": "baseUrl", "value": "https://postman-user:postman-pass@api.example.test/v1"}
+  ],
+  "item": [
+    {
+      "name": "Pets",
+      "item": [
+        {
+          "name": "List pets",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/pets?limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["pets"],
+              "query": [{"key": "limit", "value": "10"}]
+            }
+          }
+        },
+        {
+          "name": "Create pet",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"password\":\"body-secret\"}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": "{{baseUrl}}/pets"
+          }
+        },
+        {
+          "name": "Get pet",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/pets/:petId?api_key=query-secret",
+              "host": ["{{baseUrl}}"],
+              "path": ["pets", ":petId"],
+              "query": [{"key": "api_key", "value": "query-secret"}]
+            }
+          }
+        },
+        {
+          "name": "Delete pet",
+          "auth": {"type": "noauth"},
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/pets/:petId",
+              "host": ["{{baseUrl}}"],
+              "path": ["pets", ":petId"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}`
+
+func TestAPITestingIngestPostmanCollection(t *testing.T) {
+	server, ctx, db, proj, conv, cfg := newAPITestingEnv(t, true, nil)
+	_, sha := writeAPITestWorkspaceFile(t, cfg, proj.ID, conv.ID, "collections/pets.postman_collection.json", apiTestPostmanSpec)
+	ingested := callJSONTool(t, server, ctx, builtin.ToolIngestAPISpec, map[string]interface{}{"path": "collections/pets.postman_collection.json"})
+	inventoryID, _ := ingested["inventory_id"].(string)
+	if inventoryID == "" {
+		t.Fatalf("missing inventory_id: %+v", ingested)
+	}
+	if ingested["format"] != "postman21" || ingested["title"] != "Postman Pet API" || ingested["version"] != "2.1" ||
+		ingested["spec_sha256"] != sha || ingested["operation_count"].(float64) != 4 {
+		t.Fatalf("unexpected Postman ingest summary: %+v", ingested)
+	}
+	preview, _ := ingested["operations_preview"].([]interface{})
+	if len(preview) != 4 {
+		t.Fatalf("Postman preview operations = %d, want 4", len(preview))
+	}
+	ingestText := toolResultTextFromJSON(ingested)
+	for _, secret := range []string{"postman-user", "postman-pass", "query-secret", "body-secret"} {
+		if strings.Contains(ingestText, secret) {
+			t.Fatalf("Postman ingest output leaked %q: %s", secret, ingestText)
+		}
+	}
+	if !strings.Contains(fmt.Sprint(ingested["notes"]), "not proof") {
+		t.Fatalf("Postman ingest notes missing declared-metadata caveat: %s", ingestText)
+	}
+
+	listed := callJSONTool(t, server, ctx, builtin.ToolListAPIOperations, map[string]interface{}{})
+	if listed["matched"].(float64) != 4 || listed["count"].(float64) != 4 {
+		t.Fatalf("Postman list summary = %+v", listed)
+	}
+	listText := toolResultTextFromJSON(listed)
+	for _, secret := range []string{"postman-user", "postman-pass", "query-secret", "body-secret"} {
+		if strings.Contains(listText, secret) {
+			t.Fatalf("Postman list output leaked %q: %s", secret, listText)
+		}
+	}
+	ops, _ := listed["operations"].([]interface{})
+	wantOrder := []string{"GET /pets", "POST /pets", "GET /pets/{petId}", "DELETE /pets/{petId}"}
+	if len(ops) != len(wantOrder) {
+		t.Fatalf("Postman operations = %d, want %d", len(ops), len(wantOrder))
+	}
+	for i, want := range wantOrder {
+		op := ops[i].(map[string]interface{})
+		if key := fmt.Sprintf("%s %s", op["method"], op["path"]); key != want {
+			t.Fatalf("Postman operation[%d] = %s, want %s", i, key, want)
+		}
+	}
+	deleteOp := ops[3].(map[string]interface{})
+	if deleteOp["auth_required"] != false {
+		t.Fatalf("explicit Postman noauth not honored: %+v", deleteOp)
+	}
+	listOp := ops[0].(map[string]interface{})
+	if listOp["auth_required"] != true {
+		t.Fatalf("collection bearer auth not inherited: %+v", listOp)
+	}
+
+	// Exact-operation coverage keys use the normalized path template.
+	recorded := callJSONTool(t, server, ctx, builtin.ToolRecordAPIOperationTest, map[string]interface{}{
+		"inventory_id": inventoryID,
+		"method":       "GET",
+		"path":         "/pets/{petId}",
+		"risk_area":    "authorization",
+		"outcome":      "tested_clean",
+		"note":         "another tenant refused",
+	})
+	if entry := recorded["entry"].(map[string]interface{}); entry["surface"] != "GET /pets/{petId}" {
+		t.Fatalf("Postman coverage entry = %+v", entry)
+	}
+	expectToolError(t, server, ctx, builtin.ToolRecordAPIOperationTest, map[string]interface{}{
+		"method": "GET", "path": "/pets/42", "risk_area": "authorization", "outcome": "tested_clean",
+	}, "not declared")
+	coverage := callJSONTool(t, server, ctx, builtin.ToolGetAPICoverage, map[string]interface{}{})
+	coverageSummary := coverage["summary"].(map[string]interface{})
+	if coverageSummary["tested_operations"].(float64) != 1 || coverageSummary["untested_operations"].(float64) != 3 {
+		t.Fatalf("Postman coverage summary = %+v", coverageSummary)
+	}
+
+	review := callJSONTool(t, server, ctx, builtin.ToolReviewAPISpec, map[string]interface{}{"priority": "high"})
+	highObs := review["observations"].([]interface{})
+	if len(highObs) != 1 {
+		t.Fatalf("Postman high-priority review observations = %+v, want only anonymous DELETE /pets/{petId}", highObs)
+	}
+	if obs := highObs[0].(map[string]interface{}); obs["rule"] != "auth_not_required" || obs["operation"] != "DELETE /pets/{petId}" {
+		t.Fatalf("Postman review observation = %+v", obs)
+	}
+	plan := callJSONTool(t, server, ctx, builtin.ToolPlanAPITests, map[string]interface{}{
+		"inventory_id": inventoryID, "method": "POST", "path": "/pets",
+	})
+	planTests := plan["tests"].([]interface{})
+	if len(planTests) == 0 {
+		t.Fatalf("Postman plan returned no tests: %+v", plan)
+	}
+	for _, raw := range planTests {
+		item := raw.(map[string]interface{})
+		if item["operation"] != "POST /pets" || item["source"] != "collections/pets.postman_collection.json" {
+			t.Fatalf("Postman plan item = %+v", item)
+		}
+	}
+
+	// Unsupported collection versions fail closed and do not create a second
+	// inventory.
+	writeAPITestWorkspaceFile(t, cfg, proj.ID, conv.ID, "collections/old.postman_collection.json",
+		`{"info":{"name":"Old","schema":"https://schema.getpostman.com/json/collection/v2.0.0/collection.json"},"item":[]}`)
+	expectToolError(t, server, ctx, builtin.ToolIngestAPISpec, map[string]interface{}{"path": "collections/old.postman_collection.json"}, "unsupported Postman collection schema")
+	inventories, err := db.ListAPISpecInventories(proj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inventories) != 1 || inventories[0].Format != "postman21" {
+		t.Fatalf("inventories after refused Postman version = %+v", inventories)
 	}
 }

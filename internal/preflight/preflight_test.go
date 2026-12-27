@@ -169,6 +169,47 @@ func TestCheckAPISpecs_PartialResolveWarns(t *testing.T) {
 	}
 }
 
+func TestCheckAPISpecs_PostmanCollection(t *testing.T) {
+	dir := t.TempDir()
+	resolved := filepath.Join(dir, "collection.postman_collection.json")
+	body := `{"info":{"name":"Postman API","version":"2.1","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"variable":[{"key":"baseUrl","value":"https://postman-user:postman-pass@api.example.com/v1"}],"item":[{"name":"Pets","request":{"method":"GET","url":"{{baseUrl}}/pets"}}]}`
+	if err := os.WriteFile(resolved, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	declared, checks := checkAPISpecs([]string{resolved})
+	if len(checks) != 1 || checks[0].Status != StatusOK {
+		t.Fatalf("checks = %+v, want one OK", checks)
+	}
+	if len(declared) != 1 || declared[0] != "https://api.example.com/v1" {
+		t.Fatalf("declared = %v, want sanitized Postman base URL", declared)
+	}
+	if strings.Contains(checks[0].Details, "postman-user") || strings.Contains(checks[0].Details, "postman-pass") {
+		t.Fatalf("Postman check leaked URL credentials: %q", checks[0].Details)
+	}
+
+	partial := filepath.Join(dir, "partial.postman_collection.json")
+	body = `{"info":{"name":"Partial","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"item":[{"name":"A","request":{"method":"GET","url":"https://api.example.com/a"}},{"name":"B","request":{"method":"GET","url":"{{unknownBase}}/b"}}]}`
+	if err := os.WriteFile(partial, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	declared, checks = checkAPISpecs([]string{partial})
+	if len(checks) != 1 || checks[0].Status != StatusWarn || !strings.Contains(checks[0].Details, "{{unknownBase}}") {
+		t.Fatalf("partial Postman checks = %+v, want warning naming unresolved variable", checks)
+	}
+	if len(declared) != 1 || declared[0] != "https://api.example.com" {
+		t.Fatalf("partial Postman declared = %v, want resolvable base only", declared)
+	}
+
+	old := filepath.Join(dir, "old.postman_collection.json")
+	if err := os.WriteFile(old, []byte(`{"info":{"name":"Old","schema":"https://schema.getpostman.com/json/collection/v2.0.0/collection.json"},"item":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, checks = checkAPISpecs([]string{old})
+	if len(checks) != 1 || checks[0].Status != StatusFail || !strings.Contains(checks[0].Details, "unsupported Postman collection schema") {
+		t.Fatalf("unsupported Postman checks = %+v, want explicit failure", checks)
+	}
+}
+
 func TestCheckAPISpecs_DeduplicatesAcrossFiles(t *testing.T) {
 	a := writeSpec(t, "openapi: 3.0.0\nservers:\n  - url: https://api.example.com\n")
 	b := writeSpec(t, "openapi: 3.0.0\nservers:\n  - url: https://api.example.com\n")

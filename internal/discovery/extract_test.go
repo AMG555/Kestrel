@@ -168,6 +168,24 @@ paths:
 	if _, ok := parseAPISpecIfPresent([]byte(`<html><body>no spec</body></html>`)); ok {
 		t.Fatal("HTML page was classified as an API spec")
 	}
+
+	postman := []byte(`{"info":{"name":"Postman Pets","version":"2.1","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"variable":[{"key":"baseUrl","value":"https://api.example.com/v1"}],"item":[{"name":"Pets","item":[{"name":"List","request":{"method":"GET","url":"{{baseUrl}}/pets"}},{"name":"Delete","request":{"method":"DELETE","url":"{{baseUrl}}/pets/:id"}}]}]}`)
+	postmanInfo, ok := parseAPISpecIfPresent(postman)
+	if !ok || postmanInfo == nil {
+		t.Fatal("Postman Collection v2.1 was not classified as an API spec")
+	}
+	if postmanInfo.Title != "Postman Pets" || len(postmanInfo.BaseURLs) != 1 || postmanInfo.BaseURLs[0] != "https://api.example.com/v1" {
+		t.Fatalf("Postman spec info = %#v", postmanInfo)
+	}
+	postmanEndpoints := map[string]bool{}
+	for _, ep := range postmanInfo.Endpoints {
+		postmanEndpoints[ep.Method+" "+ep.Path] = true
+	}
+	for _, want := range []string{"GET /pets", "DELETE /pets/{id}"} {
+		if !postmanEndpoints[want] {
+			t.Errorf("missing Postman endpoint %q in %#v", want, postmanInfo.Endpoints)
+		}
+	}
 }
 
 func TestExtractScriptRefs(t *testing.T) {

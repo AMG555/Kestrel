@@ -352,8 +352,9 @@ is in [docs/features.md](docs/features.md).
   per-project discovery graph (`discovery.enabled`, default off, GET-only,
   fail-closed scope); opt-in per-task exploration graph with anchored lineage and
   atomic intent queue (`exploration.enabled`, default off — coordination
-  metadata only, never proof or coverage); opt-in OpenAPI 3.x / Swagger 2.0
-  operation inventory, declaration review and test planning (`api_testing`,
+  metadata only, never proof or coverage); opt-in OpenAPI 3.x / Swagger 2.0 /
+  Postman Collection v2.1 operation inventory, declaration review and test
+  planning (`api_testing`,
   default off), matched to the agent-reported coverage ledger by exact canonical
   `METHOD /path`.
 - **Traffic recording and interception proxy.** Opt-in outbound traffic log with
@@ -966,7 +967,7 @@ Kestrel/
 │   ├── agent/              ReAct loop — LLM-driven planning and tool use
 │   ├── agentfinalizer/     Post-run cleanup and summary emission
 │   ├── agentgraph/         Persisted run team + per-agent status (crash-resumable)
-│   ├── apispec/            OpenAPI 3.x / Swagger 2.0 inventory, declaration review and test planning
+│   ├── apispec/            OpenAPI 3.x / Swagger 2.0 / Postman v2.1 inventory, review and test planning
 │   ├── app/                Gin router, TLS, system role seeding
 │   ├── attackchain/        DAG builder — nodes, edges, risk scoring, SVG render, templates
 │   ├── audit/              Append-only audit service, failure throttle, sanitization

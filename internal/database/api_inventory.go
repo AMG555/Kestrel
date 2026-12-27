@@ -16,7 +16,7 @@ import (
 
 const maxAPISpecSourceRunes = 4096
 
-// SaveAPISpecInventory persists a parsed OpenAPI/Swagger declared-surface
+// SaveAPISpecInventory persists a parsed OpenAPI/Swagger/Postman declared-surface
 // inventory for a project. One active inventory is kept per (project, source):
 // re-ingesting the same source updates the metadata and replaces its declared
 // operations in place while preserving the inventory id. Only declared metadata
@@ -30,6 +30,7 @@ func (db *DB) SaveAPISpecInventory(inv *apispec.Inventory) (*apispec.Inventory, 
 	stored.ConversationID = strings.TrimSpace(stored.ConversationID)
 	stored.SourceKind = strings.TrimSpace(stored.SourceKind)
 	stored.Source = strings.TrimSpace(stored.Source)
+	stored.Format = strings.TrimSpace(stored.Format)
 	stored.SpecSHA256 = strings.ToLower(strings.TrimSpace(stored.SpecSHA256))
 	stored.Title = strings.TrimSpace(stored.Title)
 	stored.Version = strings.TrimSpace(stored.Version)
@@ -41,6 +42,11 @@ func (db *DB) SaveAPISpecInventory(inv *apispec.Inventory) (*apispec.Inventory, 
 	}
 	if stored.Source == "" {
 		return nil, fmt.Errorf("api specification source is required")
+	}
+	switch stored.Format {
+	case "", apispec.FormatOpenAPI3, apispec.FormatSwagger2, apispec.FormatPostman21:
+	default:
+		return nil, fmt.Errorf("api specification format %q is not supported", stored.Format)
 	}
 	if len([]rune(stored.Source)) > maxAPISpecSourceRunes {
 		return nil, fmt.Errorf("api specification source is too long (max %d characters)", maxAPISpecSourceRunes)
@@ -106,10 +112,10 @@ func (db *DB) SaveAPISpecInventory(inv *apispec.Inventory) (*apispec.Inventory, 
 		stored.ID = uuid.New().String()
 		if _, err := tx.Exec(
 			`INSERT INTO api_spec_inventories
-				(id, project_id, conversation_id, source_kind, source, spec_sha256, title, version,
+				(id, project_id, conversation_id, source_kind, source, format, spec_sha256, title, version,
 				 base_urls_json, unresolved_json, operation_count, truncated, unresolved_refs, ingested_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			stored.ID, stored.ProjectID, stored.ConversationID, stored.SourceKind, stored.Source,
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			stored.ID, stored.ProjectID, stored.ConversationID, stored.SourceKind, stored.Source, stored.Format,
 			stored.SpecSHA256, stored.Title, stored.Version, baseURLsJSON, unresolvedJSON,
 			stored.OperationCount, boolToInt(stored.Truncated), stored.UnresolvedRefs, stored.IngestedAt,
 		); err != nil {
@@ -121,11 +127,11 @@ func (db *DB) SaveAPISpecInventory(inv *apispec.Inventory) (*apispec.Inventory, 
 		stored.ID = existingID
 		if _, err := tx.Exec(
 			`UPDATE api_spec_inventories SET
-				conversation_id = ?, source_kind = ?, spec_sha256 = ?, title = ?, version = ?,
+				conversation_id = ?, source_kind = ?, format = ?, spec_sha256 = ?, title = ?, version = ?,
 				base_urls_json = ?, unresolved_json = ?, operation_count = ?, truncated = ?,
 				unresolved_refs = ?, ingested_at = ?
 			 WHERE id = ? AND project_id = ?`,
-			stored.ConversationID, stored.SourceKind, stored.SpecSHA256, stored.Title, stored.Version,
+			stored.ConversationID, stored.SourceKind, stored.Format, stored.SpecSHA256, stored.Title, stored.Version,
 			baseURLsJSON, unresolvedJSON, stored.OperationCount, boolToInt(stored.Truncated),
 			stored.UnresolvedRefs, stored.IngestedAt, stored.ID, stored.ProjectID,
 		); err != nil {
@@ -190,13 +196,13 @@ func (db *DB) GetAPISpecInventory(projectID, inventoryID string) (*apispec.Inven
 	var baseURLsJSON, unresolvedJSON, ingestedAt string
 	var truncated int
 	err := db.QueryRow(
-		`SELECT id, project_id, COALESCE(conversation_id,''), source_kind, source, spec_sha256,
+		`SELECT id, project_id, COALESCE(conversation_id,''), source_kind, source, format, spec_sha256,
 		        title, version, base_urls_json, unresolved_json, operation_count, truncated,
 		        unresolved_refs, ingested_at
 		 FROM api_spec_inventories WHERE id = ? AND project_id = ?`,
 		inventoryID, projectID,
 	).Scan(
-		&inv.ID, &inv.ProjectID, &inv.ConversationID, &inv.SourceKind, &inv.Source, &inv.SpecSHA256,
+		&inv.ID, &inv.ProjectID, &inv.ConversationID, &inv.SourceKind, &inv.Source, &inv.Format, &inv.SpecSHA256,
 		&inv.Title, &inv.Version, &baseURLsJSON, &unresolvedJSON, &inv.OperationCount, &truncated,
 		&inv.UnresolvedRefs, &ingestedAt,
 	)
@@ -231,7 +237,7 @@ func (db *DB) ListAPISpecInventories(projectID string) ([]*apispec.Inventory, er
 		return nil, fmt.Errorf("project id is required")
 	}
 	rows, err := db.Query(
-		`SELECT id, project_id, COALESCE(conversation_id,''), source_kind, source, spec_sha256,
+		`SELECT id, project_id, COALESCE(conversation_id,''), source_kind, source, format, spec_sha256,
 		        title, version, base_urls_json, unresolved_json, operation_count, truncated,
 		        unresolved_refs, ingested_at
 		 FROM api_spec_inventories WHERE project_id = ?
@@ -248,7 +254,7 @@ func (db *DB) ListAPISpecInventories(projectID string) ([]*apispec.Inventory, er
 		var baseURLsJSON, unresolvedJSON, ingestedAt string
 		var truncated int
 		if err := rows.Scan(
-			&inv.ID, &inv.ProjectID, &inv.ConversationID, &inv.SourceKind, &inv.Source, &inv.SpecSHA256,
+			&inv.ID, &inv.ProjectID, &inv.ConversationID, &inv.SourceKind, &inv.Source, &inv.Format, &inv.SpecSHA256,
 			&inv.Title, &inv.Version, &baseURLsJSON, &unresolvedJSON, &inv.OperationCount, &truncated,
 			&inv.UnresolvedRefs, &ingestedAt,
 		); err != nil {

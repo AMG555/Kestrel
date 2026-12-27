@@ -44,7 +44,7 @@ func registerDiscoveryTools(mcpServer *mcp.Server, db *database.DB, cfg *config.
 		Name: builtin.ToolCrawlSurface,
 		Description: "Bounded, scope-enforced surface crawl that maps a target into the project exploration graph. " +
 			"Fetches only http/https GET requests to seed URLs that are explicitly allowed by the project's scope_json targets/domains and not in its exclude list; cloud metadata endpoints and, unless discovery.allow_private is set, loopback/private addresses are refused before any request. " +
-			"Extracts links, forms (without submitting them), scripts, styles/assets, iframes, robots.txt sitemap directives, sitemap entries, inline/external script candidate paths and OpenAPI/Swagger declared endpoints. " +
+			"Extracts links, forms (without submitting them), scripts, styles/assets, iframes, robots.txt sitemap directives, sitemap entries, inline/external script candidate paths and OpenAPI/Swagger/Postman declared endpoints. " +
 			"Each crawl is bounded by the configured page, depth, body, per-request and total-duration limits; optional max_pages/max_depth can narrow those limits but never widen them. " +
 			"Results are persisted per project and can be read with list_surface_nodes and get_surface_graph. " +
 			"The graph is machine-observed discovery metadata: a discovered endpoint or form is a surface reference, not proof it was tested or is exploitable. Requires the current conversation to be bound to a project.",

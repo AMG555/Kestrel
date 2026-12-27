@@ -141,12 +141,13 @@ type Config struct {
 	// returned or logged. The tool enforces the project scope_json allowlist and
 	// blocks private/IMDS targets unless identity_testing.allow_private is set.
 	IdentityTesting IdentityTestingConfig `yaml:"identity_testing,omitempty" json:"identity_testing,omitempty"`
-	// APITesting gates the opt-in operation-level OpenAPI/Swagger inventory and
-	// coverage tools. Off by default: with enabled=false no API inventory tool
-	// is registered. Ingestion reads a confined workspace file, persists only
-	// declared metadata plus its SHA-256 (never the raw specification), and
-	// ties declared operations to agent-reported coverage by exact canonical
-	// key; declarations are not counted as tested until the agent records them.
+	// APITesting gates the opt-in operation-level OpenAPI/Swagger/Postman
+	// inventory and coverage tools. Off by default: with enabled=false no API
+	// inventory tool is registered. Ingestion reads a confined workspace file,
+	// persists only declared metadata plus its SHA-256 (never the raw
+	// specification or Postman request bodies/secrets), and ties declared
+	// operations to agent-reported coverage by exact canonical key;
+	// declarations are not counted as tested until the agent records them.
 	APITesting APITestingConfig `yaml:"api_testing,omitempty" json:"api_testing,omitempty"`
 	Vision     VisionConfig     `yaml:"vision,omitempty" json:"vision,omitempty"`
 	// AttackChain configures the operator chain-template registry: a directory
@@ -916,8 +917,8 @@ type APITestingConfig struct {
 	// record_api_operation_test, get_api_coverage, review_api_spec and
 	// plan_api_tests.
 	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
-	// MaxSpecBytes bounds the OpenAPI/Swagger file read from the workspace
-	// (default 1 MiB, hard cap 4 MiB).
+	// MaxSpecBytes bounds the OpenAPI/Swagger/Postman file read from the
+	// workspace (default 1 MiB, hard cap 4 MiB).
 	MaxSpecBytes int `yaml:"max_spec_bytes,omitempty" json:"max_spec_bytes,omitempty"`
 	// MaxOperations bounds the declared operations kept per inventory (default
 	// 500, hard cap 1000). Hitting the limit sets truncated on the inventory.

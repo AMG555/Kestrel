@@ -49,10 +49,10 @@ Each crawl is `GET`-only and never submits a form or issues a non-`GET` method:
   text for absolute URLs and quoted root-relative paths; inline `<script>` text
   gets the same text scan. Stylesheets, icons, images, media and preload links
   are recorded as asset nodes.
-- **API declarations** — fetched OpenAPI 3.x / Swagger 2.0 documents yield one
-  endpoint node per declared path and HTTP method (`GET` and `POST` on the same
-  path stay separate nodes), plus the specification title, version and declared
-  base URLs.
+- **API declarations** — fetched OpenAPI 3.x / Swagger 2.0 or Postman Collection
+  v2.1 documents yield one endpoint node per declared path and HTTP method (`GET`
+  and `POST` on the same path stay separate nodes), plus the specification
+  title, version and declared base URLs.
 
 The script scan is a regular-expression text pass, **not** a JavaScript engine:
 it cannot evaluate computed URLs, bundles built at runtime or browser-rendered

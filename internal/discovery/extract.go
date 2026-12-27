@@ -3,7 +3,6 @@ package discovery
 import (
 	"bytes"
 	"encoding/xml"
-	"fmt"
 	"io"
 	pathpkg "path"
 	"regexp"
@@ -12,7 +11,6 @@ import (
 	"kestrel/internal/apispec"
 
 	"golang.org/x/net/html"
-	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -417,57 +415,38 @@ type apiSpecInfo struct {
 	Truncated  bool
 }
 
-var apiMethods = map[string]bool{
-	"get": true, "put": true, "post": true, "delete": true,
-	"options": true, "head": true, "patch": true, "trace": true,
-}
-
-// extractAPISpec parses an OpenAPI 3.x or Swagger 2.0 document and returns its
-// declared base URLs and operation paths. It builds on internal/apispec for the
-// base URLs and adds path/method enumeration for the exploration graph.
+// extractAPISpec parses an OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.1
+// document and returns its declared base URLs and operation paths for the
+// exploration graph.
 func extractAPISpec(data []byte) (*apiSpecInfo, error) {
 	spec, err := apispec.Parse(data)
 	if err != nil {
 		return nil, err
 	}
-	info := &apiSpecInfo{Title: spec.Title, Version: spec.Version, BaseURLs: spec.BaseURLs, Unresolved: spec.Unresolved}
-	var doc struct {
-		Paths yaml.Node `yaml:"paths"`
+	info := &apiSpecInfo{
+		Title:      spec.Title,
+		Version:    spec.Version,
+		BaseURLs:   spec.BaseURLs,
+		Unresolved: spec.Unresolved,
+		Truncated:  spec.Truncated,
 	}
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("parse API paths: %w", err)
-	}
-	paths := &doc.Paths
-	if paths.Kind == yaml.DocumentNode && len(paths.Content) > 0 {
-		paths = paths.Content[0]
-	}
-	if paths.Kind != yaml.MappingNode {
-		return info, nil
-	}
-	for i := 0; i+1 < len(paths.Content); i += 2 {
-		pathKey := strings.TrimSpace(paths.Content[i].Value)
-		pathNode := paths.Content[i+1]
-		if pathKey == "" || !strings.HasPrefix(pathKey, "/") || pathNode.Kind != yaml.MappingNode {
+	for _, op := range spec.Operations {
+		if len(info.Endpoints) >= maxSpecEndpoints {
+			info.Truncated = true
+			break
+		}
+		if op.Path == "" || !strings.HasPrefix(op.Path, "/") || !apispec.IsHTTPMethod(op.Method) {
 			continue
 		}
-		for j := 0; j+1 < len(pathNode.Content); j += 2 {
-			method := strings.ToLower(strings.TrimSpace(pathNode.Content[j].Value))
-			if !apiMethods[method] {
-				continue
-			}
-			if len(info.Endpoints) >= maxSpecEndpoints {
-				info.Truncated = true
-				return info, nil
-			}
-			info.Endpoints = append(info.Endpoints, apiSpecEndpoint{Path: pathKey, Method: strings.ToUpper(method)})
-		}
+		info.Endpoints = append(info.Endpoints, apiSpecEndpoint{Path: op.Path, Method: strings.ToUpper(op.Method)})
 	}
 	return info, nil
 }
 
 func parseAPISpecIfPresent(data []byte) (*apiSpecInfo, bool) {
 	if !bytes.Contains(data, []byte("openapi")) && !bytes.Contains(data, []byte("swagger")) &&
-		!bytes.Contains(data, []byte("OpenAPI")) && !bytes.Contains(data, []byte("Swagger")) {
+		!bytes.Contains(data, []byte("OpenAPI")) && !bytes.Contains(data, []byte("Swagger")) &&
+		!bytes.Contains(data, []byte("collection/v2.1.0")) {
 		return nil, false
 	}
 	info, err := extractAPISpec(data)

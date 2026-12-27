@@ -80,7 +80,8 @@ type Options struct {
 	DBPath string
 	// Targets are the declared engagement targets to validate and reach.
 	Targets []string
-	// SpecFiles are API specifications (OpenAPI 3.x / Swagger 2.0) whose
+	// SpecFiles are API specifications (OpenAPI 3.x / Swagger 2.0 / Postman
+	// Collection v2.1) whose
 	// declared base URLs join the target list. Ingesting the declared surface
 	// is how a run is authorized against what the API says it exposes rather
 	// than a hand-typed list that drifts from it.
@@ -496,7 +497,7 @@ func checkAPISpecs(files []string) (declared []string, checks []Check) {
 			checks = append(checks, Check{
 				Name: name, Category: "target", Status: StatusFail,
 				Details:     err.Error(),
-				Remediation: "Point -api-spec at a readable OpenAPI 3.x or Swagger 2.0 document",
+				Remediation: "Point -api-spec at a readable OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.1 document",
 			})
 			continue
 		}
@@ -504,7 +505,7 @@ func checkAPISpecs(files []string) (declared []string, checks []Check) {
 			checks = append(checks, Check{
 				Name: name, Category: "target", Status: StatusFail,
 				Details:     fmt.Sprintf("declares no absolute base URL (%s); refusing to treat the declared surface as empty", strings.Join(spec.Unresolved, ", ")),
-				Remediation: "Give the document an absolute server URL (an OpenAPI server entry or a Swagger host), or add the target with -preflight-target",
+				Remediation: "Give the document an absolute server URL (an OpenAPI server entry, a Swagger host, or a resolvable Postman collection variable/request URL), or add the target with -preflight-target",
 			})
 			continue
 		}

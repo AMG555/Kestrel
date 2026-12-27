@@ -1,8 +1,9 @@
 // Package apispec extracts the surface an API specification declares, so a run
 // can be scoped and authorized against what the API says it exposes rather than
-// against a hand-typed list. It reads OpenAPI 3.x `servers` and Swagger 2.0
-// `host`/`basePath`/`schemes` and returns the absolute base URLs the document
-// declares; a declared URL that cannot be resolved to an absolute address
+// against a hand-typed list. It reads OpenAPI 3.x `servers`, Swagger 2.0
+// `host`/`basePath`/`schemes` and Postman Collection v2.1 request URLs and
+// returns the absolute base URLs the document declares; a declared URL that
+// cannot be resolved to an absolute address
 // (a relative server path, or a template variable with no default) is reported
 // as unresolved rather than silently dropped, so nobody mistakes a partial
 // surface for the whole one.
@@ -48,6 +49,9 @@ const (
 
 // Spec is the declared surface of an API specification.
 type Spec struct {
+	// Format identifies the parsed document format: openapi3, swagger2 or
+	// postman21.
+	Format string `json:"format,omitempty"`
 	// Title and Version are the document's info block, when present.
 	Title   string `json:"title,omitempty"`
 	Version string `json:"version,omitempty"`
@@ -105,6 +109,7 @@ type Inventory struct {
 	ConversationID string      `json:"conversation_id,omitempty"`
 	SourceKind     string      `json:"source_kind"`
 	Source         string      `json:"source"`
+	Format         string      `json:"format,omitempty"`
 	SpecSHA256     string      `json:"spec_sha256"`
 	Title          string      `json:"title,omitempty"`
 	Version        string      `json:"version,omitempty"`
@@ -225,17 +230,21 @@ type rawParameter struct {
 
 var methodOrder = []string{"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 
-// Parse reads an OpenAPI 3.x or Swagger 2.0 document (JSON or YAML — YAML is a
-// superset of JSON) and returns its declared base URLs and up to
-// MaxOperationsHardCap operations.
+// Parse reads an OpenAPI 3.x or Swagger 2.0 document (JSON or YAML) or a
+// Postman Collection v2.1 JSON document and returns its declared base URLs and
+// up to MaxOperationsHardCap operations.
 func Parse(data []byte) (*Spec, error) {
 	return ParseWithLimit(data, MaxOperationsHardCap)
 }
 
-// ParseWithLimit reads an OpenAPI 3.x or Swagger 2.0 document and returns its
-// declared base URLs and up to maxOperations operations. A non-positive limit
-// uses MaxOperationsHardCap; a larger value is clamped to it.
+// ParseWithLimit reads an OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.1
+// document and returns its declared base URLs and up to maxOperations
+// operations. A non-positive limit uses MaxOperationsHardCap; a larger value is
+// clamped to it.
 func ParseWithLimit(data []byte, maxOperations int) (*Spec, error) {
+	if spec, handled, err := tryParsePostman(data, maxOperations); handled {
+		return spec, err
+	}
 	var doc document
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, fmt.Errorf("parse API specification: %w", err)
@@ -247,10 +256,12 @@ func ParseWithLimit(data []byte, maxOperations int) (*Spec, error) {
 
 	switch {
 	case strings.HasPrefix(strings.TrimSpace(doc.OpenAPI), "3"):
+		spec.Format = FormatOpenAPI3
 		for _, s := range doc.Servers {
 			spec.consider(resolveServerURL(s))
 		}
 	case strings.TrimSpace(doc.Swagger) == "2.0":
+		spec.Format = FormatSwagger2
 		host := strings.TrimSpace(doc.Host)
 		if host == "" {
 			spec.Unresolved = append(spec.Unresolved, "(swagger host is empty)")
@@ -265,7 +276,7 @@ func ParseWithLimit(data []byte, maxOperations int) (*Spec, error) {
 			spec.consider(fmt.Sprintf("%s://%s%s", strings.TrimSpace(scheme), host, basePath))
 		}
 	default:
-		return nil, fmt.Errorf("not an OpenAPI 3.x or Swagger 2.0 document (found openapi=%q swagger=%q)", strings.TrimSpace(doc.OpenAPI), strings.TrimSpace(doc.Swagger))
+		return nil, fmt.Errorf("not an OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.1 document (found openapi=%q swagger=%q)", strings.TrimSpace(doc.OpenAPI), strings.TrimSpace(doc.Swagger))
 	}
 
 	ops, unresolvedRefs, truncated := parseOperations(&doc, maxOperations)

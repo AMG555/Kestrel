@@ -1107,6 +1107,7 @@ func (db *DB) initTables() error {
 		conversation_id TEXT NOT NULL DEFAULT '',
 		source_kind TEXT NOT NULL,
 		source TEXT NOT NULL,
+		format TEXT NOT NULL DEFAULT '',
 		spec_sha256 TEXT NOT NULL,
 		title TEXT NOT NULL DEFAULT '',
 		version TEXT NOT NULL DEFAULT '',
@@ -1519,6 +1520,9 @@ func (db *DB) initTables() error {
 	}
 	if err := db.migrateAuditLogsTable(); err != nil {
 		return fmt.Errorf("migrate audit_logs table failed: %w", err)
+	}
+	if err := db.addColumnIfMissing("api_spec_inventories", "format", "ALTER TABLE api_spec_inventories ADD COLUMN format TEXT NOT NULL DEFAULT ''"); err != nil {
+		return fmt.Errorf("migrate api_spec_inventories format field failed: %w", err)
 	}
 
 	// create indexes inside a dedicated transaction

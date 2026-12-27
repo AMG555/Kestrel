@@ -55,7 +55,7 @@ const (
 	ToolScanSource               = "scan_source"
 	ToolProposeFix               = "propose_fix"
 
-	// Operation-level OpenAPI/Swagger inventory and test coverage (opt-in).
+	// Operation-level OpenAPI/Swagger/Postman inventory and test coverage (opt-in).
 	ToolIngestAPISpec          = "ingest_api_spec"
 	ToolListAPIOperations      = "list_api_operations"
 	ToolRecordAPIOperationTest = "record_api_operation_test"

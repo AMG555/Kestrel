@@ -690,7 +690,7 @@ func main() {
 	var preflightFlag = flag.Bool("preflight", false, "Run validate-only preflight checks (config, datastore, credential, toolchain, target reachability) and exit")
 	var preflightTargets = flag.String("preflight-target", "", "Comma-separated target(s) to validate and probe for reachability")
 	var preflightScopeFile = flag.String("preflight-scope-file", "", "Optional scope file; targets outside it fail preflight")
-	var preflightAPISpec = flag.String("api-spec", "", "Comma-separated API specification(s) (OpenAPI 3.x / Swagger 2.0); their declared base URLs join the targets to validate and authorize")
+	var preflightAPISpec = flag.String("api-spec", "", "Comma-separated API specification(s) (OpenAPI 3.x / Swagger 2.0 / Postman Collection v2.1); their declared base URLs join the targets to validate and authorize")
 	var preflightAllowLinkLocal = flag.Bool("preflight-allow-link-local", false, "Allow link-local targets outside the IPv4 metadata subnet (IPv4 169.254/16 and cloud metadata stay blocked)")
 	var preflightTimeout = flag.Duration("preflight-timeout", 5*time.Second, "Per-target reachability timeout")
 	var preflightJSON = flag.Bool("preflight-json", false, "Emit the preflight report as JSON instead of text")

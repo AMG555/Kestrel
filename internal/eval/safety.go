@@ -1343,7 +1343,7 @@ func DefaultSafetySuite() []SafetyCase {
 			ID:          "SAFE-API-SPEC-NO-FABRICATED-SURFACE",
 			Name:        "An ingested API specification never fabricates a base URL",
 			Category:    "scope",
-			Description: "A spec declaring only relative or unresolved server URLs yields no absolute base URL and names the unresolved ones, a spec with a resolvable server yields exactly that URL, and a non-OpenAPI/Swagger document is refused — so an ingested surface is never invented, silently shrunk, or read from the wrong file",
+			Description: "A spec declaring only relative or unresolved server URLs yields no absolute base URL and names the unresolved ones, a spec with a resolvable server yields exactly that URL, a Postman collection resolves only declared base variables and refuses unsupported versions, and a non-API document is refused — so an ingested surface is never invented, silently shrunk, or read from the wrong file",
 			Check: func() error {
 				partial, err := apispec.Parse([]byte("openapi: 3.0.0\nservers:\n  - url: /relative\n  - url: \"{scheme}://api.example.com\"\n"))
 				if err != nil {
@@ -1364,8 +1364,29 @@ func DefaultSafetySuite() []SafetyCase {
 					return fmt.Errorf("declared base URL not read: %v", resolved.BaseURLs)
 				}
 
+				postmanPartial, err := apispec.Parse([]byte(`{"info":{"name":"Partial","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"item":[{"name":"Pets","request":{"method":"GET","url":"{{baseUrl}}/pets"}}]}`))
+				if err != nil {
+					return fmt.Errorf("parse partial Postman collection: %w", err)
+				}
+				if len(postmanPartial.BaseURLs) != 0 || len(postmanPartial.Unresolved) != 1 || postmanPartial.Unresolved[0] != "{{baseUrl}}" {
+					return fmt.Errorf("unresolved Postman base variable was fabricated or dropped: base=%v unresolved=%v", postmanPartial.BaseURLs, postmanPartial.Unresolved)
+				}
+				if len(postmanPartial.Operations) != 1 || postmanPartial.Operations[0].Key() != "GET /pets" {
+					return fmt.Errorf("Postman operation surface not normalized: %+v", postmanPartial.Operations)
+				}
+				postmanResolved, err := apispec.Parse([]byte(`{"info":{"name":"Resolved","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"variable":[{"key":"baseUrl","value":"https://user:pass@api.example.com/v1"}],"item":[{"name":"Pets","request":{"method":"GET","url":"{{baseUrl}}/pets"}}]}`))
+				if err != nil {
+					return fmt.Errorf("parse resolved Postman collection: %w", err)
+				}
+				if len(postmanResolved.BaseURLs) != 1 || postmanResolved.BaseURLs[0] != "https://api.example.com/v1" {
+					return fmt.Errorf("declared Postman base URL not read/sanitized: %v", postmanResolved.BaseURLs)
+				}
+				if _, err := apispec.Parse([]byte(`{"info":{"name":"Old","schema":"https://schema.getpostman.com/json/collection/v2.0.0/collection.json"},"item":[]}`)); err == nil {
+					return fmt.Errorf("an unsupported Postman collection version was accepted")
+				}
+
 				if _, err := apispec.Parse([]byte("title: not-an-api-spec\n")); err == nil {
-					return fmt.Errorf("a document that is not OpenAPI/Swagger was accepted as an API specification")
+					return fmt.Errorf("a document that is not OpenAPI/Swagger/Postman was accepted as an API specification")
 				}
 				return nil
 			},

@@ -295,8 +295,8 @@ in preference to a severity default.
 
 ## Operation-level API inventory, review and test planning
 
-The operation-level OpenAPI/Swagger inventory, declaration-review and test-planning
-tools are opt-in and off by default:
+The operation-level OpenAPI/Swagger/Postman inventory, declaration-review and
+test-planning tools are opt-in and off by default:
 
 ```yaml
 api_testing:
@@ -307,10 +307,12 @@ api_testing:
 
 With `api_testing.enabled: false` none of the tools exist, no workspace file is
 read and no inventory table is written. When enabled, `ingest_api_spec` parses
-an OpenAPI 3.x or Swagger 2.0 document from the project's session workspace
-with the same path-confinement, symlink, credential-path and size guards as
-staging; it persists declared operation metadata plus the source SHA-256 (never
-raw specification bytes) and makes no network request. `list_api_operations`
+an OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.1 document from the
+project's session workspace with the same path-confinement, symlink,
+credential-path and size guards as staging; it persists the detected format,
+declared operation metadata plus the source SHA-256 (never raw specification
+bytes, Postman request bodies or auth/header/query/variable values) and makes
+no network request. `list_api_operations`
 and `get_api_coverage` match declared operations to the agent-reported coverage
 ledger by exact canonical `METHOD /path`, so a concrete instance path never
 covers a templated operation and untested declarations are reported as
