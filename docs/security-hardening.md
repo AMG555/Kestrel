@@ -137,6 +137,7 @@ C2:
 WebShell:
 
 - authorized targets only;
+- targets validated as `http`/`https` public addresses before connection save, probe, execute, or file operations; internal, private, loopback, reserved, and cloud metadata targets are rejected by default;
 - clear naming;
 - write/delete/execute requires approval;
 - delete connections after project end.

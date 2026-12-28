@@ -13,6 +13,15 @@ WebShell management stores authorized WebShell connections and allows command/fi
 
 Connections are stored in SQLite.
 
+## Target Validation
+
+WebShell connection management (UI and MCP tools) and probe, execute, and
+file-operation requests validate the target URL before use. Validation allows
+only `http`/`https` URLs and rejects internal hostnames, cloud metadata names,
+and private, loopback, reserved, or non-public addresses, including hostnames
+that resolve to them. DNS resolution failures fail closed. Local loopback tests
+require explicit handler opt-in and are off by default.
+
 ## Operation Tiers
 
 | Tier | Operation | Risk | Guidance |

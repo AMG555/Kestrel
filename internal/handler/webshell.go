@@ -883,6 +883,14 @@ func (h *WebShellHandler) validateTargetURL(rawURL string) error {
 	return validateWebshellTargetURL(rawURL)
 }
 
+// ValidateTargetURL checks whether rawURL is an allowed WebShell target. It
+// rejects non-HTTP schemes, cloud metadata/internal names, and private,
+// loopback, or reserved addresses unless the handler explicitly allows
+// loopback for local tests.
+func (h *WebShellHandler) ValidateTargetURL(rawURL string) error {
+	return h.validateTargetURL(rawURL)
+}
+
 func validateWebshellTargetURL(rawURL string) error {
 	return validateWebshellTargetURLWithOptions(rawURL, false)
 }
@@ -1004,6 +1012,11 @@ func (h *WebShellHandler) FileOp(c *gin.Context) {
 		req.Method, req.CmdParam, req.Encoding, req.OS = conn.Method, conn.CmdParam, conn.Encoding, conn.OS
 	} else if !security.SessionHasPermission(c, "webshell:write") {
 		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+		return
+	}
+
+	if err := h.validateTargetURL(req.URL); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -1166,6 +1179,9 @@ func (h *WebShellHandler) ExecWithConnection(conn *database.WebShellConnection, 
 func (h *WebShellHandler) FileOpWithConnection(conn *database.WebShellConnection, action, path, content, targetPath string) (output string, ok bool, errMsg string) {
 	if conn == nil {
 		return "", false, "connection is nil"
+	}
+	if err := h.validateTargetURL(conn.URL); err != nil {
+		return "", false, err.Error()
 	}
 	action = strings.ToLower(strings.TrimSpace(action))
 	// The MCP entry point only exposes list / read / write actions, consistent with the tool documentation

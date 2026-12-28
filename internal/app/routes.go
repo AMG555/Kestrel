@@ -1012,8 +1012,8 @@ func registerWebshellTools(mcpServer *mcp.Server, db *database.DB, webshellHandl
 
 // registerWebshellManagementTools registers WebShell connection management MCP tools
 func registerWebshellManagementTools(mcpServer *mcp.Server, db *database.DB, webshellHandler *handler.WebShellHandler, logger *zap.Logger) {
-	if db == nil {
-		logger.Warn("skipping WebShell management tool registration: db is nil")
+	if db == nil || webshellHandler == nil {
+		logger.Warn("skipping WebShell management tool registration: db or webshellHandler is nil")
 		return
 	}
 	projectIDFromToolArgs := func(ctx context.Context, args map[string]interface{}) string {
@@ -1038,7 +1038,7 @@ func registerWebshellManagementTools(mcpServer *mcp.Server, db *database.DB, web
 		}
 		if !db.UserCanAccessResource(principal.UserID, principal.ScopeFor(permission), "project", projectID) {
 			return &mcp.ToolResult{
-				Content: []mcp.Content{{Type: "text", Text: "access deniedproject: " + projectID}},
+				Content: []mcp.Content{{Type: "text", Text: "access denied: project " + projectID}},
 				IsError: true,
 			}
 		}
@@ -1153,9 +1153,16 @@ func registerWebshellManagementTools(mcpServer *mcp.Server, db *database.DB, web
 	}
 	addHandler := func(ctx context.Context, args map[string]interface{}) (*mcp.ToolResult, error) {
 		urlStr, _ := args["url"].(string)
+		urlStr = strings.TrimSpace(urlStr)
 		if urlStr == "" {
 			return &mcp.ToolResult{
 				Content: []mcp.Content{{Type: "text", Text: "error: url is required"}},
+				IsError: true,
+			}, nil
+		}
+		if err := webshellHandler.ValidateTargetURL(urlStr); err != nil {
+			return &mcp.ToolResult{
+				Content: []mcp.Content{{Type: "text", Text: "error: invalid WebShell target URL: " + err.Error()}},
 				IsError: true,
 			}, nil
 		}
@@ -1285,8 +1292,17 @@ func registerWebshellManagementTools(mcpServer *mcp.Server, db *database.DB, web
 		}
 
 		// update fields (if new values are provided)
-		if urlStr, ok := args["url"].(string); ok && urlStr != "" {
-			existing.URL = urlStr
+		if urlStr, ok := args["url"].(string); ok {
+			urlStr = strings.TrimSpace(urlStr)
+			if urlStr != "" {
+				if err := webshellHandler.ValidateTargetURL(urlStr); err != nil {
+					return &mcp.ToolResult{
+						Content: []mcp.Content{{Type: "text", Text: "error: invalid WebShell target URL: " + err.Error()}},
+						IsError: true,
+					}, nil
+				}
+				existing.URL = urlStr
+			}
 		}
 		if password, ok := args["password"].(string); ok {
 			existing.Password = password

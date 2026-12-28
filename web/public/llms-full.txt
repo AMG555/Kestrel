@@ -13602,6 +13602,7 @@ C2:
 WebShell:
 
 - authorized targets only;
+- targets validated as `http`/`https` public addresses before connection save, probe, execute, or file operations; internal, private, loopback, reserved, and cloud metadata targets are rejected by default;
 - clear naming;
 - write/delete/execute requires approval;
 - delete connections after project end.
@@ -15698,6 +15699,15 @@ WebShell management stores authorized WebShell connections and allows command/fi
 5. Let AI assist only after selecting the correct connection.
 
 Connections are stored in SQLite.
+
+## Target Validation
+
+WebShell connection management (UI and MCP tools) and probe, execute, and
+file-operation requests validate the target URL before use. Validation allows
+only `http`/`https` URLs and rejects internal hostnames, cloud metadata names,
+and private, loopback, reserved, or non-public addresses, including hostnames
+that resolve to them. DNS resolution failures fail closed. Local loopback tests
+require explicit handler opt-in and are off by default.
 
 ## Operation Tiers
 
