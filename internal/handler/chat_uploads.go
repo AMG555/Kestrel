@@ -154,7 +154,11 @@ func (h *ChatUploadsHandler) conversationArtifactPathAllowed(c *gin.Context, con
 
 func (h *ChatUploadsHandler) conversationArtifactVirtualPathAllowed(c *gin.Context, relativePath string) bool {
 	rel := strings.TrimPrefix(strings.TrimSpace(relativePath), artifactVirtualPrefix)
-	parts := strings.Split(filepath.ToSlash(rel), "/")
+	rel = strings.Trim(filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel))), "/")
+	if rel == "" || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		return false
+	}
+	parts := strings.Split(rel, "/")
 	if len(parts) < 1 {
 		return false
 	}
@@ -1288,7 +1292,7 @@ func (h *ChatUploadsHandler) Rename(c *gin.Context) {
 		return
 	}
 	newName := strings.TrimSpace(body.NewName)
-	if newName == "" || strings.ContainsAny(newName, `/\`) {
+	if newName == "" || newName == "." || newName == ".." || strings.ContainsAny(newName, `/\`) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid newName"})
 		return
 	}

@@ -277,6 +277,10 @@ func (h *SkillsHandler) GetSkillPackageFile(c *gin.Context) {
 // PutSkillPackageFile writes a file inside the skill package.
 func (h *SkillsHandler) PutSkillPackageFile(c *gin.Context) {
 	skillID := c.Param("name")
+	if _, err := skillpackage.ResolveSkillDir(h.skillsRootAbs(), skillID); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	var req struct {
 		Path    string `json:"path" binding:"required"`
 		Content string `json:"content"`
@@ -387,8 +391,13 @@ func (h *SkillsHandler) CreateSkill(c *gin.Context) {
 // UpdateSkill updates SKILL.md (preserves all front matter fields except description; optionally overwrites description)
 func (h *SkillsHandler) UpdateSkill(c *gin.Context) {
 	skillName := c.Param("name")
-	if skillName == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "skill name cannot be empty"})
+	if !isValidSkillName(skillName) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid skill name"})
+		return
+	}
+	skillDir, err := skillpackage.ResolveSkillDir(h.skillsRootAbs(), skillName)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -402,7 +411,7 @@ func (h *SkillsHandler) UpdateSkill(c *gin.Context) {
 		return
 	}
 
-	mdPath := filepath.Join(h.skillsRootAbs(), skillName, "SKILL.md")
+	mdPath := filepath.Join(skillDir, "SKILL.md")
 	raw, err := os.ReadFile(mdPath)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "skill not found: " + err.Error()})
@@ -426,8 +435,6 @@ func (h *SkillsHandler) UpdateSkill(c *gin.Context) {
 		return
 	}
 
-	skillDir := filepath.Join(h.skillsRootAbs(), skillName)
-
 	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), skillMD, 0644); err != nil {
 		h.logger.Error("update SKILL.md failed", zap.String("skill", skillName), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "update SKILL.md failed: " + err.Error()})
@@ -446,8 +453,13 @@ func (h *SkillsHandler) UpdateSkill(c *gin.Context) {
 // DeleteSkill deleteskill
 func (h *SkillsHandler) DeleteSkill(c *gin.Context) {
 	skillName := c.Param("name")
-	if skillName == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "skill name cannot be empty"})
+	if !isValidSkillName(skillName) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid skill name"})
+		return
+	}
+	skillDir, err := skillpackage.ResolveSkillDir(h.skillsRootAbs(), skillName)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -459,7 +471,6 @@ func (h *SkillsHandler) DeleteSkill(c *gin.Context) {
 			zap.Strings("roles", affectedRoles))
 	}
 
-	skillDir := filepath.Join(h.skillsRootAbs(), skillName)
 	if err := os.RemoveAll(skillDir); err != nil {
 		h.logger.Error("delete skill failed", zap.String("skill", skillName), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "delete skill failed: " + err.Error()})

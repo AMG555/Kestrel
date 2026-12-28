@@ -28,6 +28,9 @@ func TestC2ListenerEditRejectsInvalidFieldsWithoutSaving(t *testing.T) {
 	}
 	h := NewC2Handler(c2.NewManager(db, zap.NewNop(), t.TempDir()), zap.NewNop())
 	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set(security.ContextSessionKey, security.Session{UserID: "admin", Scope: database.RBACScopeAll, Permissions: map[string]bool{"c2:read": true, "c2:write": true, "c2:delete": true}})
+	})
 	r.PUT("/listeners/:id", h.UpdateListener)
 	for _, tc := range []struct {
 		name   string
@@ -68,7 +71,7 @@ func TestC2OnelinerRejectsInvalidCallbackAndUsesListenerScheme(t *testing.T) {
 	h := NewC2Handler(c2.NewManager(db, zap.NewNop(), t.TempDir()), zap.NewNop())
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
-		c.Set(security.ContextSessionKey, security.Session{UserID: "test-owner", Scope: database.RBACScopeAll})
+		c.Set(security.ContextSessionKey, security.Session{UserID: "test-owner", Scope: database.RBACScopeAll, Permissions: map[string]bool{"c2:read": true, "c2:write": true, "c2:delete": true}})
 	})
 	r.POST("/oneliner", h.PayloadOneliner)
 	for _, host := range []string{"bad host/abc", "https://example.com", "example.com:8443", "example.com", "::1"} {

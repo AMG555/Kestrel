@@ -136,6 +136,10 @@ func (h *C2Handler) CreateListener(c *gin.Context) {
 // GetListener retrieves a single listener
 func (h *C2Handler) GetListener(c *gin.Context) {
 	id := c.Param("id")
+	if !h.c2ResourceAllowed(c, "c2_listener", id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+		return
+	}
 	listener, err := h.mgr().DB().GetC2Listener(id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -153,6 +157,10 @@ func (h *C2Handler) GetListener(c *gin.Context) {
 // UpdateListener updates a listener
 func (h *C2Handler) UpdateListener(c *gin.Context) {
 	id := c.Param("id")
+	if !h.c2ResourceAllowed(c, "c2_listener", id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+		return
+	}
 	listener, err := h.mgr().DB().GetC2Listener(id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -186,6 +194,11 @@ func (h *C2Handler) UpdateListener(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	newProjectID := strings.TrimSpace(req.ProjectID)
+	if !h.canAccessProject(c, newProjectID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "project access denied"})
+		return
+	}
 
 	// if the listener is running, key fields cannot be modified
 	if h.mgr().IsListenerRunning(id) {
@@ -196,7 +209,7 @@ func (h *C2Handler) UpdateListener(c *gin.Context) {
 	}
 
 	listener.Name = req.Name
-	listener.ProjectID = strings.TrimSpace(req.ProjectID)
+	listener.ProjectID = newProjectID
 	listener.BindHost = req.BindHost
 	listener.BindPort = req.BindPort
 	listener.ProfileID = req.ProfileID
@@ -204,10 +217,6 @@ func (h *C2Handler) UpdateListener(c *gin.Context) {
 	if req.Config != nil {
 		cfgJSON, _ := json.Marshal(req.Config)
 		listener.ConfigJSON = string(cfgJSON)
-	}
-	if !h.canAccessProject(c, listener.ProjectID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "project access denied"})
-		return
 	}
 	if req.CallbackHost != nil {
 		cfg := &c2.ListenerConfig{}
@@ -238,6 +247,10 @@ func (h *C2Handler) UpdateListener(c *gin.Context) {
 // DeleteListener deletes a listener
 func (h *C2Handler) DeleteListener(c *gin.Context) {
 	id := c.Param("id")
+	if !h.c2ResourceAllowed(c, "c2_listener", id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+		return
+	}
 	if err := h.mgr().DeleteListener(id); err != nil {
 		code := http.StatusInternalServerError
 		if e, ok := err.(*c2.CommonError); ok {
@@ -255,6 +268,10 @@ func (h *C2Handler) DeleteListener(c *gin.Context) {
 // StartListener starts a listener
 func (h *C2Handler) StartListener(c *gin.Context) {
 	id := c.Param("id")
+	if !h.c2ResourceAllowed(c, "c2_listener", id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+		return
+	}
 	listener, err := h.mgr().StartListener(id)
 	if err != nil {
 		code := http.StatusInternalServerError
@@ -275,6 +292,10 @@ func (h *C2Handler) StartListener(c *gin.Context) {
 // StopListener stops a listener
 func (h *C2Handler) StopListener(c *gin.Context) {
 	id := c.Param("id")
+	if !h.c2ResourceAllowed(c, "c2_listener", id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+		return
+	}
 	if err := h.mgr().StopListener(id); err != nil {
 		code := http.StatusInternalServerError
 		if e, ok := err.(*c2.CommonError); ok {
@@ -354,6 +375,10 @@ func (h *C2Handler) GetSession(c *gin.Context) {
 // DeleteSession deletes a session
 func (h *C2Handler) DeleteSession(c *gin.Context) {
 	id := c.Param("id")
+	if !h.c2ResourceAllowed(c, "c2_session", id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+		return
+	}
 	if err := h.mgr().DB().DeleteC2Session(id); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -397,6 +422,10 @@ func (h *C2Handler) DeleteSessions(c *gin.Context) {
 // SetSessionSleep sets the session sleep/jitter and dispatches a sleep task to the implant
 func (h *C2Handler) SetSessionSleep(c *gin.Context) {
 	id := c.Param("id")
+	if !h.c2ResourceAllowed(c, "c2_session", id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+		return
+	}
 	var req struct {
 		SleepSeconds  int `json:"sleep_seconds"`
 		JitterPercent int `json:"jitter_percent"`
@@ -437,6 +466,10 @@ func (h *C2Handler) SetSessionSleep(c *gin.Context) {
 // SetSessionNote updates session note (server-side metadata only, not dispatched to implant)
 func (h *C2Handler) SetSessionNote(c *gin.Context) {
 	id := c.Param("id")
+	if !h.c2ResourceAllowed(c, "c2_session", id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+		return
+	}
 	var req struct {
 		Note string `json:"note"`
 	}
@@ -588,6 +621,10 @@ func (h *C2Handler) DeleteTasks(c *gin.Context) {
 // GetTask retrieves a single task
 func (h *C2Handler) GetTask(c *gin.Context) {
 	id := c.Param("id")
+	if !h.c2ResourceAllowed(c, "c2_task", id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+		return
+	}
 	task, err := h.mgr().DB().GetC2Task(id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -622,7 +659,9 @@ func (h *C2Handler) CreateTask(c *gin.Context) {
 	}
 	if conversationID := strings.TrimSpace(req.ConversationID); conversationID != "" {
 		session, ok := security.CurrentSession(c)
-		if !ok || !h.mgr().DB().UserCanAccessResource(session.UserID, session.Scope, "conversation", conversationID) {
+		scope := c2ScopeForRequest(c, session)
+		if !ok || !c2SessionPermissionAllowed(session, "c2:write") || scope == "" ||
+			!h.mgr().DB().UserCanAccessResource(session.UserID, scope, "conversation", conversationID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "no permission to associate target conversation"})
 			return
 		}
@@ -853,7 +892,9 @@ func (h *C2Handler) PayloadDownload(c *gin.Context) {
 		return
 	}
 	session, ok := security.CurrentSession(c)
-	if !ok || !mgr.DB().UserCanAccessC2Payload(session.UserID, session.Scope, filename) {
+	scope := c2ScopeForRequest(c, session)
+	if !ok || !c2SessionPermissionAllowed(session, "c2:read") || scope == "" ||
+		!mgr.DB().UserCanAccessC2Payload(session.UserID, scope, filename) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
 		return
 	}
@@ -1234,43 +1275,80 @@ func osCreate(path string) (*os.File, error) {
 	return os.Create(path)
 }
 
+func c2PermissionForRequest(c *gin.Context) string {
+	switch c.Request.Method {
+	case http.MethodGet, http.MethodHead:
+		return "c2:read"
+	case http.MethodDelete:
+		return "c2:delete"
+	default:
+		return "c2:write"
+	}
+}
+
+func c2SessionPermissionAllowed(session security.Session, permission string) bool {
+	return session.Permissions[permission]
+}
+
+func c2ScopeForRequest(c *gin.Context, session security.Session) string {
+	scope := strings.TrimSpace(session.ScopeFor(c2PermissionForRequest(c)))
+	switch scope {
+	case database.RBACScopeAll, database.RBACScopeAssigned, database.RBACScopeOwn:
+		return scope
+	default:
+		return ""
+	}
+}
+
 func c2AccessFromContext(c *gin.Context) database.RBACListAccess {
 	session, ok := security.CurrentSession(c)
-	if !ok {
+	if !ok || !c2SessionPermissionAllowed(session, c2PermissionForRequest(c)) {
 		return database.RBACListAccess{}
 	}
-	return database.RBACListAccess{UserID: session.UserID, Scope: session.Scope}
+	scope := c2ScopeForRequest(c, session)
+	if scope == "" {
+		return database.RBACListAccess{}
+	}
+	return database.RBACListAccess{UserID: session.UserID, Scope: scope}
 }
 
 func (h *C2Handler) canAccessProject(c *gin.Context, projectID string) bool {
 	projectID = strings.TrimSpace(projectID)
-	if projectID == "" {
-		return true
-	}
 	session, ok := security.CurrentSession(c)
-	if !ok {
+	if !ok || !c2SessionPermissionAllowed(session, c2PermissionForRequest(c)) {
 		return false
 	}
-	if session.Scope == database.RBACScopeAll {
+	scope := c2ScopeForRequest(c, session)
+	if scope == "" {
+		return false
+	}
+	// Empty project means an unbound listener. It is still owned and assigned
+	// to its creator, so a scoped writer may create/manage one but cannot use
+	// it to reach another project's resources.
+	if projectID == "" || scope == database.RBACScopeAll {
 		return true
 	}
 	mgr := h.mgr()
 	if mgr == nil {
 		return false
 	}
-	return mgr.DB().UserCanAccessResource(session.UserID, session.Scope, "project", projectID)
+	return mgr.DB().UserCanAccessResource(session.UserID, scope, "project", projectID)
 }
 
 func (h *C2Handler) c2ResourceAllowed(c *gin.Context, resourceType, resourceID string) bool {
 	session, ok := security.CurrentSession(c)
-	if !ok {
+	if !ok || !c2SessionPermissionAllowed(session, c2PermissionForRequest(c)) {
+		return false
+	}
+	scope := c2ScopeForRequest(c, session)
+	if scope == "" {
 		return false
 	}
 	mgr := h.mgr()
 	if mgr == nil {
 		return false
 	}
-	return mgr.DB().UserCanAccessResource(session.UserID, session.Scope, resourceType, resourceID)
+	return mgr.DB().UserCanAccessResource(session.UserID, scope, resourceType, resourceID)
 }
 
 func (h *C2Handler) c2EventAllowed(c *gin.Context, e *c2.Event) bool {
@@ -1278,10 +1356,14 @@ func (h *C2Handler) c2EventAllowed(c *gin.Context, e *c2.Event) bool {
 		return false
 	}
 	session, ok := security.CurrentSession(c)
-	if !ok {
+	if !ok || !c2SessionPermissionAllowed(session, c2PermissionForRequest(c)) {
 		return false
 	}
-	if session.Scope == database.RBACScopeAll {
+	scope := c2ScopeForRequest(c, session)
+	if scope == "" {
+		return false
+	}
+	if scope == database.RBACScopeAll {
 		return true
 	}
 	mgr := h.mgr()
@@ -1289,10 +1371,10 @@ func (h *C2Handler) c2EventAllowed(c *gin.Context, e *c2.Event) bool {
 		return false
 	}
 	if strings.TrimSpace(e.SessionID) != "" {
-		return mgr.DB().UserCanAccessResource(session.UserID, session.Scope, "c2_session", e.SessionID)
+		return mgr.DB().UserCanAccessResource(session.UserID, scope, "c2_session", e.SessionID)
 	}
 	if strings.TrimSpace(e.TaskID) != "" {
-		return mgr.DB().UserCanAccessResource(session.UserID, session.Scope, "c2_task", e.TaskID)
+		return mgr.DB().UserCanAccessResource(session.UserID, scope, "c2_task", e.TaskID)
 	}
 	return false
 }

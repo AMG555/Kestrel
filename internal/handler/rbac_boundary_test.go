@@ -440,3 +440,76 @@ func performAssignedHandler(user *database.RBACUser, method, path string, body i
 	handler(c)
 	return w
 }
+
+func TestChatUploadsConversationArtifactRejectsTraversalBetweenConversations(t *testing.T) {
+	db, user := setupConversationRBACTest(t)
+	allowed, _ := db.CreateConversation("allowed", database.ConversationCreateMeta{})
+	hidden, _ := db.CreateConversation("hidden", database.ConversationCreateMeta{})
+	if err := db.AssignResourceToUser(user.ID, "conversation", allowed.ID); err != nil {
+		t.Fatal(err)
+	}
+	root := db.ConversationArtifactsBaseDir()
+	if err := os.MkdirAll(filepath.Join(root, allowed.ID), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	secretPath := filepath.Join(root, hidden.ID, "secret.txt")
+	if err := os.MkdirAll(filepath.Dir(secretPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secretPath, []byte("foreign-conversation-secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, allowed.ID, "own.txt"), []byte("own-content"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	h := NewChatUploadsHandler(zap.NewNop(), db)
+	session := security.Session{
+		UserID: user.ID, Scope: database.RBACScopeAssigned,
+		Permissions: map[string]bool{"files:read": true, "files:write": true},
+	}
+	traversal := "__conversation_artifact__/" + allowed.ID + "/../" + hidden.ID + "/secret.txt"
+
+	if h.conversationArtifactVirtualPathAllowed(ginContextWithSession(session), traversal) {
+		t.Fatal("traversal across conversation artifact boundary was allowed")
+	}
+
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		handle gin.HandlerFunc
+	}{
+		{"download", http.MethodGet, "/api/chat-uploads/download?path=" + url.QueryEscape(traversal), h.Download},
+		{"resolve", http.MethodGet, "/api/chat-uploads/path?kind=file&path=" + url.QueryEscape(traversal), h.ResolvePath},
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(tc.method, tc.path, nil)
+		c.Set(security.ContextSessionKey, session)
+		tc.handle(c)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("%s status = %d, want 403: %s", tc.name, w.Code, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "foreign-conversation-secret") {
+			t.Fatalf("%s leaked foreign conversation artifact", tc.name)
+		}
+	}
+
+	// The authorized conversation's own artifact remains readable.
+	ownPath := "__conversation_artifact__/" + allowed.ID + "/own.txt"
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/chat-uploads/download?path="+url.QueryEscape(ownPath), nil)
+	c.Set(security.ContextSessionKey, session)
+	h.Download(c)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "own-content") {
+		t.Fatalf("own artifact download status = %d body = %s", w.Code, w.Body.String())
+	}
+}
+
+func ginContextWithSession(session security.Session) *gin.Context {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Set(security.ContextSessionKey, session)
+	return c
+}

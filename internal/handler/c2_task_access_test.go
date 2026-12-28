@@ -36,7 +36,7 @@ func TestC2TaskWaitAndCancelRejectForeignTask(t *testing.T) {
 	h := NewC2Handler(c2.NewManager(db, zap.NewNop(), t.TempDir()), zap.NewNop())
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
-		c.Set(security.ContextSessionKey, security.Session{UserID: "other", Scope: database.RBACScopeOwn})
+		c.Set(security.ContextSessionKey, security.Session{UserID: "other", Scope: database.RBACScopeOwn, Permissions: map[string]bool{"c2:read": true, "c2:write": true}})
 	})
 	r.GET("/tasks/:id/wait", h.WaitTask)
 	r.POST("/tasks/:id/cancel", h.CancelTask)
@@ -57,7 +57,7 @@ func TestC2TaskWaitAndCancelRejectForeignTask(t *testing.T) {
 	// The same endpoints must still work for the listener's owner.
 	owned := gin.New()
 	owned.Use(func(c *gin.Context) {
-		c.Set(security.ContextSessionKey, security.Session{UserID: "owner", Scope: database.RBACScopeOwn})
+		c.Set(security.ContextSessionKey, security.Session{UserID: "owner", Scope: database.RBACScopeOwn, Permissions: map[string]bool{"c2:read": true, "c2:write": true}})
 	})
 	owned.GET("/tasks/:id/wait", h.WaitTask)
 	owned.POST("/tasks/:id/cancel", h.CancelTask)
@@ -93,7 +93,7 @@ func TestC2GetSessionAndBeaconAliasRejectForeignOwner(t *testing.T) {
 	newRouter := func(userID string) *gin.Engine {
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
-			c.Set(security.ContextSessionKey, security.Session{UserID: userID, Scope: database.RBACScopeOwn})
+			c.Set(security.ContextSessionKey, security.Session{UserID: userID, Scope: database.RBACScopeOwn, Permissions: map[string]bool{"c2:read": true, "c2:write": true}})
 		})
 		r.GET("/beacons/:id", h.GetSession)
 		return r

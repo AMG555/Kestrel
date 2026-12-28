@@ -7,9 +7,26 @@ import (
 	"strings"
 )
 
-// SkillDir returns the absolute path to a skill package directory.
-func SkillDir(skillsRoot, skillID string) string {
-	return filepath.Join(skillsRoot, skillID)
+// ResolveSkillDir returns the path to a skill package directory after ensuring
+// the skill identifier is a single safe path segment contained in skillsRoot.
+func ResolveSkillDir(skillsRoot, skillID string) (string, error) {
+	skillID = strings.TrimSpace(skillID)
+	if skillID == "" || skillID == "." || skillID == ".." ||
+		strings.HasPrefix(skillID, ".") ||
+		strings.ContainsAny(skillID, `/\`+"\x00") ||
+		filepath.Base(skillID) != skillID {
+		return "", fmt.Errorf("invalid skill id %q", skillID)
+	}
+	cleanRoot := filepath.Clean(skillsRoot)
+	abs := filepath.Join(cleanRoot, skillID)
+	rel, err := filepath.Rel(cleanRoot, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("skill id escapes skills directory: %q", skillID)
+	}
+	if st, err := os.Lstat(abs); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("skill %q must not be a symlink", skillID)
+	}
+	return abs, nil
 }
 
 // ResolveSKILLPath returns SKILL.md path or error if missing.

@@ -268,6 +268,44 @@ func TestRBACConversationAccessInheritsProject(t *testing.T) {
 	}
 }
 
+func TestRBACBatchTaskAccessInheritsProject(t *testing.T) {
+	db := newRBACTestDB(t)
+	user, err := db.CreateRBACUser("project-batch-member", "Project Batch Member", "hash", true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p1, err := db.CreateProject(&Project{Name: "visible"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := db.CreateProject(&Project{Name: "hidden"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AssignResourceToUser(user.ID, "project", p1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateBatchQueue("q_visible", "visible", "", "eino_single", "manual", "", nil, p1.ID, 1, []map[string]interface{}{{"id": "t1", "message": "a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateBatchQueue("q_hidden", "hidden", "", "eino_single", "manual", "", nil, p2.ID, 1, []map[string]interface{}{{"id": "t2", "message": "b"}}); err != nil {
+		t.Fatal(err)
+	}
+	queues, err := db.ListBatchQueuesForAccess(50, 0, "all", "", user.ID, RBACScopeAssigned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queues) != 1 || queues[0].ID != "q_visible" {
+		t.Fatalf("queues = %#v, want only q_visible", queues)
+	}
+	if !db.UserCanAccessResource(user.ID, RBACScopeAssigned, "batch_task", "q_visible") {
+		t.Fatal("expected project assignment to allow batch queue detail")
+	}
+	if db.UserCanAccessResource(user.ID, RBACScopeAssigned, "batch_task", "q_hidden") {
+		t.Fatal("unexpected access to hidden batch queue")
+	}
+}
+
 func TestRBACBatchResourceAssignmentValidationAndAtomicity(t *testing.T) {
 	db := newRBACTestDB(t)
 	user, err := db.CreateRBACUser("batch-member", "Batch Member", "hash", true, nil)

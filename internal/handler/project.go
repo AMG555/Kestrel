@@ -469,7 +469,13 @@ func (h *ProjectHandler) ListTestObjects(c *gin.Context) {
 
 // UpdateTestObjectStatus PATCH /api/projects/:id/test-objects/:objectId
 func (h *ProjectHandler) UpdateTestObjectStatus(c *gin.Context) {
-	objectID := c.Param("objectId")
+	projectID := strings.TrimSpace(c.Param("id"))
+	objectID := strings.TrimSpace(c.Param("objectId"))
+	object, err := h.db.GetTestObject(objectID)
+	if err != nil || object == nil || strings.TrimSpace(object.ProjectID) != projectID {
+		c.JSON(http.StatusNotFound, gin.H{"error": "test object not found"})
+		return
+	}
 	var body struct {
 		Status string `json:"status"`
 	}

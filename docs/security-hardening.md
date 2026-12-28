@@ -125,6 +125,11 @@ that genuinely need instance-wide access:
   conversations the caller can access for non-`all` sessions; logs without an
   accessible conversation are hidden, explicit foreign `conversationId` or
   `messageId` filters return `403`, and a missing session fails closed.
+- Batch task queue detail and mutation routes inherit project access like the
+  queue list; foreign queues fail closed. Skill package identifiers and paths
+  are contained under the skills root, conversation artifact virtual paths
+  reject cross-conversation traversal, and test-object status updates require
+  the object to belong to the route project.
 - Configuration read endpoints (`GET /api/config`, `GET /api/robots/config`,
   external MCP responses, and the `PUT` responses that echo configuration)
   never return saved credentials: provider API keys, `mcp.AuthHeaderValue`, and
@@ -176,6 +181,7 @@ WebShell:
 - authorized targets only;
 - targets validated as `http`/`https` public addresses before connection save, probe, execute, or file operations; internal, private, loopback, reserved, and cloud metadata targets are rejected by default;
 - C2 session and `/c2/beacons/:id` alias reads enforce the same listener/session ownership boundary;
+- C2 listener/session/task mutations enforce the permission-specific scope and resource access; creating or reassigning a listener validates target project access;
 - clear naming;
 - write/delete/execute requires approval;
 - delete connections after project end.

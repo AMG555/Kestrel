@@ -546,6 +546,9 @@ func (db *DB) UserCanAccessResource(userID, scope, resourceType, resourceID stri
 	if resourceType == "conversation" {
 		return db.userCanAccessConversationViaParent(userID, scope, resourceID)
 	}
+	if resourceType == "batch_task" {
+		return db.userCanAccessBatchTaskViaParent(userID, scope, resourceID)
+	}
 	if strings.HasPrefix(resourceType, "c2_") {
 		return db.userCanAccessC2ViaParent(userID, scope, resourceType, resourceID)
 	}
@@ -555,6 +558,15 @@ func (db *DB) UserCanAccessResource(userID, scope, resourceType, resourceID stri
 func (db *DB) userCanAccessAssetViaParent(userID, scope, assetID string) bool {
 	var projectID sql.NullString
 	if err := db.QueryRow(`SELECT project_id FROM assets WHERE id = ?`, assetID).Scan(&projectID); err != nil {
+		return false
+	}
+	return projectID.Valid && strings.TrimSpace(projectID.String) != "" &&
+		db.UserCanAccessResource(userID, scope, "project", strings.TrimSpace(projectID.String))
+}
+
+func (db *DB) userCanAccessBatchTaskViaParent(userID, scope, queueID string) bool {
+	var projectID sql.NullString
+	if err := db.QueryRow(`SELECT project_id FROM batch_task_queues WHERE id = ?`, queueID).Scan(&projectID); err != nil {
 		return false
 	}
 	return projectID.Valid && strings.TrimSpace(projectID.String) != "" &&

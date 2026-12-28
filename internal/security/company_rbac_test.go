@@ -154,3 +154,58 @@ func TestCompanyResourceAccessGuardedByMiddleware(t *testing.T) {
 		t.Fatalf("company assignment widened project route access: %d, want 403", code)
 	}
 }
+
+func TestBatchQueueResourceAccessGuardedByProjectAssignment(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := database.NewDB(filepath.Join(t.TempDir(), "batch-rbac.db"), zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	user, err := db.CreateRBACUser("batch-member", "Batch Member", "hash", true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	visibleProject, err := db.CreateProject(&database.Project{Name: "Visible"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hiddenProject, err := db.CreateProject(&database.Project{Name: "Hidden"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AssignResourceToUser(user.ID, "project", visibleProject.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateBatchQueue("q_visible", "visible", "", "eino_single", "manual", "", nil, visibleProject.ID, 1, []map[string]interface{}{{"id": "t1", "message": "a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateBatchQueue("q_hidden", "hidden", "", "eino_single", "manual", "", nil, hiddenProject.ID, 1, []map[string]interface{}{{"id": "t2", "message": "b"}}); err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(ContextSessionKey, Session{
+			UserID:      user.ID,
+			Username:    user.Username,
+			Permissions: map[string]bool{"tasks:read": true},
+			Scope:       database.RBACScopeAssigned,
+		})
+		c.Next()
+	})
+	router.Use(RBACMiddleware(db))
+	router.GET("/api/batch-tasks/:queueId", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
+	for _, tc := range []struct {
+		queueID string
+		want    int
+	}{
+		{"q_visible", http.StatusOK},
+		{"q_hidden", http.StatusForbidden},
+	} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/batch-tasks/"+tc.queueID, nil))
+		if w.Code != tc.want {
+			t.Fatalf("queue %s status = %d, want %d: %s", tc.queueID, w.Code, tc.want, w.Body.String())
+		}
+	}
+}

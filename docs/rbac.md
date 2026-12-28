@@ -153,6 +153,9 @@ Some definitions have no owner. Their mutations require the corresponding permis
 - Auto-fix proposals are creator-owned for non-`all` sessions: list/get/approve/reject only see proposals whose `created_by_user_id` matches the session user; foreign or unowned proposal IDs return `404` and a missing session fails closed.
 - Existing chat-upload attachments referenced through `serverPath` must be owned by the caller or belong to a conversation the caller can access; inline content still writes under the target conversation. Cross-user upload paths are rejected instead of being attached or moved into another conversation.
 - Knowledge retrieval logs (`GET /api/knowledge/retrieval-logs`) are conversation-scoped for non-`all` sessions: only logs whose `conversation_id` belongs to a conversation the caller can access are returned, logs with missing/deleted conversations are hidden, and explicit foreign `conversationId` or `messageId` filters return `403`. The limit is applied after filtering, and a missing session fails closed.
+- C2 listener, session, and task routes apply the permission-specific scope (`c2:read`, `c2:write`, `c2:delete`) and check per-resource access in addition to route-level RBAC; creating or reassigning a listener to a project requires access to that project, while an empty project is an unbound listener still owned/assigned to its creator.
+- Batch task queue detail and mutation routes inherit project access the same way the queue list does: a project-assigned or project-owner caller can access queues bound to that project, and foreign queues fail closed.
+- Skill package reads and writes resolve identifiers and relative paths under the skills root (rejecting traversal, dot segments and symlinked skill directories); conversation artifact virtual paths reject cross-conversation traversal and `.`/`..` rename targets; test-object status updates require the object to belong to the route project.
 
 ---
 
@@ -176,10 +179,11 @@ Supported inheritance includes:
 | Conversation | Project |
 | Vulnerability | Project or related conversation |
 | Message, process detail, attack chain | Conversation |
+| Batch task queue | Project |
 | C2 Session | Listener |
 | C2 Task/file/event | Session, Task, or Listener chain |
 
-Assigning a project therefore usually avoids assigning each conversation and vulnerability separately. The concrete route/tool server check remains authoritative.
+Assigning a project therefore usually avoids assigning each conversation, batch task queue, and vulnerability separately. The concrete route/tool server check remains authoritative. C2 listener/session/task mutations use the permission-specific scope and resource check, and creating or moving a listener into a project validates access to that project.
 
 Finding aggregates and auxiliary data follow the same scope: SARIF/JSON report exports reject an explicit `project_id` outside the caller's access; suppressions, verification verdicts, finding evidence, and tool executions are filtered to accessible projects/findings; suppressing or unsuppressing a finding requires visibility of that finding and rejects a foreign `project_id` override; surface coverage requires project access. Public report share links and project badges are intentionally unauthenticated surfaces (share reports require a stored share token, while the badge renders aggregate counts by project ID and verifies a supplied share token).
 
