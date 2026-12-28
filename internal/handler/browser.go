@@ -102,6 +102,22 @@ func (h *BrowserHandler) availability(c *gin.Context) bool {
 	return true
 }
 
+// requireTrafficExportAccess enforces that the optional traffic export uses
+// audit:write with all scope. The traffic log is process-global with no
+// per-user ownership, so a mixed-scope principal whose audit:write is only
+// assigned/own cannot write to it even when browser:control has all scope.
+func requireTrafficExportAccess(c *gin.Context) bool {
+	session, ok := security.CurrentSession(c)
+	if !ok || !session.Permissions["audit:write"] || session.ScopeFor("audit:write") != database.RBACScopeAll {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error":      "insufficient permissions",
+			"permission": "audit:write",
+		})
+		return false
+	}
+	return true
+}
+
 func (h *BrowserHandler) session(c *gin.Context) (*livebrowser.Session, bool) {
 	id := strings.TrimSpace(c.Param("id"))
 	if id == "" {
@@ -278,6 +294,9 @@ func (h *BrowserHandler) Network(c *gin.Context) {
 // stored, only the metadata the capture already retained; pending entries and
 // non-http(s) URLs are reported as skipped rather than silently dropped.
 func (h *BrowserHandler) NetworkExport(c *gin.Context) {
+	if !requireTrafficExportAccess(c) {
+		return
+	}
 	if demoguard.Global().Enabled() {
 		c.JSON(http.StatusForbidden, gin.H{"error": "browser network export is unavailable in hosted demo mode", "demo": true})
 		return
@@ -441,8 +460,7 @@ func (h *BrowserHandler) AuthCapture(c *gin.Context) {
 		return
 	}
 	if body.Export {
-		if !security.SessionHasPermission(c, "audit:write") {
-			c.JSON(http.StatusForbidden, gin.H{"error": "insufficient permissions", "permission": "audit:write"})
+		if !requireTrafficExportAccess(c) {
 			return
 		}
 		if !h.toTraffic {

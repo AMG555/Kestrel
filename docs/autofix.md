@@ -185,8 +185,12 @@ When enabled, authenticated self-hosted deployments expose:
 | `POST /api/fix-proposals/:id/approve` | `fix_proposal:write` | Record an approval decision for a pending proposal; optional JSON `{"comment": "..."}`. |
 | `POST /api/fix-proposals/:id/reject` | `fix_proposal:write` | Record a rejection decision for a pending proposal; optional JSON `{"comment": "..."}`. |
 
-The authenticated session username is recorded as the reviewer. A decision
-returns `{"proposal": ..., "proposal_only": true, "applied": false,
+The authenticated session username is recorded as the reviewer. Non-`all`
+sessions are scoped to their own proposals: list/get/approve/reject operate only
+on proposals whose `created_by_user_id` matches the session user; foreign or
+legacy unowned proposal IDs return `404` (same as unknown ids), and requests
+without a session fail closed. An `all`-scoped session may review any proposal.
+A decision returns `{"proposal": ..., "proposal_only": true, "applied": false,
 "source_tree_mutated": false}`; a second decision returns `409`; an unknown id
 returns `404`. Each decision writes an audit row with category `fix_proposal`,
 action `approve` or `reject`, resource type `fix_proposal`, and detail fields

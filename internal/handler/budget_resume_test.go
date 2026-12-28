@@ -8,7 +8,9 @@ import (
 	"testing"
 
 	"kestrel/internal/budget"
+	"kestrel/internal/database"
 	"kestrel/internal/runbudget"
+	"kestrel/internal/security"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -93,6 +95,7 @@ func TestSystemStatusReportsPausedRuns(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, "/api/system/info", nil)
+	c.Set(security.ContextSessionKey, security.Session{UserID: "admin", Scope: database.RBACScopeAll})
 	h.GetSystemStatus(c)
 
 	var body struct {

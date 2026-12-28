@@ -116,14 +116,24 @@ func (db *DB) CreateFixProposal(p *FixProposal) (*FixProposal, error) {
 
 // GetFixProposal returns one proposal by id.
 func (db *DB) GetFixProposal(ctx context.Context, id string) (*FixProposal, error) {
+	return db.GetFixProposalForAccess(ctx, id, RBACListAccess{Scope: RBACScopeAll})
+}
+
+// GetFixProposalForAccess returns one proposal by id when it is visible to
+// access. Non-all scopes only see proposals they created; ownerless or foreign
+// proposals fail closed as not found.
+func (db *DB) GetFixProposalForAccess(ctx context.Context, id string, access RBACListAccess) (*FixProposal, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil, ErrFixProposalNotFound
 	}
-	row := db.QueryRowContext(ctx, `
+	query := `
 		SELECT id, title, summary, diff, files_json, verification_json, verification_status,
 			status, created_by, created_by_user_id, reviewer, review_comment, created_at, reviewed_at
-		FROM fix_proposals WHERE id = ?`, id)
+		FROM fix_proposals WHERE id = ?`
+	args := []interface{}{id}
+	query, args = appendFixProposalAccessFilter(query, args, access)
+	row := db.QueryRowContext(ctx, query, args...)
 	p, err := scanFixProposal(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -136,21 +146,23 @@ func (db *DB) GetFixProposal(ctx context.Context, id string) (*FixProposal, erro
 
 // ListFixProposals returns proposals newest first, optionally filtered by status.
 func (db *DB) ListFixProposals(ctx context.Context, filter FixProposalFilter) ([]*FixProposal, error) {
+	return db.ListFixProposalsForAccess(ctx, filter, RBACListAccess{Scope: RBACScopeAll})
+}
+
+// ListFixProposalsForAccess returns proposals visible to access newest first.
+func (db *DB) ListFixProposalsForAccess(ctx context.Context, filter FixProposalFilter, access RBACListAccess) ([]*FixProposal, error) {
 	query := `SELECT id, title, summary, diff, files_json, verification_json, verification_status,
 		status, created_by, created_by_user_id, reviewer, review_comment, created_at, reviewed_at
-		FROM fix_proposals`
-	where := []string{}
+		FROM fix_proposals WHERE 1=1`
 	args := []interface{}{}
 	if status := strings.TrimSpace(filter.Status); status != "" {
 		if !validFixProposalStatus(status) {
 			return nil, fmt.Errorf("invalid fix proposal status %q", status)
 		}
-		where = append(where, "status = ?")
+		query += " AND status = ?"
 		args = append(args, status)
 	}
-	if len(where) > 0 {
-		query += " WHERE " + strings.Join(where, " AND ")
-	}
+	query, args = appendFixProposalAccessFilter(query, args, access)
 	limit := filter.Limit
 	if limit <= 0 {
 		limit = 20
@@ -186,19 +198,24 @@ func (db *DB) ListFixProposals(ctx context.Context, filter FixProposalFilter) ([
 
 // CountFixProposals returns the number of proposals matching an optional status.
 func (db *DB) CountFixProposals(ctx context.Context, status string) (int, error) {
+	return db.CountFixProposalsForAccess(ctx, status, RBACListAccess{Scope: RBACScopeAll})
+}
+
+// CountFixProposalsForAccess returns the number of proposals visible to access.
+func (db *DB) CountFixProposalsForAccess(ctx context.Context, status string, access RBACListAccess) (int, error) {
 	status = strings.TrimSpace(status)
-	if status == "" {
-		var n int
-		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM fix_proposals`).Scan(&n); err != nil {
-			return 0, fmt.Errorf("count fix proposals failed: %w", err)
+	query := `SELECT COUNT(*) FROM fix_proposals WHERE 1=1`
+	args := []interface{}{}
+	if status != "" {
+		if !validFixProposalStatus(status) {
+			return 0, fmt.Errorf("invalid fix proposal status %q", status)
 		}
-		return n, nil
+		query += " AND status = ?"
+		args = append(args, status)
 	}
-	if !validFixProposalStatus(status) {
-		return 0, fmt.Errorf("invalid fix proposal status %q", status)
-	}
+	query, args = appendFixProposalAccessFilter(query, args, access)
 	var n int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM fix_proposals WHERE status = ?`, status).Scan(&n); err != nil {
+	if err := db.QueryRowContext(ctx, query, args...).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count fix proposals failed: %w", err)
 	}
 	return n, nil
@@ -208,6 +225,11 @@ func (db *DB) CountFixProposals(ctx context.Context, status string) (int, error)
 // the reviewer, a bounded redacted comment and the reviewed time. A decision is
 // only a review record: it never applies, commits, pushes or merges a patch.
 func (db *DB) DecideFixProposal(ctx context.Context, id, decision, reviewer, comment string) (*FixProposal, error) {
+	return db.DecideFixProposalForAccess(ctx, id, decision, reviewer, comment, RBACListAccess{Scope: RBACScopeAll})
+}
+
+// DecideFixProposalForAccess decides a pending proposal visible to access.
+func (db *DB) DecideFixProposalForAccess(ctx context.Context, id, decision, reviewer, comment string, access RBACListAccess) (*FixProposal, error) {
 	id = strings.TrimSpace(id)
 	decision = strings.ToLower(strings.TrimSpace(decision))
 	if decision != FixProposalStatusApproved && decision != FixProposalStatusRejected {
@@ -216,11 +238,13 @@ func (db *DB) DecideFixProposal(ctx context.Context, id, decision, reviewer, com
 	reviewer = boundText(autofix.RedactText(strings.TrimSpace(reviewer)), 200)
 	comment = boundText(autofix.RedactText(strings.TrimSpace(comment)), 2000)
 	now := time.Now().UTC()
-	res, err := db.ExecContext(ctx, `
+	query := `
 		UPDATE fix_proposals
 		SET status = ?, reviewer = ?, review_comment = ?, reviewed_at = ?
-		WHERE id = ? AND status = ?`,
-		decision, reviewer, comment, now.Format(time.RFC3339Nano), id, FixProposalStatusPending)
+		WHERE id = ? AND status = ?`
+	args := []interface{}{decision, reviewer, comment, now.Format(time.RFC3339Nano), id, FixProposalStatusPending}
+	query, args = appendFixProposalAccessFilter(query, args, access)
+	res, err := db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("decide fix proposal failed: %w", err)
 	}
@@ -229,8 +253,8 @@ func (db *DB) DecideFixProposal(ctx context.Context, id, decision, reviewer, com
 		return nil, err
 	}
 	if n == 0 {
-		// Distinguish a missing proposal from one already decided.
-		_, getErr := db.GetFixProposal(ctx, id)
+		// Distinguish a missing/foreign proposal from one already decided.
+		_, getErr := db.GetFixProposalForAccess(ctx, id, access)
 		if getErr != nil {
 			if errors.Is(getErr, ErrFixProposalNotFound) {
 				return nil, ErrFixProposalNotFound
@@ -239,7 +263,18 @@ func (db *DB) DecideFixProposal(ctx context.Context, id, decision, reviewer, com
 		}
 		return nil, ErrFixProposalConflict
 	}
-	return db.GetFixProposal(ctx, id)
+	return db.GetFixProposalForAccess(ctx, id, access)
+}
+
+func appendFixProposalAccessFilter(query string, args []interface{}, access RBACListAccess) (string, []interface{}) {
+	if access.Scope == RBACScopeAll {
+		return query, args
+	}
+	userID := strings.TrimSpace(access.UserID)
+	if userID == "" {
+		return query + " AND 1=0", args
+	}
+	return query + " AND created_by_user_id = ?", append(args, userID)
 }
 
 type fixProposalScanner interface {

@@ -136,7 +136,8 @@ A third, independent opt-in (`browser.network_capture_to_traffic`, default
 durable traffic log with source `"browser"` for unified review, HAR export and
 filtering. It is ineffective unless `browser.network_capture` is also true, is
 unavailable in hosted demo mode, and requires both `browser:control` and
-`audit:write` (the MCP tool is registered only when both config flags are on).
+`audit:write`, each with `all` scope because the browser manager and traffic log
+are process-global (the MCP tool is registered only when both config flags are on).
 Each call inspects at most 100 entries matching the same filters as
 `browser_network`; only completed or failed `http`/`https` entries are stored,
 while pending requests and non-`http(s)` schemes such as `wss:` are counted as
@@ -203,9 +204,9 @@ Two surfaces share that injection path:
 Exporting from a one-shot capture reuses the existing metadata-only export
 flags and permissions: `browser.network_capture` and
 `browser.network_capture_to_traffic` must both be true, the route already
-requires `browser:control` and the handler additionally requires `audit:write`
-(the MCP authorizer requires `audit:write` whenever `export` is true), and
-only completed/failed `http(s)` request metadata is stored with source
+requires `browser:control` with `all` scope and the handler additionally
+requires `audit:write` with `all` scope (the MCP authorizer requires both scopes
+whenever `export` is true), and only completed/failed `http(s)` request metadata is stored with source
 `browser` — no headers, cookies, post data or bodies are captured or invented.
 With `browser.network_capture_to_traffic: false` or `browser.network_capture:
 false`, `export: true` is refused with `403` instead of silently doing nothing.
@@ -225,7 +226,12 @@ is observation, not vulnerability proof.
 ## HTTP API
 
 All routes require a session and are permission-checked: reading needs
-`browser:read`, starting, driving or closing needs `browser:control`.
+`browser:read` and starting, driving or closing needs `browser:control`. Both
+permissions require `all` scope because live sessions live in one process-global
+manager without per-user ownership; an `assigned` or `own`-scoped browser
+permission is refused, and the built-in browser MCP tools enforce the same
+boundary. Exporting metadata to the traffic log additionally requires
+`audit:write` with `all` scope.
 
 | Method and path | Purpose |
 | --- | --- |
@@ -236,8 +242,8 @@ All routes require a session and are permission-checked: reading needs
 | `POST /api/browser/:id/navigate` | Open a URL. |
 | `GET /api/browser/:id/snapshot` | URL, title, bounded text, and interactive elements with x/y/width/height. |
 | `GET /api/browser/:id/network` | Bounded captured request metadata (`resource_type`, `method`, `state`, `contains`, `since_sequence`, `limit` query parameters); reports `enabled: false` when `browser.network_capture` is off. |
-| `POST /api/browser/:id/network/export` | Copy bounded captured metadata into the traffic log as source `browser` (default-off `browser.network_capture_to_traffic`; requires `browser:control` + `audit:write`; JSON body supports the same filters plus `since_sequence` and `limit`; refuses `state: pending`). |
-| `POST /api/browser/auth-capture` | Turnkey authenticated one-shot capture: create a throwaway session, inject the saved `security.auth_session_file` cookies, navigate the requested `url`, snapshot, optionally capture/export metadata (`export: true` also needs `browser.network_capture`, `browser.network_capture_to_traffic` and `audit:write`), and close the session on every path (default-off `browser.auth_capture_enabled`; demo refused). |
+| `POST /api/browser/:id/network/export` | Copy bounded captured metadata into the traffic log as source `browser` (default-off `browser.network_capture_to_traffic`; requires `browser:control` and `audit:write` with `all` scope; JSON body supports the same filters plus `since_sequence` and `limit`; refuses `state: pending`). |
+| `POST /api/browser/auth-capture` | Turnkey authenticated one-shot capture: create a throwaway session, inject the saved `security.auth_session_file` cookies, navigate the requested `url`, snapshot, optionally capture/export metadata (`export: true` also needs `browser.network_capture`, `browser.network_capture_to_traffic` and `audit:write` with `all` scope), and close the session on every path (default-off `browser.auth_capture_enabled`; demo refused). |
 | `POST /api/browser/:id/auth` | Inject the saved `security.auth_session_file` cookies into an existing session without navigating or closing it (default-off `browser.auth_capture_enabled`; demo refused). |
 | `GET /api/browser/:id/frame` | One JPEG of the viewport. |
 | `GET /api/browser/:id/stream` | `multipart/x-mixed-replace` frame stream for a client that can send the auth header. |

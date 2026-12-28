@@ -1052,6 +1052,8 @@ var processStartTime = time.Now()
 
 // GetSystemStatus serves GET /api/monitor/status and /api/system/info for real-time telemetry.
 func (h *MonitorHandler) GetSystemStatus(c *gin.Context) {
+	access := notificationAccessFromContext(c)
+	allScope := access.Scope == database.RBACScopeAll
 	uptimeSecs := int64(time.Since(processStartTime).Seconds())
 
 	toolCount := 0
@@ -1093,16 +1095,54 @@ func (h *MonitorHandler) GetSystemStatus(c *gin.Context) {
 		dbSizeBytes = pageCount * pageSize
 		dbSizeMB = float64(dbSizeBytes) / (1024 * 1024)
 
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM rbac_users").Scan(&usersCount)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM projects").Scan(&projectsCount)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM assets").Scan(&assetsCount)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities").Scan(&vulnsCount)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM conversations").Scan(&sessionsCount)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_executions").Scan(&toolExecsCount)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM audit_logs").Scan(&auditLogsCount)
+		if allScope {
+			_ = h.db.QueryRow("SELECT COUNT(*) FROM rbac_users").Scan(&usersCount)
+			_ = h.db.QueryRow("SELECT COUNT(*) FROM projects").Scan(&projectsCount)
+			_ = h.db.QueryRow("SELECT COUNT(*) FROM assets").Scan(&assetsCount)
+			_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities").Scan(&vulnsCount)
+			_ = h.db.QueryRow("SELECT COUNT(*) FROM conversations").Scan(&sessionsCount)
+			_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_executions").Scan(&toolExecsCount)
+			_ = h.db.QueryRow("SELECT COUNT(*) FROM audit_logs").Scan(&auditLogsCount)
+		} else {
+			if n, err := h.db.CountProjectsForAccess("", "", access.UserID, access.Scope); err == nil {
+				projectsCount = n
+			}
+			if n, err := h.db.CountAssetsForAccess(access); err == nil {
+				assetsCount = n
+			}
+			if stats, err := h.db.GetVulnerabilityStatsForAccess(database.VulnerabilityListFilter{}, access); err == nil {
+				if total, ok := stats["total"].(int); ok {
+					vulnsCount = total
+				}
+			}
+			if n, err := h.db.CountConversationsForAccess("", "", access.UserID, access.Scope); err == nil {
+				sessionsCount = n
+			}
+			if n, err := h.db.CountToolExecutionsForAccess("", "", access); err == nil {
+				toolExecsCount = n
+			}
+		}
 	}
 
-	c.JSON(http.StatusOK, gin.H{
+	databaseInfo := gin.H{
+		"size_mb":         dbSizeMB,
+		"size_bytes":      dbSizeBytes,
+		"users":           usersCount,
+		"projects":        projectsCount,
+		"assets":          assetsCount,
+		"vulnerabilities": vulnsCount,
+		"sessions":        sessionsCount,
+		"tool_executions": toolExecsCount,
+		"audit_logs":      auditLogsCount,
+	}
+	if !allScope {
+		// Instance-wide user/audit totals are global inventory and are not
+		// scoped to a session, so fail closed instead of leaking them.
+		delete(databaseInfo, "users")
+		delete(databaseInfo, "audit_logs")
+	}
+
+	payload := gin.H{
 		"status": "healthy",
 		"system": gin.H{
 			"uptime_secs":     uptimeSecs,
@@ -1117,31 +1157,22 @@ func (h *MonitorHandler) GetSystemStatus(c *gin.Context) {
 		"tools": gin.H{
 			"registered_count": toolCount,
 		},
-		"database": gin.H{
-			"size_mb":         dbSizeMB,
-			"size_bytes":      dbSizeBytes,
-			"users":           usersCount,
-			"projects":        projectsCount,
-			"assets":          assetsCount,
-			"vulnerabilities": vulnsCount,
-			"sessions":        sessionsCount,
-			"tool_executions": toolExecsCount,
-			"audit_logs":      auditLogsCount,
-		},
-		// Bounded provider-failure diagnostics: the recent-failure ring plus any
-		// active quota pause, so operators can see why model calls are failing
-		// without grepping server logs.
-		"provider": gin.H{
+		"database": databaseInfo,
+	}
+	if allScope {
+		// Provider failure diagnostics and active run-budget pause records are
+		// process-global and can name other users' conversations, so only an
+		// all-scope session receives them.
+		payload["provider"] = gin.H{
 			"quota_pause_seconds":  int(multiagent.ProviderQuotaPauseRemaining().Round(time.Second).Seconds()),
 			"failure_log_capacity": multiagent.ProviderFailureLogCapacity(),
 			"recent_failures":      multiagent.RecentProviderFailures(),
-		},
-		// Runs parked at their spend ceiling in pause mode, so an operator can
-		// see which ones are waiting and raise a ceiling to resume them.
-		"budget": gin.H{
+		}
+		payload["budget"] = gin.H{
 			"paused_runs": runbudget.Paused(),
-		},
-	})
+		}
+	}
+	c.JSON(http.StatusOK, payload)
 }
 
 // ResumeRunBudget serves POST /api/system/budget/resume. It raises the spend
@@ -1183,6 +1214,7 @@ func (h *MonitorHandler) ResumeRunBudget(c *gin.Context) {
 
 // GetDashboardStats serves GET /api/dashboard/stats with consolidated metrics for instant frontend rendering.
 func (h *MonitorHandler) GetDashboardStats(c *gin.Context) {
+	access := notificationAccessFromContext(c)
 	toolCount := 0
 	if h.mcpServer != nil {
 		toolCount = len(h.mcpServer.GetAllTools())
@@ -1202,31 +1234,51 @@ func (h *MonitorHandler) GetDashboardStats(c *gin.Context) {
 	}
 
 	if h.db != nil && h.db.DB != nil {
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM rbac_users").Scan(&usersCount)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM projects").Scan(&projectsCount)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM assets").Scan(&assetsCount)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities").Scan(&vulnsCount)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM conversations").Scan(&sessionsCount)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_executions").Scan(&toolExecsCount)
+		if access.Scope == database.RBACScopeAll {
+			_ = h.db.QueryRow("SELECT COUNT(*) FROM rbac_users").Scan(&usersCount)
+		}
+		if n, err := h.db.CountProjectsForAccess("", "", access.UserID, access.Scope); err == nil {
+			projectsCount = n
+		}
+		if n, err := h.db.CountAssetsForAccess(access); err == nil {
+			assetsCount = n
+		}
+		if stats, err := h.db.GetVulnerabilityStatsForAccess(database.VulnerabilityListFilter{}, access); err == nil {
+			if total, ok := stats["total"].(int); ok {
+				vulnsCount = total
+			}
+			if bySeverity, ok := stats["by_severity"].(map[string]int); ok {
+				criticalVulns = bySeverity["critical"]
+				highVulns = bySeverity["high"]
+				mediumVulns = bySeverity["medium"]
+				lowVulns = bySeverity["low"]
+				infoVulns = bySeverity["info"]
+			}
+			if byStatus, ok := stats["by_status"].(map[string]int); ok {
+				openVulns = byStatus["open"]
+				confirmedVulns = byStatus["confirmed"]
+				resolvedVulns = byStatus["resolved"]
+				falsePositiveVulns = byStatus["false_positive"]
+			}
+		}
+		if n, err := h.db.CountConversationsForAccess("", "", access.UserID, access.Scope); err == nil {
+			sessionsCount = n
+		}
+		if n, err := h.db.CountToolExecutionsForAccess("", "", access); err == nil {
+			toolExecsCount = n
+		}
 
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities WHERE severity = 'critical'").Scan(&criticalVulns)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities WHERE severity = 'high'").Scan(&highVulns)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities WHERE severity = 'medium'").Scan(&mediumVulns)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities WHERE severity = 'low'").Scan(&lowVulns)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities WHERE severity = 'info'").Scan(&infoVulns)
-
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities WHERE status = 'open'").Scan(&openVulns)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities WHERE status = 'confirmed'").Scan(&confirmedVulns)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities WHERE status = 'resolved'").Scan(&resolvedVulns)
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM vulnerabilities WHERE status = 'false_positive'").Scan(&falsePositiveVulns)
-
-		_ = h.db.QueryRow("SELECT COUNT(*) FROM hitl_interrupts WHERE status = 'pending'").Scan(&pendingHITL)
+		hitlQuery := `SELECT COUNT(*) FROM hitl_interrupts WHERE status = 'pending'`
+		hitlQuery, hitlArgs := appendConversationAccessSQL(hitlQuery, nil, "conversation_id", access)
+		_ = h.db.QueryRow(hitlQuery, hitlArgs...).Scan(&pendingHITL)
 
 		for i := 6; i >= 0; i-- {
 			dayTime := now.AddDate(0, 0, -i)
 			dayStr := dayTime.Format("2006-01-02")
 			var dayCount int
-			_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_executions WHERE date(created_at) = date(?)", dayStr).Scan(&dayCount)
+			if n, err := h.db.CountToolExecutionsOnDateForAccess(dayStr, access); err == nil {
+				dayCount = n
+			}
 			trend[6-i] = gin.H{"day": dayStr, "count": dayCount}
 		}
 	}

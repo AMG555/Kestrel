@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,6 +162,97 @@ func TestChatUploadPathAuthorizationFollowsConversationAccess(t *testing.T) {
 	}
 	if h.pathAllowed(c, "2026-07-10/_manual/secret.txt") {
 		t.Fatal("unowned manual attachment should fail closed")
+	}
+}
+
+func TestChatAttachmentServerPathAuthorizationFollowsUploadOwnership(t *testing.T) {
+	withTempWorkingDir(t)
+	db, user := setupConversationRBACTest(t)
+	other, err := db.CreateRBACUser("operator2", "Operator Two", "hash", true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed, _ := db.CreateConversation("allowed", database.ConversationCreateMeta{})
+	hidden, _ := db.CreateConversation("hidden", database.ConversationCreateMeta{})
+	if err := db.AssignResourceToUser(user.ID, "conversation", allowed.ID); err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.Abs(chatUploadsDirName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeUpload := func(rel, body string) string {
+		t.Helper()
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return full
+	}
+	ownFile := writeUpload("2026-07-10/"+allowed.ID+"/own.txt", "own")
+	ownManual := writeUpload("2026-07-10/_manual/mine.txt", "mine")
+	foreignFile := writeUpload("2026-07-10/"+hidden.ID+"/secret.txt", "secret")
+	foreignManual := writeUpload("2026-07-10/_manual/theirs.txt", "theirs")
+	legacyManual := writeUpload("2026-07-10/_manual/legacy.txt", "legacy")
+	fallbackAllowed := writeUpload("2026-07-10/"+allowed.ID+"/legacy.txt", "allowed legacy")
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, artifact := range []struct {
+		rel, conversation, owner string
+	}{
+		{"2026-07-10/" + allowed.ID + "/own.txt", allowed.ID, user.ID},
+		{"2026-07-10/" + hidden.ID + "/secret.txt", hidden.ID, other.ID},
+	} {
+		if err := db.UpsertChatUploadArtifact(artifact.rel, artifact.conversation, artifact.owner); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	session := security.Session{
+		UserID: user.ID, Scope: database.RBACScopeAssigned,
+		Permissions: map[string]bool{"chat:write": true},
+	}
+	for _, tc := range []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"owned conversation upload", ownFile, true},
+		{"legacy file in allowed conversation", fallbackAllowed, true},
+		{"foreign conversation upload", foreignFile, false},
+		{"unowned manual upload", ownManual, false},
+		{"foreign manual upload", foreignManual, false},
+		{"unowned legacy manual upload", legacyManual, false},
+		{"outside chat_uploads", outside, false},
+	} {
+		if got := chatAttachmentServerPathAllowed(db, session, tc.path); got != tc.want {
+			t.Errorf("%s allowed = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	if chatAttachmentServerPathAllowed(db, security.Session{Scope: database.RBACScopeAll}, ownFile) {
+		t.Fatal("empty user must fail closed even with all scope")
+	}
+	if !chatAttachmentServerPathAllowed(db, security.Session{UserID: user.ID, Scope: database.RBACScopeAll}, foreignFile) {
+		t.Fatal("all-scope session should be able to reference any chat upload")
+	}
+
+	if _, err := saveAttachmentsToDateAndConversationDir([]ChatAttachment{{FileName: "theirs.txt", ServerPath: foreignManual}}, allowed.ID, db, session, zap.NewNop()); err == nil || !strings.Contains(err.Error(), "access denied for this file") {
+		t.Fatalf("foreign attachment error = %v, want access denied", err)
+	}
+	if _, err := os.Stat(foreignManual); err != nil {
+		t.Fatalf("rejected foreign attachment was moved or deleted: %v", err)
+	}
+	saved, err := saveAttachmentsToDateAndConversationDir([]ChatAttachment{{FileName: "own.txt", ServerPath: ownFile}}, allowed.ID, db, session, zap.NewNop())
+	if err != nil {
+		t.Fatalf("own attachment rejected: %v", err)
+	}
+	if len(saved) != 1 || saved[0] != ownFile {
+		t.Fatalf("saved paths = %#v, want %q", saved, ownFile)
 	}
 }
 

@@ -52,6 +52,14 @@ func (h *AutofixHandler) available(c *gin.Context) bool {
 	return true
 }
 
+func fixProposalAccessFromContext(c *gin.Context) database.RBACListAccess {
+	session, ok := security.CurrentSession(c)
+	if !ok {
+		return database.RBACListAccess{}
+	}
+	return database.RBACListAccess{UserID: session.UserID, Scope: session.Scope}
+}
+
 // List returns proposals newest first, optionally filtered by status and paged.
 func (h *AutofixHandler) List(c *gin.Context) {
 	if !h.available(c) {
@@ -64,16 +72,17 @@ func (h *AutofixHandler) List(c *gin.Context) {
 		return
 	}
 	page, pageSize := auditPaginationFromQuery(c)
-	proposals, err := h.db.ListFixProposals(c.Request.Context(), database.FixProposalFilter{
+	access := fixProposalAccessFromContext(c)
+	proposals, err := h.db.ListFixProposalsForAccess(c.Request.Context(), database.FixProposalFilter{
 		Status: status,
 		Limit:  pageSize,
 		Offset: (page - 1) * pageSize,
-	})
+	}, access)
 	if err != nil {
 		h.fail(c, "list fix proposals", err)
 		return
 	}
-	total, err := h.db.CountFixProposals(c.Request.Context(), status)
+	total, err := h.db.CountFixProposalsForAccess(c.Request.Context(), status, access)
 	if err != nil {
 		h.fail(c, "count fix proposals", err)
 		return
@@ -97,7 +106,7 @@ func (h *AutofixHandler) Get(c *gin.Context) {
 		return
 	}
 	id := strings.TrimSpace(c.Param("id"))
-	proposal, err := h.db.GetFixProposal(c.Request.Context(), id)
+	proposal, err := h.db.GetFixProposalForAccess(c.Request.Context(), id, fixProposalAccessFromContext(c))
 	if err != nil {
 		if errors.Is(err, database.ErrFixProposalNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "no fix proposal with id " + id})
@@ -149,7 +158,7 @@ func (h *AutofixHandler) decide(c *gin.Context, decision string) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "reviewer or comment exceeds the allowed length"})
 		return
 	}
-	proposal, err := h.db.DecideFixProposal(c.Request.Context(), id, decision, reviewer, req.Comment)
+	proposal, err := h.db.DecideFixProposalForAccess(c.Request.Context(), id, decision, reviewer, req.Comment, fixProposalAccessFromContext(c))
 	if err != nil {
 		switch {
 		case errors.Is(err, database.ErrFixProposalNotFound):

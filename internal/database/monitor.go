@@ -151,6 +151,19 @@ func (db *DB) CountToolExecutionsForAccess(status, toolName string, access RBACL
 	return count, nil
 }
 
+// CountToolExecutionsOnDateForAccess counts tool execution records created on
+// the given UTC date (YYYY-MM-DD) that are visible to access.
+func (db *DB) CountToolExecutionsOnDateForAccess(day string, access RBACListAccess) (int, error) {
+	query := `SELECT COUNT(*) FROM tool_executions WHERE date(created_at) = date(?)`
+	args := []interface{}{strings.TrimSpace(day)}
+	query, args = appendToolExecutionAccessSQL(query, args, access, true)
+	var count int
+	if err := db.QueryRow(query, args...).Scan(&count); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 // LoadToolExecutions loads all tool execution records (supports pagination)
 func (db *DB) LoadToolExecutions() ([]*mcp.ToolExecution, error) {
 	return db.LoadToolExecutionsWithPagination(0, 1000, "", "")

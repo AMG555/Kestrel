@@ -156,7 +156,7 @@ func (h *AgentHandler) prepareMultiAgentSession(req *ChatRequest, c *gin.Context
 	var savedPaths []string
 	if len(req.Attachments) > 0 {
 		var aerr error
-		savedPaths, aerr = saveAttachmentsToDateAndConversationDir(req.Attachments, conversationID, h.logger)
+		savedPaths, aerr = saveAttachmentsToDateAndConversationDir(req.Attachments, conversationID, h.db, session, h.logger)
 		if aerr != nil {
 			return nil, fmt.Errorf("save upload file failed: %w", aerr)
 		}

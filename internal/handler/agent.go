@@ -487,6 +487,58 @@ func validateChatAttachmentServerPath(abs string) (string, error) {
 	return pathAbs, nil
 }
 
+// chatAttachmentServerPathAllowed checks that an already-uploaded chat
+// attachment path is visible to the requesting session. The pure path
+// containment check above only proves the file lives under chat_uploads; it
+// does not prove the caller owns it, so non-all-scoped sessions must also own
+// the upload artifact or have access to its conversation.
+func chatAttachmentServerPathAllowed(db *database.DB, session security.Session, absPath string) bool {
+	if strings.TrimSpace(session.UserID) == "" {
+		return false
+	}
+	if session.Scope == database.RBACScopeAll {
+		return true
+	}
+	if db == nil {
+		return false
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return false
+	}
+	rootAbs, err := filepath.Abs(filepath.Join(cwd, chatUploadsDirName))
+	if err != nil {
+		return false
+	}
+	pathAbs, err := filepath.Abs(filepath.Clean(strings.TrimSpace(absPath)))
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(rootAbs, pathAbs)
+	if err != nil {
+		return false
+	}
+	rel = filepath.ToSlash(filepath.Clean(rel))
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || filepath.IsAbs(rel) {
+		return false
+	}
+	if conversationID, ownerUserID, found := db.GetChatUploadArtifact(rel); found {
+		if strings.TrimSpace(ownerUserID) == strings.TrimSpace(session.UserID) {
+			return true
+		}
+		conversationID = strings.TrimSpace(conversationID)
+		if conversationID == "" || conversationID == "_manual" || conversationID == "_new" {
+			return false
+		}
+		return db.UserCanAccessResource(session.UserID, session.Scope, "conversation", conversationID)
+	}
+	parts := strings.Split(rel, "/")
+	if len(parts) < 3 || parts[1] == "" || parts[1] == "_manual" || parts[1] == "_new" {
+		return false
+	}
+	return db.UserCanAccessResource(session.UserID, session.Scope, "conversation", parts[1])
+}
+
 // avoidChatUploadDestCollision generates a new filename with timestamp+random suffix if the path already exists (consistent with upload interface naming style)
 func avoidChatUploadDestCollision(path string) string {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
@@ -564,7 +616,7 @@ func relocateManualOrNewUploadToConversation(absPath, conversationID string, log
 
 // saveAttachmentsToDateAndConversationDir process attachments: if serverPath is provided, only validate the existing file; otherwise write content to chat_uploads/YYYY-MM-DD/{conversationID}/.
 // use "_new" as directory name when conversationID is empty (new conversation has no ID yet)
-func saveAttachmentsToDateAndConversationDir(attachments []ChatAttachment, conversationID string, logger *zap.Logger) (savedPaths []string, err error) {
+func saveAttachmentsToDateAndConversationDir(attachments []ChatAttachment, conversationID string, db *database.DB, session security.Session, logger *zap.Logger) (savedPaths []string, err error) {
 	if len(attachments) == 0 {
 		return nil, nil
 	}
@@ -589,6 +641,9 @@ func saveAttachmentsToDateAndConversationDir(attachments []ChatAttachment, conve
 			valid, verr := validateChatAttachmentServerPath(sp)
 			if verr != nil {
 				return nil, fmt.Errorf("attachment %s: %w", a.FileName, verr)
+			}
+			if !chatAttachmentServerPathAllowed(db, session, valid) {
+				return nil, fmt.Errorf("attachment %s: access denied for this file", a.FileName)
 			}
 			finalPath, rerr := relocateManualOrNewUploadToConversation(valid, conversationID, logger)
 			if rerr != nil {

@@ -279,6 +279,17 @@ func resourceAllowed(c *gin.Context, db *database.DB) bool {
 		// invocation and persisted execution record carries an immutable owner,
 		// allowing an assigned/own-scoped session would be a cross-user bypass.
 		return session.Scope == database.RBACScopeAll
+	case strings.HasPrefix(path, "/traffic"):
+		// Recorded exchanges are process-global records without per-user owners.
+		// Reading, exporting, deleting, ingesting and replaying them therefore
+		// require the governing permission with all scope.
+		return session.Scope == database.RBACScopeAll
+	case strings.HasPrefix(path, "/browser"):
+		// Live browser sessions live in a single process-global manager with no
+		// per-user ownership, so an assigned/own-scoped session could view,
+		// drive, or close another user's authenticated page. Require the
+		// governing browser/export permission with all scope.
+		return session.Scope == database.RBACScopeAll
 	case strings.HasPrefix(path, "/c2/profiles") && c.Request.Method != http.MethodGet:
 		return session.Scope == database.RBACScopeAll
 	case (strings.HasPrefix(path, "/hitl/tool-whitelist") || strings.HasPrefix(path, "/hitl/default-config") || strings.HasPrefix(path, "/hitl/default-reviewer") || strings.HasPrefix(path, "/hitl/audit-strategy")) && c.Request.Method != http.MethodGet:

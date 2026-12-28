@@ -482,6 +482,13 @@ func TestBrowserHandler_NetworkExportToTraffic(t *testing.T) {
 	h.SetTrafficStore(store)
 	h.SetNetworkCaptureToTraffic(true)
 	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(security.ContextSessionKey, security.Session{
+			UserID: "u1", Scope: database.RBACScopeAll,
+			Permissions: map[string]bool{"browser:control": true, "audit:write": true},
+		})
+		c.Next()
+	})
 	router.POST("/browser", h.Create)
 	router.POST("/browser/:id/navigate", h.Navigate)
 	router.POST("/browser/:id/network/export", h.NetworkExport)
@@ -571,6 +578,60 @@ func TestBrowserHandler_NetworkExportToTraffic(t *testing.T) {
 	w = doJSON(t, router, http.MethodPost, "/browser/"+created.ID+"/network/export", `{}`)
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "demo") {
 		t.Fatalf("demo export = %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBrowserHandler_TrafficExportRequiresAllScopedAuditWrite(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	fake := newBrowserFakeCDP(t)
+	manager := livebrowser.NewManager(livebrowser.Options{Enabled: true, RemoteURL: fake.server.URL, NetworkCapture: true})
+	t.Cleanup(manager.Close)
+	db, err := database.NewDB(filepath.Join(t.TempDir(), "browser-export-scope.db"), zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	store := database.NewTrafficStore(db, 0)
+
+	h := NewBrowserHandler(manager, zap.NewNop())
+	h.SetTrafficStore(store)
+	h.SetNetworkCaptureToTraffic(true)
+	h.SetAuthCapture(true)
+	h.SetAuthSessionFile(writeSavedAuthSession(t, nil))
+
+	mixedSession := security.Session{
+		UserID: "u1", Scope: database.RBACScopeAll,
+		Permissions:      map[string]bool{"browser:control": true, "audit:write": true},
+		PermissionScopes: map[string]string{"browser:control": database.RBACScopeAll, "audit:write": database.RBACScopeAssigned},
+	}
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(security.ContextSessionKey, mixedSession)
+		c.Next()
+	})
+	router.POST("/browser", h.Create)
+	router.POST("/browser/auth-capture", h.AuthCapture)
+	router.POST("/browser/:id/network/export", h.NetworkExport)
+
+	w := doJSON(t, router, http.MethodPost, "/browser", "")
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create = %d: %s", w.Code, w.Body.String())
+	}
+	var created livebrowser.Status
+	_ = json.Unmarshal(w.Body.Bytes(), &created)
+	w = doJSON(t, router, http.MethodPost, "/browser/"+created.ID+"/network/export", `{}`)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"permission":"audit:write"`) {
+		t.Fatalf("assigned audit:write export = %d: %s", w.Code, w.Body.String())
+	}
+	w = doJSON(t, router, http.MethodPost, "/browser/auth-capture", `{"url":"https://example.com/app","export":true}`)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"permission":"audit:write"`) {
+		t.Fatalf("assigned audit:write auth-capture = %d: %s", w.Code, w.Body.String())
+	}
+	if len(manager.List()) != 1 {
+		t.Fatalf("auth-capture denial should not launch a throwaway session: %+v", manager.List())
+	}
+	if stored, err := store.List(t.Context(), traffic.Filter{Source: livebrowser.TrafficSourceBrowser}); err != nil || len(stored) != 0 {
+		t.Fatalf("denied exports wrote traffic: %d err=%v", len(stored), err)
 	}
 }
 

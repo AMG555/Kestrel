@@ -77,7 +77,7 @@ dot-suffix match: `example.com` also matches `api.example.com`, but not
 ### HTTP API
 
 All routes require an authenticated session. Reads need `audit:read`, deletions
-need `audit:delete`, and a replay needs `mcp:execute`.
+need `audit:delete`, ingest needs `audit:write`, and a replay needs `mcp:execute`; each governing permission must have `all` scope because the traffic log is process-global and recorded exchanges have no per-user owners. A mixed-scope principal whose matching permission is only `assigned` or `own` is refused with `403`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -107,8 +107,9 @@ end of a turnkey authenticated one-shot capture:
 the saved `security.auth_session_file` cookies (default-off
 `browser.auth_capture_enabled`), navigates once, requires both capture flags,
 and stores the same filtered metadata with source `"browser"`. Export requires
-`browser:control` and `audit:write`, is denied in hosted demo mode, and only
-stores completed or failed `http(s)` observations (method, redacted URL,
+`browser:control` and `audit:write`, both with `all` scope (the shared browser
+manager and the traffic log are process-global), is denied in hosted demo mode,
+and only stores completed or failed `http(s)` observations (method, redacted URL,
 host/scheme, status, duration and failure text); pending requests and
 non-`http(s)` schemes are reported as skipped and no headers, cookies, bodies or
 network requests (other than the requested browser navigation itself) are
@@ -121,8 +122,8 @@ never stored in the traffic log or returned. See
 With `traffic.ingest_enabled: true` (default `false`), `POST /api/traffic/ingest`
 accepts already-observed request/response pairs from a browser extension,
 collector or script and stores them in the same traffic log. The route requires
-`audit:write` (so among the built-in roles only an administrator can call it),
-is denied in hosted demo mode, and fails closed with `403` while either
+`audit:write` with `all` scope (so among the built-in roles only an
+administrator can call it), is denied in hosted demo mode, and fails closed with `403` while either
 `traffic.enabled` or `traffic.ingest_enabled` is false. Accepted batches are
 recorded in the append-only audit log.
 
@@ -170,8 +171,9 @@ existing egress guard.
 ### MCP tools
 
 An agent can read the same log with `list_traffic`, `get_traffic` and
-`replay_traffic`. The tools read what the recorder captured; they never
-fabricate an exchange.
+`replay_traffic`. `list_traffic` and `get_traffic` require `audit:read` with
+`all` scope; `replay_traffic` requires `mcp:execute` with `all` scope. The tools
+read what the recorder captured; they never fabricate an exchange.
 
 ### CLI
 

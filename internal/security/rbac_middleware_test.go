@@ -253,6 +253,148 @@ func TestRBACMiddlewareRejectsAssignedScopeForGlobalMonitorAggregates(t *testing
 	}
 }
 
+func TestAssignedScopeCannotReadOrMutateGlobalTrafficLog(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cases := []struct {
+		method     string
+		path       string
+		permission string
+	}{
+		{http.MethodGet, "/api/traffic", "audit:read"},
+		{http.MethodGet, "/api/traffic/export", "audit:read"},
+		{http.MethodGet, "/api/traffic/ex-1", "audit:read"},
+		{http.MethodDelete, "/api/traffic", "audit:delete"},
+		{http.MethodDelete, "/api/traffic/ex-1", "audit:delete"},
+		{http.MethodPost, "/api/traffic/ex-1/replay", "mcp:execute"},
+		{http.MethodPost, "/api/traffic/ingest", "audit:write"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				c.Set(ContextSessionKey, Session{
+					UserID: "assigned-user", Scope: database.RBACScopeAssigned,
+					Permissions:      map[string]bool{tc.permission: true},
+					PermissionScopes: map[string]string{tc.permission: database.RBACScopeAssigned},
+				})
+				c.Next()
+			})
+			router.Use(RBACMiddleware(&database.DB{}))
+			router.Handle(tc.method, tc.path, func(c *gin.Context) { c.Status(http.StatusOK) })
+
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("assigned traffic status = %d, want 403: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestAllScopeCanUseTrafficLogRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		method     string
+		path       string
+		permission string
+	}{
+		{http.MethodGet, "/api/traffic", "audit:read"},
+		{http.MethodPost, "/api/traffic/ex-1/replay", "mcp:execute"},
+		{http.MethodPost, "/api/traffic/ingest", "audit:write"},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				c.Set(ContextSessionKey, Session{
+					UserID: "auditor", Scope: database.RBACScopeAll,
+					Permissions:      map[string]bool{tc.permission: true},
+					PermissionScopes: map[string]string{tc.permission: database.RBACScopeAll},
+				})
+				c.Next()
+			})
+			router.Use(RBACMiddleware(&database.DB{}))
+			router.Handle(tc.method, tc.path, func(c *gin.Context) { c.Status(http.StatusOK) })
+
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+			if w.Code != http.StatusOK {
+				t.Fatalf("all-scope traffic status = %d, want 200: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestAssignedScopeCannotUseSharedBrowserSessions(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cases := []struct {
+		method     string
+		path       string
+		permission string
+	}{
+		{http.MethodGet, "/api/browser", "browser:read"},
+		{http.MethodPost, "/api/browser", "browser:control"},
+		{http.MethodPost, "/api/browser/auth-capture", "browser:control"},
+		{http.MethodGet, "/api/browser/s1/snapshot", "browser:read"},
+		{http.MethodPost, "/api/browser/s1/input", "browser:control"},
+		{http.MethodPost, "/api/browser/s1/network/export", "browser:control"},
+		{http.MethodDelete, "/api/browser/s1", "browser:control"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				c.Set(ContextSessionKey, Session{
+					UserID: "assigned-user", Scope: database.RBACScopeAssigned,
+					Permissions:      map[string]bool{tc.permission: true, "audit:write": true},
+					PermissionScopes: map[string]string{tc.permission: database.RBACScopeAssigned, "audit:write": database.RBACScopeAssigned},
+				})
+				c.Next()
+			})
+			router.Use(RBACMiddleware(&database.DB{}))
+			router.Handle(tc.method, tc.path, func(c *gin.Context) { c.Status(http.StatusOK) })
+
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("assigned browser status = %d, want 403: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestAllScopeCanUseSharedBrowserRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		method     string
+		path       string
+		permission string
+	}{
+		{http.MethodGet, "/api/browser", "browser:read"},
+		{http.MethodPost, "/api/browser", "browser:control"},
+		{http.MethodGet, "/api/browser/s1/network", "browser:read"},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				c.Set(ContextSessionKey, Session{
+					UserID: "operator", Scope: database.RBACScopeAll,
+					Permissions:      map[string]bool{tc.permission: true},
+					PermissionScopes: map[string]string{tc.permission: database.RBACScopeAll},
+				})
+				c.Next()
+			})
+			router.Use(RBACMiddleware(&database.DB{}))
+			router.Handle(tc.method, tc.path, func(c *gin.Context) { c.Status(http.StatusOK) })
+
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+			if w.Code != http.StatusOK {
+				t.Fatalf("all-scope browser status = %d, want 200: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
 func TestAssignedScopeCannotMutateProcessGlobalAssets(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct {

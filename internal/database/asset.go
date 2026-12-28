@@ -1286,6 +1286,16 @@ func (db *DB) DeleteAsset(id string, access RBACListAccess) error {
 	return nil
 }
 
+// CountAssetsForAccess counts assets visible to access.
+func (db *DB) CountAssetsForAccess(access RBACListAccess) (int, error) {
+	query, args := appendAssetAccess("SELECT COUNT(*) FROM assets WHERE 1=1", nil, access, "assets")
+	var count int
+	if err := db.QueryRow(query, args...).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count assets failed: %w", err)
+	}
+	return count, nil
+}
+
 func (db *DB) GetAssetStats(access RBACListAccess, requestedDays ...int) (map[string]interface{}, error) {
 	days := 30
 	if len(requestedDays) > 0 && (requestedDays[0] == 7 || requestedDays[0] == 30 || requestedDays[0] == 90) {

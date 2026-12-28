@@ -158,6 +158,101 @@ func TestEveryBuiltinMCPToolHasExplicitAuthorizationPolicy(t *testing.T) {
 	}
 }
 
+func TestMCPTrafficToolsRequireAllScope(t *testing.T) {
+	authorize := mcpToolAuthorizer(nil)
+	assignedCtx := authctx.WithPrincipal(context.Background(), authctx.NewPrincipalWithScopes(
+		"u1", "user", database.RBACScopeAssigned,
+		map[string]bool{"audit:read": true, "mcp:execute": true},
+		map[string]string{"audit:read": database.RBACScopeAssigned, "mcp:execute": database.RBACScopeAssigned},
+	))
+	for _, tool := range []string{builtin.ToolListTraffic, builtin.ToolGetTraffic, builtin.ToolReplayTraffic} {
+		if err := authorize(assignedCtx, tool, map[string]interface{}{"id": "ex-1"}); err == nil {
+			t.Fatalf("assigned-scope principal was allowed to call %s", tool)
+		}
+	}
+
+	allReadCtx := authctx.WithPrincipal(context.Background(), authctx.NewPrincipalWithScopes(
+		"auditor", "auditor", database.RBACScopeAll,
+		map[string]bool{"audit:read": true},
+		map[string]string{"audit:read": database.RBACScopeAll},
+	))
+	if err := authorize(allReadCtx, builtin.ToolListTraffic, nil); err != nil {
+		t.Fatalf("all-scope audit:read denied list_traffic: %v", err)
+	}
+	if err := authorize(allReadCtx, builtin.ToolGetTraffic, map[string]interface{}{"id": "ex-1"}); err != nil {
+		t.Fatalf("all-scope audit:read denied get_traffic: %v", err)
+	}
+	if err := authorize(allReadCtx, builtin.ToolReplayTraffic, map[string]interface{}{"id": "ex-1"}); err == nil {
+		t.Fatal("replay_traffic was allowed without mcp:execute")
+	}
+
+	allExecCtx := authctx.WithPrincipal(context.Background(), authctx.NewPrincipalWithScopes(
+		"admin", "admin", database.RBACScopeAll,
+		map[string]bool{"audit:read": true, "mcp:execute": true},
+		map[string]string{"audit:read": database.RBACScopeAll, "mcp:execute": database.RBACScopeAll},
+	))
+	if err := authorize(allExecCtx, builtin.ToolReplayTraffic, map[string]interface{}{"id": "ex-1"}); err != nil {
+		t.Fatalf("all-scope replay_traffic denied: %v", err)
+	}
+}
+
+func TestMCPBrowserToolsRequireAllScope(t *testing.T) {
+	authorize := mcpToolAuthorizer(nil)
+	assignedCtx := authctx.WithPrincipal(context.Background(), authctx.NewPrincipalWithScopes(
+		"u1", "user", database.RBACScopeAssigned,
+		map[string]bool{"browser:read": true, "browser:control": true, "audit:write": true},
+		map[string]string{"browser:read": database.RBACScopeAssigned, "browser:control": database.RBACScopeAssigned, "audit:write": database.RBACScopeAssigned},
+	))
+	for _, tool := range []string{
+		builtin.ToolBrowserList, builtin.ToolBrowserNetwork, builtin.ToolBrowserExportNetwork,
+		builtin.ToolBrowserOpen, builtin.ToolBrowserSnapshot, builtin.ToolBrowserAct, builtin.ToolBrowserClose,
+		builtin.ToolBrowserCaptureAuthenticated,
+	} {
+		if err := authorize(assignedCtx, tool, map[string]interface{}{"session_id": "s1", "url": "https://example.com"}); err == nil {
+			t.Fatalf("assigned-scope principal was allowed to call %s", tool)
+		}
+	}
+
+	allReadCtx := authctx.WithPrincipal(context.Background(), authctx.NewPrincipalWithScopes(
+		"viewer", "viewer", database.RBACScopeAll,
+		map[string]bool{"browser:read": true},
+		map[string]string{"browser:read": database.RBACScopeAll},
+	))
+	if err := authorize(allReadCtx, builtin.ToolBrowserList, nil); err != nil {
+		t.Fatalf("all-scope browser:read denied list: %v", err)
+	}
+	if err := authorize(allReadCtx, builtin.ToolBrowserOpen, nil); err == nil {
+		t.Fatal("browser:read allowed open")
+	}
+
+	mixedExportCtx := authctx.WithPrincipal(context.Background(), authctx.NewPrincipalWithScopes(
+		"operator", "operator", database.RBACScopeAll,
+		map[string]bool{"browser:control": true, "audit:write": true},
+		map[string]string{"browser:control": database.RBACScopeAll, "audit:write": database.RBACScopeAssigned},
+	))
+	if err := authorize(mixedExportCtx, builtin.ToolBrowserExportNetwork, map[string]interface{}{"session_id": "s1"}); err == nil {
+		t.Fatal("assigned audit:write allowed browser export to global traffic")
+	}
+	if err := authorize(mixedExportCtx, builtin.ToolBrowserCaptureAuthenticated, map[string]interface{}{"url": "https://example.com", "export": true}); err == nil {
+		t.Fatal("assigned audit:write allowed authenticated capture export")
+	}
+	if err := authorize(mixedExportCtx, builtin.ToolBrowserCaptureAuthenticated, map[string]interface{}{"url": "https://example.com"}); err != nil {
+		t.Fatalf("all-scope browser:control denied non-export capture: %v", err)
+	}
+
+	allExportCtx := authctx.WithPrincipal(context.Background(), authctx.NewPrincipalWithScopes(
+		"admin", "admin", database.RBACScopeAll,
+		map[string]bool{"browser:control": true, "audit:write": true},
+		map[string]string{"browser:control": database.RBACScopeAll, "audit:write": database.RBACScopeAll},
+	))
+	if err := authorize(allExportCtx, builtin.ToolBrowserExportNetwork, map[string]interface{}{"session_id": "s1"}); err != nil {
+		t.Fatalf("all-scope browser export denied: %v", err)
+	}
+	if err := authorize(allExportCtx, builtin.ToolBrowserCaptureAuthenticated, map[string]interface{}{"url": "https://example.com", "export": true}); err != nil {
+		t.Fatalf("all-scope authenticated capture export denied: %v", err)
+	}
+}
+
 func TestMCPExecutionControlAuthorizationUsesExecutionScope(t *testing.T) {
 	db, err := database.NewDB(filepath.Join(t.TempDir(), "mcp-exec-authz.db"), zap.NewNop())
 	if err != nil {

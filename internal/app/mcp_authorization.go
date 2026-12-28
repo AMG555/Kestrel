@@ -90,26 +90,58 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 		case builtin.ToolBrowserList, builtin.ToolBrowserNetwork:
 			// Listing sessions and reading captured request metadata reveals
 			// what a page loaded, but does not drive anything, so viewing is
-			// enough.
-			return require("browser:read")
+			// enough. Live browser sessions are process-global with no per-user
+			// ownership, so viewing also requires all scope for the permission.
+			if err := require("browser:read"); err != nil {
+				return err
+			}
+			if principal.ScopeFor("browser:read") != database.RBACScopeAll {
+				return fmt.Errorf("browser:read with all scope is required to read shared live browser sessions")
+			}
+			return nil
 		case builtin.ToolBrowserExportNetwork:
-			// Export writes into the audit-visible traffic log, so it needs both
-			// browser control and the traffic-log write permission.
+			// Export writes into the process-global traffic log, so it needs both
+			// browser control and the traffic-log write permission, each with all
+			// scope to cover shared browser sessions and global traffic records.
 			if err := require("browser:control"); err != nil {
 				return err
 			}
-			return require("audit:write")
+			if principal.ScopeFor("browser:control") != database.RBACScopeAll {
+				return fmt.Errorf("browser:control with all scope is required to use shared live browser sessions")
+			}
+			if err := require("audit:write"); err != nil {
+				return err
+			}
+			if principal.ScopeFor("audit:write") != database.RBACScopeAll {
+				return fmt.Errorf("audit:write with all scope is required to export into the global traffic log")
+			}
+			return nil
 		case builtin.ToolBrowserOpen, builtin.ToolBrowserSnapshot, builtin.ToolBrowserAct, builtin.ToolBrowserClose:
-			// Driving a browser is a tool-execution action on a live session.
-			return require("browser:control")
+			// Driving a browser is a tool-execution action on a live session
+			// held in the process-global manager, so it needs all scope too.
+			if err := require("browser:control"); err != nil {
+				return err
+			}
+			if principal.ScopeFor("browser:control") != database.RBACScopeAll {
+				return fmt.Errorf("browser:control with all scope is required to use shared live browser sessions")
+			}
+			return nil
 		case builtin.ToolBrowserCaptureAuthenticated:
 			// Authenticated capture drives a browser with the saved session.
 			// Exporting observed traffic also writes the audit-visible store.
 			if err := require("browser:control"); err != nil {
 				return err
 			}
+			if principal.ScopeFor("browser:control") != database.RBACScopeAll {
+				return fmt.Errorf("browser:control with all scope is required to use shared live browser sessions")
+			}
 			if mcpAuthorizationBool(args, "export") {
-				return require("audit:write")
+				if err := require("audit:write"); err != nil {
+					return err
+				}
+				if principal.ScopeFor("audit:write") != database.RBACScopeAll {
+					return fmt.Errorf("audit:write with all scope is required to export into the global traffic log")
+				}
 			}
 			return nil
 		case builtin.ToolWordlistList, builtin.ToolWordlistGet:
@@ -129,14 +161,27 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			}
 			return resource("company:read", "company", "company_id")
 		case builtin.ToolListTraffic, builtin.ToolGetTraffic:
-			// The traffic log is an audit artifact of the platform's own
-			// requests, so reading it needs the audit-read permission.
-			return require("audit:read")
+			// The traffic log is a process-global audit artifact of the
+			// platform's own requests with no per-user ownership. Reading it
+			// therefore needs audit:read with all scope.
+			if err := require("audit:read"); err != nil {
+				return err
+			}
+			if principal.ScopeFor("audit:read") != database.RBACScopeAll {
+				return fmt.Errorf("audit:read with all scope is required to read recorded traffic")
+			}
+			return nil
 		case builtin.ToolReplayTraffic:
-			// A replay issues a real outbound request, so it needs the
-			// permission that governs executing a tool, not just reading the
-			// log.
-			return require("mcp:execute")
+			// A replay issues a real outbound request against a process-global
+			// recorded exchange, so it needs mcp:execute with all scope, not
+			// just an assigned-scope execute grant.
+			if err := require("mcp:execute"); err != nil {
+				return err
+			}
+			if principal.ScopeFor("mcp:execute") != database.RBACScopeAll {
+				return fmt.Errorf("mcp:execute with all scope is required to replay recorded traffic")
+			}
+			return nil
 		case builtin.ToolListVulnerabilities:
 			if err := require("vulnerability:read"); err != nil {
 				return err

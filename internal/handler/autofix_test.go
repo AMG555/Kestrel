@@ -22,6 +22,14 @@ import (
 
 func newAutofixHandlerTest(t *testing.T, enabled bool) (*gin.Engine, *database.DB, *config.Config) {
 	t.Helper()
+	return newAutofixHandlerWithSession(t, enabled, &security.Session{
+		UserID: "u-reviewer", Username: "alice", Permissions: map[string]bool{"fix_proposal:read": true, "fix_proposal:write": true},
+		Scope: database.RBACScopeAll,
+	})
+}
+
+func newAutofixHandlerWithSession(t *testing.T, enabled bool, session *security.Session) (*gin.Engine, *database.DB, *config.Config) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	demoguard.SetGlobal(nil)
 	t.Cleanup(func() { demoguard.SetGlobal(nil) })
@@ -37,10 +45,9 @@ func newAutofixHandlerTest(t *testing.T, enabled bool) (*gin.Engine, *database.D
 	h.SetAudit(audit.NewService(db, cfg, zap.NewNop()))
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
-		c.Set(security.ContextSessionKey, security.Session{
-			UserID: "u-reviewer", Username: "alice", Permissions: map[string]bool{"fix_proposal:read": true, "fix_proposal:write": true},
-			Scope: database.RBACScopeAll,
-		})
+		if session != nil {
+			c.Set(security.ContextSessionKey, *session)
+		}
 		c.Next()
 	})
 	router.GET("/fix-proposals", h.List)
@@ -164,6 +171,101 @@ func TestAutofixHandlerListGetPaginateAndFilter(t *testing.T) {
 	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/fix-proposals/missing", nil))
 	if resp.Code != http.StatusNotFound {
 		t.Fatalf("missing get status = %d", resp.Code)
+	}
+}
+
+func TestAutofixHandlerScopesProposalsToCreator(t *testing.T) {
+	session := &security.Session{
+		UserID: "u1", Username: "alice",
+		Permissions: map[string]bool{"fix_proposal:read": true, "fix_proposal:write": true},
+		Scope:       database.RBACScopeOwn,
+	}
+	router, db, _ := newAutofixHandlerWithSession(t, true, session)
+	for _, owner := range []struct{ id, userID string }{
+		{"p-u1", "u1"}, {"p-u2", "u2"}, {"p-legacy", ""},
+	} {
+		if _, err := db.CreateFixProposal(&database.FixProposal{
+			ID:              owner.id,
+			Title:           "Proposal " + owner.id,
+			Diff:            "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n",
+			CreatedBy:       "agent",
+			CreatedByUserID: owner.userID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/fix-proposals", nil))
+	if resp.Code != http.StatusOK {
+		t.Fatalf("list status %d: %s", resp.Code, resp.Body.String())
+	}
+	var listing struct {
+		Total     int                     `json:"total"`
+		Proposals []*database.FixProposal `json:"proposals"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &listing); err != nil {
+		t.Fatal(err)
+	}
+	if listing.Total != 1 || len(listing.Proposals) != 1 || listing.Proposals[0].ID != "p-u1" {
+		t.Fatalf("scoped listing = %+v", listing)
+	}
+
+	for _, tc := range []struct {
+		id   string
+		want int
+	}{
+		{"p-u1", http.StatusOK},
+		{"p-u2", http.StatusNotFound},
+		{"p-legacy", http.StatusNotFound},
+	} {
+		resp = httptest.NewRecorder()
+		router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/fix-proposals/"+tc.id, nil))
+		if resp.Code != tc.want {
+			t.Fatalf("get %s status = %d, want %d", tc.id, resp.Code, tc.want)
+		}
+	}
+
+	resp = httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodPost, "/fix-proposals/p-u2/approve", nil))
+	if resp.Code != http.StatusNotFound {
+		t.Fatalf("foreign approve status = %d, want 404", resp.Code)
+	}
+	resp = httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodPost, "/fix-proposals/p-legacy/reject", nil))
+	if resp.Code != http.StatusNotFound {
+		t.Fatalf("legacy reject status = %d, want 404", resp.Code)
+	}
+	if p, _ := db.GetFixProposal(t.Context(), "p-u2"); p == nil || p.Status != database.FixProposalStatusPending {
+		t.Fatalf("foreign proposal was decided: %+v", p)
+	}
+
+	resp = httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodPost, "/fix-proposals/p-u1/approve", nil))
+	if resp.Code != http.StatusOK {
+		t.Fatalf("own approve status = %d: %s", resp.Code, resp.Body.String())
+	}
+
+	noSessionRouter, _, _ := newAutofixHandlerWithSession(t, true, nil)
+	resp = httptest.NewRecorder()
+	noSessionRouter.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/fix-proposals", nil))
+	if resp.Code != http.StatusOK {
+		t.Fatalf("no-session list status = %d", resp.Code)
+	}
+	var empty struct {
+		Total     int                     `json:"total"`
+		Proposals []*database.FixProposal `json:"proposals"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &empty); err != nil {
+		t.Fatal(err)
+	}
+	if empty.Total != 0 || len(empty.Proposals) != 0 {
+		t.Fatalf("no-session listing leaked proposals: %+v", empty)
+	}
+	resp = httptest.NewRecorder()
+	noSessionRouter.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/fix-proposals/p-u1", nil))
+	if resp.Code != http.StatusNotFound {
+		t.Fatalf("no-session get status = %d, want 404", resp.Code)
 	}
 }
 

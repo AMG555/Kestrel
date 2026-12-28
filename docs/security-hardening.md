@@ -99,6 +99,32 @@ After connecting:
 
 Keep credentials in `${VAR}` / `${VAR:-default}` references in `external_mcp` config rather than literal values: Kestrel preserves placeholders in `config.yaml` and admin responses, expands a private runtime copy when creating a client, and masks URL userinfo/query values, raw args, env values, and header values for readers without `mcp:write`.
 
+## RBAC and Process-Global Surfaces
+
+Kestrel separates per-resource permissions from process-global capabilities.
+When reviewing a non-administrator role, give `all` scope only to permissions
+that genuinely need instance-wide access:
+
+- `/api/browser*` and browser MCP tools require `browser:read` or
+  `browser:control` with `all` scope because the live browser manager shares
+  sessions across users; traffic-log export additionally requires `audit:write`
+  with `all` scope.
+- `/api/traffic*` and `list_traffic` / `get_traffic` / `replay_traffic` require
+  their matching permission with `all` scope because recorded exchanges have no
+  per-user owner.
+- `/api/monitor/status` and `/api/system/info` return scoped resource counts to
+  non-`all` sessions; user/audit totals, provider diagnostics and paused-run
+  conversation IDs are only returned to `all` scope. `/api/dashboard/stats` and
+  system totals follow the same scoping.
+- `/api/fix-proposals*` non-`all` sessions only see and decide proposals they
+  created; foreign or unowned proposal IDs return `404`.
+- Chat attachment uploads and `serverPath` references are checked against
+  upload ownership or conversation access; do not grant `all` scope to untrusted
+  users just to make shared attachments work.
+
+Review the permission-specific scope (not only the user's broadest display
+scope) with `GET /api/rbac/me` and test with a scoped account.
+
 ## Outbound Webhooks
 
 Kestrel can POST notifications to one operator-configured endpoint

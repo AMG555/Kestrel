@@ -146,7 +146,12 @@ Some definitions have no owner. Their mutations require the corresponding permis
 - C2 Profile mutations.
 - System configuration, tool-guard, storage cleanup, and run-budget resumption.
 - RBAC users, platform roles, permissions metadata, and resource-assignment management (`/rbac/me` remains available with `auth:self`).
-- Some global monitor statistics.
+- The outbound traffic log (`/api/traffic*` and the `list_traffic` / `get_traffic` / `replay_traffic` MCP tools): reads, export, ingest, deletion and replay require their governing permission with `all` scope because recorded exchanges have no per-user owners.
+- Live browser sessions (`/api/browser*` and the built-in browser MCP tools): the process hosts one shared session manager without per-user ownership, so `browser:read` or `browser:control` with `all` scope is required to list, view, drive or close a session. Exporting captured browser metadata to the traffic log additionally requires `audit:write` with `all` scope.
+- Global monitor diagnostics and some aggregate monitor endpoints. `GET /api/monitor/status` and `/api/system/info` return counts scoped to the caller's accessible projects, conversations, assets, vulnerabilities and tool executions; process-global user/audit totals, provider failure diagnostics and paused-run conversation IDs are included only for `all` scope.
+- Dashboard and system counts follow the same boundary: a non-`all` session sees only counts within its accessible projects/conversations/assets/vulnerabilities/findings and its own tool executions, not instance-wide totals.
+- Auto-fix proposals are creator-owned for non-`all` sessions: list/get/approve/reject only see proposals whose `created_by_user_id` matches the session user; foreign or unowned proposal IDs return `404` and a missing session fails closed.
+- Existing chat-upload attachments referenced through `serverPath` must be owned by the caller or belong to a conversation the caller can access; inline content still writes under the target conversation. Cross-user upload paths are rejected instead of being attached or moved into another conversation.
 
 ---
 
