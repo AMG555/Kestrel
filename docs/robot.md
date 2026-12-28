@@ -20,15 +20,24 @@ Outbound notification webhooks are configured under `security.webhook_*`
    section through the config API:
 
 ```bash
-# Read the current robots config (secrets may be masked; check GET /api/config)
+# Read the current robots config (bot tokens, app tokens and secrets are masked as ********)
 curl -k https://127.0.0.1:8080/api/robots/config \
   -H "Authorization: Bearer $TOKEN"
 
-# Replace the robots config (validates WeCom token + auth allowlists, saves, restarts connections)
+# Replace the robots config (validates WeCom token + auth allowlists + service accounts, saves, restarts connections)
 curl -k -X PUT https://127.0.0.1:8080/api/robots/config \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   --data-binary @robots.json
 ```
+
+The `GET` response replaces saved credentials with `********`. When a `PUT`
+body still contains `********` for a credential path, Kestrel restores the
+currently saved value; sending a new plaintext value replaces it and sending an
+empty value clears it. The `PUT` response is also masked. WeCom callback
+configuration requires a non-empty token when enabled, `service_account` robot
+auth requires a concrete `service_user_id` and non-empty non-wildcard
+`allowed_external_users`, and those service-account user IDs must exist and be
+enabled.
 
 Personal WeChat iLink QR binding is backend-only (no console button). The
 authenticated endpoints are `POST /api/robot/wechat/qrcode` (generate QR),

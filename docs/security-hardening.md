@@ -125,6 +125,13 @@ that genuinely need instance-wide access:
   conversations the caller can access for non-`all` sessions; logs without an
   accessible conversation are hidden, explicit foreign `conversationId` or
   `messageId` filters return `403`, and a missing session fails closed.
+- Configuration read endpoints (`GET /api/config`, `GET /api/robots/config`,
+  external MCP responses, and the `PUT` responses that echo configuration)
+  never return saved credentials: provider API keys, `mcp.AuthHeaderValue`, and
+  robot bot/app tokens and secrets are masked as `********`. Resubmitting that
+  marker restores the stored secret; explicit replacement or clearing is
+  applied. `PUT /api/robots/config` enforces the same WeCom token, robot auth
+  allowlist and service-account checks as `PUT /api/config`.
 
 Review the permission-specific scope (not only the user's broadest display
 scope) with `GET /api/rbac/me` and test with a scoped account.

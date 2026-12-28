@@ -106,10 +106,14 @@ func (h *ConfigHandler) SetDB(db *database.DB) {
 }
 
 func (h *ConfigHandler) validateRobotServiceAccounts(robots config.RobotsConfig) error {
+	serviceAccounts := robots.ServiceAccountUserIDs()
+	if len(serviceAccounts) == 0 {
+		return nil
+	}
 	if h.db == nil {
 		return fmt.Errorf("RBAC service unavailable, cannot validate robot service accounts")
 	}
-	for platform, userID := range robots.ServiceAccountUserIDs() {
+	for platform, userID := range serviceAccounts {
 		user, err := h.db.GetRBACUserByID(userID)
 		if err != nil {
 			return fmt.Errorf("robots.%s.auth.service_user_id user not found", platform)
@@ -2953,8 +2957,14 @@ func convertParamType(t string) string {
 // GetRobotsConfig serves GET /api/robots/config
 func (h *ConfigHandler) GetRobotsConfig(c *gin.Context) {
 	h.mu.RLock()
-	defer h.mu.RUnlock()
-	c.JSON(http.StatusOK, h.config.Robots)
+	robots := h.config.Robots
+	h.mu.RUnlock()
+	response, err := maskedJSONValue(robots)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "config serialization failed"})
+		return
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 // UpdateRobotsConfig serves PUT /api/robots/config
@@ -2963,6 +2973,22 @@ func (h *ConfigHandler) UpdateRobotsConfig(c *gin.Context) {
 	defer h.mu.Unlock()
 	var req config.RobotsConfig
 	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := restoreJSONSecrets(&req, h.config.Robots); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := config.ValidateWecomConfig(req.Wecom); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := config.ValidateRobotsAuthorization(req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := h.validateRobotServiceAccounts(req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -2977,5 +3003,10 @@ func (h *ConfigHandler) UpdateRobotsConfig(c *gin.Context) {
 	if h.audit != nil {
 		h.audit.RecordOK(c, "config", "update_robots", "updated notification robots configuration", "robots_config", "", nil)
 	}
-	c.JSON(http.StatusOK, h.config.Robots)
+	response, err := maskedJSONValue(h.config.Robots)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "config serialization failed"})
+		return
+	}
+	c.JSON(http.StatusOK, response)
 }

@@ -4918,7 +4918,7 @@ The chat page reads saved channels into the “AI Channel” selector. A non-emp
 
 Configuration file editing plus a restart is the primary path. The config API exposes the same data for automation:
 
-- `GET /api/config` returns the current config with secrets masked.
+- `GET /api/config` returns the current config with secrets masked, including provider API keys, `mcp.AuthHeaderValue`, and robot bot/app tokens and secrets. Saving the masked `********` marker back through `PUT /api/config` preserves the stored value; an explicit replacement or empty value is applied as sent.
 - `PUT /api/config` accepts an `ai` object (`default_channel` and `channels`).
 - `POST /api/config/apply` reconciles runtime components after a change.
 - `POST /api/config/test-openai` probes an API key, base URL and model.
@@ -12455,15 +12455,24 @@ Outbound notification webhooks are configured under `security.webhook_*`
    section through the config API:
 
 ```bash
-# Read the current robots config (secrets may be masked; check GET /api/config)
+# Read the current robots config (bot tokens, app tokens and secrets are masked as ********)
 curl -k https://127.0.0.1:8080/api/robots/config \
   -H "Authorization: Bearer $TOKEN"
 
-# Replace the robots config (validates WeCom token + auth allowlists, saves, restarts connections)
+# Replace the robots config (validates WeCom token + auth allowlists + service accounts, saves, restarts connections)
 curl -k -X PUT https://127.0.0.1:8080/api/robots/config \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   --data-binary @robots.json
 ```
+
+The `GET` response replaces saved credentials with `********`. When a `PUT`
+body still contains `********` for a credential path, Kestrel restores the
+currently saved value; sending a new plaintext value replaces it and sending an
+empty value clears it. The `PUT` response is also masked. WeCom callback
+configuration requires a non-empty token when enabled, `service_account` robot
+auth requires a concrete `service_user_id` and non-empty non-wildcard
+`allowed_external_users`, and those service-account user IDs must exist and be
+enabled.
 
 Personal WeChat iLink QR binding is backend-only (no console button). The
 authenticated endpoints are `POST /api/robot/wechat/qrcode` (generate QR),
@@ -13608,6 +13617,13 @@ that genuinely need instance-wide access:
   conversations the caller can access for non-`all` sessions; logs without an
   accessible conversation are hidden, explicit foreign `conversationId` or
   `messageId` filters return `403`, and a missing session fails closed.
+- Configuration read endpoints (`GET /api/config`, `GET /api/robots/config`,
+  external MCP responses, and the `PUT` responses that echo configuration)
+  never return saved credentials: provider API keys, `mcp.AuthHeaderValue`, and
+  robot bot/app tokens and secrets are masked as `********`. Resubmitting that
+  marker restores the stored secret; explicit replacement or clearing is
+  applied. `PUT /api/robots/config` enforces the same WeCom token, robot auth
+  allowlist and service-account checks as `PUT /api/config`.
 
 Review the permission-specific scope (not only the user's broadest display
 scope) with `GET /api/rbac/me` and test with a scoped account.

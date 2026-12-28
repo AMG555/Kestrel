@@ -112,7 +112,7 @@ The chat page reads saved channels into the “AI Channel” selector. A non-emp
 
 Configuration file editing plus a restart is the primary path. The config API exposes the same data for automation:
 
-- `GET /api/config` returns the current config with secrets masked.
+- `GET /api/config` returns the current config with secrets masked, including provider API keys, `mcp.AuthHeaderValue`, and robot bot/app tokens and secrets. Saving the masked `********` marker back through `PUT /api/config` preserves the stored value; an explicit replacement or empty value is applied as sent.
 - `PUT /api/config` accepts an `ai` object (`default_channel` and `channels`).
 - `POST /api/config/apply` reconciles runtime components after a change.
 - `POST /api/config/test-openai` probes an API key, base URL and model.

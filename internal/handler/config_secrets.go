@@ -13,7 +13,7 @@ const maskedSecret = "********"
 
 func secretConfigKey(key string) bool {
 	switch strings.ToLower(key) {
-	case "api_key", "apikey", "password", "secret", "client_secret", "app_secret", "token", "bot_token", "app_token", "verify_token", "encoding_aes_key", "authorization", "x-api-key":
+	case "api_key", "apikey", "password", "secret", "client_secret", "app_secret", "token", "bot_token", "app_token", "verify_token", "encoding_aes_key", "authorization", "auth_header_value", "authheadervalue", "x-api-key":
 		return true
 	}
 	return false
@@ -92,23 +92,23 @@ func transformSecretTree(tree, current interface{}, restoring bool) error {
 	return nil
 }
 
-func maskedConfigResponse(response GetConfigResponse) (interface{}, error) {
-	tree, err := jsonSecretTree(response)
+func maskedJSONValue(value interface{}) (interface{}, error) {
+	tree, err := jsonSecretTree(value)
 	if err != nil {
 		return nil, err
 	}
-	err = transformSecretTree(tree, nil, false)
-	return tree, err
+	if err := transformSecretTree(tree, nil, false); err != nil {
+		return nil, err
+	}
+	return tree, nil
 }
 
-func restoreConfigRequestSecrets(request interface{}, cfg *config.Config) error {
-	update, isUpdate := request.(*UpdateConfigRequest)
-	mainKeyMasked := isUpdate && update.OpenAI != nil && update.OpenAI.APIKey == maskedSecret
+func restoreJSONSecrets(request, current interface{}) error {
 	tree, err := jsonSecretTree(request)
 	if err != nil {
 		return err
 	}
-	previous, err := jsonSecretTree(configSecretSnapshot(cfg))
+	previous, err := jsonSecretTree(current)
 	if err != nil {
 		return err
 	}
@@ -119,7 +119,17 @@ func restoreConfigRequestSecrets(request interface{}, cfg *config.Config) error 
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(raw, request); err != nil {
+	return json.Unmarshal(raw, request)
+}
+
+func maskedConfigResponse(response GetConfigResponse) (interface{}, error) {
+	return maskedJSONValue(response)
+}
+
+func restoreConfigRequestSecrets(request interface{}, cfg *config.Config) error {
+	update, isUpdate := request.(*UpdateConfigRequest)
+	mainKeyMasked := isUpdate && update.OpenAI != nil && update.OpenAI.APIKey == maskedSecret
+	if err := restoreJSONSecrets(request, configSecretSnapshot(cfg)); err != nil {
 		return err
 	}
 	if mainKeyMasked && update.AI != nil {
