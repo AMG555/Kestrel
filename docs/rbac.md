@@ -140,7 +140,7 @@ Some definitions have no owner. Their mutations require the corresponding permis
 - AI testing roles, Skills, and Markdown Agents.
 - External MCP configuration.
 - Robot configuration.
-- Workflow definitions.
+- Workflow definitions, including seeding a playbook through the `install_playbook` MCP tool.
 - Knowledge mutations other than search.
 - Global HITL allowlist, reviewer, and audit policy.
 - C2 Profile mutations.
@@ -152,6 +152,7 @@ Some definitions have no owner. Their mutations require the corresponding permis
 - Dashboard and system counts follow the same boundary: a non-`all` session sees only counts within its accessible projects/conversations/assets/vulnerabilities/findings and its own tool executions, not instance-wide totals.
 - Auto-fix proposals are creator-owned for non-`all` sessions: list/get/approve/reject only see proposals whose `created_by_user_id` matches the session user; foreign or unowned proposal IDs return `404` and a missing session fails closed.
 - Existing chat-upload attachments referenced through `serverPath` must be owned by the caller or belong to a conversation the caller can access; inline content still writes under the target conversation. Cross-user upload paths are rejected instead of being attached or moved into another conversation.
+- Knowledge retrieval logs (`GET /api/knowledge/retrieval-logs`) are conversation-scoped for non-`all` sessions: only logs whose `conversation_id` belongs to a conversation the caller can access are returned, logs with missing/deleted conversations are hidden, and explicit foreign `conversationId` or `messageId` filters return `403`. The limit is applied after filtering, and a missing session fails closed.
 
 ---
 

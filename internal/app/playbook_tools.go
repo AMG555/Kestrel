@@ -98,7 +98,7 @@ func registerPlaybookTools(mcpServer *mcp.Server, db *database.DB, logger *zap.L
 		Name: builtin.ToolInstallPlaybook,
 		Description: "Seed a named workflow preset (playbook) into the workflow-definition store so the engine (or the console) can run it as " +
 			"`playbook-<name>`. The preset is validated by the engine's own graph validator first, so a graph that would not compile is refused, " +
-			"and a byte-identical re-install is a no-op rather than a version bump — safe to repeat. Requires the workflow:write permission.",
+			"and a byte-identical re-install is a no-op rather than a version bump — safe to repeat. Requires the workflow:write permission with all scope because workflow definitions are shared.",
 		ShortDescription: "Seed a named workflow preset (playbook) into the workflow engine",
 		InputSchema: map[string]interface{}{
 			"type": "object",

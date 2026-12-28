@@ -1147,6 +1147,8 @@ curl -ks -X POST https://127.0.0.1:8080/api/workflow-package-imports \
 - Endpoint permissions:
   - definitions and packages: `workflow:read` / `workflow:write` /
     `workflow:delete` (mutations additionally require `all` scope);
+  - the `install_playbook` MCP tool writes a shared workflow definition and
+    therefore also requires `workflow:write` with `all` scope;
   - `POST /api/workflows/validate`, `POST /api/workflows/dry-run`, and
     `POST /api/workflows/runs/:runId/resume`: `workflow:execute`;
   - `POST /api/workflows/generate-draft`: `workflow:write`;

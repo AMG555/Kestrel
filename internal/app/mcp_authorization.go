@@ -257,7 +257,16 @@ func mcpToolAuthorizer(db *database.DB) func(context.Context, string, map[string
 			// who can already read workflows and playbooks.
 			return require("workflow:read")
 		case builtin.ToolInstallPlaybook:
-			return require("workflow:write")
+			// Installing a playbook writes a shared workflow definition, which
+			// has no per-user owner. Match the HTTP workflow-definition write
+			// boundary by requiring workflow:write with global scope.
+			if err := require("workflow:write"); err != nil {
+				return err
+			}
+			if principal.ScopeFor("workflow:write") != database.RBACScopeAll {
+				return fmt.Errorf("workflow:write with all scope is required to install playbooks into global workflow definitions")
+			}
+			return nil
 		case builtin.ToolStageWorkspaceFile:
 			// Staging reads a server-local file and writes it into the session
 			// workspace, so it needs the agent local-filesystem permission, and

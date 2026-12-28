@@ -791,32 +791,40 @@ func (m *Manager) GetIndexStatus() (map[string]interface{}, error) {
 
 // GetRetrievalLogs returns retrieval logs.
 func (m *Manager) GetRetrievalLogs(conversationID, messageID string, limit int) ([]*RetrievalLog, error) {
-	var rows *sql.Rows
-	var err error
+	return m.GetRetrievalLogsFiltered(conversationID, messageID, limit, nil)
+}
 
-	if messageID != "" {
-		rows, err = m.db.Query(
-			"SELECT id, conversation_id, message_id, query, risk_type, retrieved_items, created_at FROM knowledge_retrieval_logs WHERE message_id = ? ORDER BY created_at DESC LIMIT ?",
-			messageID, limit,
-		)
-	} else if conversationID != "" {
-		rows, err = m.db.Query(
-			"SELECT id, conversation_id, message_id, query, risk_type, retrieved_items, created_at FROM knowledge_retrieval_logs WHERE conversation_id = ? ORDER BY created_at DESC LIMIT ?",
-			conversationID, limit,
-		)
-	} else {
-		rows, err = m.db.Query(
-			"SELECT id, conversation_id, message_id, query, risk_type, retrieved_items, created_at FROM knowledge_retrieval_logs ORDER BY created_at DESC LIMIT ?",
-			limit,
-		)
+// GetRetrievalLogsFiltered returns retrieval logs, optionally restricted to
+// rows whose conversation_id is accepted by allow. When allow is non-nil,
+// rows without a conversation_id are skipped and the limit is applied after
+// filtering so callers receive up to limit accessible logs.
+func (m *Manager) GetRetrievalLogsFiltered(conversationID, messageID string, limit int, allow func(string) bool) ([]*RetrievalLog, error) {
+	if limit <= 0 {
+		return []*RetrievalLog{}, nil
 	}
 
+	query := "SELECT id, conversation_id, message_id, query, risk_type, retrieved_items, created_at FROM knowledge_retrieval_logs"
+	args := []interface{}{}
+	if messageID != "" {
+		query += " WHERE message_id = ?"
+		args = append(args, messageID)
+	} else if conversationID != "" {
+		query += " WHERE conversation_id = ?"
+		args = append(args, conversationID)
+	}
+	query += " ORDER BY created_at DESC"
+	if allow == nil {
+		query += " LIMIT ?"
+		args = append(args, limit)
+	}
+
+	rows, err := m.db.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query retrieval logs failed: %w", err)
 	}
 	defer rows.Close()
 
-	var logs []*RetrievalLog
+	logs := []*RetrievalLog{}
 	for rows.Next() {
 		log := &RetrievalLog{}
 		var createdAt string
@@ -824,9 +832,15 @@ func (m *Manager) GetRetrievalLogs(conversationID, messageID string, limit int) 
 		if err := rows.Scan(&log.ID, &log.ConversationID, &log.MessageID, &log.Query, &log.RiskType, &itemsJSON, &createdAt); err != nil {
 			return nil, fmt.Errorf("scan retrieval log failed: %w", err)
 		}
+		if allow != nil {
+			cid := strings.TrimSpace(log.ConversationID)
+			if cid == "" || !allow(cid) {
+				continue
+			}
+		}
 
 		// parse time - supports multiple formats
-		var err error
+		var parseErr error
 		timeFormats := []string{
 			"2006-01-02 15:04:05.999999999-07:00",
 			"2006-01-02 15:04:05.999999999",
@@ -838,8 +852,8 @@ func (m *Manager) GetRetrievalLogs(conversationID, messageID string, limit int) 
 		}
 
 		for _, format := range timeFormats {
-			log.CreatedAt, err = time.Parse(format, createdAt)
-			if err == nil && !log.CreatedAt.IsZero() {
+			log.CreatedAt, parseErr = time.Parse(format, createdAt)
+			if parseErr == nil && !log.CreatedAt.IsZero() {
 				break
 			}
 		}
@@ -848,7 +862,7 @@ func (m *Manager) GetRetrievalLogs(conversationID, messageID string, limit int) 
 		if log.CreatedAt.IsZero() {
 			m.logger.Warn("parse retrieval log time failed",
 				zap.String("timeStr", createdAt),
-				zap.Error(err),
+				zap.Error(parseErr),
 			)
 			// use current time as fallback
 			log.CreatedAt = time.Now()
@@ -860,6 +874,12 @@ func (m *Manager) GetRetrievalLogs(conversationID, messageID string, limit int) 
 		}
 
 		logs = append(logs, log)
+		if allow != nil && len(logs) >= limit {
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate retrieval logs failed: %w", err)
 	}
 
 	return logs, nil

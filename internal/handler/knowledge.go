@@ -10,6 +10,7 @@ import (
 	"kestrel/internal/audit"
 	"kestrel/internal/database"
 	"kestrel/internal/knowledge"
+	"kestrel/internal/security"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -442,10 +443,19 @@ func (h *KnowledgeHandler) ScanKnowledgeBase(c *gin.Context) {
 	})
 }
 
-// GetRetrievalLogs returns retrieval logs.
+// GetRetrievalLogs returns retrieval logs. Retrieval logs reference
+// conversations, so non-"all" sessions only see logs attached to conversations
+// they can access; explicit foreign conversation or message filters fail closed.
 func (h *KnowledgeHandler) GetRetrievalLogs(c *gin.Context) {
-	conversationID := c.Query("conversationId")
-	messageID := c.Query("messageId")
+	session, ok := security.CurrentSession(c)
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+		return
+	}
+	scope := session.ScopeFor("knowledge:read")
+
+	conversationID := strings.TrimSpace(c.Query("conversationId"))
+	messageID := strings.TrimSpace(c.Query("messageId"))
 	limit := 50 // Default 50 items.
 
 	if limitStr := c.Query("limit"); limitStr != "" {
@@ -454,7 +464,34 @@ func (h *KnowledgeHandler) GetRetrievalLogs(c *gin.Context) {
 		}
 	}
 
-	logs, err := h.manager.GetRetrievalLogs(conversationID, messageID, limit)
+	var logs []*knowledge.RetrievalLog
+	var err error
+	if scope == database.RBACScopeAll {
+		logs, err = h.manager.GetRetrievalLogs(conversationID, messageID, limit)
+	} else {
+		if h.db == nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "database unavailable"})
+			return
+		}
+		if conversationID != "" && !h.db.UserCanAccessResource(session.UserID, scope, "conversation", conversationID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+			return
+		}
+		if messageID != "" && !h.db.UserCanAccessMessage(session.UserID, scope, messageID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+			return
+		}
+		allowed := make(map[string]bool)
+		allow := func(cid string) bool {
+			if access, cached := allowed[cid]; cached {
+				return access
+			}
+			access := h.db.UserCanAccessResource(session.UserID, scope, "conversation", cid)
+			allowed[cid] = access
+			return access
+		}
+		logs, err = h.manager.GetRetrievalLogsFiltered(conversationID, messageID, limit, allow)
+	}
 	if err != nil {
 		h.logger.Error("failed to get retrieval logs", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})

@@ -121,6 +121,10 @@ that genuinely need instance-wide access:
 - Chat attachment uploads and `serverPath` references are checked against
   upload ownership or conversation access; do not grant `all` scope to untrusted
   users just to make shared attachments work.
+- Knowledge retrieval logs (`GET /api/knowledge/retrieval-logs`) are filtered to
+  conversations the caller can access for non-`all` sessions; logs without an
+  accessible conversation are hidden, explicit foreign `conversationId` or
+  `messageId` filters return `403`, and a missing session fails closed.
 
 Review the permission-specific scope (not only the user's broadest display
 scope) with `GET /api/rbac/me` and test with a scoped account.
