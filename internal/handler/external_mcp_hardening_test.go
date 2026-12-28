@@ -19,13 +19,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func externalMCPRouterWithPermission(router *gin.Engine, h *ExternalMCPHandler, canWrite bool, prefix string) {
-	session := security.Session{
-		UserID:      "reader",
-		Username:    "reader",
-		Scope:       database.RBACScopeAssigned,
-		Permissions: map[string]bool{"mcp:read": true, "mcp:write": canWrite},
-	}
+func externalMCPRouterWithSession(router *gin.Engine, h *ExternalMCPHandler, session security.Session, prefix string) {
 	group := router.Group(prefix)
 	group.Use(func(c *gin.Context) {
 		c.Set(security.ContextSessionKey, session)
@@ -35,6 +29,15 @@ func externalMCPRouterWithPermission(router *gin.Engine, h *ExternalMCPHandler, 
 	group.GET("/external-mcp", h.GetExternalMCPs)
 	group.PUT("/external-mcp/:name", h.AddOrUpdateExternalMCP)
 	group.POST("/external-mcp/:name/start", h.StartExternalMCP)
+}
+
+func externalMCPRouterWithPermission(router *gin.Engine, h *ExternalMCPHandler, canWrite bool, prefix string) {
+	externalMCPRouterWithSession(router, h, security.Session{
+		UserID:      "reader",
+		Username:    "reader",
+		Scope:       database.RBACScopeAssigned,
+		Permissions: map[string]bool{"mcp:read": true, "mcp:write": canWrite},
+	}, prefix)
 }
 
 func TestExternalMCPResponseRedactsCredentialsForReadOnlyCallers(t *testing.T) {
@@ -89,13 +92,82 @@ func TestExternalMCPResponseRedactsCredentialsForReadOnlyCallers(t *testing.T) {
 		t.Fatalf("read-only list = %d %s", listRec.Code, listRec.Body.String())
 	}
 
-	// Writers still see the raw stored values.
+	// An assigned-scope mcp:write grant does not authorize raw config
+	// disclosure; config mutations are process-global and require all scope.
 	writeRouter := gin.New()
-	externalMCPRouterWithPermission(writeRouter, h, true, "/api")
+	externalMCPRouterWithSession(writeRouter, h, security.Session{
+		UserID:      "scoped-writer",
+		Username:    "scoped-writer",
+		Scope:       database.RBACScopeAssigned,
+		Permissions: map[string]bool{"mcp:read": true, "mcp:write": true},
+		PermissionScopes: map[string]string{
+			"mcp:read":  database.RBACScopeAssigned,
+			"mcp:write": database.RBACScopeAssigned,
+		},
+	}, "/api")
 	writeRec := httptest.NewRecorder()
 	writeRouter.ServeHTTP(writeRec, httptest.NewRequest(http.MethodGet, "/api/external-mcp/cred-server", nil))
-	if writeRec.Code != http.StatusOK || !strings.Contains(writeRec.Body.String(), secret) {
-		t.Fatalf("writer GET = %d %s", writeRec.Code, writeRec.Body.String())
+	if writeRec.Code != http.StatusOK || strings.Contains(writeRec.Body.String(), secret) {
+		t.Fatalf("assigned-scope writer GET = %d %s", writeRec.Code, writeRec.Body.String())
+	}
+	writeListRec := httptest.NewRecorder()
+	writeRouter.ServeHTTP(writeListRec, httptest.NewRequest(http.MethodGet, "/api/external-mcp", nil))
+	if writeListRec.Code != http.StatusOK || strings.Contains(writeListRec.Body.String(), secret) {
+		t.Fatalf("assigned-scope writer list = %d %s", writeListRec.Code, writeListRec.Body.String())
+	}
+
+	// A global mcp:write grant still sees the raw stored values even when the
+	// current read route is authorized by an assigned-scope mcp:read grant.
+	globalRouter := gin.New()
+	externalMCPRouterWithSession(globalRouter, h, security.Session{
+		UserID:   "global-writer",
+		Username: "global-writer",
+		Scope:    database.RBACScopeAssigned,
+		Permissions: map[string]bool{
+			"mcp:read":  true,
+			"mcp:write": true,
+		},
+		PermissionScopes: map[string]string{
+			"mcp:read":  database.RBACScopeAssigned,
+			"mcp:write": database.RBACScopeAll,
+		},
+	}, "/api")
+	globalRec := httptest.NewRecorder()
+	globalRouter.ServeHTTP(globalRec, httptest.NewRequest(http.MethodGet, "/api/external-mcp/cred-server", nil))
+	if globalRec.Code != http.StatusOK || !strings.Contains(globalRec.Body.String(), secret) {
+		t.Fatalf("global writer GET = %d %s", globalRec.Code, globalRec.Body.String())
+	}
+	globalListRec := httptest.NewRecorder()
+	globalRouter.ServeHTTP(globalListRec, httptest.NewRequest(http.MethodGet, "/api/external-mcp", nil))
+	if globalListRec.Code != http.StatusOK || !strings.Contains(globalListRec.Body.String(), secret) {
+		t.Fatalf("global writer list = %d %s", globalListRec.Code, globalListRec.Body.String())
+	}
+
+	// A session whose broad Scope is all but whose mcp:write grant is scoped
+	// must not inherit raw visibility from the unrelated permission.
+	mixedRouter := gin.New()
+	externalMCPRouterWithSession(mixedRouter, h, security.Session{
+		UserID:      "mixed-writer",
+		Username:    "mixed-writer",
+		Scope:       database.RBACScopeAll,
+		Permissions: map[string]bool{"mcp:read": true, "mcp:write": true},
+		PermissionScopes: map[string]string{
+			"mcp:write": database.RBACScopeAssigned,
+		},
+	}, "/api")
+	mixedRec := httptest.NewRecorder()
+	mixedRouter.ServeHTTP(mixedRec, httptest.NewRequest(http.MethodGet, "/api/external-mcp/cred-server", nil))
+	if mixedRec.Code != http.StatusOK || strings.Contains(mixedRec.Body.String(), secret) {
+		t.Fatalf("mixed-scope writer GET = %d %s", mixedRec.Code, mixedRec.Body.String())
+	}
+
+	// Direct handler calls without a bound session fail closed to redaction.
+	noSessionRouter := gin.New()
+	noSessionRouter.GET("/api/external-mcp/:name", h.GetExternalMCP)
+	noSessionRec := httptest.NewRecorder()
+	noSessionRouter.ServeHTTP(noSessionRec, httptest.NewRequest(http.MethodGet, "/api/external-mcp/cred-server", nil))
+	if noSessionRec.Code != http.StatusOK || strings.Contains(noSessionRec.Body.String(), secret) {
+		t.Fatalf("missing-session GET = %d %s", noSessionRec.Code, noSessionRec.Body.String())
 	}
 }
 

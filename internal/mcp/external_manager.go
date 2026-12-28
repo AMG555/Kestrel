@@ -415,10 +415,10 @@ func (m *ExternalMCPManager) startClient(name string, autoReconnect bool) error 
 				zap.Bool("auto_reconnect", reconnect),
 				zap.Error(err),
 			)
-			// connection failed; set status to error and save error info
+			// connection failed; set status to error and save sanitized error info
 			m.setClientStatus(client, "error")
 			m.mu.Lock()
-			m.errors[name] = err.Error()
+			m.errors[name] = sanitizeExternalMCPErrorMessage(serverCfg, err.Error())
 			m.mu.Unlock()
 			// trigger tool count refresh (connection failed; tool count should be 0)
 			m.triggerToolCountRefresh()

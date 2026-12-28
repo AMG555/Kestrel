@@ -97,7 +97,7 @@ After connecting:
 - review tool list changes;
 - audit config changes.
 
-Keep credentials in `${VAR}` / `${VAR:-default}` references in `external_mcp` config rather than literal values: Kestrel preserves placeholders in `config.yaml` and admin responses, expands a private runtime copy when creating a client, and masks URL userinfo/query values, raw args, env values, and header values for readers without `mcp:write`.
+Keep credentials in `${VAR}` / `${VAR:-default}` references in `external_mcp` config rather than literal values: Kestrel preserves placeholders in `config.yaml` and admin responses, expands a private runtime copy when creating a client, and masks URL userinfo/query values, raw args, env values, and header values for callers without global `mcp:write` (`all` scope), and scrubs URL credentials and expanded placeholder values from stored connection/disconnect errors.
 
 ## RBAC and Process-Global Surfaces
 

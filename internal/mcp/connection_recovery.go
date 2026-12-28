@@ -57,7 +57,8 @@ func (m *ExternalMCPManager) markClientDisconnected(name string, client External
 	}
 	m.mu.Lock()
 	if err != nil {
-		m.errors[name] = "connection disconnected: " + err.Error()
+		cfg := m.configs[name]
+		m.errors[name] = sanitizeExternalMCPErrorMessage(cfg, "connection disconnected: "+err.Error())
 	}
 	m.mu.Unlock()
 	m.toolCountsMu.Lock()

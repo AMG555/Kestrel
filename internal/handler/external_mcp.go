@@ -10,6 +10,7 @@ import (
 
 	"kestrel/internal/audit"
 	"kestrel/internal/config"
+	"kestrel/internal/database"
 	"kestrel/internal/mcp"
 	"kestrel/internal/security"
 
@@ -125,7 +126,11 @@ func (h *ExternalMCPHandler) GetExternalMCP(c *gin.Context) {
 }
 
 func externalMCPConfigForResponse(c *gin.Context, cfg config.ExternalMCPServerConfig) config.ExternalMCPServerConfig {
-	if security.SessionHasPermission(c, "mcp:write") {
+	// Raw external MCP configuration can contain credentials and arguments that
+	// grant local execution. Only expose it to callers who actually hold the
+	// global config-management capability: mcp:write with all scope.
+	session, ok := security.CurrentSession(c)
+	if ok && session.Permissions["mcp:write"] && session.ScopeFor("mcp:write") == database.RBACScopeAll {
 		return cfg
 	}
 	copyCfg := cfg
@@ -154,7 +159,7 @@ func externalMCPConfigForResponse(c *gin.Context, cfg config.ExternalMCPServerCo
 }
 
 // redactExternalMCPURL hides credential-bearing URL components (userinfo,
-// query values and fragment) from readers without mcp:write. The scheme, host
+// query values and fragment) from callers without global mcp:write. The scheme, host
 // and path stay visible so operators can still identify the endpoint.
 func redactExternalMCPURL(raw string) string {
 	raw = strings.TrimSpace(raw)
