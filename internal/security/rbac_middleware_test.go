@@ -255,22 +255,77 @@ func TestRBACMiddlewareRejectsAssignedScopeForGlobalMonitorAggregates(t *testing
 
 func TestAssignedScopeCannotMutateProcessGlobalAssets(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, path := range []string{"/api/roles/demo", "/api/skills/demo", "/api/external-mcp/demo", "/api/workflows/demo", "/api/knowledge/items/demo"} {
-		t.Run(path, func(t *testing.T) {
-			permission := permissionForRequest(http.MethodPut, path)
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPut, "/api/roles/demo"},
+		{http.MethodPut, "/api/skills/demo"},
+		{http.MethodPut, "/api/external-mcp/demo"},
+		{http.MethodPut, "/api/workflows/demo"},
+		{http.MethodPut, "/api/knowledge/items/demo"},
+		{http.MethodPut, "/api/config"},
+		{http.MethodPut, "/api/tool-guard"},
+		{http.MethodPost, "/api/storage/cleanup"},
+		{http.MethodPost, "/api/system/budget/resume"},
+		{http.MethodPost, "/api/rbac/users"},
+		{http.MethodPut, "/api/users/demo"},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			permission := permissionForRequest(tc.method, tc.path)
 			router := gin.New()
 			router.Use(func(c *gin.Context) {
 				c.Set(ContextSessionKey, Session{UserID: "operator", Scope: database.RBACScopeAssigned, Permissions: map[string]bool{permission: true}, PermissionScopes: map[string]string{permission: database.RBACScopeAssigned}})
 				c.Next()
 			})
 			router.Use(RBACMiddleware(&database.DB{}))
-			router.PUT(path, func(c *gin.Context) { c.Status(http.StatusNoContent) })
+			router.Handle(tc.method, tc.path, func(c *gin.Context) { c.Status(http.StatusNoContent) })
 			w := httptest.NewRecorder()
-			router.ServeHTTP(w, httptest.NewRequest(http.MethodPut, path, nil))
+			router.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
 			if w.Code != http.StatusForbidden {
 				t.Fatalf("global mutation status = %d, want 403", w.Code)
 			}
 		})
+	}
+}
+
+func TestAssignedScopeCannotReadGlobalRBACManagement(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, path := range []string{"/api/rbac/users", "/api/rbac/roles", "/api/rbac/resource-assignments", "/api/rbac/metadata"} {
+		t.Run(path, func(t *testing.T) {
+			permission := permissionForRequest(http.MethodGet, path)
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				c.Set(ContextSessionKey, Session{UserID: "operator", Scope: database.RBACScopeAssigned, Permissions: map[string]bool{permission: true}, PermissionScopes: map[string]string{permission: database.RBACScopeAssigned}})
+				c.Next()
+			})
+			router.Use(RBACMiddleware(&database.DB{}))
+			router.GET(path, func(c *gin.Context) { c.Status(http.StatusOK) })
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("global RBAC read status = %d, want 403", w.Code)
+			}
+		})
+	}
+}
+
+func TestRBACMeRemainsAvailableToAssignedScope(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(ContextSessionKey, Session{
+			UserID: "operator", Scope: database.RBACScopeAssigned,
+			Permissions: map[string]bool{"auth:self": true}, PermissionScopes: map[string]string{"auth:self": database.RBACScopeAssigned},
+		})
+		c.Next()
+	})
+	router.Use(RBACMiddleware(nil))
+	router.GET("/api/rbac/me", func(c *gin.Context) { c.Status(http.StatusOK) })
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/rbac/me", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("rbac/me status = %d, want 200: %s", w.Code, w.Body.String())
 	}
 }
 

@@ -135,7 +135,7 @@ A global read role does not widen an unrelated write permission. Authorization c
 
 ### Process-global restrictions
 
-Some definitions have no owner. Their mutations require the corresponding permission with `all` scope even if the user has a `write` key:
+Some definitions have no owner. Their mutations require the corresponding permission with `all` scope even if the user has a `write` key, and global RBAC management requires `all` scope for reads as well:
 
 - AI testing roles, Skills, and Markdown Agents.
 - External MCP configuration.
@@ -144,6 +144,8 @@ Some definitions have no owner. Their mutations require the corresponding permis
 - Knowledge mutations other than search.
 - Global HITL allowlist, reviewer, and audit policy.
 - C2 Profile mutations.
+- System configuration, tool-guard, storage cleanup, and run-budget resumption.
+- RBAC users, platform roles, permissions metadata, and resource-assignment management (`/rbac/me` remains available with `auth:self`).
 - Some global monitor statistics.
 
 ---

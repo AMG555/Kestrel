@@ -268,6 +268,12 @@ func resourceAllowed(c *gin.Context, db *database.DB) bool {
 	switch {
 	case path == "/tool-guard" && isMutationMethod(c.Request.Method):
 		return session.Scope == database.RBACScopeAll
+	case path == "/rbac/me":
+		return true
+	case strings.HasPrefix(path, "/rbac"), strings.HasPrefix(path, "/users"):
+		// User, role, and resource-assignment management is process-global and
+		// has no per-resource ownership or scope boundary.
+		return session.Scope == database.RBACScopeAll
 	case path == "/monitor/stats", path == "/monitor/calls-timeline":
 		// These APIs currently operate on process-global state. Until every MCP
 		// invocation and persisted execution record carries an immutable owner,
@@ -306,6 +312,8 @@ func resourceAllowed(c *gin.Context, db *database.DB) bool {
 		return db.UserCanAccessResource(session.UserID, session.Scope, "c2_listener", c.Param("id"))
 	case strings.HasPrefix(path, "/c2/sessions/:id"):
 		return db.UserCanAccessResource(session.UserID, session.Scope, "c2_session", c.Param("id"))
+	case strings.HasPrefix(path, "/c2/beacons/:id"):
+		return db.UserCanAccessResource(session.UserID, session.Scope, "c2_session", c.Param("id"))
 	case strings.HasPrefix(path, "/c2/tasks/:id"):
 		return db.UserCanAccessResource(session.UserID, session.Scope, "c2_task", c.Param("id"))
 	default:
@@ -325,6 +333,10 @@ func isMutationMethod(method string) bool {
 func isProcessGlobalMutationPath(path string) bool {
 	if strings.HasPrefix(path, "/roles") || strings.HasPrefix(path, "/skills") ||
 		strings.HasPrefix(path, "/external-mcp") || strings.HasPrefix(path, "/robot") {
+		return true
+	}
+	if strings.HasPrefix(path, "/config") || strings.HasPrefix(path, "/tool-guard") ||
+		strings.HasPrefix(path, "/storage") || strings.HasPrefix(path, "/system/budget") {
 		return true
 	}
 	if strings.HasPrefix(path, "/workflows") {

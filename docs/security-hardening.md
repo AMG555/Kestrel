@@ -138,6 +138,7 @@ WebShell:
 
 - authorized targets only;
 - targets validated as `http`/`https` public addresses before connection save, probe, execute, or file operations; internal, private, loopback, reserved, and cloud metadata targets are rejected by default;
+- C2 session and `/c2/beacons/:id` alias reads enforce the same listener/session ownership boundary;
 - clear naming;
 - write/delete/execute requires approval;
 - delete connections after project end.

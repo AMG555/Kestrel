@@ -72,3 +72,58 @@ func TestC2TaskWaitAndCancelRejectForeignTask(t *testing.T) {
 		}
 	}
 }
+
+func TestC2GetSessionAndBeaconAliasRejectForeignOwner(t *testing.T) {
+	db, err := database.NewDB(filepath.Join(t.TempDir(), "session-access.db"), zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.CreateC2Listener(&database.C2Listener{ID: "l_owned", Name: "owned", Type: "http_beacon", BindHost: "127.0.0.1", BindPort: 12346, Status: "stopped", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetResourceOwner("c2_listener", "l_owned", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertC2Session(&database.C2Session{ID: "s_owned", ListenerID: "l_owned", ImplantUUID: "owned-uuid", Status: "active", FirstSeenAt: time.Now(), LastCheckIn: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	h := NewC2Handler(c2.NewManager(db, zap.NewNop(), t.TempDir()), zap.NewNop())
+
+	newRouter := func(userID string) *gin.Engine {
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			c.Set(security.ContextSessionKey, security.Session{UserID: userID, Scope: database.RBACScopeOwn})
+		})
+		r.GET("/beacons/:id", h.GetSession)
+		return r
+	}
+	for _, userID := range []string{"other", "owner"} {
+		r := newRouter(userID)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/beacons/s_owned", nil))
+		if userID == "other" && w.Code != http.StatusForbidden {
+			t.Fatalf("foreign GetSession status=%d, want 403: %s", w.Code, w.Body.String())
+		}
+		if userID == "owner" && w.Code != http.StatusOK {
+			t.Fatalf("owner GetSession status=%d, want 200: %s", w.Code, w.Body.String())
+		}
+	}
+
+	mw := gin.New()
+	mw.Use(func(c *gin.Context) {
+		c.Set(security.ContextSessionKey, security.Session{
+			UserID: "other", Scope: database.RBACScopeOwn,
+			Permissions:      map[string]bool{"c2:read": true},
+			PermissionScopes: map[string]string{"c2:read": database.RBACScopeOwn},
+		})
+		c.Next()
+	})
+	mw.Use(security.RBACMiddleware(db))
+	mw.GET("/api/c2/beacons/:id", func(c *gin.Context) { c.Status(http.StatusOK) })
+	w := httptest.NewRecorder()
+	mw.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/c2/beacons/s_owned", nil))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("beacon alias middleware status=%d, want 403: %s", w.Code, w.Body.String())
+	}
+}

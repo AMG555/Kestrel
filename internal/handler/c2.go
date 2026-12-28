@@ -325,6 +325,10 @@ func (h *C2Handler) ListSessions(c *gin.Context) {
 // GetSession retrieves a single session
 func (h *C2Handler) GetSession(c *gin.Context) {
 	id := c.Param("id")
+	if !h.c2ResourceAllowed(c, "c2_session", id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "access denied for this resource"})
+		return
+	}
 	session, err := h.mgr().DB().GetC2Session(id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
