@@ -261,3 +261,61 @@ func (p *ScopeFilePolicy) EvaluateDestination(ctx context.Context, host string, 
 
 	return true, "permitted by fallback"
 }
+
+// evaluateResolvedIP validates one DNS answer for a host that
+// EvaluateDestination already accepted, without another DNS lookup. It applies
+// metadata/out-of-scope CIDR prohibitions to the address and, when the host is
+// not authorized by domain/URL/localhost rules, requires the address itself to
+// match an authorized in-scope CIDR.
+func (p *ScopeFilePolicy) evaluateResolvedIP(host string, ip net.IP) (bool, string) {
+	if p == nil {
+		return true, "no scope policy enforced"
+	}
+	canonicalHost := ExtractHost(host)
+	if canonicalHost == "" {
+		canonicalHost = strings.ToLower(strings.TrimSpace(host))
+	}
+	if ip == nil {
+		return false, "destination resolved to an empty address"
+	}
+	ipStr := ip.String()
+
+	if p.BlockCloudMetadata && IsCloudMetadataEndpoint(ipStr) {
+		return false, fmt.Sprintf("resolved IP %s matches forbidden cloud metadata endpoint (IMDS)", ipStr)
+	}
+	for _, exclCIDR := range p.OutOfScopeCIDRs {
+		if exclCIDR.Contains(ip) {
+			return false, fmt.Sprintf("resolved IP %s matches out-of-scope CIDR %s", ipStr, exclCIDR.String())
+		}
+	}
+
+	isLocal := canonicalHost == "localhost" || canonicalHost == "127.0.0.1" || canonicalHost == "::1"
+	if isLocal && p.AllowLocalhost {
+		return true, "destination is permitted localhost"
+	}
+
+	for _, inDomain := range p.InScopeDomains {
+		if MatchDomainPattern(canonicalHost, inDomain) {
+			return true, fmt.Sprintf("host %s matches authorized in-scope domain %s", canonicalHost, inDomain)
+		}
+	}
+	for _, inURL := range p.InScopeURLs {
+		if ExtractHost(inURL) == canonicalHost {
+			return true, fmt.Sprintf("host %s matches authorized in-scope target URL", canonicalHost)
+		}
+	}
+	for _, inCIDR := range p.InScopeCIDRs {
+		if inCIDR.Contains(ip) {
+			return true, fmt.Sprintf("resolved IP %s matches authorized in-scope CIDR %s", ipStr, inCIDR.String())
+		}
+	}
+
+	hasInScopeRules := len(p.InScopeDomains) > 0 || len(p.InScopeCIDRs) > 0 || len(p.InScopeURLs) > 0
+	if !hasInScopeRules {
+		return true, "permitted (no restrictive in-scope allowlist configured)"
+	}
+	if p.FailClosed {
+		return false, fmt.Sprintf("resolved IP %s for %s is not in authorized scope allowlist (fail-closed)", ipStr, canonicalHost)
+	}
+	return true, "permitted by fallback"
+}

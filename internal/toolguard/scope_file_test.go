@@ -155,6 +155,10 @@ func TestEgressGuard_WrapDialContext_DropsBlockedSockets(t *testing.T) {
 	}
 
 	guard := NewEgressGuard(policy)
+	guard.resolver = nil
+	guard.lookupIPAddr = func(context.Context, string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("93.184.216.34")}}, nil
+	}
 	mockDialCalled := false
 	mockDial := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		mockDialCalled = true
@@ -238,6 +242,45 @@ func TestEgressGuard_WrapHTTPTransport_ProxyValidation(t *testing.T) {
 	_, err = transport.Proxy(reqIn)
 	if err != nil {
 		t.Fatalf("expected proxy check to allow in-scope request, got: %v", err)
+	}
+}
+
+func TestScopeFilePolicy_EvaluateResolvedIP(t *testing.T) {
+	domainPolicy := &ScopeFilePolicy{
+		FailClosed:         true,
+		BlockCloudMetadata: true,
+		InScopeDomains:     []string{"example.com"},
+		OutOfScopeCIDRs:    []*net.IPNet{mustParseCIDR("203.0.113.0/24")},
+	}
+	if ok, reason := domainPolicy.evaluateResolvedIP("app.example.com", net.ParseIP("93.184.216.34")); !ok {
+		t.Fatalf("authorized domain public answer refused: %s", reason)
+	}
+	if ok, reason := domainPolicy.evaluateResolvedIP("app.example.com", net.ParseIP("203.0.113.9")); ok || !containsIgnoreCase(reason, "out-of-scope CIDR") {
+		t.Fatalf("out-of-scope CIDR answer = (%v, %q), want refusal", ok, reason)
+	}
+	if ok, reason := domainPolicy.evaluateResolvedIP("app.example.com", net.ParseIP("169.254.169.254")); ok || !containsIgnoreCase(reason, "metadata") {
+		t.Fatalf("metadata answer = (%v, %q), want refusal", ok, reason)
+	}
+
+	cidrPolicy := &ScopeFilePolicy{
+		FailClosed:         true,
+		BlockCloudMetadata: true,
+		InScopeCIDRs:       []*net.IPNet{mustParseCIDR("192.0.2.0/24")},
+	}
+	if ok, reason := cidrPolicy.evaluateResolvedIP("target.test", net.ParseIP("192.0.2.10")); !ok {
+		t.Fatalf("in-CIDR answer refused: %s", reason)
+	}
+	if ok, reason := cidrPolicy.evaluateResolvedIP("target.test", net.ParseIP("198.51.100.7")); ok || !containsIgnoreCase(reason, "not in authorized scope") {
+		t.Fatalf("out-of-CIDR answer = (%v, %q), want refusal", ok, reason)
+	}
+
+	fallbackPolicy := &ScopeFilePolicy{
+		FailClosed:         false,
+		BlockCloudMetadata: true,
+		InScopeCIDRs:       []*net.IPNet{mustParseCIDR("192.0.2.0/24")},
+	}
+	if ok, reason := fallbackPolicy.evaluateResolvedIP("target.test", net.ParseIP("198.51.100.7")); !ok {
+		t.Fatalf("non-fail-closed fallback refused: %s", reason)
 	}
 }
 

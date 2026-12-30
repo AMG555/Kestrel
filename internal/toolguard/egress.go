@@ -19,17 +19,21 @@ var (
 	// ErrScopeEgressBlocked is returned when an outbound socket is blocked by network egress policy.
 	ErrScopeEgressBlocked = errors.New("connection dropped by network egress scope guard")
 
-	globalGuardMu sync.RWMutex
-	globalGuard   *EgressGuard
+	globalGuardMu   sync.RWMutex
+	globalGuard     *EgressGuard
+	defaultHookOnce sync.Once
 )
 
 // EgressGuard enforces network-layer outbound connection filtering against a ScopeFilePolicy.
 type EgressGuard struct {
-	policy      *ScopeFilePolicy
-	resolver    *net.Resolver
-	exemptMu    sync.RWMutex
-	exemptHosts map[string]bool
-	allowIMDS   atomic.Bool
+	policy   *ScopeFilePolicy
+	resolver *net.Resolver
+	// lookupIPAddr is an optional test seam for DNS answer validation. When nil,
+	// the guard resolves through resolver (or net.DefaultResolver).
+	lookupIPAddr func(ctx context.Context, host string) ([]net.IPAddr, error)
+	exemptMu     sync.RWMutex
+	exemptHosts  map[string]bool
+	allowIMDS    atomic.Bool
 }
 
 // NewEgressGuard creates an EgressGuard with the given policy and default
@@ -146,6 +150,26 @@ func (g *EgressGuard) Policy() *ScopeFilePolicy {
 	return g.policy
 }
 
+// isLinkLocalIP reports whether ip is IPv4 169.254.0.0/16, IPv6 fe80::/10 or
+// a link-local multicast address.
+func isLinkLocalIP(ip net.IP) bool {
+	return ip != nil && (ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast())
+}
+
+// linkLocalHostIP parses host (with an optional IPv6 zone) and returns the IP
+// when it is link-local.
+func linkLocalHostIP(host string) net.IP {
+	h := strings.TrimSpace(host)
+	if i := strings.LastIndexByte(h, '%'); i > 0 {
+		h = h[:i]
+	}
+	ip := net.ParseIP(h)
+	if isLinkLocalIP(ip) {
+		return ip
+	}
+	return nil
+}
+
 // CheckDestination checks if destination host/port is permitted.
 func (g *EgressGuard) CheckDestination(ctx context.Context, hostOrAddr string) error {
 	if g == nil {
@@ -160,9 +184,14 @@ func (g *EgressGuard) CheckDestination(ctx context.Context, hostOrAddr string) e
 		}
 	}
 
-	// 0. Cloud instance metadata (IMDS) check
-	if !g.AllowIMDS() && IsCloudMetadataEndpoint(host) {
-		return fmt.Errorf("%w: %s (cloud metadata endpoint IMDS access forbidden)", ErrScopeEgressBlocked, hostOrAddr)
+	// 0. Cloud instance metadata (IMDS) and general link-local checks
+	if !g.AllowIMDS() {
+		if IsCloudMetadataEndpoint(host) {
+			return fmt.Errorf("%w: %s (cloud metadata endpoint IMDS access forbidden)", ErrScopeEgressBlocked, hostOrAddr)
+		}
+		if linkLocalHostIP(host) != nil {
+			return fmt.Errorf("%w: %s (link-local destination forbidden)", ErrScopeEgressBlocked, hostOrAddr)
+		}
 	}
 
 	if g.policy == nil {
@@ -181,6 +210,19 @@ func (g *EgressGuard) CheckDestination(ctx context.Context, hostOrAddr string) e
 	return nil
 }
 
+func (g *EgressGuard) lookupHostIPs(ctx context.Context, host string) ([]net.IPAddr, error) {
+	dnsCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if g.lookupIPAddr != nil {
+		return g.lookupIPAddr(dnsCtx, host)
+	}
+	resolver := g.resolver
+	if resolver == nil {
+		resolver = net.DefaultResolver
+	}
+	return resolver.LookupIPAddr(dnsCtx, host)
+}
+
 func (g *EgressGuard) checkAndPinDestination(ctx context.Context, addr string) (string, error) {
 	if g == nil {
 		return addr, nil
@@ -191,51 +233,52 @@ func (g *EgressGuard) checkAndPinDestination(ctx context.Context, addr string) (
 		port = ""
 	}
 
-	// 1. Plumbing exemption check
-	if g.IsExempt(host) {
-		return addr, nil
-	}
-
-	// 2. Validate destination through policy
+	// 1. Validate the destination through CheckDestination. It enforces the
+	// metadata/link-local blocks before exemptions, then applies the scope
+	// policy to non-exempt hosts.
 	if err := g.CheckDestination(ctx, addr); err != nil {
 		return "", err
 	}
 
-	// If host is an IP, no DNS rebinding possible
+	// If host is an IP, no DNS rebinding possible.
 	if ip := net.ParseIP(host); ip != nil {
 		return addr, nil
 	}
 
-	// 3. DNS rebinding prevention: resolve now and verify resolved IP(s)
-	resolver := g.resolver
-	if resolver == nil {
-		resolver = net.DefaultResolver
-	}
-	dnsCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	ips, err := resolver.LookupIPAddr(dnsCtx, host)
+	// 2. DNS rebinding prevention: resolve now and verify every answer. Exempt
+	// plumbing hosts still reject metadata/link-local answers even though they
+	// bypass the target scope policy.
+	ips, err := g.lookupHostIPs(ctx, host)
 	if err != nil {
-		// If DNS resolution fails here, return original addr and let dialer handle network error
-		return addr, nil
+		return "", fmt.Errorf("%w: resolve %s: %v", ErrScopeEgressBlocked, host, err)
 	}
 	if len(ips) == 0 {
-		return addr, nil
+		return "", fmt.Errorf("%w: %s resolved to no addresses", ErrScopeEgressBlocked, host)
 	}
-
-	// Verify all resolved IPs against forbidden IMDS and scope policy (prevent DNS rebinding)
+	exempt := g.IsExempt(host)
 	for _, ipAddr := range ips {
 		ipStr := ipAddr.IP.String()
-		if !g.AllowIMDS() && IsCloudMetadataEndpoint(ipStr) {
-			return "", fmt.Errorf("%w: %s resolves to cloud metadata endpoint %s", ErrScopeEgressBlocked, host, ipStr)
+		if !g.AllowIMDS() {
+			if IsCloudMetadataEndpoint(ipStr) {
+				return "", fmt.Errorf("%w: %s resolves to cloud metadata endpoint %s", ErrScopeEgressBlocked, host, ipStr)
+			}
+			if isLinkLocalIP(ipAddr.IP) {
+				return "", fmt.Errorf("%w: %s resolves to link-local address %s", ErrScopeEgressBlocked, host, ipStr)
+			}
 		}
-		if g.policy != nil {
-			if err := g.CheckDestination(ctx, ipStr); err != nil {
-				return "", fmt.Errorf("%w: %s resolves to forbidden IP %s: %w", ErrScopeEgressBlocked, host, ipStr, err)
+		if !exempt && g.policy != nil {
+			if allowed, reason := g.policy.evaluateResolvedIP(host, ipAddr.IP); !allowed {
+				return "", fmt.Errorf("%w: %s resolves to forbidden IP %s (%s)", ErrScopeEgressBlocked, host, ipStr, reason)
 			}
 		}
 	}
 
-	// Pin dial destination to first validated IP
+	// Exempt plumbing hosts keep their original hostname for dialing (so Go's
+	// dialer can handle loopback dual-stack/provider address selection), while
+	// non-exempt destinations are pinned to the first validated address.
+	if exempt {
+		return addr, nil
+	}
 	if port != "" {
 		return net.JoinHostPort(ips[0].IP.String(), port), nil
 	}
@@ -290,32 +333,69 @@ func (g *EgressGuard) WrapHTTPTransport(base *http.Transport) *http.Transport {
 	return base
 }
 
+// WrapHTTPTransportWithGlobal wraps a transport so its proxy selection and
+// dialing consult the current process-wide egress guard on every request. The
+// lookup is dynamic: a client built before SetGlobalEgressGuard (for example a
+// CLI login helper) still enforces a guard installed later, and a client keeps
+// working when no guard is installed.
+func WrapHTTPTransportWithGlobal(base *http.Transport) *http.Transport {
+	if base == nil {
+		base = http.DefaultTransport.(*http.Transport).Clone()
+	} else {
+		base = base.Clone()
+	}
+
+	proxyFn := base.Proxy
+	if proxyFn == nil {
+		proxyFn = http.ProxyFromEnvironment
+	}
+	base.Proxy = func(req *http.Request) (*url.URL, error) {
+		if g := GetGlobalEgressGuard(); g != nil && req != nil && req.URL != nil {
+			if err := g.CheckDestination(req.Context(), req.URL.Host); err != nil {
+				return nil, err
+			}
+		}
+		if proxyFn != nil {
+			return proxyFn(req)
+		}
+		return nil, nil
+	}
+	base.DialContext = WrapDialContextWithGlobal(base.DialContext)
+	return base
+}
+
 // SetGlobalEgressGuard sets the process-wide network egress guard.
 func SetGlobalEgressGuard(guard *EgressGuard) {
 	globalGuardMu.Lock()
-	defer globalGuardMu.Unlock()
 	globalGuard = guard
+	globalGuardMu.Unlock()
 
 	if guard != nil {
-		// Hook into http.DefaultTransport
-		if defaultTransport, ok := http.DefaultTransport.(*http.Transport); ok {
-			defaultTransport.DialContext = guard.WrapDialContext(defaultTransport.DialContext)
-			origProxy := defaultTransport.Proxy
-			if origProxy == nil {
-				origProxy = http.ProxyFromEnvironment
+		// Hook into http.DefaultTransport once, looking the guard up on each
+		// request/dial so later guard swaps or clearing take effect too.
+		defaultHookOnce.Do(func() {
+			defaultTransport, ok := http.DefaultTransport.(*http.Transport)
+			if !ok {
+				return
+			}
+			base := defaultTransport.Clone()
+			proxyFn := base.Proxy
+			if proxyFn == nil {
+				proxyFn = http.ProxyFromEnvironment
 			}
 			defaultTransport.Proxy = func(req *http.Request) (*url.URL, error) {
-				if req != nil && req.URL != nil {
-					if err := guard.CheckDestination(req.Context(), req.URL.Host); err != nil {
+				if g := GetGlobalEgressGuard(); g != nil && req != nil && req.URL != nil {
+					if err := g.CheckDestination(req.Context(), req.URL.Host); err != nil {
 						return nil, err
 					}
 				}
-				if origProxy != nil {
-					return origProxy(req)
+				if proxyFn != nil {
+					return proxyFn(req)
 				}
 				return nil, nil
 			}
-		}
+			defaultTransport.DialContext = WrapDialContextWithGlobal(base.DialContext)
+		})
 	}
 }
 
