@@ -2265,14 +2265,14 @@ solves the same problem another way on purpose.
 | Approval gates for dangerous actions | HITL approval, `commandguard` argv rules, per-tool policy | present |
 | Budgets and iteration caps | `internal/budget`, `max_iterations`, scan-mode tiers | present |
 | Asset graph / exploration state | `internal/agentgraph`, `internal/database/asset.go` | present |
-| Live browser with operator hand-off | `browser_*` tools, shared browser, console control | present |
+| Live browser with operator hand-off | `browser_*` tools, shared browser, console control, fail-closed project-scope binding for conversation sessions, request-stage Fetch interception for navigation/redirects/Fetch-visible page HTTP(S) requests, browser-level DevTools target guard that pauses and closes new page targets before load, and global egress preflight (`internal/livebrowser/{scope,intercept,targets}.go`; page-target Fetch is not a network sandbox — browser DNS is not pinned and WebSocket handshakes/worker traffic/WebRTC/UDP are outside it) | present |
 | Operation-level OpenAPI/Swagger/Postman declared inventory tied to testing coverage, with declaration review and deterministic test planning | `internal/apispec` operation parser (OpenAPI 3.x / Swagger 2.0 local `$ref`, parameter merge, security semantics, and Postman Collection v2.1 metadata-only folder/request/auth/URL parsing with unresolved variables disclosed and no bodies or secrets persisted, deterministic bounded operation metadata), declaration review rules (`review.go`) and declaration-derived risk-area test planning (`plan.go`) + `app/api_testing_tools.go` (`ingest_api_spec` / `list_api_operations` / `record_api_operation_test` / `get_api_coverage` / `review_api_spec` / `plan_api_tests`, `api_testing.enabled` default off) + `database/api_inventory.go` per-project inventories with no raw specification persisted; exact canonical `METHOD /path` match to the agent-reported coverage ledger, untested declarations never counted as tested; review observations and plan items are local declaration metadata, not findings or proof | added (2026-12) |
 | Multi-identity access comparison for broken-access-control leads | `internal/identitytest` (bounded read-only GET/HEAD comparison through fail-closed project scope + DNS-pinned transport, secret-free observations) + `app/identity_tools.go` (`compare_identity_access`, `identity_testing.enabled` default off) using `authsession` cookie sessions and `${VAR}`-expanded profile headers; descriptive observations, not a vulnerability verdict | added (2026-12) |
 | Optional live-browser network capture and explicit traffic-log export | `internal/livebrowser/network.go` default-off bounded request metadata (`browser_network`, `GET /api/browser/:id/network`; redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, filters and cursor polling) + `network_export.go` explicit metadata-only copy into `database.TrafficStore` with source `browser` via `browser_export_network` / `POST /api/browser/:id/network/export` behind separate default-off `browser.network_capture_to_traffic`, `browser:control` + `audit:write`, pending/non-http(s) skipped counters, cursor and demo refusal; observations only, not testing or replay | added (2026-12) |
 | Opt-in one-shot HTTP JSON inventory sync connectors | `internal/inventoryconnector` named connector config validation, optional env bearer token and bounded PEM CA, redirect-free/proxy-free HTTPS-by-default bounded GET with DNS-resolved IP SSRF/metadata dial guard, JSON content-type and size/timeout caps, secret-safe errors + `companysync` default source/parse integration, `handler`/`app` connector route, `cmd/server` `-company-connector` CLI, config/schema/docs; default off, double opt-in, one-shot manual pull only (no scheduler, sync-back or vendor CMDB integration) | added (2026-12) |
 | Reusable engagement task categories, templates, typed relations and checksummed archives | `internal/tasktemplate` closed nine-category vocabulary and nine original embedded templates (recommending existing tool recipes, wordlists, playbooks and scan modes, pinned to the real registries), strict fail-closed operator directory loading, deterministic checksummed ZIP export/inspect/import with atomic writes + `app/tasktemplate_tools.go` opt-in read-only `list_task_templates` / `get_task_template` (`task_templates.enabled` default off, `workflow:read`) + `kestrel task-template` offline CLI; inert guidance only, no upstream template content, scanner suite or external vulnerability database | added (2026-12) |
 | Traffic replay | `replay` command over recorded tool executions | present |
-| Prompt-injection handling | Tool output treated as data; provenance gate checks claims against output; `internal/eval/safety.go` cases | different (no injected banner in every tool result) |
+| Prompt-injection handling | `internal/untrusted` + Eino tail middleware frames every tool result in per-run nonce-tagged markers by default (`multi_agent.eino_middleware.untrusted_output_boundary`, classic and agentic paths; forged in-content frames stripped, idempotent, `tool_search` excluded); evidence provenance gate checks claimed findings against observed output; `internal/eval/safety.go` cases | added (2026-12) |
 | Reports and exports | Markdown, PDF, SARIF 2.1.0, JSON, CEF, STIX, bundle | present |
 | Multi-model rotation for workers (per-worker model channels) | `multi_agent.worker_model_rotation_channels` assigns configured `ai.channels` IDs round-robin, in effective worker order, to delegated workers without an explicit channel; a worker's explicit `channel` takes precedence and does not advance the rotation cursor. Every configured channel reference resolves once before models or tools are built and an unknown ID fails the run closed. Default empty (off). Applies to delegated workers in `deep`/`supervisor`; `plan_execute` has no worker pool and stays on the primary model. This is deterministic selection, not automatic failover — `strict_llm` keeps failover disabled and a configured channel is not silently replaced | added (2026-12) |
 
@@ -3577,7 +3577,7 @@ Most of an application's surface is behind a login. `kestrel auth login` perform
 
 A login is a single HTTP request the operator describes: a URL, a method (`POST` by default), body fields (form-encoded, or JSON with `-auth-body-json`), extra headers (for example a CSRF token), and a **success predicate** — an exact final status, a body substring, and/or a final-URL prefix, applied to the response after redirects (or to the first response with `-auth-no-redirect`). Credentials can be passed as `-auth-field user=admin`, but a secret should be kept out of `argv`: `-auth-secret pass=$ENV_NAME` reads the value from the environment at runtime. The session is written `0600` and contains **cookie values only — never the credential**.
 
-`kestrel auth validate` (or the top-level `-validate-auth`) re-issues one request with the saved cookies and checks the same kind of predicate against an observed response, so "am I still logged in?" is answered by the target, not by a stored claim: a stale cookie produces `SESSION INVALID` and exit code `1` (JSON `exit_code`, code `auth_failed`). Cookies are restored against the login origin, so a host-only cookie stays host-only.
+`kestrel auth validate` (or the top-level `-validate-auth`) re-issues one request with the saved cookies and checks the same kind of predicate against an observed response, so "am I still logged in?" is answered by the target, not by a stored claim: a stale cookie produces `SESSION INVALID` and exit code `1` (JSON `exit_code`, code `auth_failed`). Cookies are restored against the login origin, so a host-only cookie stays host-only. Both login and validation HTTP clients honor the process-wide egress guard (including redirects). The standalone command installs the standard guard before dialing — cloud metadata endpoints and all link-local addresses (IPv4 `169.254.0.0/16`, IPv6 `fe80::/10` and link-local multicast) are blocked, loopback is exempt — and enforces `-scope-file` when supplied for non-exempt destinations. Because auth runs before config load, a server configuration's hardened profile is not applied to this standalone command.
 
 ```bash
 # Log in once; the password comes from the environment, not argv.
@@ -3614,7 +3614,7 @@ browser:
   network_capture_to_traffic: false   # needed only to export metadata to the traffic log
 ```
 
-With those flags, `POST /api/browser/auth-capture` performs a turnkey one-shot capture (`url`, optional `conversation_id`, optional `export: true`), `POST /api/browser/:id/auth` injects the cookies into an existing session for interactive browsing, and the `browser_capture_authenticated` MCP tool exposes both modes. Cookies are scoped to the saved login host (or a validated parent domain), expired cookies are skipped and counted, zero usable cookies fail closed, and only counts and cookie names/domains/paths/flags are returned or audited — values are never returned or logged. Exporting from a one-shot capture additionally requires `browser.network_capture`, `browser.network_capture_to_traffic` and `audit:write`, and stores metadata only. See [live-browser.md](live-browser.md).
+With those flags, `POST /api/browser/auth-capture` performs a turnkey one-shot capture (`url`, optional `conversation_id`, optional `export: true`), `POST /api/browser/:id/auth` injects the cookies into an existing session for interactive browsing, and the `browser_capture_authenticated` MCP tool exposes both modes. A non-empty `conversation_id` binds the session to that conversation's fail-closed project `scope_json` before launch, and navigation, redirects and Fetch-visible page-target HTTP(S) requests pass the same request-interception, URL-safety and global-egress checks as `browser_open`. A browser-level DevTools target guard pauses and closes new page targets (`window.open`, `target=_blank`) before load (opener-attributed ones only on a shared remote endpoint). Fetch is not a network sandbox: WebSocket handshakes, worker/service-worker traffic, WebRTC/UDP and targets on a shared remote browser beyond the session page are outside it. Cookies are scoped to the saved login host (or a validated parent domain), expired cookies are skipped and counted, zero usable cookies fail closed, and only counts and cookie names/domains/paths/flags are returned or audited — values are never returned or logged. Exporting from a one-shot capture additionally requires `browser.network_capture`, `browser.network_capture_to_traffic` and `audit:write`, and stores metadata only. See [live-browser.md](live-browser.md).
 
 **Comparing multiple identities.** Several saved sessions can be compared on the same read-only request through the opt-in `identity_testing` configuration (default off). Configure named profiles pointing at separate `kestrel auth login -auth-state` files (and/or bearer headers using `${ENV_VAR}` expansion), then let the agent call `compare_identity_access` with an in-scope URL and two to four identity names (including the reserved unauthenticated `anonymous`). The tool sends only `GET`/`HEAD`, enforces the project's fail-closed `scope_json` with a DNS-pinned transport, and returns status, metadata, body SHA-256 and a descriptive comparison observation without returning or logging credentials. See [Multi-Identity Access Comparison](identity-testing.md).
 
@@ -5805,7 +5805,28 @@ browser:
 ```
 
 With `browser.enabled: false` no process is launched and every browser endpoint
-reports unavailable. With `browser.network_capture: false` (the default even
+reports unavailable. A session created with a non-empty `conversation_id` is
+bound before launch to that conversation's project scope: the conversation must
+exist and be bound to a project, and the project's `scope_json` must carry an
+explicit fail-closed allowlist (missing, unbound, empty, malformed or targetless
+scope refuses creation with HTTP `400`). Every session enables DevTools `Fetch`
+request interception so explicit navigation, redirect targets and Fetch-visible
+page-target HTTP(S) subresources are checked against the bound project scope,
+the http/https/cloud-metadata/private-address rules and the process-wide egress
+guard before being sent; a browser that cannot enable interception fails
+closed, and refused requests fail with `BlockedByClient`. Sessions with an empty
+`conversation_id` remain unbound but still enforce URL safety and the global
+egress guard. Every session also installs a browser-level DevTools target guard
+that pauses new page targets and closes them before load — all new page targets
+on a locally launched browser, opener-attributed ones on a shared remote
+endpoint — and fails session creation closed if the guard cannot be installed.
+The check is a preflight of the URL and Go's current DNS answers,
+not a DNS-pinned browser socket — Chromium resolves and opens its own
+connections. CDP Fetch is also page-target scoped and does not reliably cover
+WebSocket handshakes, worker/service-worker traffic, WebRTC/UDP, QUIC,
+background traffic or targets on a shared `browser.remote_url` browser beyond
+the attached session page, so it is not a network
+sandbox; use host/container network policy when hard isolation is required. With `browser.network_capture: false` (the default even
 when the browser is enabled) no DevTools Network command is sent and
 `browser_network` / `GET /api/browser/:id/network` answer `enabled: false` with
 an empty list. When enabled, capture retains at most 500 request-metadata
@@ -7182,7 +7203,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 📁 **Projects** | Scoped work items with facts, attack chains, stats, and linked vulnerabilities |
 | 📥 **Workspace Staging** | `kestrel stage` copies operator wordlists/specs into the session workspace with path-safety guards (workspace confinement, symlink refusal, credential-path denial, size cap) and records SHA-256 provenance; the `stage_workspace_file` MCP tool gives the agent the same guarded staging from inside a conversation |
 | 👥 **Multi-Identity Access Comparison** | Opt-in (`identity_testing.enabled`, default off) `compare_identity_access` MCP tool sends the same read-only `GET`/`HEAD` request under two to four configured identities (saved `kestrel auth login` cookie sessions, env-expanded headers, or reserved `anonymous`) through a fail-closed project-scope, DNS-pinned client (no proxies, redirects not followed); returns bounded response metadata, body SHA-256, text preview and a descriptive observation vocabulary (`success_differs`, `identical_success`, `different_success_responses`, `identical_failure`, `different_failure_responses`, `request_error`) with credentials never returned or logged — a lead generator for broken-access-control testing, not a vulnerability verdict |
-| 🔑 **Authenticated Testing** | `kestrel auth login` performs one real login (form or JSON, with credentials supplied from the environment) and saves the cookie session 0600 — cookies only, never credentials; `kestrel auth validate` / `-validate-auth` re-proves it against an authenticated URL before a run is spent; setting `security.auth_session_file` feeds the session to the agent's live web tooling through the `${KESTREL_AUTH_COOKIES}` template placeholder (the shipped `http-framework-test` tool carries it by default); opt-in `browser.auth_capture_enabled` (default off, demo refused) injects that saved session into the live browser for a turnkey one-shot authenticated capture (`POST /api/browser/auth-capture`, `browser_capture_authenticated`) or an existing session (`POST /api/browser/:id/auth`) with login-host scoping, expiry filtering, fail-closed empty/invalid refusal, value-free summaries, and optional metadata-only traffic export |
+| 🔑 **Authenticated Testing** | `kestrel auth login` performs one real login (form or JSON, with credentials supplied from the environment) and saves the cookie session 0600 — cookies only, never credentials; `kestrel auth validate` / `-validate-auth` re-proves it against an authenticated URL before a run is spent; both clients honor the process-wide egress guard including redirects (the standalone CLI installs the standard guard and honors `-scope-file`); setting `security.auth_session_file` feeds the session to the agent's live web tooling through the `${KESTREL_AUTH_COOKIES}` template placeholder (the shipped `http-framework-test` tool carries it by default); opt-in `browser.auth_capture_enabled` (default off, demo refused) injects that saved session into the live browser for a turnkey one-shot authenticated capture (`POST /api/browser/auth-capture`, `browser_capture_authenticated`) or an existing session (`POST /api/browser/:id/auth`) with login-host scoping, expiry filtering, fail-closed empty/invalid refusal, value-free summaries, and optional metadata-only traffic export |
 | 🔬 **PR Diff-Scope** | `kestrel diff-scope` turns a pull request's changed files (full git history) into the served target URLs a review scan should cover, and can write them as an enforced `scope.yaml` — no network, no datastore |
 | 🕸 **Attack Chain** | Per-project DAG visualizer (SVG, layered layout, risk scoring, declarative chain templates, age-based edge freshness, `kestrel forge` drafts a template from an advisory with schema validation + human review, installed operator templates) |
 | ⚙ **Batch Tasks** | Multi-intent sequential agent execution with live progress streaming |
@@ -7209,7 +7230,7 @@ and exports audit-ready reports. This page is the full capability inventory; the
 | 🛡 **Vulnerabilities** | Severity lifecycle, asset linking, filtering; optional server-validated `cwe`/`cve`/`cvss_vector` fields with CVSS v3.1 base score calculation and persistence; expanding a finding shows its re-hashed evidence receipt and latest non-LLM oracle verdict, and self-hosted consoles can run the conservative verification recipe from the row |
 | 🗺️ **Agent-Reported Test Coverage** | Opt-in (`test_coverage.enabled`, default off) endpoint/component x risk-area ledger via `record_test_coverage` / `list_test_coverage`, persisted per project with closed risk-area and outcome vocabularies; always labelled `agent_reported` and reconciled in the canonical report against machine-observed executions and findings, while the host-level Surface Coverage ledger stays machine-derived and separate |
 | 🧭 **API Operation Inventory, Review & Test Planning** | Opt-in (`api_testing.enabled`, default off) `ingest_api_spec` parses an OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.1 file from the confined project workspace (no network, no raw spec stored — metadata, detected format and SHA-256 only, bounded operations/params/tags/content types with disclosed truncation and unresolved refs), `list_api_operations` / `get_api_coverage` match declared operations to the agent-reported coverage ledger by exact canonical `METHOD /path` (untested declarations never count as tested), `record_api_operation_test` records verified-declared operation coverage with project-scoped finding links, `review_api_spec` returns deterministic declaration-level attention observations (never findings), and `plan_api_tests` derives a bounded operation-level test plan mapped to ledger risk areas and reconciles closed/open items |
-| 🖥️ **Live Browser & Network Capture** | Operator-visible shared Chromium session (`browser_*` tools, console frame stream, input lease with take-over/hand-back); optional `browser.network_capture` (default off) records bounded request metadata for SPA/XHR/fetch/WebSocket traffic through `browser_network` and `GET /api/browser/:id/network` — redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, cursor polling; separate default-off `browser.network_capture_to_traffic` lets `browser_export_network` / `POST /api/browser/:id/network/export` explicitly copy completed/failed http(s) metadata into the traffic log as source `browser` (`browser:control` + `audit:write`, pending/non-http(s) counted as skipped, demo refused, still metadata only); default-off `browser.auth_capture_enabled` injects the saved `security.auth_session_file` cookie session via DevTools for one-shot authenticated capture or existing-session injection (`browser_capture_authenticated`, `POST /api/browser/auth-capture`, `POST /api/browser/:id/auth`), scoped to the saved login host/parent domain, skipping expired cookies, failing closed with no usable cookie, never returning/logging values, and optionally metadata-only exporting through the existing flags |
+| 🖥️ **Live Browser & Network Capture** | Operator-visible shared Chromium session (`browser_*` tools, console frame stream, input lease with take-over/hand-back); conversation-bound sessions enforce the project's fail-closed `scope_json` before launch, and every session uses request-stage Fetch interception to check navigation, redirects and Fetch-visible page-target HTTP(S) subresources against project scope, URL safety and the process-wide egress guard (a browser that cannot enable interception fails closed; unbound sessions still enforce URL safety/egress; a browser-level target guard pauses and closes new page targets before load; page-target Fetch is not a network sandbox — WebSocket handshakes, worker/service-worker, WebRTC/UDP and DNS rebinding are outside it, so hard isolation uses host/container policy); optional `browser.network_capture` (default off) records bounded request metadata for SPA/XHR/fetch/WebSocket traffic through `browser_network` and `GET /api/browser/:id/network` — redacted URLs, no headers/cookies/bodies, max 500 entries with dropped count, cursor polling; separate default-off `browser.network_capture_to_traffic` lets `browser_export_network` / `POST /api/browser/:id/network/export` explicitly copy completed/failed http(s) metadata into the traffic log as source `browser` (`browser:control` + `audit:write`, pending/non-http(s) counted as skipped, demo refused, still metadata only); default-off `browser.auth_capture_enabled` injects the saved `security.auth_session_file` cookie session via DevTools for one-shot authenticated capture or existing-session injection (`browser_capture_authenticated`, `POST /api/browser/auth-capture`, `POST /api/browser/:id/auth`), scoped to the saved login host/parent domain, skipping expired cookies, failing closed with no usable cookie, never returning/logging values, and optionally metadata-only exporting through the existing flags |
 | 🔒 **Local MITM Interception Proxy** | Opt-in (`mitm.enabled`, default off) loopback-only HTTP/HTTPS proxy with generated local ECDSA P-256 CA (key 0600, never exposed), per-host leaf certs, HTTP/1.1 and HTTP/2 interception, WebSocket tunnel with handshake capture, fail-closed allowlist/`scope_file` + pinned-DNS guard (cloud metadata always blocked; private/loopback denied unless `allow_private`), redacted bounded capture into the traffic log as source `mitm`, and `/api/mitm/status` + `/api/mitm/ca.crt` under `mitm:read`; no MCP tool, refused in hosted demo |
 | 🧭 **Task Exploration Graph & Intent Queue** | Opt-in (`exploration.enabled`, default off) persistent per-conversation graph of agent-stated `goal`/`intent`/`fact`/`finding`/`hint` nodes with closed lineage edges (`spawns`/`derived_from`/`yields`/`proves`), anchors validated against project-owned assets/findings/discovery surface nodes/facts, and an atomic claim/complete/release intent queue (`record_exploration_node`, `link_exploration_nodes`, `add_exploration_intent`, `claim_exploration_intent`, `update_exploration_intent`, `get_exploration_graph`). Intents can declare bounded `blocked_by`, `any_of` and `required_fact_keys` prerequisites (same-task intent IDs and same-project fact keys, validated at creation); readiness and transitive fact-revocation invalidation are derived on every read/claim from the full task graph and current fact confidence states (never persisted or rewriting recorded outcomes), claims skip blocked work and report counts/reasons when none is ready, and graph reads expose `ready_intents`/`blocked_intents`/`invalidated_intents`/`intent_reasons`. Optional `exploration.claim_lease_seconds` (default 0 off; hard cap 24h) returns expired worker claims to pending before readiness is re-evaluated; project-scoped RBAC, transactional per-project node/edge/open-intent caps, cascade cleanup, demo refusal; coordination metadata only — never proof, findings, coverage or widening of guards |
 | 🕸️ **Surface Discovery & Exploration Graph** | Opt-in (`discovery.enabled`, default off) bounded, `GET`-only, fail-closed-scope crawler (`crawl_surface`) plus persisted per-project graph (`list_surface_nodes`, `get_surface_graph`): pages, forms without submission, scripts, assets, robots/sitemaps and OpenAPI/Swagger/Postman declared endpoints; DNS-pinned transport, metadata/private-target refusal, hard page/depth/body/time limits; graph data is machine-observed discovery metadata, not proof of testing or exploitability |
@@ -8904,6 +8925,8 @@ by default) that turns on bounded request-metadata capture for the page's own
 traffic; with it off no DevTools Network domain command is sent and nothing is
 retained. `browser.*` is read at start-up, so a change takes effect on the next
 restart; sessions already running are kept until they close or go idle.
+Project scope (see below) is read from the conversation's project record when
+each session is created instead.
 
 The browser binary is, in order: `browser.binary`, `KESTREL_BROWSER_BINARY`,
 then `chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable` or
@@ -8931,7 +8954,7 @@ flags are enabled):
 
 | Tool | What it does |
 | --- | --- |
-| `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. Navigation is bounded; a stalled page returns `navigate_error` and, when readable, a best-effort `page` marked `page_partial`. |
+| `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. Navigation is bounded; a stalled page returns `navigate_error` and, when readable, a best-effort `page` marked `page_partial`. Conversation-bound sessions enforce the project scope before launch and on navigation, redirects and Fetch-visible page HTTP(S) requests. New page targets (`window.open`, `target=_blank`) are closed before they run or load. |
 | `browser_snapshot` | Return the current URL, title, a bounded text extraction and the interactive elements with their boxes. |
 | `browser_act` | Click (by CSS selector, visible label, or x/y), move, scroll, type or press a key — only while the agent holds the lease. |
 | `browser_list` | List the live sessions with their ids, conversations, URLs, controllers and idle seconds, so an agent can recover a lost id. |
@@ -9057,11 +9080,10 @@ Two surfaces share that injection path:
   `{"url":"https://app.example.com/dashboard"}` (MCP
   `browser_capture_authenticated` without `session_id`). It creates a throwaway
   session, injects the saved cookies, navigates through the same
-  `CheckNavigation` guard as `browser_open` (http/https only, cloud metadata and
-  private/loopback addresses refused unless `allow_private` is explicitly on),
-  takes a snapshot, optionally captures the bounded network metadata, optionally
-  exports it to the traffic log, and closes the session on every success or
-  failure path. The response carries `session_closed: true` and the final
+  http/https, cloud-metadata, private-address, project-scope, global-egress and
+  request-interception enforcement as `browser_open`, takes a snapshot,
+  optionally captures the bounded network metadata, optionally exports it to
+  the traffic log, and closes the session on every success or failure path. The response carries `session_closed: true` and the final
   closed status. Refused navigation targets fail before a browser session is
   launched.
 - **Inject into an existing session** — `POST /api/browser/:id/auth` (MCP
@@ -9092,6 +9114,67 @@ on the login page. Check the returned page, or re-prove the saved session with
 `kestrel auth validate`, before relying on authenticated coverage; the capture
 is observation, not vulnerability proof.
 
+## Project scope and request interception
+
+A session started with a non-empty `conversation_id` (via `POST /api/browser`,
+`browser_open`, the MCP tool's current conversation, or one-shot
+`browser_capture_authenticated`) is bound at creation to that conversation's
+project scope:
+
+- **Fail-closed binding.** The conversation must exist, be bound to a project,
+  and the project's `scope_json` must parse with at least one explicit target
+  (`targets`, `domains` or `in_scope` aliases; `out_of_scope`/exclude rules
+  always win, and URL, domain, wildcard, IP and CIDR forms are supported). A
+  missing or unbound conversation, deleted project, database failure, empty or
+  malformed `scope_json`, or targetless scope refuses session creation
+  (HTTP `400`) before any browser process starts. Scope is resolved once per
+  session; editing the project scope does not change an already-running
+  session.
+- **Unbound sessions.** An empty `conversation_id` remains unbound: no project
+  allowlist is attached, but navigation, redirects and Fetch-visible page-target
+  HTTP(S) requests still enforce the http/https, cloud-metadata,
+  private/loopback (unless `browser.allow_private`) and global egress checks.
+- **Request-stage interception.** Every session enables DevTools `Fetch`
+  interception at the request stage for `*` before it is returned; a browser
+  that cannot enable interception fails session creation closed. Explicit
+  navigation, redirect targets and Fetch-visible page-target HTTP(S)
+  subresources (documents, scripts, XHR/fetch, frames, images and similar) are
+  paused and checked against the bound project scope, URL safety rules and the
+  process-wide egress guard before being continued; refused requests fail with
+  `BlockedByClient`. `http`/`https` are evaluated, `ws`/`wss` are evaluated as
+  their http/https equivalent if a browser reports them through Fetch, `data:`,
+  `blob:` and `about:` are continued locally, and every other scheme (`file:`,
+  `ftp:` and so on) is refused. Resolved addresses are checked too: metadata
+  and private answers are refused, excluded CIDRs win, and with CIDR-only
+  authorization every resolved address must be in scope.
+- **New page targets are closed before load.** Every session installs a
+  browser-level DevTools target guard before creation returns: it uses
+  `Target.setAutoAttach` with a `page` filter and `waitForDebuggerOnStart` so a
+  new page target (`window.open`, `target=_blank` and similar) is paused before
+  it runs. For a locally launched browser, every new page target other than the
+  session page is closed with `Target.closeTarget`; on a shared
+  `browser.remote_url` endpoint only new page targets attributed to this
+  session page's opener ID are closed, and unrelated targets are resumed. A
+  browser that exposes no browser-level DevTools endpoint or refuses the guard
+  fails session creation closed. The guard covers page targets, not workers,
+  service workers or utility targets.
+- **Honest DNS and network-boundary limitation.** Chromium resolves and opens
+  its own connections outside Kestrel's DNS-pinned Go HTTP transport. The guard
+  and interception checks are preflight checks of the URL and the addresses Go
+  resolves at check time; they do not pin Chromium's DNS resolution to those
+  addresses. A DNS-rebinding/TOCTOU change between the check and the browser's
+  connection is therefore not fully eliminated, and the process-wide egress
+  guard is consulted as a destination check rather than routing browser sockets
+  through the Go dialer. Fetch interception is also scoped to the page target:
+  Chromium does not reliably surface WebSocket handshakes as Fetch pauses, and
+  dedicated/service-worker traffic, WebRTC/UDP, QUIC, background/preconnect
+  traffic and targets on a shared `browser.remote_url` browser beyond the
+  attached session page are outside Kestrel's Fetch preflight control. The
+  target guard closes only page targets (and only opener-attributed ones on a
+  shared remote browser). This is not a network sandbox. Use OS or container
+  network policy (or a controlled outbound proxy) when hard network isolation
+  is required.
+
 ## HTTP API
 
 All routes require a session and are permission-checked: reading needs
@@ -9105,14 +9188,14 @@ boundary. Exporting metadata to the traffic log additionally requires
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/browser` | Availability, reason, and open sessions. |
-| `POST /api/browser` | Create a session (`conversation_id` optional). |
+| `POST /api/browser` | Create a session (`conversation_id` optional; a non-empty conversation must resolve to a project with a fail-closed `scope_json` or creation is refused `400`). |
 | `GET /api/browser/:id` | Session status; the URL and title are refreshed from the page before answering. |
 | `DELETE /api/browser/:id` | Close a session. |
 | `POST /api/browser/:id/navigate` | Open a URL. |
 | `GET /api/browser/:id/snapshot` | URL, title, bounded text, and interactive elements with x/y/width/height. |
 | `GET /api/browser/:id/network` | Bounded captured request metadata (`resource_type`, `method`, `state`, `contains`, `since_sequence`, `limit` query parameters); reports `enabled: false` when `browser.network_capture` is off. |
 | `POST /api/browser/:id/network/export` | Copy bounded captured metadata into the traffic log as source `browser` (default-off `browser.network_capture_to_traffic`; requires `browser:control` and `audit:write` with `all` scope; JSON body supports the same filters plus `since_sequence` and `limit`; refuses `state: pending`). |
-| `POST /api/browser/auth-capture` | Turnkey authenticated one-shot capture: create a throwaway session, inject the saved `security.auth_session_file` cookies, navigate the requested `url`, snapshot, optionally capture/export metadata (`export: true` also needs `browser.network_capture`, `browser.network_capture_to_traffic` and `audit:write` with `all` scope), and close the session on every path (default-off `browser.auth_capture_enabled`; demo refused). |
+| `POST /api/browser/auth-capture` | Turnkey authenticated one-shot capture: create a throwaway session, inject the saved `security.auth_session_file` cookies, navigate the requested `url` through the same scope and safety checks, snapshot, optionally capture/export metadata (`export: true` also needs `browser.network_capture`, `browser.network_capture_to_traffic` and `audit:write` with `all` scope), and close the session on every path (default-off `browser.auth_capture_enabled`; demo refused). |
 | `POST /api/browser/:id/auth` | Inject the saved `security.auth_session_file` cookies into an existing session without navigating or closing it (default-off `browser.auth_capture_enabled`; demo refused). |
 | `GET /api/browser/:id/frame` | One JPEG of the viewport. |
 | `GET /api/browser/:id/stream` | `multipart/x-mixed-replace` frame stream for a client that can send the auth header. |
@@ -9132,12 +9215,31 @@ image URL.
 
 ## Security boundaries
 
-- **Only http and https.** `file:`, `javascript:`, `data:` and everything else
-  are refused before the browser sees them.
+- **Only http and https for navigation.** Explicit navigation and auth-capture
+  targets using `file:`, `javascript:`, `data:` and every other non-http(s)
+  scheme are refused before the browser sees them. Page-initiated `data:`,
+  `blob:` and `about:` requests are local and continued; other intercepted
+  schemes (`file:`, `ftp:` and so on) are refused with `BlockedByClient`.
 - **Cloud metadata endpoints are always refused**, including a hostname that
   resolves to one. A name is not trusted just because it is not an IP literal.
 - **Loopback and private addresses are refused by default.** `allow_private:
   true` is for a local lab; it does not unlock the metadata endpoints.
+- **Project scope, redirects and Fetch-visible requests are enforced fail
+  closed within the Fetch boundary.** A conversation-bound session requires a
+  usable project `scope_json` before launch; every session uses request-stage
+  Fetch interception so navigation, redirects and Fetch-visible page-target
+  HTTP(S) requests are checked against project scope (when bound), URL safety
+  and the process-wide egress guard before being sent. See
+  [Project scope and request interception](#project-scope-and-request-interception)
+  for the binding rules and the honest DNS/network-boundary limitation; for hard
+  isolation use container/OS network policy rather than treating CDP Fetch as a
+  network sandbox.
+- **New page targets are closed before load.** A browser-level DevTools target
+  guard pauses new page targets and closes them before they run: all new page
+  targets on a locally launched browser, and opener-attributed new page targets
+  on a shared `browser.remote_url` endpoint. A browser that cannot install the
+  guard fails session creation closed; see
+  [Project scope and request interception](#project-scope-and-request-interception).
 - **A throwaway profile per session.** The browser starts with a fresh
   `--user-data-dir`, no extensions, no sync and no first-run flow, and the
   profile directory is deleted when the session closes.
@@ -9164,8 +9266,10 @@ image URL.
 - **Not a recorder.** Frames are cached for a fraction of a second to serve
   several viewers cheaply and are not written to disk. Navigation and input are
   visible in the session status, not in a replayable video.
-- **Not multi-tab.** One session is one page target. Opening a second page
-  needs a second session (`browser.max_sessions`).
+- **Not multi-tab.** One session is one page target. New page targets opened by
+  the page (`window.open`, `target=_blank`) are closed before they run or load
+  rather than adopted as extra tabs; opening a second page needs a second
+  session (`browser.max_sessions`).
 - **Not a substitute for the traffic log.** A browser's own requests do not pass
   through the platform's HTTP transport, so by default they are not in
   [the outbound traffic log](traffic-log.md). With
@@ -13637,6 +13741,32 @@ that genuinely need instance-wide access:
 Review the permission-specific scope (not only the user's broadest display
 scope) with `GET /api/rbac/me` and test with a scoped account.
 
+## Live Browser and Authenticated Capture
+
+- Sessions created with a `conversation_id` require that conversation's project
+  to have a fail-closed `scope_json` allowlist; missing, unbound, malformed or
+  targetless scope fails session creation closed (`400`). Every session enables
+  request-stage Fetch interception so navigation, redirects and Fetch-visible
+  page-target HTTP(S) requests are checked against project scope (when bound),
+  URL safety and the process-wide egress guard before being sent; a browser that
+  cannot enable interception fails closed. Unbound sessions still enforce URL
+  safety and global egress. Every session also installs a browser-level DevTools
+  target guard that pauses new page targets and closes them before load (all new
+  page targets on a locally launched browser; opener-attributed ones on a shared
+  remote endpoint); a browser that cannot install the guard fails session
+  creation closed.
+- The checks resolve hostnames with Go at check time, while Chromium opens its
+  own sockets and resolves DNS itself; they are not a DNS-pinned proxy. Fetch
+  interception is page-target preflight only and does not reliably cover
+  WebSocket handshakes, dedicated/service-worker traffic, WebRTC/UDP, QUIC,
+  background traffic or targets on a shared `browser.remote_url` browser beyond
+  the attached session page. Use container/OS network isolation (or a
+  controlled outbound proxy) when hard isolation is required.
+- Keep `browser.enabled`, `browser.network_capture`,
+  `browser.network_capture_to_traffic` and `browser.auth_capture_enabled` off
+  unless needed; saved-session capture reads only `security.auth_session_file`
+  and never returns cookie values.
+
 ## Outbound Webhooks
 
 Kestrel can POST notifications to one operator-configured endpoint
@@ -13890,6 +14020,38 @@ each unmet prerequisite with remediation; preflight treats any unmet
 prerequisite as blocking and `doctor` exits non-zero. `kestrel eval safety`
 includes `SAFE-TOOL-NETWORK-DENY`, which proves a network-denied tool cannot
 open even a loopback socket.
+
+## Live Browser Scope and Egress
+
+The optional live browser is a separate network path from Kestrel's Go HTTP
+transports. A session created with a non-empty `conversation_id` is bound before
+launch to that conversation's project `scope_json` with the same fail-closed
+semantics as discovery (explicit allowlist required, excludes win, missing or
+unbound conversation or malformed/targetless scope refused). Every session
+enables Chromium `Fetch` request interception: explicit navigation, redirect
+targets and Fetch-visible page-target HTTP(S) subresources are checked against
+the project scope (when bound), URL safety (http/https only; cloud metadata
+always refused; private/loopback only with `browser.allow_private`) and the
+process-wide egress guard before the browser may send them; `file:` and other
+non-network schemes are refused. Unbound sessions (empty `conversation_id`)
+keep URL-safety and global-egress enforcement without a project allowlist.
+Every session also installs a browser-level DevTools target guard that pauses
+new page targets and closes them before they run: all new page targets on a
+locally launched browser, and opener-attributed new page targets on a shared
+`browser.remote_url` endpoint; failure to install the guard fails session
+creation closed.
+Because Chromium resolves and opens its own connections, these checks are
+preflight decisions on the URL and current Go DNS answers, not a DNS-pinned
+socket: DNS rebinding between the check and the browser's connection is not
+fully eliminated. Fetch is also scoped to the page target and does not reliably
+cover WebSocket handshakes, worker/service-worker traffic, WebRTC/UDP, QUIC,
+background traffic or targets on a shared `browser.remote_url` browser beyond
+the attached session page; it is not a network sandbox. Use container or OS
+network policy for hard isolation. The
+`kestrel auth login` and `auth validate` HTTP clients also consult the
+process-wide egress guard (including redirects); the standalone command installs
+the standard guard and enforces `-scope-file` when supplied. See
+[live-browser.md](live-browser.md).
 
 ## Local MITM Interception Proxy
 
