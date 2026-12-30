@@ -996,12 +996,13 @@ func main() {
 			SuccessURLPrefix: *authSuccessURLPrefixFlag,
 			State:            *authStateFlag,
 			CheckURL:         *authCheckURLFlag,
+			ScopeFile:        strings.TrimSpace(*scopeFilePath),
 			JSON:             *authJSONFlag,
 		}
 		if err := runAuthCommand(os.Stdout, opts); err != nil {
 			code := clierr.CodeOf(err)
 			exit := 1
-			if code == clierr.CodeUsage {
+			if code == clierr.CodeUsage || code == clierr.CodeConfig {
 				exit = 2
 			}
 			fail(err, code, exit, "Auth session")

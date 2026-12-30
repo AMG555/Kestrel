@@ -334,7 +334,8 @@ is in [docs/features.md](docs/features.md).
   streaming, operator take-over/hand-back lease and optional bounded
   `browser.network_capture` metadata (default off). `kestrel auth login` saves a
   cookie-only session `0600` and `kestrel auth validate` re-proves it before a
-  run; the session can feed live web tools through the
+  run (both enforce the process-wide egress guard and honor `-scope-file`); the
+  session can feed live web tools through the
   `${KESTREL_AUTH_COOKIES}` placeholder, and the default-off
   `browser.auth_capture_enabled` option injects it into a turnkey
   authenticated one-shot browser capture or an existing session

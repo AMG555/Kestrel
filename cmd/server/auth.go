@@ -10,6 +10,7 @@ import (
 
 	"kestrel/internal/authsession"
 	"kestrel/internal/clierr"
+	"kestrel/internal/toolguard"
 )
 
 // authOptions parameterises the `kestrel auth` subcommand.
@@ -32,21 +33,44 @@ type authOptions struct {
 	SuccessURLPrefix string
 	State            string
 	CheckURL         string
-	JSON             bool
+	// ScopeFile is an optional engagement scope.yaml enforced by the egress guard.
+	ScopeFile string
+	JSON      bool
 }
 
 // runAuthCommand performs one real login and saves the cookie session, or
 // validates a saved session against an authenticated URL.
 func runAuthCommand(stdout io.Writer, opts authOptions) error {
-	switch strings.ToLower(strings.TrimSpace(opts.Action)) {
+	action := strings.ToLower(strings.TrimSpace(opts.Action))
+	switch action {
 	case "", "login":
-		return runAuthLogin(stdout, opts)
+		return withAuthEgressGuard(opts.ScopeFile, func() error { return runAuthLogin(stdout, opts) })
 	case "validate":
-		return runAuthValidate(stdout, opts)
+		return withAuthEgressGuard(opts.ScopeFile, func() error { return runAuthValidate(stdout, opts) })
 	default:
 		return clierr.New(clierr.CodeUsage,
 			fmt.Sprintf("unknown auth action %q (supported: login, validate)", opts.Action))
 	}
+}
+
+// withAuthEgressGuard installs a process-wide egress guard for the duration of
+// a standalone auth command. Auth runs before config load, so it cannot inherit
+// a server's startup guard; installing the standard guard here ensures login and
+// validation (including redirects) always block cloud metadata and apply an
+// explicit -scope-file. The previous guard is restored for callers in tests.
+func withAuthEgressGuard(scopeFile string, fn func() error) error {
+	var policy *toolguard.ScopeFilePolicy
+	if path := strings.TrimSpace(scopeFile); path != "" {
+		loaded, err := toolguard.LoadScopeFile(path)
+		if err != nil {
+			return clierr.Wrap(clierr.CodeConfig, err)
+		}
+		policy = loaded
+	}
+	previous := toolguard.GetGlobalEgressGuard()
+	toolguard.SetGlobalEgressGuard(toolguard.NewEgressGuard(policy))
+	defer toolguard.SetGlobalEgressGuard(previous)
+	return fn()
 }
 
 func runAuthLogin(stdout io.Writer, opts authOptions) error {

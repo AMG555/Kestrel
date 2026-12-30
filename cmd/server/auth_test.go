@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"kestrel/internal/clierr"
 )
@@ -148,5 +149,107 @@ func TestRunAuthJSONOutput(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "s3cret") {
 		t.Fatal("JSON output leaked the password")
+	}
+}
+
+func TestRunAuthInstallsDefaultEgressGuardIncludingRedirects(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://169.254.169.254/latest/meta-data/", http.StatusFound)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	state := filepath.Join(t.TempDir(), "session.json")
+	err := runAuthCommand(io.Discard, authOptions{
+		Action:  "login",
+		URL:     srv.URL + "/login",
+		Fields:  []string{"user=admin", "pass=secret"},
+		State:   state,
+		Timeout: time.Second,
+	})
+	if err == nil {
+		t.Fatal("login redirect to a cloud metadata endpoint must be refused")
+	}
+	if clierr.CodeOf(err) != clierr.CodeAuthFailed {
+		t.Fatalf("code = %s, want %s", clierr.CodeOf(err), clierr.CodeAuthFailed)
+	}
+	if !strings.Contains(err.Error(), "egress scope guard") && !strings.Contains(err.Error(), "cloud metadata") {
+		t.Fatalf("error = %v, want egress guard refusal", err)
+	}
+	if _, statErr := os.Stat(state); !os.IsNotExist(statErr) {
+		t.Fatalf("a refused login must not write %s (stat error: %v)", state, statErr)
+	}
+}
+
+func TestRunAuthHonorsScopeFileForLoginAndValidate(t *testing.T) {
+	dir := t.TempDir()
+	scopePath := filepath.Join(dir, "scope.yaml")
+	scopeYAML := `target_name: test
+in_scope:
+  cidrs:
+    - 192.0.2.0/24
+options:
+  fail_closed: true
+  block_cloud_metadata: true
+  allow_localhost: true
+`
+	if err := os.WriteFile(scopePath, []byte(scopeYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	state := filepath.Join(dir, "session.json")
+	err := runAuthCommand(io.Discard, authOptions{
+		Action:    "login",
+		URL:       "http://203.0.113.10/login",
+		Fields:    []string{"user=admin", "pass=secret"},
+		State:     state,
+		ScopeFile: scopePath,
+		Timeout:   time.Second,
+	})
+	if err == nil {
+		t.Fatal("login outside the scope file must be refused")
+	}
+	if clierr.CodeOf(err) != clierr.CodeAuthFailed {
+		t.Fatalf("login code = %s, want %s", clierr.CodeOf(err), clierr.CodeAuthFailed)
+	}
+	if !strings.Contains(err.Error(), "egress scope guard") {
+		t.Fatalf("login error = %v, want egress scope guard refusal", err)
+	}
+
+	if err := os.WriteFile(state, []byte(`{"version":1,"login_url":"http://203.0.113.10/login","cookies":[{"name":"sid","value":"tok-1","path":"/"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = runAuthCommand(io.Discard, authOptions{
+		Action:    "validate",
+		State:     state,
+		CheckURL:  "http://203.0.113.10/dashboard",
+		ScopeFile: scopePath,
+		Timeout:   time.Second,
+	})
+	if err == nil {
+		t.Fatal("validation outside the scope file must be refused")
+	}
+	if clierr.CodeOf(err) != clierr.CodeAuthFailed {
+		t.Fatalf("validate code = %s, want %s", clierr.CodeOf(err), clierr.CodeAuthFailed)
+	}
+	if !strings.Contains(err.Error(), "egress scope guard") {
+		t.Fatalf("validate error = %v, want egress scope guard refusal", err)
+	}
+}
+
+func TestRunAuthRejectsUnreadableScopeFile(t *testing.T) {
+	err := runAuthCommand(io.Discard, authOptions{
+		Action:    "login",
+		URL:       "http://127.0.0.1/login",
+		Fields:    []string{"user=admin"},
+		State:     filepath.Join(t.TempDir(), "session.json"),
+		ScopeFile: filepath.Join(t.TempDir(), "missing-scope.yaml"),
+	})
+	if err == nil {
+		t.Fatal("an unreadable scope file must fail closed")
+	}
+	if clierr.CodeOf(err) != clierr.CodeConfig {
+		t.Fatalf("code = %s, want %s", clierr.CodeOf(err), clierr.CodeConfig)
 	}
 }

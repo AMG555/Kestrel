@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"kestrel/internal/toolguard"
 )
 
 // loginServer is a tiny cookie-session app: POST /login checks credentials and
@@ -45,6 +47,67 @@ func loginServer(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+func TestLoginAndValidateHonorGlobalEgressGuard(t *testing.T) {
+	srv := loginServer(t)
+
+	previous := toolguard.GetGlobalEgressGuard()
+	t.Cleanup(func() { toolguard.SetGlobalEgressGuard(previous) })
+	toolguard.SetGlobalEgressGuard(toolguard.NewHardenedEgressGuard(&toolguard.ScopeFilePolicy{
+		TargetName:         "test-scope",
+		FailClosed:         true,
+		BlockCloudMetadata: true,
+		AllowLocalhost:     false,
+		InScopeDomains:     []string{"allowed.example"},
+	}))
+
+	if _, err := Login(context.Background(), Flow{
+		URL:    srv.URL + "/login",
+		Fields: []Field{{"user", "admin"}, {"pass", "secret"}},
+	}); err == nil || !strings.Contains(err.Error(), "egress scope guard") {
+		t.Fatalf("Login error = %v, want egress guard refusal", err)
+	}
+
+	verdict, err := Validate(context.Background(), &Session{
+		Version:  SessionVersion,
+		LoginURL: srv.URL + "/login",
+		Cookies:  []SavedCookie{{Name: "sid", Value: "tok-123", Path: "/"}},
+	}, Check{
+		URL:             srv.URL + "/dashboard",
+		SuccessContains: "Welcome",
+	})
+	if err != nil {
+		t.Fatalf("Validate returned transport error instead of verdict: %v", err)
+	}
+	if verdict.OK || !strings.Contains(verdict.Reason, "egress scope guard") {
+		t.Fatalf("Validate verdict = %+v, want egress guard refusal", verdict)
+	}
+}
+
+func TestAuthSessionTransportProxyCheckHonorsGlobalEgressGuard(t *testing.T) {
+	previous := toolguard.GetGlobalEgressGuard()
+	t.Cleanup(func() { toolguard.SetGlobalEgressGuard(previous) })
+	toolguard.SetGlobalEgressGuard(toolguard.NewHardenedEgressGuard(&toolguard.ScopeFilePolicy{
+		TargetName:         "test-scope",
+		FailClosed:         true,
+		BlockCloudMetadata: true,
+		AllowLocalhost:     false,
+		InScopeDomains:     []string{"allowed.example"},
+	}))
+
+	client := newClient(nil, false, time.Second)
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("client transport = %T, want *http.Transport", client.Transport)
+	}
+	req, err := http.NewRequest(http.MethodGet, "http://203.0.113.10/login", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := transport.Proxy(req); err == nil || !strings.Contains(err.Error(), "egress scope guard") {
+		t.Fatalf("proxy check error = %v, want egress guard refusal before proxy selection", err)
+	}
 }
 
 func TestLoginCapturesSessionAndValidateAcceptsIt(t *testing.T) {

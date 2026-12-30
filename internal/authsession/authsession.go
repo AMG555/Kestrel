@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"kestrel/internal/atomicfile"
+	"kestrel/internal/toolguard"
 )
 
 // SessionVersion is the on-disk session schema version.
@@ -345,6 +346,10 @@ func newClient(jar http.CookieJar, insecure bool, timeout time.Duration) *http.C
 		// Explicit operator opt-in, needed for a self-signed test target.
 		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	}
+	// Login and validation are outbound requests like any other tool: honor the
+	// process-wide egress scope guard (including its proxy-host check) when one
+	// is installed.
+	transport = toolguard.WrapHTTPTransportWithGlobal(transport)
 	return &http.Client{Jar: jar, Timeout: timeout, Transport: transport}
 }
 
