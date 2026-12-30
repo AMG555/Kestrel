@@ -111,6 +111,8 @@ type fakeCDP struct {
 	failSetCookies        bool
 	emitNetworkOnNavigate bool
 	setCookies            []map[string]interface{}
+	fetchOutcomes         map[string]string
+	fetchCh               chan struct{}
 	closed                chan struct{}
 
 	writeMu sync.Mutex
@@ -120,11 +122,13 @@ type fakeCDP struct {
 func newFakeCDP(t *testing.T) *fakeCDP {
 	t.Helper()
 	f := &fakeCDP{
-		upgrader: websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }},
-		pageURL:  "https://example.com/",
-		title:    "Example",
-		shotJPEG: []byte("not-really-a-jpeg"),
-		closed:   make(chan struct{}),
+		upgrader:      websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }},
+		pageURL:       "https://example.com/",
+		title:         "Example",
+		shotJPEG:      []byte("not-really-a-jpeg"),
+		fetchOutcomes: map[string]string{},
+		fetchCh:       make(chan struct{}, 64),
+		closed:        make(chan struct{}),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/json/version", func(w http.ResponseWriter, r *http.Request) {
@@ -173,6 +177,21 @@ func (f *fakeCDP) servePage(w http.ResponseWriter, r *http.Request) {
 		f.calls = append(f.calls, msg.Method)
 		stallNavigate, stallEvaluate := f.stallNavigate, f.stallEvaluate
 		f.mu.Unlock()
+		switch msg.Method {
+		case "Fetch.continueRequest":
+			var p struct {
+				RequestID string `json:"requestId"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			f.recordFetchOutcome(p.RequestID, "continue")
+		case "Fetch.failRequest":
+			var p struct {
+				RequestID   string `json:"requestId"`
+				ErrorReason string `json:"errorReason"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			f.recordFetchOutcome(p.RequestID, "fail:"+p.ErrorReason)
+		}
 		if msg.Method == "Page.navigate" && stallNavigate {
 			continue
 		}
@@ -295,6 +314,51 @@ func (f *fakeCDP) sawCall(method string) bool {
 		}
 	}
 	return false
+}
+
+func (f *fakeCDP) recordFetchOutcome(requestID, outcome string) {
+	if requestID == "" {
+		return
+	}
+	f.mu.Lock()
+	if f.fetchOutcomes == nil {
+		f.fetchOutcomes = map[string]string{}
+	}
+	f.fetchOutcomes[requestID] = outcome
+	f.mu.Unlock()
+	select {
+	case f.fetchCh <- struct{}{}:
+	default:
+	}
+}
+
+func (f *fakeCDP) emitFetchPaused(requestID, rawURL, resourceType string) {
+	f.emit("Fetch.requestPaused", map[string]interface{}{
+		"requestId":    requestID,
+		"resourceType": resourceType,
+		"request":      map[string]interface{}{"url": rawURL},
+	})
+}
+
+func (f *fakeCDP) waitFetchOutcome(t *testing.T, requestID string) string {
+	t.Helper()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	for {
+		f.mu.Lock()
+		outcome, ok := f.fetchOutcomes[requestID]
+		calls := append([]string(nil), f.calls...)
+		f.mu.Unlock()
+		if ok {
+			return outcome
+		}
+		select {
+		case <-f.fetchCh:
+		case <-timer.C:
+			t.Fatalf("timed out waiting for Fetch outcome for %s (calls: %v)", requestID, calls)
+			return ""
+		}
+	}
 }
 
 func (f *fakeCDP) Close() {

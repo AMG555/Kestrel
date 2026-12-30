@@ -75,11 +75,14 @@ type Session struct {
 
 	cdp          *cdpConn
 	cleanup      func()
+	scope        *Scope
 	allowPrivate bool
 	navTimeout   time.Duration
 	idle         time.Duration
 	now          func() time.Time
 	network      *networkCapture
+	lifeCtx      context.Context
+	lifeCancel   context.CancelFunc
 	navMu        sync.Mutex
 	closeOnce    sync.Once
 
@@ -94,7 +97,7 @@ type Session struct {
 	closed          bool
 }
 
-func newSession(id, conversationID string, cdp *cdpConn, cleanup func(), version string, width, height int, opts Options) *Session {
+func newSession(id, conversationID string, cdp *cdpConn, cleanup func(), version string, width, height int, opts Options, scope *Scope) *Session {
 	now := opts.Now
 	if now == nil {
 		now = time.Now
@@ -103,6 +106,7 @@ func newSession(id, conversationID string, cdp *cdpConn, cleanup func(), version
 	if idle <= 0 {
 		idle = DefaultIdleTimeout
 	}
+	lifeCtx, lifeCancel := context.WithCancel(context.Background())
 	s := &Session{
 		ID:             id,
 		ConversationID: conversationID,
@@ -112,10 +116,13 @@ func newSession(id, conversationID string, cdp *cdpConn, cleanup func(), version
 		height:         height,
 		cdp:            cdp,
 		cleanup:        cleanup,
+		scope:          scope,
 		allowPrivate:   opts.AllowPrivate,
 		navTimeout:     opts.navigateTimeout(),
 		idle:           idle,
 		now:            now,
+		lifeCtx:        lifeCtx,
+		lifeCancel:     lifeCancel,
 		controller:     ControllerAgent,
 		url:            "about:blank",
 		title:          "about:blank",
@@ -196,12 +203,13 @@ var (
 )
 
 // Navigate opens url in the session, waits for the page to finish loading and
-// refreshes the observed URL and title. The URL passes CheckNavigation first.
-// Page.navigate is bounded by the session's NavigateTimeout; when it times out
+// refreshes the observed URL and title. The URL passes the project scope (when
+// bound) and global egress guard on top of CheckNavigation. Page.navigate is
+// bounded by the session's NavigateTimeout; when it times out
 // the page may still be loading, so the error says so and browser_snapshot can
 // read whatever loaded instead of the call hanging for the whole outer timeout.
 func (s *Session) Navigate(ctx context.Context, rawURL string) (Status, error) {
-	u, err := CheckNavigation(ctx, rawURL, s.allowPrivate)
+	u, err := checkTargetURL(ctx, s.scope, s.allowPrivate, rawURL)
 	if err != nil {
 		return s.Status(), err
 	}
@@ -613,6 +621,9 @@ func (s *Session) Close() {
 		s.mu.Lock()
 		s.closed = true
 		s.mu.Unlock()
+		if s.lifeCancel != nil {
+			s.lifeCancel()
+		}
 		if s.cdp != nil {
 			_ = s.cdp.Close()
 		}

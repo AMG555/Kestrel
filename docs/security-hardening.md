@@ -141,6 +141,28 @@ that genuinely need instance-wide access:
 Review the permission-specific scope (not only the user's broadest display
 scope) with `GET /api/rbac/me` and test with a scoped account.
 
+## Live Browser and Authenticated Capture
+
+- Sessions created with a `conversation_id` require that conversation's project
+  to have a fail-closed `scope_json` allowlist; missing, unbound, malformed or
+  targetless scope fails session creation closed (`400`). Every session enables
+  request-stage Fetch interception so navigation, redirects and Fetch-visible
+  page-target HTTP(S) requests are checked against project scope (when bound),
+  URL safety and the process-wide egress guard before being sent; a browser that
+  cannot enable interception fails closed. Unbound sessions still enforce URL
+  safety and global egress.
+- The checks resolve hostnames with Go at check time, while Chromium opens its
+  own sockets and resolves DNS itself; they are not a DNS-pinned proxy. Fetch
+  interception is page-target preflight only and does not reliably cover
+  WebSocket handshakes, dedicated/service-worker traffic, WebRTC/UDP, QUIC,
+  background traffic or targets on a shared `browser.remote_url` browser beyond
+  the attached session page. Use container/OS network isolation (or a
+  controlled outbound proxy) when hard isolation is required.
+- Keep `browser.enabled`, `browser.network_capture`,
+  `browser.network_capture_to_traffic` and `browser.auth_capture_enabled` off
+  unless needed; saved-session capture reads only `security.auth_session_file`
+  and never returns cookie values.
+
 ## Outbound Webhooks
 
 Kestrel can POST notifications to one operator-configured endpoint

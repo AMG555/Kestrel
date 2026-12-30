@@ -222,6 +222,7 @@ func New(cfg *config.Config, log *logger.Logger, configPath string) (*App, error
 		RemoteURL:      cfg.Browser.RemoteURL,
 		Headless:       cfg.Browser.EffectiveHeadless(),
 		NoSandbox:      cfg.Browser.NoSandbox,
+		ScopeResolver:  browserScopeResolver(db),
 		AllowPrivate:   cfg.Browser.AllowPrivate,
 		NetworkCapture: cfg.Browser.NetworkCapture,
 		Width:          cfg.Browser.EffectiveWidth(),

@@ -405,11 +405,19 @@ type cdpWebSocketCreated struct {
 	} `json:"initiator"`
 }
 
-// onCDPEvent translates DevTools network events into bounded metadata entries.
-// It runs on the CDP read loop, so it only takes the capture lock and never
-// sends another protocol command.
+// onCDPEvent translates DevTools network events into bounded metadata entries
+// and routes Fetch.requestPaused events into the request scope check. It runs
+// on the CDP read loop, so it only takes capture locks or spawns a goroutine
+// and never sends another protocol command inline.
 func (s *Session) onCDPEvent(method string, params json.RawMessage) {
-	if s == nil || s.network == nil {
+	if s == nil {
+		return
+	}
+	if method == "Fetch.requestPaused" {
+		s.onFetchRequestPaused(params)
+		return
+	}
+	if s.network == nil {
 		return
 	}
 	now := s.network.now

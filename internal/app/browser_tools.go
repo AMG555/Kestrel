@@ -44,7 +44,10 @@ func registerBrowserTools(mcpServer *mcp.Server, manager *livebrowser.Manager, l
 			"the session id plus the page's URL, title, extracted text and interactive elements with clickable boxes. Use the id with browser_snapshot and browser_act. " +
 			"Navigation is bounded; if the page stalls, the session is still returned with navigate_error and a best-effort page snapshot. " +
 			"Only http/https are allowed; cloud metadata endpoints and, unless browser.allow_private is set, loopback and " +
-			"private addresses are refused.",
+			"private addresses are refused. When tied to a conversation, the conversation's project scope_json is enforced fail-closed " +
+			"before launch and on navigation, redirects and Fetch-visible page-target HTTP(S) requests (request interception also blocks out-of-scope, " +
+			"unsafe and global-egress-blocked requests); an unscoped session still enforces the URL safety and global egress checks. " +
+			"CDP Fetch is page-target preflight, not a network sandbox: WebSocket handshakes, worker/service-worker traffic, WebRTC/UDP and DNS rebinding are outside it.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -481,7 +484,7 @@ func registerBrowserAuthCaptureTool(mcpServer *mcp.Server, manager *livebrowser.
 		Name:             builtin.ToolBrowserCaptureAuthenticated,
 		ShortDescription: "Capture an authenticated page using the saved cookie session",
 		Description: "Use the cookie session saved by `kestrel auth login` and configured through security.auth_session_file in a live browser. " +
-			"Omit session_id for a turnkey one-shot capture: create a throwaway session, inject the saved cookies, navigate (same http/https, cloud-metadata and private-address guard as browser_open), return the page text/elements and auth summary, then close the session. Pass session_id to inject the saved cookies into an existing live session for interactive browsing instead (no navigation). " +
+			"Omit session_id for a turnkey one-shot capture: create a throwaway session, inject the saved cookies, navigate (same http/https, cloud-metadata, private-address, project-scope, Fetch-visible request and global-egress guard as browser_open), return the page text/elements and auth summary, then close the session. Pass session_id to inject the saved cookies into an existing live session for interactive browsing instead (no navigation). " +
 			"Requires browser.auth_capture_enabled: true; cookie values are never returned or logged and the session file path cannot be supplied by the caller. " +
 			"Set export: true on a one-shot capture to copy metadata-only completed/failed http(s) observations into the traffic log, which also requires browser.network_capture, browser.network_capture_to_traffic and audit:write; headers, cookies and bodies are never captured. " +
 			"One-shot results are observations, not proof that any endpoint was tested or is vulnerable.",

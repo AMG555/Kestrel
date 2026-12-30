@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -45,6 +46,10 @@ type Options struct {
 	NoSandbox bool
 	// Width and Height are the viewport in CSS pixels.
 	Width, Height int
+	// ScopeResolver binds a session started for a non-empty conversation ID to
+	// that conversation's project scope. When nil, sessions are unscoped and
+	// keep the legacy CheckNavigation behavior.
+	ScopeResolver ScopeResolver
 	// AllowPrivate permits navigation to loopback/private addresses.
 	AllowPrivate bool
 	// NetworkCapture enables bounded request-metadata capture from the page's
@@ -170,6 +175,16 @@ func (m *Manager) Create(ctx context.Context, conversationID string) (*Session, 
 	}
 	m.mu.Unlock()
 
+	// Resolve project scope before launching a browser process so a malformed,
+	// empty or missing project scope fails closed without spawning anything.
+	scope, err := m.resolveScope(ctx, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	if scope != nil {
+		conversationID = strings.TrimSpace(conversationID)
+	}
+
 	id, err := newSessionID()
 	if err != nil {
 		return nil, err
@@ -195,7 +210,11 @@ func (m *Manager) Create(ctx context.Context, conversationID string) (*Session, 
 		NavigateTimeout: m.opts.NavigateTimeout,
 		IdleTimeout:     m.opts.idle(),
 		Now:             m.opts.Now,
-	})
+	}, scope)
+	if err := session.startRequestInterception(launchCtx); err != nil {
+		session.Close()
+		return nil, err
+	}
 	if err := session.startNetworkCapture(launchCtx); err != nil {
 		session.Close()
 		return nil, err
@@ -217,6 +236,27 @@ func (m *Manager) Create(ctx context.Context, conversationID string) (*Session, 
 	m.sessions[id] = session
 	m.mu.Unlock()
 	return session, nil
+}
+
+// resolveScope resolves the project scope for a conversation ID. An empty
+// conversation ID or a manager without a resolver is an unbound session; a
+// non-empty conversation that resolves to no scope fails closed.
+func (m *Manager) resolveScope(ctx context.Context, conversationID string) (*Scope, error) {
+	if m == nil || m.opts.ScopeResolver == nil {
+		return nil, nil
+	}
+	conversationID = strings.TrimSpace(conversationID)
+	if conversationID == "" {
+		return nil, nil
+	}
+	scope, err := m.opts.ScopeResolver(ctx, conversationID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrScopeUnavailable, err)
+	}
+	if scope == nil {
+		return nil, fmt.Errorf("%w: conversation %s has no project scope", ErrScopeUnavailable, conversationID)
+	}
+	return scope, nil
 }
 
 // Get returns a session by id.

@@ -332,7 +332,16 @@ is in [docs/features.md](docs/features.md).
 
 - **Authenticated browser testing.** Shared live Chromium sessions with console
   streaming, operator take-over/hand-back lease and optional bounded
-  `browser.network_capture` metadata (default off). `kestrel auth login` saves a
+  `browser.network_capture` metadata (default off). Conversation-bound sessions
+  enforce the project's fail-closed `scope_json` before launch, and every
+  session uses request-stage Fetch interception to check navigation, redirects
+  and Fetch-visible page-target HTTP(S) requests against project scope, URL
+  safety and the process-wide egress guard (unbound sessions keep
+  URL-safety/egress checks, and Fetch preflight is not a network sandbox —
+  browser DNS is not pinned, and WebSocket
+  handshakes, worker/service-worker traffic, WebRTC/UDP and targets on a shared
+  `browser.remote_url` browser beyond the attached session page are outside it,
+  so hard isolation uses host/container policy). `kestrel auth login` saves a
   cookie-only session `0600` and `kestrel auth validate` re-proves it before a
   run (both enforce the process-wide egress guard and honor `-scope-file`); the
   session can feed live web tools through the

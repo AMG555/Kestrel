@@ -343,8 +343,14 @@ func CaptureAuthenticated(ctx context.Context, manager *Manager, req AuthCapture
 	}
 	now = now.UTC()
 
-	// Validate target and saved cookies before launching a browser process.
-	if _, err := CheckNavigation(ctx, req.URL, manager.opts.AllowPrivate); err != nil {
+	// Validate target, project scope and saved cookies before launching a
+	// browser process. The session re-checks on Navigate and on every
+	// Fetch-visible page-target HTTP(S) request.
+	scope, err := manager.resolveScope(ctx, req.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := checkTargetURL(ctx, scope, manager.opts.AllowPrivate, req.URL); err != nil {
 		return nil, err
 	}
 	if _, _, _, err := prepareAuthCookies(req.AuthSession, now); err != nil {

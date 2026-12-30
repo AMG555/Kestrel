@@ -35,6 +35,8 @@ by default) that turns on bounded request-metadata capture for the page's own
 traffic; with it off no DevTools Network domain command is sent and nothing is
 retained. `browser.*` is read at start-up, so a change takes effect on the next
 restart; sessions already running are kept until they close or go idle.
+Project scope (see below) is read from the conversation's project record when
+each session is created instead.
 
 The browser binary is, in order: `browser.binary`, `KESTREL_BROWSER_BINARY`,
 then `chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable` or
@@ -62,7 +64,7 @@ flags are enabled):
 
 | Tool | What it does |
 | --- | --- |
-| `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. Navigation is bounded; a stalled page returns `navigate_error` and, when readable, a best-effort `page` marked `page_partial`. |
+| `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. Navigation is bounded; a stalled page returns `navigate_error` and, when readable, a best-effort `page` marked `page_partial`. Conversation-bound sessions enforce the project scope before launch and on navigation, redirects and Fetch-visible page HTTP(S) requests. |
 | `browser_snapshot` | Return the current URL, title, a bounded text extraction and the interactive elements with their boxes. |
 | `browser_act` | Click (by CSS selector, visible label, or x/y), move, scroll, type or press a key — only while the agent holds the lease. |
 | `browser_list` | List the live sessions with their ids, conversations, URLs, controllers and idle seconds, so an agent can recover a lost id. |
@@ -188,11 +190,10 @@ Two surfaces share that injection path:
   `{"url":"https://app.example.com/dashboard"}` (MCP
   `browser_capture_authenticated` without `session_id`). It creates a throwaway
   session, injects the saved cookies, navigates through the same
-  `CheckNavigation` guard as `browser_open` (http/https only, cloud metadata and
-  private/loopback addresses refused unless `allow_private` is explicitly on),
-  takes a snapshot, optionally captures the bounded network metadata, optionally
-  exports it to the traffic log, and closes the session on every success or
-  failure path. The response carries `session_closed: true` and the final
+  http/https, cloud-metadata, private-address, project-scope, global-egress and
+  request-interception enforcement as `browser_open`, takes a snapshot,
+  optionally captures the bounded network metadata, optionally exports it to
+  the traffic log, and closes the session on every success or failure path. The response carries `session_closed: true` and the final
   closed status. Refused navigation targets fail before a browser session is
   launched.
 - **Inject into an existing session** — `POST /api/browser/:id/auth` (MCP
@@ -223,6 +224,55 @@ on the login page. Check the returned page, or re-prove the saved session with
 `kestrel auth validate`, before relying on authenticated coverage; the capture
 is observation, not vulnerability proof.
 
+## Project scope and request interception
+
+A session started with a non-empty `conversation_id` (via `POST /api/browser`,
+`browser_open`, the MCP tool's current conversation, or one-shot
+`browser_capture_authenticated`) is bound at creation to that conversation's
+project scope:
+
+- **Fail-closed binding.** The conversation must exist, be bound to a project,
+  and the project's `scope_json` must parse with at least one explicit target
+  (`targets`, `domains` or `in_scope` aliases; `out_of_scope`/exclude rules
+  always win, and URL, domain, wildcard, IP and CIDR forms are supported). A
+  missing or unbound conversation, deleted project, database failure, empty or
+  malformed `scope_json`, or targetless scope refuses session creation
+  (HTTP `400`) before any browser process starts. Scope is resolved once per
+  session; editing the project scope does not change an already-running
+  session.
+- **Unbound sessions.** An empty `conversation_id` remains unbound: no project
+  allowlist is attached, but navigation, redirects and Fetch-visible page-target
+  HTTP(S) requests still enforce the http/https, cloud-metadata,
+  private/loopback (unless `browser.allow_private`) and global egress checks.
+- **Request-stage interception.** Every session enables DevTools `Fetch`
+  interception at the request stage for `*` before it is returned; a browser
+  that cannot enable interception fails session creation closed. Explicit
+  navigation, redirect targets and Fetch-visible page-target HTTP(S)
+  subresources (documents, scripts, XHR/fetch, frames, images and similar) are
+  paused and checked against the bound project scope, URL safety rules and the
+  process-wide egress guard before being continued; refused requests fail with
+  `BlockedByClient`. `http`/`https` are evaluated, `ws`/`wss` are evaluated as
+  their http/https equivalent if a browser reports them through Fetch, `data:`,
+  `blob:` and `about:` are continued locally, and every other scheme (`file:`,
+  `ftp:` and so on) is refused. Resolved addresses are checked too: metadata
+  and private answers are refused, excluded CIDRs win, and with CIDR-only
+  authorization every resolved address must be in scope.
+- **Honest DNS and network-boundary limitation.** Chromium resolves and opens
+  its own connections outside Kestrel's DNS-pinned Go HTTP transport. The guard
+  and interception checks are preflight checks of the URL and the addresses Go
+  resolves at check time; they do not pin Chromium's DNS resolution to those
+  addresses. A DNS-rebinding/TOCTOU change between the check and the browser's
+  connection is therefore not fully eliminated, and the process-wide egress
+  guard is consulted as a destination check rather than routing browser sockets
+  through the Go dialer. Fetch interception is also scoped to the page target:
+  Chromium does not reliably surface WebSocket handshakes as Fetch pauses, and
+  dedicated/service-worker traffic, WebRTC/UDP, QUIC, background/preconnect
+  traffic and targets on a shared `browser.remote_url` browser beyond the
+  attached session page are outside Kestrel's Fetch preflight control. This is
+  not a network sandbox. Use OS or container
+  network policy (or a controlled outbound proxy) when hard network isolation
+  is required.
+
 ## HTTP API
 
 All routes require a session and are permission-checked: reading needs
@@ -236,14 +286,14 @@ boundary. Exporting metadata to the traffic log additionally requires
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/browser` | Availability, reason, and open sessions. |
-| `POST /api/browser` | Create a session (`conversation_id` optional). |
+| `POST /api/browser` | Create a session (`conversation_id` optional; a non-empty conversation must resolve to a project with a fail-closed `scope_json` or creation is refused `400`). |
 | `GET /api/browser/:id` | Session status; the URL and title are refreshed from the page before answering. |
 | `DELETE /api/browser/:id` | Close a session. |
 | `POST /api/browser/:id/navigate` | Open a URL. |
 | `GET /api/browser/:id/snapshot` | URL, title, bounded text, and interactive elements with x/y/width/height. |
 | `GET /api/browser/:id/network` | Bounded captured request metadata (`resource_type`, `method`, `state`, `contains`, `since_sequence`, `limit` query parameters); reports `enabled: false` when `browser.network_capture` is off. |
 | `POST /api/browser/:id/network/export` | Copy bounded captured metadata into the traffic log as source `browser` (default-off `browser.network_capture_to_traffic`; requires `browser:control` and `audit:write` with `all` scope; JSON body supports the same filters plus `since_sequence` and `limit`; refuses `state: pending`). |
-| `POST /api/browser/auth-capture` | Turnkey authenticated one-shot capture: create a throwaway session, inject the saved `security.auth_session_file` cookies, navigate the requested `url`, snapshot, optionally capture/export metadata (`export: true` also needs `browser.network_capture`, `browser.network_capture_to_traffic` and `audit:write` with `all` scope), and close the session on every path (default-off `browser.auth_capture_enabled`; demo refused). |
+| `POST /api/browser/auth-capture` | Turnkey authenticated one-shot capture: create a throwaway session, inject the saved `security.auth_session_file` cookies, navigate the requested `url` through the same scope and safety checks, snapshot, optionally capture/export metadata (`export: true` also needs `browser.network_capture`, `browser.network_capture_to_traffic` and `audit:write` with `all` scope), and close the session on every path (default-off `browser.auth_capture_enabled`; demo refused). |
 | `POST /api/browser/:id/auth` | Inject the saved `security.auth_session_file` cookies into an existing session without navigating or closing it (default-off `browser.auth_capture_enabled`; demo refused). |
 | `GET /api/browser/:id/frame` | One JPEG of the viewport. |
 | `GET /api/browser/:id/stream` | `multipart/x-mixed-replace` frame stream for a client that can send the auth header. |
@@ -263,12 +313,25 @@ image URL.
 
 ## Security boundaries
 
-- **Only http and https.** `file:`, `javascript:`, `data:` and everything else
-  are refused before the browser sees them.
+- **Only http and https for navigation.** Explicit navigation and auth-capture
+  targets using `file:`, `javascript:`, `data:` and every other non-http(s)
+  scheme are refused before the browser sees them. Page-initiated `data:`,
+  `blob:` and `about:` requests are local and continued; other intercepted
+  schemes (`file:`, `ftp:` and so on) are refused with `BlockedByClient`.
 - **Cloud metadata endpoints are always refused**, including a hostname that
   resolves to one. A name is not trusted just because it is not an IP literal.
 - **Loopback and private addresses are refused by default.** `allow_private:
   true` is for a local lab; it does not unlock the metadata endpoints.
+- **Project scope, redirects and Fetch-visible requests are enforced fail
+  closed within the Fetch boundary.** A conversation-bound session requires a
+  usable project `scope_json` before launch; every session uses request-stage
+  Fetch interception so navigation, redirects and Fetch-visible page-target
+  HTTP(S) requests are checked against project scope (when bound), URL safety
+  and the process-wide egress guard before being sent. See
+  [Project scope and request interception](#project-scope-and-request-interception)
+  for the binding rules and the honest DNS/network-boundary limitation; for hard
+  isolation use container/OS network policy rather than treating CDP Fetch as a
+  network sandbox.
 - **A throwaway profile per session.** The browser starts with a fresh
   `--user-data-dir`, no extensions, no sync and no first-run flow, and the
   profile directory is deleted when the session closes.

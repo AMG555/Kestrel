@@ -999,7 +999,24 @@ browser:
 ```
 
 With `browser.enabled: false` no process is launched and every browser endpoint
-reports unavailable. With `browser.network_capture: false` (the default even
+reports unavailable. A session created with a non-empty `conversation_id` is
+bound before launch to that conversation's project scope: the conversation must
+exist and be bound to a project, and the project's `scope_json` must carry an
+explicit fail-closed allowlist (missing, unbound, empty, malformed or targetless
+scope refuses creation with HTTP `400`). Every session enables DevTools `Fetch`
+request interception so explicit navigation, redirect targets and Fetch-visible
+page-target HTTP(S) subresources are checked against the bound project scope,
+the http/https/cloud-metadata/private-address rules and the process-wide egress
+guard before being sent; a browser that cannot enable interception fails
+closed, and refused requests fail with `BlockedByClient`. Sessions with an empty
+`conversation_id` remain unbound but still enforce URL safety and the global
+egress guard. The check is a preflight of the URL and Go's current DNS answers,
+not a DNS-pinned browser socket — Chromium resolves and opens its own
+connections. CDP Fetch is also page-target scoped and does not reliably cover
+WebSocket handshakes, worker/service-worker traffic, WebRTC/UDP, QUIC,
+background traffic or targets on a shared `browser.remote_url` browser beyond
+the attached session page, so it is not a network
+sandbox; use host/container network policy when hard isolation is required. With `browser.network_capture: false` (the default even
 when the browser is enabled) no DevTools Network command is sent and
 `browser_network` / `GET /api/browser/:id/network` answer `enabled: false` with
 an empty list. When enabled, capture retains at most 500 request-metadata

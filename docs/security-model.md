@@ -173,6 +173,33 @@ prerequisite as blocking and `doctor` exits non-zero. `kestrel eval safety`
 includes `SAFE-TOOL-NETWORK-DENY`, which proves a network-denied tool cannot
 open even a loopback socket.
 
+## Live Browser Scope and Egress
+
+The optional live browser is a separate network path from Kestrel's Go HTTP
+transports. A session created with a non-empty `conversation_id` is bound before
+launch to that conversation's project `scope_json` with the same fail-closed
+semantics as discovery (explicit allowlist required, excludes win, missing or
+unbound conversation or malformed/targetless scope refused). Every session
+enables Chromium `Fetch` request interception: explicit navigation, redirect
+targets and Fetch-visible page-target HTTP(S) subresources are checked against
+the project scope (when bound), URL safety (http/https only; cloud metadata
+always refused; private/loopback only with `browser.allow_private`) and the
+process-wide egress guard before the browser may send them; `file:` and other
+non-network schemes are refused. Unbound sessions (empty `conversation_id`)
+keep URL-safety and global-egress enforcement without a project allowlist.
+Because Chromium resolves and opens its own connections, these checks are
+preflight decisions on the URL and current Go DNS answers, not a DNS-pinned
+socket: DNS rebinding between the check and the browser's connection is not
+fully eliminated. Fetch is also scoped to the page target and does not reliably
+cover WebSocket handshakes, worker/service-worker traffic, WebRTC/UDP, QUIC,
+background traffic or targets on a shared `browser.remote_url` browser beyond
+the attached session page; it is not a network sandbox. Use container or OS
+network policy for hard isolation. The
+`kestrel auth login` and `auth validate` HTTP clients also consult the
+process-wide egress guard (including redirects); the standalone command installs
+the standard guard and enforces `-scope-file` when supplied. See
+[live-browser.md](live-browser.md).
+
 ## Local MITM Interception Proxy
 
 The traffic recorder observes only Kestrel's own HTTP transport; it is not a

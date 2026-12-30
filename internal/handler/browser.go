@@ -173,8 +173,11 @@ func (h *BrowserHandler) Create(c *gin.Context) {
 	s, err := h.manager.Create(ctx, strings.TrimSpace(body.ConversationID))
 	if err != nil {
 		status := http.StatusBadGateway
-		if err == livebrowser.ErrUnavailable {
+		switch {
+		case errors.Is(err, livebrowser.ErrUnavailable):
 			status = http.StatusServiceUnavailable
+		case isBrowserNavigationRefusal(err):
+			status = http.StatusBadRequest
 		}
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
@@ -428,6 +431,12 @@ func (h *BrowserHandler) loadConfiguredAuthSession(c *gin.Context) (*authsession
 func isBrowserNavigationRefusal(err error) bool {
 	if err == nil {
 		return false
+	}
+	if errors.Is(err, livebrowser.ErrOutOfScope) ||
+		errors.Is(err, livebrowser.ErrUnsafeTarget) ||
+		errors.Is(err, livebrowser.ErrEgressBlocked) ||
+		errors.Is(err, livebrowser.ErrScopeUnavailable) {
+		return true
 	}
 	msg := err.Error()
 	return strings.Contains(msg, "refusing") || strings.Contains(msg, "not http or https") ||
