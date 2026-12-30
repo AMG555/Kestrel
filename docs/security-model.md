@@ -187,6 +187,11 @@ always refused; private/loopback only with `browser.allow_private`) and the
 process-wide egress guard before the browser may send them; `file:` and other
 non-network schemes are refused. Unbound sessions (empty `conversation_id`)
 keep URL-safety and global-egress enforcement without a project allowlist.
+Every session also installs a browser-level DevTools target guard that pauses
+new page targets and closes them before they run: all new page targets on a
+locally launched browser, and opener-attributed new page targets on a shared
+`browser.remote_url` endpoint; failure to install the guard fails session
+creation closed.
 Because Chromium resolves and opens its own connections, these checks are
 preflight decisions on the URL and current Go DNS answers, not a DNS-pinned
 socket: DNS rebinding between the check and the browser's connection is not

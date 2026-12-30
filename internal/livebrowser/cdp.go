@@ -123,6 +123,16 @@ func (c *cdpConn) failAll(err error) {
 // Call sends one protocol command and waits for its result, decoding it into out
 // when out is non-nil.
 func (c *cdpConn) Call(ctx context.Context, method string, params, out interface{}) error {
+	return c.call(ctx, "", method, params, out)
+}
+
+// callWithSession sends one protocol command on a flattened DevTools session
+// (the browser-level target connection uses these for child sessions).
+func (c *cdpConn) callWithSession(ctx context.Context, sessionID, method string, params, out interface{}) error {
+	return c.call(ctx, sessionID, method, params, out)
+}
+
+func (c *cdpConn) call(ctx context.Context, sessionID, method string, params, out interface{}) error {
 	id := c.next.Add(1)
 	ch := make(chan cdpMessage, 1)
 
@@ -136,6 +146,9 @@ func (c *cdpConn) Call(ctx context.Context, method string, params, out interface
 	c.mu.Unlock()
 
 	payload := map[string]interface{}{"id": id, "method": method}
+	if sessionID != "" {
+		payload["sessionId"] = sessionID
+	}
 	if params != nil {
 		payload["params"] = params
 	}

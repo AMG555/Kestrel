@@ -337,8 +337,9 @@ is in [docs/features.md](docs/features.md).
   session uses request-stage Fetch interception to check navigation, redirects
   and Fetch-visible page-target HTTP(S) requests against project scope, URL
   safety and the process-wide egress guard (unbound sessions keep
-  URL-safety/egress checks, and Fetch preflight is not a network sandbox —
-  browser DNS is not pinned, and WebSocket
+  URL-safety/egress checks; a browser-level target guard pauses and closes new
+  page targets such as `window.open`/`target=_blank` before load, and Fetch
+  preflight is not a network sandbox — browser DNS is not pinned, and WebSocket
   handshakes, worker/service-worker traffic, WebRTC/UDP and targets on a shared
   `browser.remote_url` browser beyond the attached session page are outside it,
   so hard isolation uses host/container policy). `kestrel auth login` saves a

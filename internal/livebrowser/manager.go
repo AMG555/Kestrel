@@ -204,7 +204,7 @@ func (m *Manager) Create(ctx context.Context, conversationID string) (*Session, 
 	if err != nil {
 		return nil, err
 	}
-	session := newSession(id, conversationID, launched.cdp, launched.cleanup, launched.version, width, height, Options{
+	session := newSession(id, conversationID, launched.cdp, launched.guard, launched.cleanup, launched.version, width, height, Options{
 		AllowPrivate:    m.opts.AllowPrivate,
 		NetworkCapture:  m.opts.NetworkCapture,
 		NavigateTimeout: m.opts.NavigateTimeout,

@@ -97,7 +97,7 @@ type Session struct {
 	closed          bool
 }
 
-func newSession(id, conversationID string, cdp *cdpConn, cleanup func(), version string, width, height int, opts Options, scope *Scope) *Session {
+func newSession(id, conversationID string, cdp, guard *cdpConn, cleanup func(), version string, width, height int, opts Options, scope *Scope) *Session {
 	now := opts.Now
 	if now == nil {
 		now = time.Now
@@ -133,6 +133,15 @@ func newSession(id, conversationID string, cdp *cdpConn, cleanup func(), version
 	}
 	if cdp != nil {
 		cdp.setEventHandler(s.onCDPEvent)
+	}
+	if guard != nil {
+		go func() {
+			select {
+			case <-s.lifeCtx.Done():
+			case <-guard.done:
+				s.Close()
+			}
+		}()
 	}
 	return s
 }

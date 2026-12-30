@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,9 +42,11 @@ type launchConfig struct {
 	AllowPrivate bool
 }
 
-// launchResult is a connected page plus the teardown that owns the process.
+// launchResult is a connected page, its browser-level target guard, and the
+// teardown that owns the process.
 type launchResult struct {
 	cdp     *cdpConn
+	guard   *cdpConn
 	cleanup func()
 	version string
 }
@@ -144,7 +147,7 @@ func launchBrowser(ctx context.Context, lc launchConfig) (*launchResult, error) 
 		cleanup()
 		return nil, err
 	}
-	wsURL, version, err := pageTarget(ctx, port)
+	wsURL, browserWS, version, err := pageTarget(ctx, port)
 	if err != nil {
 		cleanup()
 		return nil, err
@@ -159,7 +162,24 @@ func launchBrowser(ctx context.Context, lc launchConfig) (*launchResult, error) 
 		cleanup()
 		return nil, err
 	}
-	return &launchResult{cdp: cdp, cleanup: cleanup, version: version}, nil
+	targetID, err := readPageTargetID(ctx, cdp)
+	if err != nil {
+		_ = cdp.Close()
+		cleanup()
+		return nil, err
+	}
+	guard, err := startTargetGuard(ctx, browserWS, targetID, true)
+	if err != nil {
+		_ = cdp.Close()
+		cleanup()
+		return nil, err
+	}
+	processCleanup := cleanup
+	cleanup = func() {
+		_ = guard.Close()
+		processCleanup()
+	}
+	return &launchResult{cdp: cdp, guard: guard, cleanup: cleanup, version: version}, nil
 }
 
 // waitDevToolsPort waits for Chromium to write its ephemeral DevTools port and
@@ -187,58 +207,91 @@ func waitDevToolsPort(profileDir string, timeout time.Duration) (int, error) {
 
 // devToolsTarget is one entry of /json/list.
 type devToolsTarget struct {
+	ID                string `json:"id"`
 	Type              string `json:"type"`
 	URL               string `json:"url"`
 	Title             string `json:"title"`
 	WebSocketDebugger string `json:"webSocketDebuggerUrl"`
 }
 
-// pageTarget finds the first page target and its browser version.
-func pageTarget(ctx context.Context, port int) (wsURL, version string, err error) {
+// pageTarget finds the first page target, the browser-level DevTools websocket
+// used for target guarding, and the browser version.
+func pageTarget(ctx context.Context, port int) (wsURL, browserWS, version string, err error) {
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
-
-	var info struct {
-		Browser string `json:"Browser"`
-	}
-	// A version fetch is best effort; the page target below is what matters.
-	_ = getJSON(ctx, base+"/json/version", &info)
 
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var targets []devToolsTarget
-		if err := getJSON(ctx, base+"/json/list", &targets); err == nil {
+		listErr := getJSON(ctx, base+"/json/list", &targets)
+		var info struct {
+			Browser              string `json:"Browser"`
+			WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+		}
+		versionErr := getJSON(ctx, base+"/json/version", &info)
+		if listErr == nil && versionErr == nil && strings.TrimSpace(info.WebSocketDebuggerURL) != "" {
 			for _, t := range targets {
 				if t.Type == "page" && strings.TrimSpace(t.WebSocketDebugger) != "" {
-					return t.WebSocketDebugger, info.Browser, nil
+					return t.WebSocketDebugger, info.WebSocketDebuggerURL, info.Browser, nil
 				}
 			}
 		}
 		if time.Now().After(deadline) {
-			return "", "", fmt.Errorf("browser exposed no page target")
+			if listErr == nil && versionErr == nil && strings.TrimSpace(info.WebSocketDebuggerURL) == "" {
+				return "", "", "", fmt.Errorf("browser exposed no browser devtools target")
+			}
+			return "", "", "", fmt.Errorf("browser exposed no page target")
 		}
 		select {
 		case <-ctx.Done():
-			return "", "", ctx.Err()
+			return "", "", "", ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
 }
 
 // attachBrowser connects to an existing DevTools endpoint given as a base URL
-// (http://host:port) or a page WebSocket URL.
+// (http://host:port) or a page WebSocket URL. It requires both the page and
+// browser-level DevTools endpoints so new page targets opened by the session
+// page can be guarded.
 func attachBrowser(ctx context.Context, remote string) (*launchResult, error) {
 	cleanup := func() {}
 	wsURL := remote
 	version := "remote"
+	browserWS := ""
+	base := ""
+
 	if strings.HasPrefix(remote, "http://") || strings.HasPrefix(remote, "https://") {
-		var versionInfo struct {
-			Browser string `json:"Browser"`
+		base = strings.TrimRight(remote, "/")
+	} else {
+		u, err := url.Parse(remote)
+		if err != nil || (u.Scheme != "ws" && u.Scheme != "wss") || u.Host == "" {
+			return nil, fmt.Errorf("remote devtools endpoint must be an http(s) base URL or ws(s) page URL")
 		}
-		if err := getJSON(ctx, strings.TrimRight(remote, "/")+"/json/version", &versionInfo); err == nil && versionInfo.Browser != "" {
-			version = versionInfo.Browser
+		scheme := "http"
+		if u.Scheme == "wss" {
+			scheme = "https"
 		}
+		base = scheme + "://" + u.Host
+	}
+
+	var versionInfo struct {
+		Browser              string `json:"Browser"`
+		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+	}
+	if err := getJSON(ctx, base+"/json/version", &versionInfo); err != nil {
+		return nil, fmt.Errorf("read remote devtools version: %w", err)
+	}
+	if versionInfo.Browser != "" {
+		version = versionInfo.Browser
+	}
+	browserWS = strings.TrimSpace(versionInfo.WebSocketDebuggerURL)
+	if browserWS == "" {
+		return nil, fmt.Errorf("remote devtools endpoint exposed no browser websocket")
+	}
+
+	if strings.HasPrefix(remote, "http://") || strings.HasPrefix(remote, "https://") {
 		var targets []devToolsTarget
-		if err := getJSON(ctx, strings.TrimRight(remote, "/")+"/json/list", &targets); err != nil {
+		if err := getJSON(ctx, base+"/json/list", &targets); err != nil {
 			return nil, fmt.Errorf("list remote devtools targets: %w", err)
 		}
 		found := false
@@ -261,7 +314,20 @@ func attachBrowser(ctx context.Context, remote string) (*launchResult, error) {
 		_ = cdp.Close()
 		return nil, err
 	}
-	return &launchResult{cdp: cdp, cleanup: cleanup, version: version}, nil
+	targetID, err := readPageTargetID(ctx, cdp)
+	if err != nil {
+		_ = cdp.Close()
+		return nil, err
+	}
+	guard, err := startTargetGuard(ctx, browserWS, targetID, false)
+	if err != nil {
+		_ = cdp.Close()
+		return nil, err
+	}
+	cleanup = func() {
+		_ = guard.Close()
+	}
+	return &launchResult{cdp: cdp, guard: guard, cleanup: cleanup, version: version}, nil
 }
 
 func getJSON(ctx context.Context, url string, out interface{}) error {

@@ -47,6 +47,7 @@ func registerBrowserTools(mcpServer *mcp.Server, manager *livebrowser.Manager, l
 			"private addresses are refused. When tied to a conversation, the conversation's project scope_json is enforced fail-closed " +
 			"before launch and on navigation, redirects and Fetch-visible page-target HTTP(S) requests (request interception also blocks out-of-scope, " +
 			"unsafe and global-egress-blocked requests); an unscoped session still enforces the URL safety and global egress checks. " +
+			"A browser-level DevTools target guard pauses and closes new page targets (window.open / target=_blank) before load. " +
 			"CDP Fetch is page-target preflight, not a network sandbox: WebSocket handshakes, worker/service-worker traffic, WebRTC/UDP and DNS rebinding are outside it.",
 		InputSchema: map[string]interface{}{
 			"type": "object",

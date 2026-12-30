@@ -64,7 +64,7 @@ flags are enabled):
 
 | Tool | What it does |
 | --- | --- |
-| `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. Navigation is bounded; a stalled page returns `navigate_error` and, when readable, a best-effort `page` marked `page_partial`. Conversation-bound sessions enforce the project scope before launch and on navigation, redirects and Fetch-visible page HTTP(S) requests. |
+| `browser_open` | Start a session (optionally tied to a conversation), navigate to a URL, return the id and page text. Navigation is bounded; a stalled page returns `navigate_error` and, when readable, a best-effort `page` marked `page_partial`. Conversation-bound sessions enforce the project scope before launch and on navigation, redirects and Fetch-visible page HTTP(S) requests. New page targets (`window.open`, `target=_blank`) are closed before they run or load. |
 | `browser_snapshot` | Return the current URL, title, a bounded text extraction and the interactive elements with their boxes. |
 | `browser_act` | Click (by CSS selector, visible label, or x/y), move, scroll, type or press a key — only while the agent holds the lease. |
 | `browser_list` | List the live sessions with their ids, conversations, URLs, controllers and idle seconds, so an agent can recover a lost id. |
@@ -257,6 +257,17 @@ project scope:
   `ftp:` and so on) is refused. Resolved addresses are checked too: metadata
   and private answers are refused, excluded CIDRs win, and with CIDR-only
   authorization every resolved address must be in scope.
+- **New page targets are closed before load.** Every session installs a
+  browser-level DevTools target guard before creation returns: it uses
+  `Target.setAutoAttach` with a `page` filter and `waitForDebuggerOnStart` so a
+  new page target (`window.open`, `target=_blank` and similar) is paused before
+  it runs. For a locally launched browser, every new page target other than the
+  session page is closed with `Target.closeTarget`; on a shared
+  `browser.remote_url` endpoint only new page targets attributed to this
+  session page's opener ID are closed, and unrelated targets are resumed. A
+  browser that exposes no browser-level DevTools endpoint or refuses the guard
+  fails session creation closed. The guard covers page targets, not workers,
+  service workers or utility targets.
 - **Honest DNS and network-boundary limitation.** Chromium resolves and opens
   its own connections outside Kestrel's DNS-pinned Go HTTP transport. The guard
   and interception checks are preflight checks of the URL and the addresses Go
@@ -268,8 +279,9 @@ project scope:
   Chromium does not reliably surface WebSocket handshakes as Fetch pauses, and
   dedicated/service-worker traffic, WebRTC/UDP, QUIC, background/preconnect
   traffic and targets on a shared `browser.remote_url` browser beyond the
-  attached session page are outside Kestrel's Fetch preflight control. This is
-  not a network sandbox. Use OS or container
+  attached session page are outside Kestrel's Fetch preflight control. The
+  target guard closes only page targets (and only opener-attributed ones on a
+  shared remote browser). This is not a network sandbox. Use OS or container
   network policy (or a controlled outbound proxy) when hard network isolation
   is required.
 
@@ -332,6 +344,12 @@ image URL.
   for the binding rules and the honest DNS/network-boundary limitation; for hard
   isolation use container/OS network policy rather than treating CDP Fetch as a
   network sandbox.
+- **New page targets are closed before load.** A browser-level DevTools target
+  guard pauses new page targets and closes them before they run: all new page
+  targets on a locally launched browser, and opener-attributed new page targets
+  on a shared `browser.remote_url` endpoint. A browser that cannot install the
+  guard fails session creation closed; see
+  [Project scope and request interception](#project-scope-and-request-interception).
 - **A throwaway profile per session.** The browser starts with a fresh
   `--user-data-dir`, no extensions, no sync and no first-run flow, and the
   profile directory is deleted when the session closes.
@@ -358,8 +376,10 @@ image URL.
 - **Not a recorder.** Frames are cached for a fraction of a second to serve
   several viewers cheaply and are not written to disk. Navigation and input are
   visible in the session status, not in a replayable video.
-- **Not multi-tab.** One session is one page target. Opening a second page
-  needs a second session (`browser.max_sessions`).
+- **Not multi-tab.** One session is one page target. New page targets opened by
+  the page (`window.open`, `target=_blank`) are closed before they run or load
+  rather than adopted as extra tabs; opening a second page needs a second
+  session (`browser.max_sessions`).
 - **Not a substitute for the traffic log.** A browser's own requests do not pass
   through the platform's HTTP transport, so by default they are not in
   [the outbound traffic log](traffic-log.md). With

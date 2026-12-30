@@ -46,7 +46,10 @@ func newBrowserFakeCDP(t *testing.T) *browserFakeCDP {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/json/version", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]string{"Browser": "FakeChrome/2.0"})
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"Browser":              "FakeChrome/2.0",
+			"webSocketDebuggerUrl": "ws://" + r.Host + "/devtools/browser/1",
+		})
 	})
 	mux.HandleFunc("/json/list", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode([]map[string]string{{
@@ -55,9 +58,29 @@ func newBrowserFakeCDP(t *testing.T) *browserFakeCDP {
 		}})
 	})
 	mux.HandleFunc("/devtools/page/1", f.serve)
+	mux.HandleFunc("/devtools/browser/1", f.serveBrowser)
 	f.server = httptest.NewServer(mux)
 	t.Cleanup(f.server.Close)
 	return f
+}
+
+func (f *browserFakeCDP) serveBrowser(w http.ResponseWriter, r *http.Request) {
+	conn, err := f.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer func() { _ = conn.Close() }()
+	for {
+		var msg struct {
+			ID int64 `json:"id"`
+		}
+		if err := conn.ReadJSON(&msg); err != nil {
+			return
+		}
+		if err := conn.WriteJSON(map[string]interface{}{"id": msg.ID, "result": map[string]interface{}{}}); err != nil {
+			return
+		}
+	}
 }
 
 func (f *browserFakeCDP) serve(w http.ResponseWriter, r *http.Request) {
@@ -99,6 +122,13 @@ func (f *browserFakeCDP) serve(w http.ResponseWriter, r *http.Request) {
 		result := map[string]interface{}{}
 		var events []map[string]interface{}
 		switch msg.Method {
+		case "Target.getTargetInfo":
+			f.mu.Lock()
+			pageURL := f.pageURL
+			f.mu.Unlock()
+			result = map[string]interface{}{"targetInfo": map[string]interface{}{
+				"targetId": "page-1", "type": "page", "url": pageURL,
+			}}
 		case "Page.navigate":
 			var p struct {
 				URL string `json:"url"`

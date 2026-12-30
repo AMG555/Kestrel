@@ -100,6 +100,9 @@ type fakeCDP struct {
 
 	mu                    sync.Mutex
 	calls                 []string
+	browserCalls          []string
+	closedTargets         []string
+	resumedSessions       []string
 	pageURL               string
 	title                 string
 	shotJPEG              []byte
@@ -109,14 +112,17 @@ type fakeCDP struct {
 	stallNavigate         bool
 	stallEvaluate         bool
 	failSetCookies        bool
+	failAutoAttach        bool
 	emitNetworkOnNavigate bool
 	setCookies            []map[string]interface{}
 	fetchOutcomes         map[string]string
 	fetchCh               chan struct{}
+	guardCh               chan struct{}
 	closed                chan struct{}
 
-	writeMu sync.Mutex
-	conns   []*websocket.Conn
+	writeMu      sync.Mutex
+	conns        []*websocket.Conn
+	browserConns []*websocket.Conn
 }
 
 func newFakeCDP(t *testing.T) *fakeCDP {
@@ -128,19 +134,24 @@ func newFakeCDP(t *testing.T) *fakeCDP {
 		shotJPEG:      []byte("not-really-a-jpeg"),
 		fetchOutcomes: map[string]string{},
 		fetchCh:       make(chan struct{}, 64),
+		guardCh:       make(chan struct{}, 64),
 		closed:        make(chan struct{}),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/json/version", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]string{"Browser": "FakeChrome/1.0"})
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"Browser":              "FakeChrome/1.0",
+			"webSocketDebuggerUrl": "ws://" + r.Host + "/devtools/browser/1",
+		})
 	})
 	mux.HandleFunc("/json/list", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode([]map[string]string{{
-			"type": "page", "url": "about:blank", "title": "about:blank",
+			"id": "page-1", "type": "page", "url": "about:blank", "title": "about:blank",
 			"webSocketDebuggerUrl": "ws://" + r.Host + "/devtools/page/1",
 		}})
 	})
 	mux.HandleFunc("/devtools/page/1", f.servePage)
+	mux.HandleFunc("/devtools/browser/1", f.serveBrowser)
 	f.server = httptest.NewServer(mux)
 	return f
 }
@@ -241,6 +252,10 @@ func (f *fakeCDP) servePage(w http.ResponseWriter, r *http.Request) {
 				})
 				f.emit("Network.loadingFinished", map[string]interface{}{"requestId": "r1"})
 			}
+		case "Target.getTargetInfo":
+			result = map[string]interface{}{"targetInfo": map[string]interface{}{
+				"targetId": "page-1", "type": "page", "url": "about:blank",
+			}}
 		case "Runtime.evaluate":
 			var out string
 			var p struct {
@@ -284,6 +299,151 @@ func (f *fakeCDP) servePage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+func (f *fakeCDP) serveBrowser(w http.ResponseWriter, r *http.Request) {
+	conn, err := f.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	f.mu.Lock()
+	f.browserConns = append(f.browserConns, conn)
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		for i, c := range f.browserConns {
+			if c == conn {
+				f.browserConns = append(f.browserConns[:i], f.browserConns[i+1:]...)
+				break
+			}
+		}
+		f.mu.Unlock()
+		_ = conn.Close()
+	}()
+	for {
+		var msg struct {
+			ID        int64           `json:"id"`
+			SessionID string          `json:"sessionId"`
+			Method    string          `json:"method"`
+			Params    json.RawMessage `json:"params"`
+		}
+		if err := conn.ReadJSON(&msg); err != nil {
+			return
+		}
+		f.mu.Lock()
+		f.browserCalls = append(f.browserCalls, msg.Method)
+		failAutoAttach := f.failAutoAttach
+		f.mu.Unlock()
+		result := map[string]interface{}{}
+		switch msg.Method {
+		case "Target.setAutoAttach":
+			if failAutoAttach {
+				_ = f.write(conn, map[string]interface{}{
+					"id": msg.ID, "error": map[string]interface{}{"code": -32000, "message": "autoattach refused"},
+				})
+				continue
+			}
+		case "Target.closeTarget":
+			var p struct {
+				TargetID string `json:"targetId"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			f.mu.Lock()
+			f.closedTargets = append(f.closedTargets, p.TargetID)
+			f.mu.Unlock()
+			f.notifyGuard()
+			result = map[string]interface{}{"success": true}
+		case "Runtime.runIfWaitingForDebugger":
+			f.mu.Lock()
+			f.resumedSessions = append(f.resumedSessions, msg.SessionID)
+			f.mu.Unlock()
+			f.notifyGuard()
+		}
+		if err := f.write(conn, map[string]interface{}{"id": msg.ID, "result": result}); err != nil {
+			return
+		}
+	}
+}
+
+func (f *fakeCDP) emitBrowser(method string, params interface{}) {
+	f.mu.Lock()
+	conns := append([]*websocket.Conn(nil), f.browserConns...)
+	f.mu.Unlock()
+	msg := map[string]interface{}{"method": method, "params": params}
+	for _, conn := range conns {
+		_ = f.write(conn, msg)
+	}
+}
+
+func (f *fakeCDP) notifyGuard() {
+	select {
+	case f.guardCh <- struct{}{}:
+	default:
+	}
+}
+
+func (f *fakeCDP) sawBrowserCall(method string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, m := range f.browserCalls {
+		if m == method {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeCDP) waitClosedTarget(t *testing.T, targetID string) {
+	t.Helper()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for {
+		f.mu.Lock()
+		for _, id := range f.closedTargets {
+			if id == targetID {
+				f.mu.Unlock()
+				return
+			}
+		}
+		f.mu.Unlock()
+		select {
+		case <-f.guardCh:
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for Target.closeTarget(%s)", targetID)
+		}
+	}
+}
+
+func (f *fakeCDP) waitResumedSession(t *testing.T, sessionID string) {
+	t.Helper()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for {
+		f.mu.Lock()
+		for _, id := range f.resumedSessions {
+			if id == sessionID {
+				f.mu.Unlock()
+				return
+			}
+		}
+		f.mu.Unlock()
+		select {
+		case <-f.guardCh:
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for Runtime.runIfWaitingForDebugger(%s)", sessionID)
+		}
+	}
+}
+
+func (f *fakeCDP) targetClosed(targetID string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, id := range f.closedTargets {
+		if id == targetID {
+			return true
+		}
+	}
+	return false
 }
 
 // write serializes frames on one connection so the server loop and a test

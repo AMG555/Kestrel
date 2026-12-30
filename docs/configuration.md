@@ -1010,7 +1010,11 @@ the http/https/cloud-metadata/private-address rules and the process-wide egress
 guard before being sent; a browser that cannot enable interception fails
 closed, and refused requests fail with `BlockedByClient`. Sessions with an empty
 `conversation_id` remain unbound but still enforce URL safety and the global
-egress guard. The check is a preflight of the URL and Go's current DNS answers,
+egress guard. Every session also installs a browser-level DevTools target guard
+that pauses new page targets and closes them before load — all new page targets
+on a locally launched browser, opener-attributed ones on a shared remote
+endpoint — and fails session creation closed if the guard cannot be installed.
+The check is a preflight of the URL and Go's current DNS answers,
 not a DNS-pinned browser socket — Chromium resolves and opens its own
 connections. CDP Fetch is also page-target scoped and does not reliably cover
 WebSocket handshakes, worker/service-worker traffic, WebRTC/UDP, QUIC,

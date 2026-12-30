@@ -150,7 +150,11 @@ scope) with `GET /api/rbac/me` and test with a scoped account.
   page-target HTTP(S) requests are checked against project scope (when bound),
   URL safety and the process-wide egress guard before being sent; a browser that
   cannot enable interception fails closed. Unbound sessions still enforce URL
-  safety and global egress.
+  safety and global egress. Every session also installs a browser-level DevTools
+  target guard that pauses new page targets and closes them before load (all new
+  page targets on a locally launched browser; opener-attributed ones on a shared
+  remote endpoint); a browser that cannot install the guard fails session
+  creation closed.
 - The checks resolve hostnames with Go at check time, while Chromium opens its
   own sockets and resolves DNS itself; they are not a DNS-pinned proxy. Fetch
   interception is page-target preflight only and does not reliably cover

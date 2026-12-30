@@ -22,13 +22,34 @@ func newSlowNavigateCDP(t *testing.T) *httptest.Server {
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/json/version", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]string{"Browser": "FakeChrome/Slow"})
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"Browser":              "FakeChrome/Slow",
+			"webSocketDebuggerUrl": "ws://" + r.Host + "/devtools/browser/1",
+		})
 	})
 	mux.HandleFunc("/json/list", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode([]map[string]string{{
 			"type": "page", "url": "about:blank",
 			"webSocketDebuggerUrl": "ws://" + r.Host + "/devtools/page/1",
 		}})
+	})
+	mux.HandleFunc("/devtools/browser/1", func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		for {
+			var msg struct {
+				ID int64 `json:"id"`
+			}
+			if err := conn.ReadJSON(&msg); err != nil {
+				return
+			}
+			if err := conn.WriteJSON(map[string]interface{}{"id": msg.ID, "result": map[string]interface{}{}}); err != nil {
+				return
+			}
+		}
 	})
 	mux.HandleFunc("/devtools/page/1", func(w http.ResponseWriter, r *http.Request) {
 		conn, err := upgrader.Upgrade(w, r, nil)
@@ -51,6 +72,11 @@ func newSlowNavigateCDP(t *testing.T) *httptest.Server {
 				continue
 			}
 			result := map[string]interface{}{}
+			if msg.Method == "Target.getTargetInfo" {
+				result = map[string]interface{}{"targetInfo": map[string]interface{}{
+					"targetId": "page-1", "type": "page", "url": "about:blank",
+				}}
+			}
 			if msg.Method == "Runtime.evaluate" {
 				var p struct {
 					Expression string `json:"expression"`
