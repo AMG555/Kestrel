@@ -20,7 +20,7 @@ the audit trail on your own infrastructure.
 [![Live Demo](https://img.shields.io/badge/demo-live-success?style=flat)](https://demo.kestrel.run.place)
 [![Website](https://img.shields.io/badge/website-kestrel.run.place-1d4ed8?style=flat)](https://kestrel.run.place)
 
-[Website](https://kestrel.run.place) · [Quick start](#quick-start) · [Install guide](INSTALL.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Features](#features-at-a-glance) · [Configuration](#configuration) · [Security](#security)
+[Website](https://kestrel.run.place) · [Demo](#demo) · [Quick start](#quick-start) · [Install guide](INSTALL.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Features](#features-at-a-glance) · [Configuration](#configuration) · [Security](#security)
 
 [![Try the live demo](https://img.shields.io/badge/TRY%20THE%20LIVE%20DEMO-success?style=for-the-badge)](https://demo.kestrel.run.place)
 
@@ -62,6 +62,12 @@ append-only audit chain surround every run.
 > written permission to test. Scope controls enforce and record boundaries; they
 > cannot grant permission. See [Security](#security) and
 > [Disclaimers](#disclaimers).
+
+## Demo
+
+[![Animated demo: Kestrel runs an authorized assessment, records an evidence-bound finding, blocks an out-of-scope request, exports a canonical report and verifies the audit chain](docs/assets/kestrel-demo.gif)](docs/assets/kestrel-demo.mp4)
+
+[Watch the 60-second full demo (1080p, with sound)](docs/assets/kestrel-demo.mp4) · [Try the live demo](https://demo.kestrel.run.place) · [Poster](docs/assets/kestrel-demo-poster.png)
 
 ## Quick start
 
@@ -136,13 +142,16 @@ database path is configured.
 
 ## Screenshots
 
-| Dashboard | Agent console |
-| :---: | :---: |
-| ![Dashboard: stats, activity and platform state](docs/screenshots/dashboard.png) | ![Agent console: intent, tool picker and execution stream](docs/screenshots/agent-chat.png) |
+Stills from the [60-second product demo](docs/assets/kestrel-demo.mp4), rendered
+for Kestrel v2.5.0.
 
-| Findings | Audit log |
+| Dashboard | Agent run |
 | :---: | :---: |
-| ![Findings: severity, verification state and lifecycle controls](docs/screenshots/vulnerabilities.png) | ![Audit log: append-only audit table](docs/screenshots/audit-log.png) |
+| ![Dashboard: findings, evidence verification, assessment activity and guardrails](docs/screenshots/dashboard.png) | ![Agent run: security intent, live execution stream and run guardrails](docs/screenshots/agent-chat.png) |
+
+| Evidence-bound finding | Reports and audit trail |
+| :---: | :---: |
+| ![Evidence-bound finding: captured output, SHA-256 receipt, independent verification and proof-gated severity](docs/screenshots/finding-detail.png) | ![Canonical report formats and append-only hash-chained audit trail](docs/screenshots/report-audit.png) |
 
 ---
 

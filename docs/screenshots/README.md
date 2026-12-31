@@ -1,34 +1,41 @@
 # Screenshots
 
-This directory holds UI screenshots used in the root README.
+This directory holds UI stills used in the root README, taken from the Kestrel
+v2.5.0 product demo (`docs/assets/kestrel-demo.mp4`).
 
 ## Naming convention
 
 | File | Content |
 |------|---------|
-| `dashboard.png` | Main dashboard — stats, activity, platform state |
-| `agent-chat.png` | Agent console — intent, tool/skill picker, execution stream |
-| `vulnerabilities.png` | Vulnerability list with severity and verification state |
-| `audit-log.png` | Append-only audit log table |
+| `dashboard.png` | Command center — findings, evidence verification, assessment activity and guardrails |
+| `agent-chat.png` | Agent run — security intent, live execution stream and run guardrails |
+| `finding-detail.png` | Evidence-bound finding — captured output, SHA-256 receipt, independent verification and proof strength |
+| `report-audit.png` | Canonical report formats and append-only hash-chained audit trail |
 
-## How to add
+The UI stills are 1280 × 730 (console viewport crop); `report-audit.png` is
+1280 × 720. When the console or demo changes, refresh these stills so they match
+the current release version, license and logo asset.
 
-1. Run Kestrel locally: `make all && ./build/kestrel`
-2. Navigate to the page you want to screenshot
-3. Take a screenshot at **1280 × 800** or wider
-4. Save as a PNG to this directory using the name above
-5. Update the README Screenshots section:
+## How to update
+
+1. Re-render the demo stills from the current release source.
+2. Check that the sidebar logo matches `web/public/kestrel.svg` exactly.
+3. Save the stills here using the names above.
+4. Update the README Screenshots section:
 
 ```markdown
 ## Screenshots
 
-| Dashboard | Agent console |
-| :---: | :---: |
-| ![Dashboard: stats, activity and platform state](docs/screenshots/dashboard.png) | ![Agent console: intent, tool picker and execution stream](docs/screenshots/agent-chat.png) |
+Stills from the [60-second product demo](docs/assets/kestrel-demo.mp4), rendered
+for Kestrel v2.5.0.
 
-| Findings | Audit log |
+| Dashboard | Agent run |
 | :---: | :---: |
-| ![Findings: severity, verification state and lifecycle controls](docs/screenshots/vulnerabilities.png) | ![Audit log: append-only audit table](docs/screenshots/audit-log.png) |
+| ![Dashboard: findings, evidence verification, assessment activity and guardrails](docs/screenshots/dashboard.png) | ![Agent run: security intent, live execution stream and run guardrails](docs/screenshots/agent-chat.png) |
+
+| Evidence-bound finding | Reports and audit trail |
+| :---: | :---: |
+| ![Evidence-bound finding: captured output, SHA-256 receipt, independent verification and proof-gated severity](docs/screenshots/finding-detail.png) | ![Canonical report formats and append-only hash-chained audit trail](docs/screenshots/report-audit.png) |
 ```
 
-6. Commit: `git add docs/screenshots/ README.md && git commit -m "docs: add UI screenshots"`
+5. Commit: `git add docs/screenshots/ README.md && git commit -m "docs: refresh UI stills"`
