@@ -543,11 +543,11 @@ CLI is in [docs/cli-reference.md](docs/cli-reference.md).
 
 Tagged releases publish native archives for Linux and macOS on `amd64` and
 `arm64`, with per-archive `.sha256` files and a consolidated `SHA256SUMS`
-manifest. Replace `v2.4.0` with the current release tag.
+manifest. Replace `v2.5.0` with the current release tag.
 
 ```bash
 # Linux amd64 example
-VERSION=v2.4.0
+VERSION=v2.5.0
 curl -fLO "https://github.com/AMG555/Kestrel/releases/download/${VERSION}/kestrel-${VERSION}-linux-amd64.tar.gz"
 curl -fLO "https://github.com/AMG555/Kestrel/releases/download/${VERSION}/SHA256SUMS"
 sha256sum -c SHA256SUMS --ignore-missing
@@ -779,7 +779,7 @@ service, [docs/demo.md](docs/demo.md).
 
 ## CI/CD and headless quality gate
 
-### GitHub Action (`uses: AMG555/Kestrel@v2.4.0`)
+### GitHub Action (`uses: AMG555/Kestrel@v2.5.0`)
 
 The composite action in [`action.yml`](action.yml) exports findings already
 stored in Kestrel as SARIF 2.1.0 and uploads them to GitHub Code Scanning,
@@ -790,7 +790,7 @@ copy in your own checkout.
 
 ```yaml
 - name: Kestrel Security Scan
-  uses: AMG555/Kestrel@v2.4.0
+  uses: AMG555/Kestrel@v2.5.0
   with:
     fail_on: 'high'                   # Fail CI if severity >= high
     sarif_file: 'kestrel.sarif'       # Output destination

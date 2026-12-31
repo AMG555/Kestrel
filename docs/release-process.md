@@ -62,7 +62,7 @@ for an existing tag, after CI is green). It:
    `contents: write` through the workflow's `GITHUB_TOKEN`).
 3. Builds the multi-stage `Dockerfile` and pushes
    `ghcr.io/amg555/kestrel:<version>`, `:<major>.<minor>` and `:latest` tags
-   (the image `<version>` omits the leading `v`, e.g. `2.4.0`)
+   (the image `<version>` omits the leading `v`, e.g. `2.5.0`)
    (the job has `packages: write`).
 
 Keep version references aligned before tagging: `config.example.yaml`,
@@ -79,7 +79,7 @@ separate step.
 Manual republish of an existing tag:
 
 ```bash
-gh workflow run release.yml -f tag=v2.4.0
+gh workflow run release.yml -f tag=v2.5.0
 ```
 
 ## Build and Test
