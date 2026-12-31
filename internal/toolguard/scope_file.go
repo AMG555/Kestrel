@@ -267,7 +267,7 @@ func (p *ScopeFilePolicy) EvaluateDestination(ctx context.Context, host string, 
 // metadata/out-of-scope CIDR prohibitions to the address and, when the host is
 // not authorized by domain/URL/localhost rules, requires the address itself to
 // match an authorized in-scope CIDR.
-func (p *ScopeFilePolicy) evaluateResolvedIP(host string, ip net.IP) (bool, string) {
+func (p *ScopeFilePolicy) evaluateResolvedIP(host string, ip net.IP) (allowed bool, reason string) {
 	if p == nil {
 		return true, "no scope policy enforced"
 	}

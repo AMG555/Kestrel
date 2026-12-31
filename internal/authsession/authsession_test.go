@@ -101,7 +101,7 @@ func TestAuthSessionTransportProxyCheckHonorsGlobalEgressGuard(t *testing.T) {
 	if !ok {
 		t.Fatalf("client transport = %T, want *http.Transport", client.Transport)
 	}
-	req, err := http.NewRequest(http.MethodGet, "http://203.0.113.10/login", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://203.0.113.10/login", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
